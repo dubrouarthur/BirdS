@@ -3,7 +3,7 @@
 // The session is the console's cookie (HttpOnly); writes carry the X-Bird-Admin header. A key is never typed here:
 // an entry names the environment variable that holds it. Every node is built with textContent (no HTML from data).
 
-import { minimumImageDebit, unitEconomics } from "/admin/assets/cloud-margin.js";
+import { DEFAULT_MARGIN_BPS, formatMargin, minimumImageDebit, unitEconomics } from "/admin/assets/cloud-margin.js";
 
 const TEXT = {
   fr: {
@@ -30,9 +30,9 @@ const TEXT = {
     "license.hint": "affichée sous l'image, ex. Apache-2.0", enabled: "Activé", save: "Enregistrer", cancel: "Annuler",
     rates: "Tarifs par mégapixel", generation: "Création", retouching: "Retouche",
     supplier: "Coût fournisseur (€ HT)", credits: "Prix interne (crédits)",
-    "rates.hint": "En recharge, 1 crédit vaut 1 € TTC (TVA 20 %). Deux champs vides appliquent le tarif automatique de Bird quand il est disponible (2,5 fois le coût HT). La suggestion à 60 % de marge est facultative.",
-    "rates.auto": "Automatique si connu", "rates.suggestion": "Suggestion pour 60 % de marge · {n} crédits",
-    "rates.margin": "Marge brute HT en recharge · {n}",
+    "rates.hint": "1 crédit vaut 1 € HT. Deux champs vides appliquent le tarif automatique de Bird quand il est disponible (40 % de marge). Vous pouvez fixer un autre prix.",
+    "rates.auto": "Automatique si connu", "rates.suggestion": "Suggestion pour {target} % de marge · {n} crédits",
+    "rates.margin": "Marge brute HT · {n}",
     "rates.reuse": "La configuration du fournisseur a changé. Conserver les anciens tarifs personnalisés pour cette nouvelle configuration ?",
     "rates.summary": "{cost} € HT · {price} crédits / MP",
     "e.bad_rates": "Renseignez le coût et le prix ensemble, entre 0,000001 et 100, avec 6 décimales au plus.",
@@ -77,9 +77,9 @@ const TEXT = {
     "license.hint": "shown under the picture, e.g. Apache-2.0", enabled: "Enabled", save: "Save", cancel: "Cancel",
     rates: "Rates per megapixel", generation: "Generation", retouching: "Editing",
     supplier: "Supplier cost (€ excl. VAT)", credits: "Internal price (credits)",
-    "rates.hint": "On top-ups, 1 credit is €1 including 20% VAT. Leave both fields blank to use Bird’s automatic rate when available (2.5 times the cost before VAT). The 60% margin suggestion is optional.",
-    "rates.auto": "Automatic if known", "rates.suggestion": "Suggested for a 60% margin · {n} credits",
-    "rates.margin": "Gross margin on top-ups, excl. VAT · {n}",
+    "rates.hint": "1 credit is €1 excl. VAT. Leave both fields blank to use Bird’s automatic rate when available (40% margin). You can set your own price.",
+    "rates.auto": "Automatic if known", "rates.suggestion": "Suggested for a {target}% margin · {n} credits",
+    "rates.margin": "Gross margin excl. VAT · {n}",
     "rates.reuse": "The provider settings have changed. Keep the existing custom rates for this new configuration?",
     "rates.summary": "€{cost} excl. VAT · {price} credits / MP",
     "e.bad_rates": "Enter both cost and price between 0.000001 and 100, with up to 6 decimal places.",
@@ -276,7 +276,7 @@ function micros(value) {
 function marginText(cost, rate) {
   const value = unitEconomics(cost, rate)?.grossMargin;
   if (!Number.isFinite(value)) return "";
-  const n = new Intl.NumberFormat(state.lang, { style: "percent", maximumFractionDigits: 2 }).format(value);
+  const n = formatMargin(value, state.lang);
   return t("rates.margin", { n });
 }
 
@@ -298,8 +298,9 @@ function ratesPanel(ep) {
         const rate = micros(automatic ? b.placeholder : b.value);
         note.replaceChildren();
         if (n && rate) note.append(h("div", { text: marginText(n, rate) }));
-        if (n) note.append(h("div", { class: "hint",
-          text: t("rates.suggestion", { n: decimal(minimumImageDebit(n)) }) }));
+        const suggested = minimumImageDebit(n);
+        if (suggested <= 100000000) note.append(h("div", { class: "hint",
+          text: t("rates.suggestion", { target: DEFAULT_MARGIN_BPS / 100, n: decimal(suggested) }) }));
       };
       group.addEventListener("input", update);
       update();

@@ -1,6 +1,6 @@
 """Where a signed-in person's synced workspace and memory live: Bird's Supabase database (schema ``bird``, private,
-row level security on and no policy), reached only by this server with the secret key through one security-definer
-function, ``public.bird_workspace(op, uid, args)`` (``deploy/supabase/migrations/0008_workspace.sql``).
+row level security on and no policy), reached only by this server through service-only RPCs.
+``bird_workspace_account`` extends ``bird_workspace`` for state and consent only.
 
 The database never sees a title, a message, a setting or a memory note in clear: bodies arrive sealed
 (``crypto.seal``) as base64 and leave the same way. What stays in clear: ids, revisions, dates, counts, flags, sizes.
@@ -57,6 +57,8 @@ class SupabaseWorkspace:
         if op not in OPS:
             raise WorkspaceError("bad_request")
         fn = "bird_projects" if op.startswith("proj_") else "bird_workspace"
+        if op in ("state", "consent"):
+            fn = "bird_workspace_account"
         r = self._http().post(
             self.url + f"/rest/v1/rpc/{fn}",
             json={"op": op, "uid": uid, "args": args},
@@ -111,6 +113,14 @@ class MemoryWorkspace:
         live = [c for c in b["convs"].values() if not c["deleted"]]
         return len(live), sum(c["bytes"] for c in live)
 
+    @staticmethod
+    def _history(b: dict) -> bool | None:
+        if b["profile"]["sync_on"] is None:
+            for entry in reversed(b["consents"]):
+                if entry["kind"] == "sync" and entry["version"] == 2 and entry["value"] in ("yes", "no"):
+                    return entry["value"] == "yes"
+        return None
+
     def _sweep(self, b: dict) -> None:
         old = self.clock() - TOMB_DAYS * 86400
         for cid, c in list(b["convs"].items()):
@@ -123,13 +133,17 @@ class MemoryWorkspace:
             raise WorkspaceError("bad_request")
         with self._lock:
             self.calls.append((op, copy.deepcopy(args)))
+            if op in ("state", "consent") and "history" in args and (
+                    op != "consent" or args["history"] not in ("yes", "no")
+                    or args.get("sync") is not None or "footprint" in args):
+                raise WorkspaceError("bad_request")
             b = self._box(uid)
             p = b["profile"]
             if op == "state":
                 n, size = self._usage(b)
                 cursor = max((c["rev"] for c in b["convs"].values()), default=0)
                 ms = b["mem_state"]
-                return {**copy.deepcopy(p), "convs": n, "bytes": size, "cursor": cursor,
+                return {**copy.deepcopy(p), "history_on": self._history(b), "convs": n, "bytes": size, "cursor": cursor,
                         "prefs_rev": (b["prefs"] or {}).get("rev", 0), "mem_rev": ms["rev"],
                         "last_run": ms["last_run"], "runs_day": ms["runs_day"], "manual_day": ms["manual_day"],
                         "mem_count": len(b["mem"])}  # fmt: skip
@@ -154,6 +168,15 @@ class MemoryWorkspace:
                     p["ws_asked"] += 1
                 if "footprint" in args:
                     p["footprint_sync"] = bool(args["footprint"])
+                # Enabling history after opting out requires a fresh, intentional
+                # action from the settings page showing that exact refusal.
+                renewed = (p["sync_on"] is False and args.get("history") == "yes"
+                           and bool(p["sync_decided"]) and p["sync_decided"] == args.get("history_after"))
+                if renewed:
+                    p["sync_on"] = None
+                if ("history" in args and p["sync_on"] is None
+                        and (renewed or self._history(b) != (args["history"] == "yes"))):
+                    b["consents"].append({"kind": "sync", "value": args["history"], "version": 2, "at": now})
                 return self.call("state", uid, {})
             if op == "changes":
                 self._sweep(b)

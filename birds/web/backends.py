@@ -3836,6 +3836,7 @@ def prepare_turn(
     keep_reasoning: int = 0,
     repo_note: str | None = None,
     history_brief: tuple[str, str] = ("", ""),
+    on_compact=None,
 ):
     """Pure (``facts_for`` aside: birds.harness.compaction.facts_for, the model's facts of the turns the window
     drops, cached per block): (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
@@ -3879,7 +3880,7 @@ def prepare_turn(
     budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
     # ``keep_reasoning``: the « keepthink » arm of the 35B's code turns (birds/harness/codearms.py), 0 otherwise
     kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for,
-                                  keep_reasoning=keep_reasoning)  # fmt: skip
+                                  keep_reasoning=keep_reasoning, on_compact=on_compact)  # fmt: skip
     if kept and kept[0]["role"] == "user" and (history_brief[0] or stats["dropped_turns"]):
         # A second cut may have folded a more recent correction into filenames alone. Attach the
         # missing quotes once, after extraction, outside the system, current user text and signed tools.
@@ -4581,30 +4582,31 @@ class HarnessBackend:
                 ctx.next_step = offset
                 # a long conversation: the facts of the turns the window drops, kept by the model once per block
                 # and checked against those turns (birds/harness/compaction.py); the extractive note otherwise
-                facts_for = None
-                if getattr(self, "history_facts", True):
-                    from birds.harness import compaction
+                from birds.harness import compaction
 
-                    facts_for = compaction.facts_for(agent.llm, agent.tok, cache_salt=cfg.cache_salt,
-                                                     deadline=ctx.deadline - 60)  # fmt: skip
-                system, kept, user_sent, hist_stats = prepare_turn(
-                    request.messages,
-                    conv,
-                    rl,
-                    new_names,
-                    image_texts,
-                    *(request.history_cap or (self.history_tokens, self.msg_cap_tokens)),
-                    earlier_names=old_names,
-                    personal=request.personal,
-                    redo=getattr(request, "redo", None),
-                    redo_words=getattr(request, "redo_words", None),
-                    search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
-                    facts_for=facts_for,
-                    keep_reasoning=codearms.KEEP_TOKENS if codearms.on("keepthink") and codearms.free_model(agent.llm) else 0,
-                    history_brief=getattr(request, "history_brief", ("", "")),
-                    repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
-                                                        project_tools),
-                )
+                with compaction.progress(hooks.on_status) as mark:
+                    facts_for = None
+                    if getattr(self, "history_facts", True):
+                        facts_for = compaction.facts_for(agent.llm, agent.tok, cache_salt=cfg.cache_salt,
+                                                         deadline=ctx.deadline - 60, on_start=mark)  # fmt: skip
+                    system, kept, user_sent, hist_stats = prepare_turn(
+                        request.messages,
+                        conv,
+                        rl,
+                        new_names,
+                        image_texts,
+                        *(request.history_cap or (self.history_tokens, self.msg_cap_tokens)),
+                        earlier_names=old_names,
+                        personal=request.personal,
+                        redo=getattr(request, "redo", None),
+                        redo_words=getattr(request, "redo_words", None),
+                        search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
+                        facts_for=facts_for, on_compact=mark,
+                        keep_reasoning=codearms.KEEP_TOKENS if codearms.on("keepthink") and codearms.free_model(agent.llm) else 0,
+                        history_brief=getattr(request, "history_brief", ("", "")),
+                        repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
+                                                            project_tools),
+                    )
                 # one line: the notes' names and sizes, never their text; in the agent loop also the way to the
                 # tool (it waits behind search_tools in a large catalogue) and a line while the notepad is empty
                 from birds.harness import agentfirst as _af

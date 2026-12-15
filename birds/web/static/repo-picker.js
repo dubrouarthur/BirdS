@@ -3,6 +3,8 @@ import { activeMode, announce, h, icon, savePrefs, state, store, t, toast } from
 import { STRINGS } from "./i18n.js";
 import { sheet } from "./lazy.js";
 import * as D from "./repo-picker-data.js";
+import { accountHistory, sessionChats } from "./chat-memory.js";
+import { accountEmail } from "./account.js";
 
 for (const [lang, strings] of Object.entries(D.RP_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -19,17 +21,36 @@ function git() {
 let ui;
 const checked = new Set(); // projects asked about once per page (« is it still on the server? »)
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const registry = () => D.cleanRegistry(store.json(D.REG_KEY, []));
-// Bird local mode sends /api/* to the person's computer (local.js): its projects are its own, listed apart
+// Keep hosted account projects in this tab, separate from local and demo projects.
 const where = () => (activeMode() === "local" ? "local" : "web");
-const mine = () => D.visibleRepos(registry(), where());
-const saveRegistry = (list) => store.set(D.REG_KEY, JSON.stringify(list));
+const scoped = () => where() === "web" && activeMode() !== "demo" && (!state.health || accountHistory || !!state.health.accounts);
+const registry = () => scoped() ? sessionChats.get(D.REG_KEY) || [] : D.cleanRegistry(store.json(D.REG_KEY, []));
+const saveRegistry = list => scoped() ? sessionChats.set(D.REG_KEY,list) : store.set(D.REG_KEY,JSON.stringify(list));
+const mine = () => {
+  if (!scoped()) return D.visibleRepos(registry(),where());
+  const removed=sessionChats.get("repo-removed");
+  return D.cleanRegistry([sessionChats.get("cloud-project")?.project, ...registry(), ...D.ownedRepos(state,store.get,removed)]);
+};
+let accountVersion = 0;
+document.addEventListener("bird:account", ({detail}) => {
+  if (!detail || !scoped()) return;
+  accountVersion++;
+  checked.clear();
+  sessionChats.delete(D.REG_KEY);
+  sessionChats.delete("repo-choice");
+  sessionChats.delete("repo-removed");
+  close(false);
+  ui?.menu.replaceChildren();
+  if (state.conv?.repo && state.conv.repo.where !== "local") {
+    state.conv.repo = null;
+    updateRepoPicker();
+  }
+});
 const github = () => ui.connection;
 
-/** A project the code canvas made or imported joins the recent list (canvas-git.js calls it). */
 export function rememberRepo(st) {
   const e = D.fromState(st, where());
-  if (e) saveRegistry(D.registryAdd(registry(), e));
+  if (e && !sessionChats.get("repo-removed")?.has(e.id)) saveRegistry(D.registryAdd(registry(), e));
 }
 
 async function api(path, body) {
@@ -53,16 +74,13 @@ async function api(path, body) {
   return data;
 }
 
-// ------------------------------------------------------------------ the conversation's choice
-
 function setRepo(entry, { quiet = false } = {}) {
   const conv = state.conv;
   if (!conv) return;
   const clean = entry ? D.cleanRepo(entry) : null;
   conv.repo = clean;
-  // the next new conversation starts with the same choice (« Aucun dépôt » included)
-  state.prefs.repo = clean ? { id: clean.id } : "";
-  savePrefs();
+  if (scoped()) sessionChats.set("repo-choice",clean);
+  else { state.prefs.repo = clean ? { id: clean.id } : ""; savePrefs(); }
   if (clean) saveRegistry(D.registryAdd(registry(), clean));
   ui.unlocked = false;
   ui.hooks.onChange?.(conv);
@@ -70,14 +88,18 @@ function setRepo(entry, { quiet = false } = {}) {
   updateRepoPicker();
 }
 
-/** A remembered project the server no longer has (temporary storage, 30 days unused): out of every list. */
+// Expire missing projects, keep transient failures.
 async function verify(entry) {
   if (!entry || checked.has(entry.id) || !state.online) return;
   checked.add(entry.id);
+  const version = accountVersion;
   try {
     await api("/api/code/project/state", { project: entry.id });
   } catch (e) {
     if (e.status !== 404) return; // the server busy or offline: kept, asked again on the next page
+    if (version !== accountVersion) return;
+    if (sessionChats.get("cloud-project")?.project.id === entry.id) sessionChats.delete("cloud-project");
+    if (sessionChats.get("repo-choice")?.id === entry.id) sessionChats.delete("repo-choice");
     saveRegistry(D.registryDrop(registry(), entry.id));
     if (state.prefs.repo?.id === entry.id) {
       state.prefs.repo = "";
@@ -91,8 +113,6 @@ async function verify(entry) {
     updateRepoPicker();
   }
 }
-
-// ------------------------------------------------------------------ menu
 
 function close(focusButton = true) {
   if (!ui || ui.menu.hidden) return;
@@ -167,9 +187,33 @@ function render() {
       } }, icon("monitor"), t("rp.env")));
   const body = list ? (now && D.locked(conv) && !ui.unlocked ? lockedView(now) : listView(now))
     : branchView();
+  if(list && activeMode()==="server" && accountEmail()){
+    const manage=row(lang()==="en"?"Manage Bird repositories":"Gérer mes dépôts Bird","",icon("branch"),
+      {"data-act":"rp-manage",disabled:ui.busy},()=>{ close(); manageRepos(); },icon("chevron"));
+    body.splice(1,0,manage);
+  }
   ui.menu.replaceChildren(head, ...body, ui.live);
   ui.menu.scrollTop = 0;
   ui.lang = lang();
+}
+
+export async function manageRepos(extra={}) {
+  const owner=accountEmail(), conv=state.conv;
+  const valid=()=>owner && owner===accountEmail() && activeMode()==="server" &&
+    (extra.visible?extra.visible():conv===state.conv && state.view==="chat");
+  try {
+    const tools=await import("./repo-manager.js");
+    if(valid()) await tools.manage({...extra,headers:extra.headers||ui.hooks.headers,valid,mine,
+      choose:setRepo,change:(id,r)=>{
+        checked.delete(id);
+        if(!r) sessionChats.set("repo-removed",(sessionChats.get("repo-removed")||new Set()).add(id));
+        saveRegistry(r?D.registryAdd(registry(),r):D.registryDrop(registry(),id));
+        if(sessionChats.get("repo-choice")?.id===id) sessionChats.set("repo-choice",r);
+        if(sessionChats.get("cloud-project")?.project.id===id) sessionChats.delete("cloud-project");
+        if(state.conv?.repo?.id===id) setRepo(r,{quiet:true});
+        extra.changed?.(id,r);
+      }});
+  } catch { if(valid()) toast(lang()==="en"?"Could not open repositories.":"Impossible d’ouvrir les dépôts.","error"); }
 }
 
 function lockedView(now) {
@@ -404,15 +448,16 @@ function newProject() {
 
 async function selectProject(path, data) {
   if (ui.busy || (ui.view === "branch" && ui.pick?.loading)) return;
-  const conv = state.conv, mode = where();
+  const conv = state.conv, mode = where(), version = accountVersion;
   ui.busy = true;
   render();
   const view = ui.menu.firstElementChild;
   try {
     const st = await api(path, data);
     ui.busy = false;
+    if (version !== accountVersion || mode !== where()) return;
     const project = D.fromState(st, mode);
-    if (conv === state.conv && mode === where() && view.isConnected && !ui.menu.hidden) {
+    if (conv === state.conv && view.isConnected && !ui.menu.hidden) {
       setRepo(project);
       close();
     } else {
@@ -421,6 +466,7 @@ async function selectProject(path, data) {
     }
   } catch (e) {
     ui.busy = false;
+    if (version !== accountVersion || mode !== where()) return;
     if (githubLost(e) && data.sealed && data.sealed === github()?.sealed) {
       ui.connection = null;
       ui.gh = { lost: true, error: t("rp.gh.lost") };
@@ -450,9 +496,7 @@ function onKey(e) {
   }
 }
 
-// ------------------------------------------------------------------ the button
-
-/** Wires the git button into the composer row in place of ``slot``. hooks: {headers(), onChange(conv)}. */
+// hooks: {headers(), onChange(conv)}
 export function mountRepoPicker(slot, hooks = {}) {
   if (!slot) return;
   const button = h("button", {
@@ -488,7 +532,6 @@ export function mountRepoPicker(slot, hooks = {}) {
   }
 }
 
-/** The button shows the conversation's repository; a new conversation starts with the last choice. */
 export function updateRepoPicker() {
   if (!ui) return;
   const shown = D.pickerShown(state.health);
@@ -496,7 +539,8 @@ export function updateRepoPicker() {
   if (!shown) return close(false);
   const conv = state.conv;
   if (conv && conv.repo === undefined && !D.locked(conv)) {
-    conv.repo = D.initialRepo(conv, state.prefs, mine());
+    const prefs = scoped() ? {repo:sessionChats.get("repo-choice")} : state.prefs;
+    conv.repo = prefs.repo ? D.initialRepo(conv, prefs, mine()) : null;
     if (conv.repo) verify(conv.repo);
   }
   const r = D.cleanRepo(conv?.repo);

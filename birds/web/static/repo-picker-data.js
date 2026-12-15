@@ -12,7 +12,6 @@ const line = (v, max) =>
     .trim()
     .slice(0, max);
 
-// The hosted server and Bird local keep separate projects.
 export function cleanRepo(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !TOKEN.test(raw.id)) return null;
   const full = typeof raw.full === "string" && GH_REPO.test(raw.full) ? raw.full : "";
@@ -28,10 +27,27 @@ export function cleanRepo(raw) {
   };
 }
 
-/** The repositories the server in use holds (« web » or « local »). */
 export const visibleRepos = (list, where) => (list || []).filter((r) => r.where === (where === "local" ? "local" : "web"));
 
-/** The list as stored (anything broken left out, one entry per project, newest first, at most REG_MAX). */
+// Only inspect conversations attributed to this account. Never trust a shared browser's old repository index.
+export function ownedRepos({wsOwner, convs, conv}, read, removed) {
+  if (!wsOwner) return [];
+  const found = [];
+  for (const row of (convs || []).filter(r => r?.own === wsOwner).slice(0,40)) {
+    let c = conv;
+    if (row.id !== conv?.id) {
+      const raw = read("bird.conv."+row.id);
+      if (!raw || raw.length > 500000 || !raw.includes("cp_")) continue;
+      try { c = JSON.parse(raw); } catch { continue; }
+    }
+    if (!c || c.repo?.where === "local") continue;
+    found.push(c.repo);
+    for (const a of Object.values(c.canvas?.list || {})) if (a?.project) found.push(a.project);
+  }
+  return visibleRepos(cleanRegistry(found.filter(r=>!removed?.has(r?.id))), "web");
+}
+
+// Newest first, one entry per project.
 export function cleanRegistry(raw) {
   const out = [];
   for (const r of Array.isArray(raw) ? raw : []) {
@@ -41,14 +57,12 @@ export function cleanRegistry(raw) {
   return out.sort((a, b) => b.at - a.at).slice(0, REG_MAX);
 }
 
-/** ``entry`` first (newest), the older copy of it removed. */
 export const registryAdd = (list, entry, now = Date.now()) => {
   const c = cleanRepo({ ...entry, at: now });
   return c ? cleanRegistry([c, ...(list || []).filter((x) => x.id !== c.id)]) : cleanRegistry(list);
 };
 export const registryDrop = (list, id) => cleanRegistry((list || []).filter((x) => x.id !== id));
 
-/** The entry for a project state the server answered (/api/code/project/*, /api/code/github/attach). */
 export function fromState(st, where = "web") {
   const src = st?.source || {};
   return cleanRepo({
@@ -60,10 +74,10 @@ export function fromState(st, where = "web") {
   });
 }
 
-/** The picker exists everywhere but in the secure mode (Bird local's own page: nothing leaves the computer). */
+// Hide on Bird local's own page.
 export const pickerShown = (health) => !health?.bird_local;
 
-/** The repository may be chosen freely until the first message; afterwards only on purpose (« Changer de dépôt »). */
+// Require an explicit switch after the first message.
 export const locked = (conv) => (conv?.turns || []).length > 0;
 
 // A new chat inherits the most recent explicit choice, including no repository.
@@ -74,26 +88,22 @@ export function initialRepo(conv, prefs, registry) {
   return (registry || []).find((r) => r.id === want.id) || null;
 }
 
-/** What each turn sends: {repo: {id}} for an attached repository, {} otherwise (an older server ignores it). */
 export function repoPayload(conv) {
   const r = cleanRepo(conv?.repo);
   return r ? { repo: { id: r.id } } : {};
 }
 
-/** The button's visible words: the repository's short name, nothing at all without one (the icon alone). */
 export const chipName = (repo) => {
   const r = cleanRepo(repo);
   return r ? (r.full ? r.full.split("/")[1] : r.name) : "";
 };
 
-// Source and branch of the selected project.
 export function repoLine(repo, t) {
   const r = cleanRepo(repo);
   if (!r) return "";
   return r.full ? `GitHub · ${r.full} · ${r.branch}` : `${t("rp.bird")} · ${r.branch}`;
 }
 
-/** GitHub repositories as listed by /api/code/github/repos, filtered by what is typed (owner/name, description). */
 export function filterRepos(repos, query) {
   const q = line(query, 100).toLowerCase();
   const list = (Array.isArray(repos) ? repos : []).filter((r) => r && typeof r.full_name === "string" && GH_REPO.test(r.full_name));
@@ -101,14 +111,13 @@ export function filterRepos(repos, query) {
   return list.filter((r) => r.full_name.toLowerCase().includes(q) || String(r.description || "").toLowerCase().includes(q));
 }
 
-/** The branches to offer, the repository's default first and preselected. */
 export function branchRows(branches, def) {
   const names = (Array.isArray(branches) ? branches : []).filter((b) => typeof b === "string" && BRANCH.test(b));
   const first = BRANCH.test(def || "") ? def : names[0] || "main";
   return { rows: [first, ...names.filter((b) => b !== first)].slice(0, 100), selected: first };
 }
 
-/** The first file of « Nouveau projet » (a project needs one version to exist). */
+// Creating a project requires one version.
 export const newProjectFiles = (lang, n = 1) => [
   {
     path: "README.md",
@@ -116,7 +125,6 @@ export const newProjectFiles = (lang, n = 1) => [
   },
 ];
 
-/** The next free number for « Nouveau projet N ». */
 export const nextProjectNumber = (registry) =>
   1 + (registry || []).reduce((n, r) => Math.max(n, Number(/^(?:Nouveau projet|New project) (\d{1,4})$/.exec(r.name)?.[1] || 0)), 0);
 
@@ -134,14 +142,14 @@ export function githubOf(raw) {
 
 export const RP_STRINGS = {
   fr: {
-    "rp.button.none": "Projet de code ou dépôt GitHub",
+    "rp.button.none": "Dépôts Git de Bird et GitHub",
     "rp.button.on": "Dépôt : {name}, branche {branch}. Changer",
     "rp.button.locked": "Dépôt de cette conversation : {name}, branche {branch}",
-    "rp.title": "Projet de code",
+    "rp.title": "Dépôts Git",
     "rp.env": "Environnement",
     "rp.none": "Aucun dépôt",
-    "rp.recent": "Projets récents",
-    "rp.new": "Nouveau projet",
+    "rp.recent": "Dépôts récents",
+    "rp.new": "Nouveau dépôt",
     "rp.bird": "Projet Bird",
     "rp.github": "GitHub",
     "rp.gh.connect": "Connecter GitHub",
@@ -168,14 +176,14 @@ export const RP_STRINGS = {
     "rp.error": "Impossible de connecter le dépôt : {why}",
   },
   en: {
-    "rp.button.none": "Code project or GitHub repository",
+    "rp.button.none": "Bird and GitHub repositories",
     "rp.button.on": "Repository: {name}, branch {branch}. Change",
     "rp.button.locked": "This conversation's repository: {name}, branch {branch}",
-    "rp.title": "Code project",
+    "rp.title": "Git repositories",
     "rp.env": "Environment",
     "rp.none": "No repository",
-    "rp.recent": "Recent projects",
-    "rp.new": "New project",
+    "rp.recent": "Recent repositories",
+    "rp.new": "New repository",
     "rp.bird": "Bird project",
     "rp.github": "GitHub",
     "rp.gh.connect": "Connect GitHub",

@@ -70,6 +70,12 @@ def campaign(fault=""):
         if path == "/v1/exec":
             if fault == "quota":
                 return httpx.Response(429, json={"error": "session_quota"})
+            if body.get("kind") == "shell":
+                assert "5300" in body["code"] and "ATELIER_REGION" in body["code"]
+                n = len(actions) - 2
+                assert body["code"].endswith(f"echo {n}")
+                receipt = "5300-centre\n" * (n if fault == "double_setup" else 1)
+                return httpx.Response(200, json={"ok": True, "exit_code": 0, "stdout": receipt + str(n)})
             if marker is None:
                 marker = re.search(r"BirdRuntime[0-9a-f]+", body["code"]).group()
             elif fault == "lost":
@@ -99,17 +105,18 @@ def campaign(fault=""):
     with httpx.Client(transport=httpx.MockTransport(dispatch), base_url="https://bird.invalid") as client:
         result = probe.check(client, client, "bird-35b")
     assert not versions and len(sessions) == 1
-    assert actions == ["/v1/exec", "/v1/exec", "/v1/check-page", "/v1/check-page"]
+    assert actions == ["/v1/exec"] * 4 + ["/v1/check-page"] * 2
     return result
 
 
 def test_requires_both_browser_results_and_vm_cleanup(vm):
     result = campaign()
+    assert result["setup"] == "once"
     assert result["widths"] == [360, 1280] and result["javascript_control"] == "detected"
     assert result["profile"] == "bird-35b" and vm.cleaned == 1
 
 
-@pytest.mark.parametrize("fault", ["lost", "isolation", "width", "inert", "mobile", "other_error", "false_green",
+@pytest.mark.parametrize("fault", ["lost", "double_setup", "isolation", "width", "inert", "mobile", "other_error", "false_green",
                                    "quota", "changed", "pooled", "unavailable", "cleanup", "packages"])
 def test_fail_closed_even_if_one_stage_was_green(vm, fault):
     vm.ready = fault != "unavailable"

@@ -499,11 +499,20 @@ def test_cut_new_page_recovers_the_referenced_css():
     assert "coupée" not in answer["content"]
 
 
-def test_cut_new_page_preserves_html_and_warning_when_still_missing_css():
-    answer, files, llm = _loire(["<think>Site.</think>" + LOIRE_HTML, "Terminé."], cuts={0})
-    assert len(llm.prompts) == 2
+@pytest.mark.parametrize("time_for_repair", [False, True])
+def test_cut_new_page_preserves_html_and_warning_when_still_missing_css(monkeypatch, time_for_repair):
+    if not time_for_repair:
+        monkeypatch.setattr(canvas_web, "PAGE_FIX_MIN_SECONDS", 10**6)
+    # A continuation and a separate, targeted request can both return prose.
+    # Preserve the cut and the remaining HTML. Never loop on the missing style.
+    replies = ["<think>Site.</think>" + LOIRE_HTML, "Terminé.", "<think>Style.</think>C’est prêt.", LOIRE_CSS]
+    answer, files, llm = _loire(replies, cuts={0})
+    assert len(llm.prompts) == (3 if time_for_repair else 2)
+    if time_for_repair:
+        assert "missing local files" in llm.prompts[-1] and "style.css" in llm.prompts[-1]
     assert set(files) == {"index.html"} and "châteaux de la Loire" in files["index.html"]
     assert "coupée" in answer["content"]
+    assert not any(w.get("status") == "verified" for w in answer.get("widgets") or [])
 
 
 def test_final_direct_file_attempt_can_itself_be_cut():

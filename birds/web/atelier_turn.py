@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import time
+from contextlib import contextmanager
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -15,7 +16,7 @@ from birds import workshop
 from birds.canvas.gitrepo import GitError
 from birds.engine import extras, modes, session, skills, voice
 from birds.envs import public_web, route
-from birds.harness import guard, runner
+from birds.harness import compaction, guard, runner
 from birds.harness.tools import scope
 from birds.web import atelier_plan, atelier_sources, workspace_access
 from birds.workshop import engine, relay, relay_gate, store
@@ -644,6 +645,22 @@ def bind(request, settings, model_key=None, grant: workspace_access.Grant | None
     return execute
 
 
+@contextmanager
+def step_stream(ctx):
+    """Only pass steps and explicit activity boundaries. No CLI messages, metadata or summaries."""
+    with compaction.progress(lambda state, _: ctx.emit({"type": "status", "state": state})) as mark:
+        def steps(events):
+            for event in events:
+                if event["type"] == "engine":
+                    mark(event.get("state") == "compacting")
+                elif event["type"] == "step":
+                    mark(False)
+                    yield event
+                elif event["type"] in ("delta", "answer", "thought"):
+                    mark(False)
+        yield steps
+
+
 def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     from birds.harness.llm import Cancelled
 
@@ -705,7 +722,7 @@ def _finalize(run, commits, agent, ctx, extra, lang, *, audit=None):
     if stale_page or (extra.get("new") and not extra.get("base") and not commits):
         run.report["atelier_incomplete"] = True
     notice = run.report.get("atelier_notice")
-    if run.report.get("atelier_recovery_pending"):
+    if run.report.get("atelier_recovery_pending") or run.report.get("engine_failure") == "setup":
         run.chips = []  # never suggest repeating a command whose outcome is still unknown
         return run
     if extra.get("new") and not extra.get("base") and not commits:
@@ -883,7 +900,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         system += atelier_sources.instructions(web_tools, policy)
         from birds.workshop import project_shell
 
-        if hint := project_shell.hint(project_shell.current(projects, token, owner)):
+        environment = project_shell.current(projects, token, owner)
+        if hint := project_shell.hint(environment):
             system += "\n" + hint
         if audit:
             system += ("\nSplit the request into testable outcomes. Use todo_write for independent changes. "
@@ -939,6 +957,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             if preview and hooks:
                 cli_settings["hooks"] = hooks
             cli_settings.setdefault("tools", {})["todoWrite"] = {"enabled": True}
+            preferences = project_shell.preferences(environment)
+            if preferences and len(prompt) + len(preferences) + 2 <= engine.PROMPT_MAX:
+                prompt = preferences + "\n\n" + prompt
             active.start(prompt, history=history, system_prompt=system, voice_settings=cli_settings, skills=guides)
             if isinstance(getattr(active, "mapper", None), engine.Mapper):
                 active.mapper.on_tool_start = checks.record_start
@@ -947,36 +968,35 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             stage = "poll"
             step_base = getattr(ctx, "next_step", 0)
             end = min(ctx.deadline - 25, time.monotonic() + seconds)
-            while not active.done:
-                if receipt is not None and time.monotonic() >= next_stop_check:
-                    if receipt.stopped():
-                        ctx.cancel.set()
-                    next_stop_check = time.monotonic() + 6
-                if ctx.cancel.is_set() or time.monotonic() >= end:
-                    active.cancel(timed_out=not ctx.cancel.is_set())
-                    break
-                for event in active.poll(wait_s=2):
-                    if event["type"] != "step":
-                        continue
-                    if (event["tool"] == "todo_write" and event["status"] == "done"
-                            and not atelier_plan.Progress.accepted(event)):
-                        # The CLI can encode a veto in an ordinary result. Never expose the hook's text.
-                        event = {**event, "status": "error", "code": "engine_tool",
-                                 "summary": "Plan inchangé" if lang != "en" else "Plan unchanged"}
-                    progress = checks.observe(event)
-                    # Tool stdout, arguments and file contents may contain project secrets.
-                    label = guard.redact(event["summary"].replace(auth, "***").replace(mcp_token, "***"))[:200]
-                    if progress is not None:
-                        plan = progress
-                        label = plan.summary(lang)
-                        if receipt is not None:
-                            receipt.progress = plan
-                    info = {"engine": True}
-                    ctx.emit({**event, "index": step_base + event["index"], "arguments": {},
-                              "summary": label, "preview": "", "info": info})
-                    if event["status"] != "running":
-                        run.steps.append(Step(len(run.steps), event["tool"], {}, result=label,
-                                              seconds=event["seconds"], error=event.get("code"), info=info))
+            with step_stream(ctx) as steps:
+                while not active.done:
+                    if receipt is not None and time.monotonic() >= next_stop_check:
+                        if receipt.stopped():
+                            ctx.cancel.set()
+                        next_stop_check = time.monotonic() + 6
+                    if ctx.cancel.is_set() or time.monotonic() >= end:
+                        active.cancel(timed_out=not ctx.cancel.is_set())
+                        break
+                    for event in steps(active.poll(wait_s=2)):
+                        if (event["tool"] == "todo_write" and event["status"] == "done"
+                                and not atelier_plan.Progress.accepted(event)):
+                            # The CLI can encode a veto in an ordinary result. Never expose the hook's text.
+                            event = {**event, "status": "error", "code": "engine_tool",
+                                     "summary": "Plan inchangé" if lang != "en" else "Plan unchanged"}
+                        progress = checks.observe(event)
+                        # Tool stdout, arguments and file contents may contain project secrets.
+                        label = guard.redact(event["summary"].replace(auth, "***").replace(mcp_token, "***"))[:200]
+                        if progress is not None:
+                            plan = progress
+                            label = plan.summary(lang)
+                            if receipt is not None:
+                                receipt.progress = plan
+                        info = {"engine": True}
+                        ctx.emit({**event, "index": step_base + event["index"], "arguments": {},
+                                  "summary": label, "preview": "", "info": info})
+                        if event["status"] != "running":
+                            run.steps.append(Step(len(run.steps), event["tool"], {}, result=label,
+                                                  seconds=event["seconds"], error=event.get("code"), info=info))
             stage = "finish"
             if receipt is not None and receipt.started and not receipt.saving():
                 reason = run.report["engine_failure"] = "unavailable"
@@ -1119,6 +1139,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
     except Exception as exc:  # noqa: BLE001 - never expose machine or model diagnostics
         reason = "unexpected"
         if isinstance(exc, WorkspaceError):
+            if started and stage == "launch" and exc.code == "setup":
+                reason = run.report["engine_failure"] = "setup"
+                run.answer = engine.failure(reason, lang)
+                return run, commits
             if exc.message in ("cap", "fleet", "backoff", "timeout", "provider", "store"):
                 reason = exc.message
             elif exc.code in ("down", "runner", "unavailable", "sync", "too_large", "bg_full"):

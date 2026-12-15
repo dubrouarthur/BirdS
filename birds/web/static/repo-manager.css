@@ -1,0 +1,49 @@
+.modal.rm[open] {
+  display:flex;
+  flex-direction:column;
+  inline-size:min(43rem,100vw - 24px);
+  font-size:var(--fs-s);
+  overflow:hidden;
+}
+.rm-top {padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.rm h2,.rm p {margin:0}
+.rm-head,.rm-actions,.rm-line,.rm-title,.rm-query {display:flex;align-items:center;gap:6px}
+.rm-head h2,.rm-title,.rm-query input,.rm-actions input {flex:1;min-width:0}
+.rm-query {padding-inline:10px;margin-top:12px;background:var(--surface-2);border-radius:var(--radius-s);border:1px solid var(--line)}
+.rm-query input,.rm-actions input {font:inherit;font-size:1rem;color:inherit;background:transparent;padding:8px;min-height:44px}
+.rm-query input {padding-inline:0;border:0}
+.rm-query:focus-within {outline:2px solid var(--accent)}
+.rm-query input:focus-visible {outline:none}
+.rm-actions input {border:1px solid var(--line-strong);border-radius:8px}
+.rm small,.rm-meta,.rm-progress {font-size:var(--fs-xs);color:var(--ink-2)}
+.rm-progress progress {display:block;width:100%;height:8px;accent-color:var(--accent);margin-top:5px}
+.rm-body {overflow:auto;overscroll-behavior:contain;padding:0 20px 8px;min-height:0}
+.rm-card {padding:12px 0}
+.rm-card + .rm-card {border-top:1px solid var(--line)}
+.rm-card p,.rm-title,.rm-actions {overflow-wrap:anywhere;line-height:1.45}
+.rm-card b {font-weight:600;min-width:0}
+.rm-title .icon {flex:none;color:var(--muted)}
+.rm-line>div {flex:1;min-width:0}
+.rm-meta {margin-top:3px}
+.rm .btn {min-height:40px;padding-inline:10px;font-size:var(--fs-s)}
+.rm .btn-icon {flex:none;min-width:40px;color:var(--ink-2)}
+.rm-actions {flex-wrap:wrap;margin-top:8px}
+.rm-actions input {min-width:10rem}
+.rm-actions p,.rm-actions input {flex-basis:100%}
+.rm-actions .btn:last-child {margin-inline-start:auto}
+.rm .btn.rm-danger {color:var(--danger-ink)}
+.rm-active {color:var(--link)}
+.rm-live:not(:empty) {padding:10px 18px;background:var(--surface-2)}
+.rm-live.error {color:var(--danger-ink)}
+.rm-empty {padding:26px 8px;text-align:center;color:var(--ink-2)}
+@media(max-width:540px){
+  .rm-body,.rm-top {padding-inline:14px}
+  .rm-line {flex-wrap:wrap}
+  .rm-line>div {flex:1 0 100%;min-width:0}
+  .rm-line .btn-outline {flex:1}
+  .rm .btn {min-height:44px;min-width:44px}
+  .rm-actions {gap:4px}
+  .rm-title {font-size:1rem}
+  .rm .rm-line {margin-bottom:3px}
+  .rm-meta {margin-bottom:3px}
+}

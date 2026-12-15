@@ -70,6 +70,7 @@ def view(meta, key):
     entries = [{"name": name, "url": row["url"], "auth": row["auth"]}
                for name, row in sorted(meta.get(KEY, {}).items())]
     data = {"revision": digest, "ports": list(runtime.ports), "variables": sorted(runtime.variables),
+            "setup": runtime.setup, "instructions": runtime.instructions,
             "secrets": entries, "secret_storage": crypto.Keyring.from_env() is not None,
             "package_access": project_policy(meta).packages}
     if public_web.enabled():

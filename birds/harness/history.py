@@ -890,7 +890,7 @@ def _carry_checklist(turn: list[dict], number: int, kept: list[dict], lang: str,
 
 def window(
     history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168, facts_for=None,
-    keep_reasoning: int = 0, keep_turns: int = 2,
+    keep_reasoning: int = 0, keep_turns: int = 2, on_compact=None,
 ) -> tuple[list[dict], str, dict]:
     """(messages to send, summary note or "", stats). ``history`` excludes the system and the current user message.
 
@@ -943,6 +943,8 @@ def window(
         kept, thought = _with_reasoning(kept, [m for t in turns[drop:] for m in t],
                                         min(keep_reasoning, max(0, budget_tokens - sum(tokens(m["content"]) for m in kept))),
                                         keep_turns)  # fmt: skip
+    if moved and on_compact:  # replaying an unchanged cut is not another compaction
+        on_compact()
     gone = turns[:drop]
     pinned = standing_mod.merge([m for t in gone for m in t]) if drop else {}
     note = _summary(gone, lang, pinned) if drop else ""

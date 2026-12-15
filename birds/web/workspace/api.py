@@ -22,7 +22,7 @@ from typing import Literal
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from birds.canvas.tokens import Theme as CanvasTheme
 
@@ -54,6 +54,8 @@ def fail(status: int, code: str, **extra) -> HTTPException:
 
 
 class ConsentBody(BaseModel):
+    history: StrictBool | None = None
+    history_after: str | None = Field(default=None, min_length=1, max_length=80)
     sync: bool | Literal["later"] | None = None
     memory: bool | Literal["later"] | None = None
     footprint: bool | None = None
@@ -232,6 +234,8 @@ class WorkspaceConfig:
     enabled: bool = False  # accounts on
     personalize_mode: str = "0"  # BIRD_PERSONALIZE: "1" everyone, "owner" the admin accounts, "0" off
 
+    account_history: bool = False  # signed-in hosted accounts, conversations only
+
     def perso(self, member) -> bool:
         """« Votre ton », « Pourquoi ? », the proposals and the recall tools, for this person (BIRD_PERSONALIZE)."""
         m = self.personalize_mode
@@ -270,6 +274,7 @@ def config_from(s, *, store=None, ring=None, backend=None, enabled=True) -> Work
         runs_cap=int(s.memory_runs_per_day),
         backend=backend,
         enabled=enabled,
+        account_history=enabled and bool(getattr(s, "supabase_url", "")),
         personalize_mode=getattr(s, "personalize_mode", "0"),
     )
 
@@ -284,13 +289,24 @@ def _iso_age_days(value, now: float) -> float | None:
     return (now - t) / 86400
 
 
+def _account_history(cfg: WorkspaceConfig, st: dict) -> bool:
+    # Explicit, one-time permission for history only. An existing refusal,
+    # including a later withdrawal of full sync, always takes precedence.
+    return (cfg.account_history and "sync_on" in st and st["sync_on"] is None
+            and st.get("history_on") is True)
+
+
+
 def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = None) -> dict:
     """The ``workspace`` object of /api/auth/me and GET /api/workspace."""
     now = time.time() if now is None else now
     sync_ok, mem_ok = cfg.offered(member)
     sync_on = bool(st.get("sync_on")) and sync_ok
     mem_on = bool(st.get("memory_on")) and mem_ok
-    undecided = (sync_ok and st.get("sync_on") is None) or (mem_ok and st.get("memory_on") is None)
+    history = sync_ok and _account_history(cfg, st)
+    decided = st.get("sync_on") is not None or (cfg.account_history and st.get("history_on") is not None)
+    offer_history = sync_ok and cfg.account_history and not decided
+    undecided = (sync_ok and not decided) or (mem_ok and st.get("memory_on") is None)
     asked = int(st.get("ws_asked") or 0)
     later_age = _iso_age_days(st.get("ws_later_at"), now)
     ask = bool(undecided) and (asked == 0 or (asked == 1 and later_age is not None and later_age >= ASK_AGAIN_DAYS))
@@ -298,8 +314,12 @@ def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = Non
     last = st.get("last_run")
     age = _iso_age_days(last, now)
     return {
-        "sync": {"available": sync_ok, "on": sync_on, "decided": st.get("sync_on") is not None,
-                 "footprint": bool(st.get("footprint_sync"))},
+        "sync": {"available": sync_ok, "on": sync_on, "decided": decided,
+                 **({"history_available": True} if cfg.account_history and sync_ok else {}),
+                 **({"history_after": st["sync_decided"]} if cfg.account_history and sync_ok
+                    and st.get("sync_on") is False and st.get("sync_decided") else {}),
+                 **({"history_offer": True} if offer_history else {}),
+                 **({"history": True} if history else {}), "footprint": bool(st.get("footprint_sync"))},
         "memory": {"available": mem_ok, "on": mem_on, "paused": bool(st.get("memory_paused")),
                    "decided": st.get("memory_on") is not None, "last_run": last,
                    "manual_ok": st.get("manual_day") != dt.datetime.fromtimestamp(now, dt.UTC).date().isoformat(),
@@ -361,8 +381,9 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
     async def consented(member, what: str) -> dict:
         st = await call("state", member.id, {})
-        if what == "sync" and not st.get("sync_on"):
-            raise fail(403, "no_consent")
+        if what in ("sync", "history") and not st.get("sync_on"):
+            if what != "history" or not _account_history(cfg, st):
+                raise fail(403, "no_consent")
         if what == "memory" and not st.get("memory_on"):
             raise fail(403, "no_consent")
         return st
@@ -421,6 +442,17 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
         args = {"sync": value(body.sync, sync_ok), "memory": value(body.memory, mem_ok), "version": CONSENT_VERSION,
                 "later": "later" in (body.sync, body.memory)}  # fmt: skip
+        if body.history_after is not None:
+            if body.history is not True:
+                raise fail(400, "bad_request")
+            args["history_after"] = body.history_after
+        if body.history is not None:
+            if not (cfg.account_history and sync_ok) or body.sync is not None or body.footprint is not None:
+                raise fail(400, "bad_request")
+            args["history"] = value(body.history, sync_ok)
+        # A reminder about memory must never disable existing conversation history.
+        if cfg.account_history and args["memory"] == "later" and args["sync"] is None:
+            args["later"] = False
         if body.footprint is not None:
             args["footprint"] = body.footprint
         st = await call("consent", member.id, args)
@@ -435,7 +467,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
     @app.get("/api/workspace/changes", include_in_schema=False)
     async def ws_changes(request: Request, since: int = 0, limit: int = 100) -> dict:
         member = gate(request, "read")
-        await consented(member, "sync")
+        await consented(member, "history")
         got = await call("changes", member.id, {"since": max(0, since), "limit": max(1, min(200, limit))})
         if got.get("reset"):
             return {"reset": True, "items": [], "cursor": 0, "more": False, "epoch": got.get("epoch", 0)}
@@ -453,7 +485,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         member = gate(request, "read")
         if not _ID.fullmatch(cid):
             raise fail(422, "bad_id")
-        await consented(member, "sync")
+        await consented(member, "history")
         row = await call("get", member.id, {"id": cid})
         conv = open_body(member.id, row, "conv", cid)
         return {"id": cid, "rev": row["rev"], "updated": row.get("updated"), "conv": conv,
@@ -484,7 +516,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         conv_json = json.dumps(conv, ensure_ascii=False, separators=(",", ":"))
         if len(conv_json.encode("utf-8")) > MAX_CONV_JSON:
             raise fail(413, "too_large")
-        st = await consented(member, "sync")
+        st = await consented(member, "history")
         del st
         kid, body_b64 = sealed(member.id, conv, "conv", cid)
         _, meta_b64 = sealed(member.id, {"title": body.meta.title, "project": body.meta.project}, "meta", cid)
@@ -506,7 +538,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         member = gate(request, "write")
         if not _ID.fullmatch(cid):
             raise fail(422, "bad_id")
-        await consented(member, "sync")
+        await consented(member, "history")
         args: dict = {"id": cid, "at": body.at}
         sent = body.model_dump(exclude_unset=True)
         for k in ("pin", "arch"):
@@ -523,7 +555,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         member = gate(request, "write")
         if not _ID.fullmatch(cid):
             raise fail(422, "bad_id")
-        await consented(member, "sync")
+        await consented(member, "history")
         got = await call("delete", member.id, {"id": cid})
         return {"rev": got["rev"]}
 

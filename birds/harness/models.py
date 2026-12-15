@@ -762,9 +762,10 @@ class TurnClient:
     the key of the model the last call reached; ``switched`` holds the reason when the turn moved.
     """
 
-    def __init__(self, primary, fallback, primary_key: str, fallback_key: str, on_switch=None):
+    def __init__(self, primary, fallback, primary_key: str, fallback_key: str, on_switch=None, *, recover=None):
         self._p, self._f, self._on_switch = primary, fallback, on_switch
         self._keys = (primary_key, fallback_key)
+        self._recover = recover
         self._lock = threading.Lock()
         self.switched: str | None = None
         self.switched_paused = False
@@ -782,17 +783,27 @@ class TurnClient:
             raise AttributeError(name)
         return getattr(self.current, name)
 
-    def _switch(self, why: str, *, paused: bool = False) -> None:
+    def _switch(self, error, deadline) -> bool:
         with self._lock:
-            if self.switched or self._f is None:
-                return
-            self.switched_paused = paused
-            self.switched = why
+            if self.switched:
+                return self._recover is None  # a concurrent failure has not passed the paid retry guard
+            if self._recover:
+                # The hosted policy rechecks live authorisation only on an actual outage.
+                selected = self._recover(error, deadline)
+                if selected is None:
+                    return False
+                other, self._f = selected
+                self._keys = (self._keys[0], other)
+            if self._f is None:
+                return False
+            self.switched_paused = error.paused
+            self.switched = error.kind
         if self._on_switch:
             try:
-                self._on_switch(why)
+                self._on_switch(error.kind)
             except Exception:  # noqa: BLE001 - a notice must never break the turn
                 pass
+        return True
 
     def _call(self, method: str, *a, **kw):
         from birds.harness.llm import EndpointError
@@ -813,11 +824,17 @@ class TurnClient:
             # a picture refused on the chat route (« The qwen4 tokenizer mode requires native chat encoding », live
             # 10/12/2026) is the endpoint's limit, not the request's: the model that reads pictures takes over
             moved = e.kind in FALLBACK_KINDS or (method == "chat" and e.kind == "bad_request")
-            if client is self._f or self._f is None or shown["n"] or not moved:
+            if client is self._f or shown["n"] or not moved:
                 raise
-            self._switch(e.kind, paused=e.paused)
+            deadline, cancel = kw.get("deadline"), kw.get("cancel")
+            if cancel is not None and cancel.is_set() or deadline is not None and deadline <= time.monotonic():
+                raise
+            if not self._switch(e, deadline):
+                raise
+            if cancel is not None and cancel.is_set() or deadline is not None and deadline <= time.monotonic():
+                raise
             kw["on_token"] = user_token
-            if kw.get("extra"):  # the chosen model's sampling is not the fallback's
+            if client is not self._f and kw.get("extra"):  # a different model needs its own sampling
                 kw["extra"] = {k: v for k, v in kw["extra"].items() if k not in _SAMPLING_KEYS}
             return getattr(self._f, method)(*a, **kw)
 

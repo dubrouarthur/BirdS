@@ -734,13 +734,16 @@ export function openImport(ctx) {
   show(dialog, url);
 }
 
-async function opened(ctx, st) {
+export async function opened(ctx, st, current) {
   const paths = gd.firstFiles(st.files);
   const got = paths.length ? await readFiles(ctx, st, paths) : { files: [] };
+  if (current && !current()) return;
   let files = sources(got);
+  if (current && !files.length) return false;
   if (!files.length) files = [{ name: "README.md", text: `# ${st.name}\n` }];
   ui = empty();
   ctx.newProject(st, files, got.media);
+  if (current) return;
   const bits = [t("git.imp.done", { name: st.name, n: st.files.length })];
   if (st.skipped?.length) bits.push(t("git.imp.skipped", { n: st.skipped.length }));
   if (st.submodules?.length) bits.push(t("git.imp.submodules", { list: st.submodules.slice(0, 3).join(", ") }));

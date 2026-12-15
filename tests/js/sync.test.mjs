@@ -73,6 +73,40 @@ test("resolve: same, push, take, fork", () => {
   assert.equal(D.resolve(turns(2), edited), "fork");
 });
 
+test("resolve preserves edits of equal length on the same turn", () => {
+  const first = turns(2), second = turns(2);
+  first[0].content = "oui";
+  second[0].content = "non";
+  assert.equal(D.resolve(first, second), "fork");
+  first[0].content = "non";
+  first[1].answer.content = "10";
+  second[1].answer.content = "20";
+  assert.equal(D.resolve(first, second), "fork");
+});
+
+test("a finished replay supersedes its own dropped prefix without creating a copy or losing a file", () => {
+  const partial = turns(2, { status: "error", error: { code: "dropped" }, resume: { id: "stream" } });
+  const final = turns(2, { status: "done" });
+  final[1].answer.content += " complete";
+  assert.equal(D.resolve(partial, final), "take");
+  assert.equal(D.resolve(final, partial), "push");
+  partial[1].files = [{ name: "private.xlsx", data: "unique" }];
+  assert.equal(D.resolve(final, partial), "fork");
+  partial[1].files = [];
+  final[1].id = "other";
+  assert.equal(D.resolve(final, partial), "fork");
+});
+
+test("a stale poll cannot rewind a newer save or discard an unsent edit due to clock skew", () => {
+  const local = [{ id: "c", title: "New", own: "o1", updated: 100, rev: 9 }];
+  const result = D.mergeIndex(local, [{ id: "c", rev: 8, meta: { title: "Old" } }], "o1");
+  assert.deepEqual(result.index, local);
+  assert.deepEqual(result.changed, []);
+  const deleted = D.mergeIndex(local, [{ id: "c", deleted: true, rev: 10, updated: 110 }], "o1", { c: "put" });
+  assert.deepEqual(deleted.drop, []);
+  assert.deepEqual(deleted.forks, ["c"]);
+});
+
 test("mergeIndex: new remote entries, updates, deletions, our pending edits, other owners untouched", () => {
   const local = [
     { id: "a", title: "A", updated: 10, own: "o1", rev: 1 },

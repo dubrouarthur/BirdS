@@ -474,6 +474,7 @@ export function mountSessionPanel({ headers, activeTurn } = {}) {
   ui.mounted = true;
   ui.activeTurn = activeTurn;
   document.addEventListener("bird:workspace", draw);
+  document.addEventListener("bird:cloud-settings", () => { resetSnapshot(""); soon(); });
 
   document.addEventListener("bird:project-environment", ({detail}) => {
     if (!offered() || state.view !== "chat" || !D.projectOf({ repo: state.conv?.repo })) return;

@@ -47,7 +47,7 @@ class FakeSupabase:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["apikey"] == KEY and request.headers["authorization"] == f"Bearer {KEY}"
         path = request.url.path
-        if path == "/rest/v1/rpc/bird_code":
+        if path in ("/rest/v1/rpc/bird_code", "/rest/v1/rpc/bird_code_account"):
             body = json.loads(request.content)
             self.calls.append(body["op"])
             return httpx.Response(200, json=self.rpc(body["op"], body["args"]))

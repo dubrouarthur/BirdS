@@ -10,7 +10,7 @@ Bounds (privacy by default): memory only, never written anywhere; a turn's frame
 its end; a turn nobody reads for ``GRACE_S`` seconds is stopped (the page is gone: no energy spent for nobody); at
 most ``MAX_TURNS`` turns and ``MAX_TURN_BYTES`` per turn (beyond, the frames every reader already has are let go, and
 a resume that needs them is answered ``turn_gone``). A temporary chat is never kept (the route does not open one).
-The turn id is 128 random bits given to the page that started the turn (``X-Bird-Turn``): private Atelier turns also require the same signed-in account.
+The turn id is 128 random bits given to the page that started the turn (``X-Bird-Turn``): all signed-in turns also require the same account to follow or stop them.
 
 On Vercel (fluid compute, one function invocation per request, ``maxDuration`` 300 s), the turn lives in the instance
 that started it: a resume that lands on the same instance while it is up reads on; one that lands elsewhere is

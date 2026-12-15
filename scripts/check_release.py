@@ -56,7 +56,15 @@ def check(output):
          "tests/test_bird_benchmark.py", "tests/test_web.py::test_static_payload_budget",
          "tests/test_check_runtime_delivery.py", "tests/test_factory_transport.py", "tests/test_provider_canvas.py",
          "tests/test_chat_page_continuation.py", "tests/test_chat_private_runner.py", "tests/test_canvas_handoff_plan.py",
-         "tests/test_session_workspace_status.py", "tests/test_pagecheck.py", "tests/test_work_page_failures.py"],
+         "tests/test_session_workspace_status.py", "tests/test_pagecheck.py", "tests/test_work_page_failures.py",
+         "tests/test_project_recovery.py", "tests/test_work_context_pressure.py", "tests/test_agent_call_compaction.py",
+         "tests/test_workspace_api.py", "tests/test_account_history_store.py", "tests/test_code_library.py",
+         "tests/test_compaction_activity.py", "tests/test_model_failover.py", "tests/test_gpt_oss.py",
+         "tests/test_pagecheck_resilience.py", "tests/test_workshop_lease_recovery.py", "tests/test_runner_browser_guard.py",
+         "tests/test_project_startup.py", "tests/test_account_vm.py", "tests/test_credit_catalogue_preview.py",
+         "tests/test_credit_pricing.py", "tests/test_agent_reasoning_resume.py", "tests/test_code_project_reservations.py",
+         "tests/test_native_cover_metrics.py", "tests/test_live_turns.py", "tests/test_atelier_resume.py",
+         "tests/test_direct_page_repair.py", "tests/test_atelier_relay_gate.py", "tests/test_browser_boot.py"],
         [*python, "scripts/bird_benchmark.py", "--run", "all", "--json", str(output)],
     ]
     manifest = [line.split("\t")[:2] for line in

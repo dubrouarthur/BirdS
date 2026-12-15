@@ -43,6 +43,11 @@ class DB(QuoteDB):
                                  dict(base, id=BIG, label="DeepSeek V4 Pro", min_plan="max")]
 
     def rpc(self, name, args):
+        if name == "bird_offer_snapshot":
+            assert not args
+            offers = [dict(id=p["id"], status="active", name=p["id"], tier="pro" if p["price_cents"] else "free",
+                           price_cents=p["price_cents"], access={}) for p in self.price["plans"]]
+            return httpx.Response(200, json={"ok": True, "pricing": self.price, "offers": offers})
         if name != "bird_cloud_usage":
             return super().rpc(name, args)
         if self.outage:

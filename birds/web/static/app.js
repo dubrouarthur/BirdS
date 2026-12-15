@@ -598,6 +598,7 @@ function saveConv(conv = state.conv) {
 }
 
 const laterBodies = new Map(); // conversation id -> conversation: a write coalesced during its answer
+const savedStreams = new WeakMap();
 let bodyTimer = 0;
 // Flush before hiding the page or changing chats.
 function flushBodies() {
@@ -610,10 +611,24 @@ function flushBodies() {
     if (conv.turns.length && state.convs.some((c) => c.id === id)) written.push([conv, writeBody(conv)]);
   }
   const indexed = store.set("bird.convs", JSON.stringify(state.convs));
-  for (const [conv, saved] of written) saveResult(conv, saved && indexed);
+  for (const [conv, saved] of written) {
+    saveResult(conv, saved && indexed);
+    if (!accountHistory || !saved) continue;
+    const active = running.get(conv.id);
+    if (active?.following) continue; // a second reader must not overwrite the producer's checkpoint
+    const stream = active?.turn;
+    // A background chat needs its own recovery token too. Avoid uploading
+    // the same checkpoint on every streaming save.
+    if (stream) {
+      const signature = [stream.resume?.id, stream.crew?.checkpoint, stream.files?.length].join("|");
+      if (!document.hidden && savedStreams.get(stream) === signature) continue;
+      savedStreams.set(stream, signature);
+    }
+    wsp.touch(conv);
+  }
   if (state.conv?.turns.length && !pz.isTemp(state.conv)) {
     if (!pendingSave(state.conv.id)) store.set("bird.current", state.conv.id);
-    wsp.touch(state.conv);
+    if (!accountHistory) wsp.touch(state.conv);
   }
 }
 
@@ -801,6 +816,7 @@ function openConv(id) {
   renderSidebar();
   scrollToEnd(true);
   closeDrawer();
+  followAccountTurn(conv);
 }
 
 // Thumbnails never leave this browser.
@@ -1050,12 +1066,21 @@ function renderSidebar() {
     if (hit) snippets.set(c.id, hit);
     return !!hit;
   });
+  const historySettings = !q && accountHistory && (items.length || wsp.historyOff() || wsp.historyOn())
+    ? h("button", { class: "btn btn-quiet btn-nav", type: "button", id: "history-settings",
+        onclick: () => {
+          if (!accountEmail()) return openAccountPanel();
+          showSettingsAt("#reglages-donnees");
+          engine().then(() => requestAnimationFrame(() => $("sync-on")?.focus()), needEngine);
+        } }) : "";
+  if (historySettings) wsp.paintHistory(historySettings);
   if (!items.length) {
     const arch = state.convs.filter((c) => c.arch && (!c.own || c.own === state.wsOwner));
     const archHits = q ? arch.filter((c) => findIn(c.title || "", q) || findIn(searchText(c), q, 12)).length : 0;
     const projects = q ? null : prj?.sideSection();
     list.replaceChildren(
       projects || "",
+      historySettings,
       h("p", {
         class: "side-empty",
         hidden: !q && !arch.length && state.convs.some((c) => c.project && inProjects.has(c.project)),
@@ -1155,7 +1180,7 @@ function renderSidebar() {
               ),
             )
           : h("span", { class: "conv-title", text: title }),
-        (c.device || (accountHistory && !wsp.syncing())) &&
+        (c.device || (accountHistory && (!wsp.historyOn() || c.own !== state.wsOwner))) &&
           h("span", { class: "ws-device-icon", role: "img", "aria-label": t("ws.device"), title: t("ws.device") }, icon("monitor")),
         running.has(c.id) &&
           h("span", {
@@ -1260,10 +1285,7 @@ function renderSidebar() {
   pz.syncArchivedLink();
   list.replaceChildren(
     (!q && prj?.sideSection()) || "",
-    (!q && accountHistory && !wsp.syncing() && items.length) ?
-      h("button", { class: "btn btn-quiet btn-nav", type:"button",
-        title: t("ws.device"), onclick: () => accountEmail() ? showSettingsAt("#reglages-donnees") : openAccountPanel() },
-        icon("monitor"), h("span", {text:t("ws.tab")})) : "",
+    historySettings,
     ...groups
       .filter(([, g]) => g.length)
       .map(([label, g]) =>
@@ -1381,7 +1403,7 @@ function deleteConv(id, title) {
 async function clearAll() {
   const ok = await cx.confirmDialog({
     title: t("cx.clear.title"),
-    text: [t("cx.clear.text"), wsp.syncing() && t("ws.clear.synced"), prj?.liveProjects().length > 0 && t("prj.clear.keep")]
+    text: [t("cx.clear.text"), wsp.historyOn() && t("ws.clear.synced"), prj?.liveProjects().length > 0 && t("prj.clear.keep")]
       .filter(Boolean)
       .join(" "), // « Projets » are not conversations: they stay, and the dialog says so
     ok: t("cx.clear.ok"),
@@ -1687,7 +1709,7 @@ function showCompanySection() {
 }
 const COMPANY_HASH = "#a-propos-entreprise";
 // N4: each settings section has an address; #reglages-modele (older links) stays the « Modèle » one
-const SETTINGS_HASH = { "#reglages-perso": "perso", "#reglages-donnees": "data", "#reglages-compte": "account" };
+const SETTINGS_HASH = { "#reglages-environnement": "cloud", "#reglages-perso": "perso", "#reglages-donnees": "data", "#reglages-compte": "account" };
 /** Réglages on one section (#reglages-donnees…). */
 function showSettingsAt(hash) {
   showView("settings", hash);
@@ -1767,6 +1789,11 @@ cx.onForward((st) => {
     if (hash === COMPANY_HASH) {
       cx.adoptLayer("view");
       showCompanySection(); // « À propos », on « Bird dans mon entreprise » again
+      return true;
+    }
+    if (SETTINGS_HASH[hash]) {
+      cx.adoptLayer("view");
+      showSettingsAt(hash);
       return true;
     }
     const route = /^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash) ? hash.slice(8) : "";
@@ -3831,6 +3858,18 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       return;
     }
     case "status":
+      if (event.state === "compacting") {
+        if (turn.status !== "running" || turn.live?.state === "compacting") return;
+        endWake(turn);
+        turn.live = { state: "compacting" };
+        if (state.conv === conv) announce(t("live.compacting"));
+        break;
+      }
+      if (event.state === "compacted") {
+        if (turn.live?.state !== "compacting") return;
+        turn.live = null;
+        break;
+      }
       if (event.state === "waking") {
         turn.wakeStart = turn.wakeStart || Date.now();
         turn.live = {
@@ -4227,7 +4266,7 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
       const a = linkedAbort(controller);
       setAttempt(a);
       try {
-        const res = await fetch(`/api/chat/resume?turn=${encodeURIComponent(r.id)}&after=${r.n | 0}${r.project ? "&project=1" : ""}`, {
+        const res = await fetch(`/api/chat/resume?turn=${encodeURIComponent(r.id)}&after=${r.n | 0}${r.project ? "&project=1&wait=1" : ""}`, {
           headers: { ...requestHeaders(), Accept: "text/event-stream" },
           signal: a.signal,
           cache: "no-store",
@@ -4269,14 +4308,69 @@ function keepReplay(turn, prior) {
   if (!turn.canvasMade && prior.canvasMade) turn.canvasMade = prior.canvasMade;
 }
 
+// A pending project has an owner-bound receipt. Follow that job once,
+ // leaving the manual control available on a prolonged outage. Never POST here.
+const projectFollows = new Set();
+function followProject(conv) {
+  const turn = conv?.turns?.at(-1), id = turn?.resume?.id;
+  if (!id || !turn.resume.project || !canResume(turn) || turn.shared || !state.online ||
+      turn.status !== "done" || projectFollows.has(id)) return;
+  const owner = accountEmail();
+  window.setTimeout(() => {
+    if (state.conv !== conv || conv.turns.at(-1) !== turn || accountEmail() !== owner ||
+        turn.status !== "done" || !state.online || state.busy || state.editing || !canResume(turn) ||
+        turn.resume.id !== id || !turn.resume.project || projectFollows.has(id)) return;
+    projectFollows.add(id);
+    resumeTurn(turn, true);
+  }, 1600);
+}
+
+// A restored account chat can follow its existing server stream. Never send
+// a new prompt, replay an approval, or retry a missing receipt on each redraw.
+const followed = new Set();
+function followAccountTurn(conv) {
+  const turn = conv?.turns?.at(-1);
+  if (turn?.resume?.project) return followProject(conv);
+  if (!accountHistory || !wsp.historyOn() || !state.online || !canResume(turn) ||
+      turn.mode !== "server" || activeMode() !== "server" || turn.resume.project || turn.shared ||
+      running.has(conv.id) || followed.has(turn.resume.id) || wsp.keptHere(conv.id)) return;
+  const owner = wsp.owner();
+  Promise.all([engine(), healthSeen]).then(() => {
+    if (state.conv !== conv || conv.turns.at(-1) !== turn || state.busy ||
+        owner !== wsp.owner() || !wsp.historyOn() || !state.online || !canResume(turn) ||
+        activeMode() !== "server" || followed.has(turn.resume.id)) return;
+    followed.add(turn.resume.id);
+    resumeTurn(turn, true);
+  }, needEngine);
+}
+
+// Account history has no on-disk active-chat ID. On a browser reload, only
+// reopen a recent interrupted turn if the person has not started anything.
+let reloadTarget;
+async function restoreAccountTurn() {
+  const target = reloadTarget;
+  if (!target || !wsp.historyOn()) return;
+  reloadTarget = null;
+  const available = () => state.conv === target && state.view === "chat" && !state.busy &&
+    !state.editing && !target.turns.length && !target.attachments.length && !pending.images.length &&
+    !input().value && !location.hash && !pz.isTemp(target);
+  if (!available()) return;
+  const last = state.convs.find(e => e.own === wsp.owner() && !e.arch && !e.device);
+  if (!last || !last.updated || Date.now() - last.updated >= RESUME_MAX_AGE_MS) return;
+  const conv = await wsp.fetchBody(last.id);
+  const turn = conv?.turns?.at(-1);
+  if (available() && turn?.mode === "server" && turn.resume?.id && !turn.resume.gone &&
+      (turn.resume.project ? turn.status === "done" : turn.error?.code === "dropped")) openConv(last.id);
+}
+
 // Replay in place, without a new generation.
-function resumeTurn(turn) {
+function resumeTurn(turn, following = false) {
   const conv = state.conv;
   if (state.busy || !conv || conv.turns.at(-1) !== turn || !canResume(turn)) return;
   // Match edited originals after IndexedDB restores their bytes.
   const load = restoring.get(conv);
   if (load && turn.files?.some(f => !f.data && (f.wb || f.recoveredByRetry)))
-    return load.then(() => resumeTurn(turn));
+    return load.then(() => resumeTurn(turn, following));
   const key = { id: turn.resume.id, at: turn.resume.at, n: 0, project: turn.resume.project };
   const partial = { ...turn };
   replays.set(turn, partial);
@@ -4291,11 +4385,17 @@ function resumeTurn(turn) {
     }
   }
   saved.files = kept.replayFiles(turn.files || [], key.base?.files);
-  for (const k of Object.keys(turn)) delete turn[k];
-  Object.assign(turn, newAssistantTurn(), saved, { resume: key });
-  renderChat();
-  scrollToEnd(true);
-  runTurn(turn, { reattach: true }, partial);
+  const beginReplay = () => {
+    for (const k of Object.keys(turn)) delete turn[k];
+    Object.assign(turn, newAssistantTurn(), saved, { resume: key });
+    if (state.conv === conv) {
+      renderChat();
+      scrollToEnd(true);
+    }
+  };
+  // Keep the text, steps and deliveries on screen until the GET succeeds.
+  turn.resume = key;
+  runTurn(turn, { reattach: true, beginReplay, following }, partial);
 }
 
 async function prepareTurn(conv, turn, extra, resend, headers, agent, model, repo) {
@@ -4394,7 +4494,9 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   const offer = turnOffers.get(turn);
   if (state.late) state.late.abort();
   const controller = new AbortController();
-  running.set(conv.id, { conv, turn, controller });
+  const following = !!extra.following;
+  const beginReplay = extra.beginReplay;
+  running.set(conv.id, { conv, turn, controller, following });
   syncBusy();
   renderSidebar(); // the row shows that an answer is being written
   let release;
@@ -4557,13 +4659,20 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       return;
     }
     responseVersion(response);
+    if (reattachOnly) beginReplay?.();
     if (!reattachOnly) {
       const liveId = response.headers.get("x-bird-turn");
       turn.resume = liveId ? { id: liveId, n: 0, at: Date.now() } : null;
       if (liveId && (turn.cont || turn.files.length || turn.steps.length)) turn.resume.base = {
         chars: turn.cont?.length || 0, steps: turn.steps.length, files: turn.files.filter(f => !f.nativeEdit).length,
       };
-      if (liveId) saveConv(conv);
+      if (liveId) {
+        saveConv(conv);
+        if (accountHistory && wsp.historyOn() && !pz.isTemp(conv)) {
+          flushBodies();
+          wsp.flushSaved();
+        }
+      }
     }
     watch(attempt);
     for (;;) {
@@ -4633,6 +4742,12 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       if (checkpoint && turn.status === "running" && !turn.answer && !turn.resume?.project &&
           (turn.workNext || (turn.crew?.next && !turn.crew.done))) {
         controller.signal.throwIfAborted();
+        // The original tab may already have redeemed this checkpoint.
+        if (following) {
+          turn.status = "error";
+          turn.error = { code: "dropped", message: t("error.dropped") };
+          return;
+        }
         turn.resume = null;
         return nextSegment(turn);
       }
@@ -4658,7 +4773,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   }
   try {
     const { resend, reattach: reattachOnly, ...rest } = extra;
-    extra = rest;
+    extra = reattachOnly ? {} : rest;
     if (!conv.cid) conv.cid = randomId();
     await lazy.load().catch(() => null);
     let prepared = reattachOnly ? { docs: MA.reviewDocs(conv.attachments) }
@@ -4809,11 +4924,18 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       updateComposer();
       updateTop();
     }
-    saveConv(conv);
-    if (accountHistory) wsp.flushSaved();
+    if (!following || turn.status !== "error") {
+      saveConv(conv);
+      if (accountHistory) wsp.flushSaved();
+    } else {
+      laterBodies.delete(conv.id);
+      if (!state.online) followed.delete(turn.resume?.id);
+      wsp.refreshNewer(conv.id);
+    }
     adsAfter(turn, conv);
     afterTurn(turn);
     if (shown) turnNews(turn);
+    if (shown && turn.resume?.project) followProject(conv);
     if (shown) scrolledDuring ? scrollToEnd(false) : followEnd(turn.id);
     if (turn.status === "done" && turn.crew?.done?.ok && !unfinished(turn)) notifyDone(turn);
     const sheet = document.querySelector("[data-confirm-deny]");
@@ -5942,7 +6064,8 @@ function bind() {
       // a reload while the last answer was being written: the server may still keep it, it goes on by itself
       const turns = state.conv?.turns || [];
       const last = turns[turns.length - 1];
-      if (last?.resume?.project) renderConversation(); // explicit project checks only
+      if (last?.resume?.project) followProject(state.conv);
+      else if (accountHistory) followAccountTurn(state.conv);
       else if (canResume(last))
         Promise.all([engine(), healthSeen]).then(() => loadAccount()).then(() => resumeTurn(last), () => {});
     })
@@ -6228,6 +6351,7 @@ function bind() {
     updateComposer();
     const last = state.conv?.turns.at(-1);
     if (last?.error) updateTurn(last);
+    if (online) followAccountTurn(state.conv);
   };
   window.addEventListener("online", () => connectivity(true));
   window.addEventListener("offline", () => connectivity(false));
@@ -6459,6 +6583,7 @@ async function init() {
         clearTimeout(bodyTimer);
         clearTimeout(draftTimer);
         laterBodies.clear();
+        followed.clear();
         unsaved.clear();
         drafts.clear();
         input().value = "";
@@ -6624,6 +6749,7 @@ async function init() {
     },
     renderSidebar,
     openConv,
+    restoreAccountTurn,
     reopen: (id) => {
       if (state.conv?.id !== id || running.has(id) || document.querySelector(".dr[data-modified]")) return;
       const conv = loadConv(id);
@@ -6632,6 +6758,7 @@ async function init() {
       forgetRendered();
       renderChat();
       renderSidebar();
+      followAccountTurn(conv);
     },
     runningIds: () => [...running.keys()],
     currentId: () => state.conv?.id || null,
@@ -6730,6 +6857,7 @@ async function init() {
     busy: (conv) => !!conv && running.has(conv.id),
   }));
   onEngine(({ views }) => views.setViewHooks({
+    cloudHeaders: () => requestHeaders("server"),
     folderPanel,
     onClearAll: () => clearAll(),
     // Réglages › « Niveau de réflexion par défaut »: the composer's own choice (one state, remembered)
@@ -6865,6 +6993,8 @@ async function init() {
   const reopen = accountHistory ? null : reloadedOn();
   const current = reopen === null ? store.get("bird.current") : reopen;
   state.conv = (current && loadConv(current)) || newConv();
+  if (accountHistory && performance.getEntriesByType("navigation")[0]?.type === "reload")
+    reloadTarget = state.conv;
   restoreKept(state.conv);
   if (!input().value) input().value = getDraft(state.conv); // a reload gives back what was typed and not sent
   bind();

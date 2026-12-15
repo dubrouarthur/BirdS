@@ -306,3 +306,59 @@ def test_me_says_the_workspace_and_ask_comes_back_once_after_14_days():
     assert public_state(cfg, who[0], {**st, "ws_asked": 2}, now)["ask"] is False  # then only in Settings
     assert public_state(cfg, who[0], {**st, "ws_later_at": "2026-12-14T00:00:00+00:00"}, now)["ask"] is False
     assert app.state.workspace_me(None, who[0])["ask"] is True
+
+
+def test_account_history_opt_in_binds_conversations_only_to_the_signed_in_owner():
+    app, cfg, who = make()
+    cfg.account_history = True
+    with TestClient(app) as first, TestClient(app) as second:
+        state = first.get("/api/workspace").json()
+        assert state["sync"]["history_offer"] and not state["sync"].get("history") and state["ask"]
+        assert put(first).status_code == 403
+        assert first.post("/api/workspace/consent", json={"sync": True, "history": True}).status_code == 400
+        for invalid in ("yes", 1):
+            assert first.post("/api/workspace/consent", json={"history": invalid}).status_code == 422
+        assert put(first).status_code == 403
+        state = first.post("/api/workspace/consent", json={"history": True}).json()
+        assert state["sync"]["history"] and not state["sync"]["on"] and not state["ask"]
+        assert first.get("/api/workspace/prefs").status_code == 403
+        assert first.get("/api/workspace/projects").status_code == 403
+        for flag in ("device", "temp"):
+            assert put(first, body={**conv(), flag: True}).status_code == 422
+        assert put(first).status_code == 200
+        assert second.get("/api/workspace/changes").json()["items"][0]["id"] == "c1"
+        assert second.get("/api/workspace/convs/c1").json()["conv"] == conv()
+        assert put(second).status_code == 409
+        who[0] = None
+        assert second.get("/api/workspace/changes").status_code == 401
+        who[0] = Who(OTHER, "bea@example.org")
+        assert second.get("/api/workspace/changes").status_code == 403
+        assert second.post("/api/workspace/consent", json={"history": True}).status_code == 200
+        assert second.get("/api/workspace/changes").json()["items"] == []
+        assert second.get("/api/workspace/convs/c1").status_code == 404
+        who[0] = Who(UID)
+        assert second.get("/api/workspace/convs/c1").json()["conv"] == conv()
+        assert second.post("/api/workspace/consent", json={"sync": False}).status_code == 200
+        assert first.get("/api/workspace/changes").status_code == 403
+        assert put(first).status_code == 403
+        state = first.get("/api/workspace").json()
+        assert state["sync"]["history_available"]
+        fresh = {"history": True, "history_after": state["sync"]["history_after"]}
+        for stale in ({"history": True}, {"history": True, "history_after": "stale"}):
+            assert not second.post("/api/workspace/consent", json=stale).json()["sync"].get("history")
+        state = second.post("/api/workspace/consent", json=fresh).json()
+        assert state["sync"]["history"] and not state["sync"]["on"]
+        assert first.get("/api/workspace/convs/c1").json()["conv"] == conv()
+        assert first.get("/api/workspace/prefs").status_code == 403
+
+
+@pytest.mark.parametrize("decision", [False, "later"])
+def test_account_history_never_overrides_previous_decline_or_deferral(decision):
+    app, cfg, _ = make()
+    with TestClient(app) as c:
+        assert c.post("/api/workspace/consent", json={"sync": decision}).status_code == 200
+        cfg.account_history = True
+        assert not c.get("/api/workspace").json()["sync"].get("history")
+        assert put(c).status_code == 403
+        assert c.post("/api/workspace/consent", json={"sync": True}).status_code == 200
+        assert put(c).status_code == 200

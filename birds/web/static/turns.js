@@ -2796,12 +2796,13 @@ function fillAssistant(el, turn, isLast) {
   }
   // while Bird works, ONE activity line right under its name says what it is doing now; it folds into one summary
   // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
-  const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
-  const pend = calm ? pendingNow(turn) : null; // a tool call being written: said as its step, with its size
+  const compacting = turn.live?.state === "compacting";
+  const calm = turn.status === "running" && (compacting || !turn.crew) && turn.live?.state !== "waking";
+  const pend = calm && !compacting ? pendingNow(turn) : null; // a tool call being written: said as its step, with its size
   if (!pend && turn.pending && turn.status !== "running") delete turn.pending; // never kept with a finished turn
   // intermediate results stay in the working area until the answer is here (heldResults)
   const held = calm && !turn.answer ? heldResults(turn, entry) : null;
-  const imageStage = calm && !turn.answer && (pend || turn.steps.at(-1))?.tool === "generate_image" && heavy()
+  const imageStage = calm && !compacting && !turn.answer && (pend || turn.steps.at(-1))?.tool === "generate_image" && heavy()
     ? lazy.mods.widgets.imageProgress(turn, pend, entry) : null;
   if (!imageStage) delete entry.imageStage;
   const worky = isWorkTurn(turn); // files read, changed, run, checked: the work view, not a plain list of tools

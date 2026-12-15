@@ -1,0 +1,384 @@
+// Hosted account history without optional settings, projects or guest-chat import.
+// Simulate failure timing first. Then run the real local API with in-memory stores.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { createServer } = require("node:net");
+const { once } = require("node:events");
+const { setTimeout: sleep } = require("node:timers/promises");
+const { navTo, settingsSection } = require("./nav-ui");
+const path = require("node:path");
+const fs = require("node:fs");
+const root = path.resolve(__dirname, "../../birds/web/static");
+const origin = "https://bird.test";
+const html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace("<html ", "<html data-account-history ");
+async function shot(locator, name) {
+  if (!process.env.SHOTS) return;
+  fs.mkdirSync(process.env.SHOTS, { recursive: true });
+  await locator.screenshot({ path: path.join(process.env.SHOTS, name + ".png") });
+}
+
+async function test(browser) {
+  const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1400, height: 900 } });
+  context.setDefaultTimeout(7500); // below the fallback poll interval
+  const errors = [], forbidden = [], docs = new Map(), resumed = [];
+  const user = "alpha@example.test";
+  let email = user, rev = 0, failedQuota = false;
+  const info = { epoch: 0, sync: { available: true, history: true, on: false, decided: true },
+    memory: { available: false }, ask: true, quota: { convs: 0, max_convs: 100 } };
+  context.on("page", page => page.on("pageerror", e => errors.push(e.message)));
+  await context.addInitScript(() => {
+    if (window !== window.top || location.origin !== "https://bird.test") return;
+    localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang: "fr" }));
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (new URL(input, location.href).pathname !== "/api/chat") return original(input, init);
+      const live = init.body.includes("Cobalt 2") ? "resume-lost" : "resume-cobalt";
+      return new Response(new ReadableStream({
+        start(c) {
+          window.finish = () => {
+            for (const event of [{ type: "answer", content: "Fichier Cobalt" }, { type: "final" }, { type: "done" }])
+              c.enqueue(new TextEncoder().encode("data: " + JSON.stringify(event) + "\n\n"));
+            c.close();
+            delete window.finish;
+          };
+          init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true });
+        },
+      }), { headers: { "Content-Type": "text/event-stream", "X-Bird-Turn": live } });
+    };
+  });
+  await context.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url()), p = url.pathname;
+    if (url.origin !== origin) return route.abort();
+    const send = (json, status = 200) => route.fulfill({ json, status });
+    if (p === "/") return route.fulfill({ body: html, contentType: "text/html" });
+    if (p.startsWith("/static/")) {
+      const file = path.resolve(root, p.slice(8));
+      return file.startsWith(root + path.sep) && fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort();
+    }
+    if (p === "/api/health") return send({ default_mode: "server", modes: { server: true }, accounts: true,
+      model_state: "ready", workspace: { sync: true }, limits: {} });
+    if (p === "/api/auth/me") return send({ enabled: true, account: email && { email, tier: "premium" },
+      workspace: email && info });
+    if (p === "/api/auth/logout") { email = null; return send({ ok: true }); }
+    if (p === "/api/chat/resume") {
+      const key = url.searchParams.get("turn");
+      resumed.push(key);
+      if (key === "resume-lost") return send({ detail: { code: "turn_gone" } }, 404);
+      return route.fulfill({ contentType: "text/event-stream", headers: { "X-Bird-Turn": key },
+        body: 'data: {"type":"answer","content":"Fichier Cobalt"}\n\ndata: {"type":"final"}\n\ndata: {"type":"done"}\n\n' });
+    }
+    if (p === "/api/workspace/changes") {
+      const items = email === user ? [...docs.values()].filter(row => row.rev > Number(url.searchParams.get("since"))) : [];
+      return send({ epoch: 0, cursor: rev, items: items.map(({ conv, ...meta }) => meta) });
+    }
+    if (p === "/api/workspace") {
+      if (!failedQuota) { failedQuota = true; return send({}, 503); }
+      return send(info);
+    }
+    if (p.startsWith("/api/workspace/convs/")) {
+      if (!req.headers()["x-bird-workspace"] || email !== user) return send({}, 412);
+      const id = p.split("/").at(-1);
+      if (req.method() === "GET") return send(docs.get(id));
+      const body = req.postDataJSON();
+      if (body.base_rev !== (docs.get(id)?.rev || 0)) return send({ detail: { rev: docs.get(id)?.rev } }, 409);
+      docs.set(id, { ...body, id, rev: ++rev });
+      return send({ rev });
+    }
+    if (p.startsWith("/api/workspace/")) forbidden.push(p);
+    return send({});
+  });
+  async function tab() {
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.waitForFunction(async () => (await import("/static/workspace.js")).historyOn());
+    assert.equal(await page.locator("#ws-consent[open]").count(), 0);
+    return page;
+  }
+  async function send(page, prompt) {
+    await page.fill("#composer-input", prompt);
+    await page.press("#composer-input", "Control+Enter");
+    await page.waitForFunction(() => !!window.finish);
+  }
+  const row = (page, word) => page.locator("#conv-list .conv-open").filter({ hasText: word }).first();
+  const a = await tab(), b = await tab();
+  await send(a, "Dossier Cobalt");
+  await row(b, "Dossier Cobalt").click();
+  await b.locator("#conversation").getByText("Dossier Cobalt", { exact: true }).waitFor();
+  assert.equal(await a.locator("#conversation.is-busy").count(), 1);
+  await b.locator("#conversation").getByText("Fichier Cobalt", { exact: true }).first().waitFor();
+  assert.deepEqual(resumed, ["resume-cobalt"]);
+  await a.evaluate(() => window.finish());
+  assert.ok(failedQuota);
+  assert.equal(docs.size, 1);
+  await a.click("#btn-new");
+  await send(a, "Cobalt 2");
+  await a.click("#btn-new");
+  await row(b, "Cobalt 2").waitFor();
+  assert.equal([...docs.values()].find(d => d.meta.title.includes("Cobalt 2")).conv.turns.at(-1).resume.id, "resume-lost");
+  await a.close();
+  await b.reload();
+  await b.locator("#conversation").getByText("Cobalt 2", { exact: true }).waitFor();
+  await b.locator('#conversation [data-error="dropped"]').waitFor();
+  await b.waitForFunction(() => performance.getEntriesByType("resource")
+    .filter(r => r.name.includes("/api/chat/resume?turn=resume-lost")).length === 2);
+  await row(b, "Dossier Cobalt").click();
+  await row(b, "Cobalt 2").click();
+  assert.equal(await b.locator("#conversation.is-busy").count(), 0);
+  assert.deepEqual(resumed, ["resume-cobalt", "resume-lost", "resume-lost"]);
+  const c = await tab();
+  await row(c, "Dossier Cobalt").click();
+  await c.fill("#composer-input", "Cobalt brouillon");
+  for (const page of [b, c]) {
+    const p = await page.evaluate(async () => {
+      const ws = await import("/static/workspace.js");
+      const panel = ws.syncPanel();
+      return { disk: JSON.stringify([localStorage, sessionStorage]), sync: ws.syncing(),
+        active: panel.querySelector("#sync-on")?.checked, extra: !!panel.querySelector("#ws-sync-extra") };
+    });
+    assert.ok(!p.disk.includes("Cobalt") && p.active && p.extra && !p.sync);
+  }
+  const navigated = Promise.all([b, c].map(page => page.waitForEvent("framenavigated", frame => frame === page.mainFrame())));
+  await b.evaluate(async () => { void (await import("/static/account.js")).signOutNow(); });
+  await navigated;
+  for (const page of [b, c]) {
+    await page.locator("#composer-input").waitFor();
+    assert.ok(!(await page.locator("body").innerText()).includes("Cobalt"));
+    assert.equal(await page.inputValue("#composer-input"), "");
+  }
+  email = "beta@example.test";
+  await b.reload();
+  await b.waitForFunction(async () => (await import("/static/workspace.js")).historyOn());
+  assert.equal(await row(b, "Cobalt").count(), 0);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(forbidden, []);
+  assert.equal(docs.size, 2);
+  await context.close();
+  console.log("Account-only history: two tabs, live recovery, quota outage, reload, logout, next account OK");
+}
+
+async function localServer(browser) {
+  const project = path.resolve(__dirname, "../..");
+  const socket = createServer().listen(Number(process.env.HISTORY_PORT || 0), "127.0.0.1");
+  await once(socket, "listening");
+  const port = socket.address().port, url = "http://127.0.0.1:" + port;
+  await new Promise(resolve => socket.close(resolve));
+  const env = Object.fromEntries(Object.entries(process.env)
+    .filter(([name]) => ["PATH", "HOME", "LANG", "TMPDIR", "SystemRoot"].includes(name)));
+  const server = spawn(process.env.PYTHON || path.join(project, ".venv/bin/python"),
+    ["-IB", "tests/fixtures/account_server.py", "--port", String(port), "--account-history", "--messages", "100"],
+    { cwd: project, env, stdio: ["ignore", "ignore", "inherit"] });
+  const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1400, height: 900 } });
+  context.setDefaultTimeout(10000);
+  const errors = [], sent = [], choices = [];
+  try {
+    for (let i = 0; i < 100; ++i) {
+      if (server.exitCode !== null) throw Error("Account fixture did not start");
+      if (await fetch(url + "/api/health").then(r => r.ok, () => false)) break;
+      await sleep(150);
+    }
+    await context.addInitScript(() => {
+      if (window === window.top && location.hostname === "127.0.0.1")
+        localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang: "fr" }));
+    });
+    context.on("request", r => {
+      if (r.method() === "PUT" && r.url().includes("/api/workspace/")) sent.push(r.postData());
+      if (r.url().endsWith("/api/workspace/consent")) choices.push(r.postDataJSON());
+    });
+    context.on("page", p => p.on("pageerror", e => errors.push(e.message)));
+    const a = await context.newPage(), b = await context.newPage();
+    await Promise.all([a.goto(url), b.goto(url)]);
+    await b.locator("#composer-input").waitFor();
+    await a.fill("#composer-input", "Question avant connexion");
+    await a.click("#btn-send");
+    await a.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+    await a.click("#btn-new");
+    await a.fill("#composer-input", "Premier dossier Platine");
+    await navTo(a, "#nav-account");
+    await a.fill("#acct-email-panel", "platinum@example.test");
+    await a.click("#account-panel .acct-go");
+    await a.fill("#acct-code-panel", "123456");
+    await a.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+    await b.locator('[data-act="ws-history-yes"]').waitFor();
+    assert.match(await a.locator("#ws-q-history").innerText(), /Sauvegarder mes conversations sur ce compte/);
+    await shot(a.locator("#ws-consent"), "history-consent-fr");
+    assert.match(await a.locator("#ws-again").innerText(), /mémoire ne change pas la sauvegarde/);
+    assert.equal(await a.locator('[data-act="ws-sync-yes"]').count(), 0);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(choices, []);
+    await a.locator('[data-act="ws-history-yes"]').press("Enter");
+    await a.locator(".ws-chosen-yes").waitFor();
+    assert.deepEqual(choices, [{ history: true, v: 1 }]);
+    await a.locator('[data-act="ws-memory-no"]').click();
+    await a.locator("#ws-consent[open]").waitFor({ state: "hidden" });
+    await a.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+    await b.locator("#ws-consent[open]").waitFor({ state: "hidden" });
+    await b.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().click();
+    await b.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+    await b.locator("#history-settings").filter({ hasText: "Historique enregistré" }).waitFor();
+    await shot(b.locator("#conv-list"), "history-sidebar-fr");
+    assert.ok(sent.length && !sent.some(text => text.includes("Question avant connexion")));
+    assert.equal(await b.locator("#conv-list .conv-open").count(), 1);
+    // Drop the reader just after a real POST has returned its headers.
+    // The local API still generates and retains the actual SSE frames.
+    const calls = [];
+    context.on("request", r => {
+      if (new URL(r.url()).pathname === "/api/chat") calls.push(r.method());
+    });
+    await a.click("#btn-new");
+    await a.evaluate(() => {
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const reply = await original(input, init);
+        if (new URL(input, location.href).pathname !== "/api/chat") return reply;
+        window.issued = reply.headers.get("X-Bird-Turn");
+        return new Response(new ReadableStream({ start(c) {
+          init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true });
+        } }), { headers: reply.headers });
+      };
+    });
+    const saved = a.waitForResponse(r => r.ok() && r.request().method() === "PUT" &&
+      r.url().includes("/api/workspace/convs/") && r.request().postDataJSON().conv.turns.at(-1).resume?.id);
+    await a.fill("#composer-input", "Question avant coupure");
+    await a.click("#btn-send");
+    const checkpoint = await saved;
+    const token = await a.evaluate(() => window.issued);
+    assert.ok(token);
+    const copy = await b.request.get(checkpoint.url(), { headers: { Origin: url } });
+    assert.equal(copy.status(), 200);
+    const turn = (await copy.json()).conv.turns.at(-1);
+    assert.equal(turn.resume.id, token);
+    assert.equal(turn.error.code, "dropped");
+    assert.ok(!await a.evaluate(key => JSON.stringify([localStorage, sessionStorage]).includes(key), token));
+    await context.setOffline(true);
+    await a.close();
+    await context.setOffline(false);
+    const found = b.waitForResponse(r => r.ok() && r.url().includes("/api/chat/resume?turn=" + token));
+    await b.reload();
+    await found;
+    await b.locator("#conversation").getByText("Question avant coupure", { exact: true }).waitFor();
+    await b.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+    assert.deepEqual(calls, ["POST"]);
+    await b.goto(url + "/#reglages-donnees");
+    await settingsSection(b, "#ws-sync");
+    assert.ok(await b.isChecked("#sync-on"));
+    await shot(b.locator("#ws-sync"), "history-account-fr");
+    const mobile = await browser.newContext({
+      storageState: { cookies: await context.cookies(), origins: [] }, locale: "en-GB",
+      isMobile: true, hasTouch: true, viewport: { width: 360, height: 780 }, colorScheme: "dark",
+    });
+    try {
+      const phone = await mobile.newPage();
+      phone.setDefaultTimeout(10000);
+      phone.on("pageerror", e => errors.push(e.message));
+      await phone.addInitScript(() => {
+        if (window === window.top && location.hostname === "127.0.0.1")
+          localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang: "en", theme: "dark" }));
+      });
+      await phone.goto(url + "/#reglages-donnees");
+      await settingsSection(phone, "#ws-sync");
+      await phone.locator("#ws-sync-extra").waitFor();
+      assert.match(await phone.locator("#ws-sync").innerText(), /saved to your account/);
+      assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await shot(phone.locator("#ws-sync"), "history-account-en-mobile");
+      await phone.tap("#sync-on");
+      await phone.locator("#ws-sync button").filter({ hasText: "Cancel" }).tap();
+      assert.ok(await phone.isChecked("#sync-on"));
+    } finally { await mobile.close(); }
+    const peer = await context.newPage();
+    await peer.goto(url);
+    await peer.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().waitFor();
+    await b.locator("#sync-on").press("Space");
+    await b.locator("#ws-sync button").filter({ hasText: "Désactiver seulement" }).click();
+    await b.locator("#sync-on:not(:checked)").waitFor({ state: "attached" });
+    await peer.locator("#history-settings").filter({ hasText: "Activer la sauvegarde" }).waitFor();
+    await b.goto(url);
+    await b.click("#history-settings");
+    assert.ok(!await b.isChecked("#sync-on"));
+    assert.match(await b.locator("#ws-sync .ws-switch").innerText(), /Sauvegarder mes conversations/);
+    await b.click("#sync-on");
+    await b.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().waitFor({ state: "attached" });
+    await peer.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().waitFor();
+    assert.ok(choices.at(-1).history && choices.at(-1).history_after && !choices.at(-1).sync);
+    await b.locator("#ws-sync-extra").waitFor();
+    assert.equal(await peer.evaluate(async () => (await import("/static/workspace.js")).syncing()), false);
+    const signedOut = Promise.all([b, peer].map(page => page.waitForEvent("framenavigated", frame => frame === page.mainFrame())));
+    await b.evaluate(async () => { void (await import("/static/account.js")).signOutNow(); });
+    await signedOut;
+    for (const page of [b, peer]) {
+      await page.locator("#composer-input").waitFor();
+      assert.equal(await page.locator("#conv-list .conv-open").count(), 0);
+    }
+    await navTo(b, "#nav-account");
+    await b.fill("#acct-email-panel", "platinum@example.test");
+    await b.click("#account-panel .acct-go");
+    await b.fill("#acct-code-panel", "123456");
+    for (const page of [b, peer]) {
+      await page.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().click();
+      await page.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+      assert.equal(await page.locator("#ws-consent[open]").count(), 0);
+      assert.ok(!await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes("Platine")));
+    }
+    assert.ok(!sent.some(text => text.includes("Question avant connexion")));
+    assert.deepEqual(errors, []);
+    console.log("Account server: guest isolation, sign-in with draft, opt-out, restore and re-login in two open tabs OK");
+    for (const later of [false, true]) {
+      const phone = await browser.newPage({ locale: "en-GB", viewport: { width: 360, height: 780 },
+        isMobile: true, hasTouch: true, colorScheme: "dark" });
+      phone.setDefaultTimeout(12000);
+      const decisions = [], transfers = [];
+      phone.on("request", r => {
+        if (r.method() === "PUT" && r.url().includes("/api/workspace/")) transfers.push(r.url());
+        if (r.url().endsWith("/api/workspace/consent")) decisions.push(r.postDataJSON());
+      });
+      await phone.addInitScript(() => {
+        if (window === window.top && location.hostname === "127.0.0.1")
+          localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang: "en", theme: "dark" }));
+      });
+      await phone.goto(url);
+      await phone.fill("#composer-input", "Private draft");
+      await navTo(phone, "#nav-account");
+      await phone.fill("#acct-email-panel", (later ? "later" : "no") + "@example.test");
+      await phone.tap("#account-panel .acct-go");
+      await phone.fill("#acct-code-panel", "123456");
+      await phone.locator('[data-act="ws-history-no"]').waitFor();
+      assert.deepEqual(decisions, []);
+      if (later) {
+        const reply = phone.waitForResponse(r => r.url().endsWith("/api/workspace/consent"));
+        await phone.tap('[data-act="ws-later-both"]');
+        assert.ok((await reply).ok());
+        assert.deepEqual(decisions, [{ sync: "later", v: 1 }]);
+      } else {
+        await shot(phone.locator("#ws-consent"), "history-consent-mobile-en");
+        await phone.tap('[data-act="ws-history-no"]');
+        await phone.locator(".ws-chosen-no").waitFor();
+        await phone.tap('[data-act="ws-memory-no"]');
+        await phone.locator("#ws-consent[open]").waitFor({ state: "hidden" });
+        assert.deepEqual(decisions, [{ history: false, v: 1 }, { memory: false, v: 1 }]);
+      }
+      await phone.reload();
+      await phone.locator("#history-settings").waitFor({ state: "attached" });
+      assert.equal(await phone.locator("#ws-consent[open]").count(), 0);
+      assert.deepEqual(transfers, []);
+      if (!await phone.locator("#history-settings").isVisible()) await phone.tap("#btn-menu");
+      if (!later) await shot(phone.locator("#history-settings"), "history-setting-mobile-en");
+      await phone.tap("#history-settings");
+      await phone.locator("#sync-on").waitFor();
+      assert.match(await phone.locator("#ws-sync .ws-switch").innerText(), /Save my conversations to this account/);
+      await phone.tap("#sync-on");
+      await phone.locator("#ws-sync-extra").waitFor();
+      assert.deepEqual(decisions.at(-1), { history: true, v: 1 });
+      assert.deepEqual(transfers, []);
+      await phone.close();
+    }
+    console.log("Mobile: explicit history refusal and deferral, no chat or preference upload OK");
+  } finally {
+    await context.close();
+    server.kill();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || process.env.BROWSER_PATH || undefined });
+  try { await test(browser); await localServer(browser); } finally { await browser.close(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });

@@ -5,6 +5,8 @@ from __future__ import annotations
 from birds.harness import chatroute, models
 from birds.harness.llm import CompletionsClient, EndpointError
 
+_RESUME_REQUEST = object()
+_AGENT_REQUEST = object()  # server-only marker. An arbitrary extra body field cannot enable the larger allowance.
 _FIELDS = frozenset({"messages", "tools", "tool_choice", "max_tokens", "temperature", "top_p",
                      "presence_penalty", "frequency_penalty", "response_format", "stream", "stream_options"})
 
@@ -31,6 +33,9 @@ class FactoryClient(CompletionsClient):
     SPEC = models.BIRD_35B_FACTORY
     BASE_URL = models.FACTORY_BASE_URL
     HTTP = None
+    # The agent adds the model's reasoning allowance to its ordinary output request. On
+    # Factory both share a single limit. Never spend more than half the profile's context.
+    AGENT_OUTPUT = models.BIRD_35B_FACTORY.context_tokens // 2
 
     def __init__(self, api_key, *, timeout=300, transport=None, stream=True):
         if not api_key or not api_key.strip():
@@ -48,13 +53,18 @@ class FactoryClient(CompletionsClient):
     def probe(self):
         raise EndpointError("blocked", "No billable probe on an external model")
 
-    def generate(self, prompt, max_tokens, stop, *, _body=None, _url=None, _convert=None, _chars=None, **kw):
+    def generate(self, prompt, max_tokens, stop, *, _body=None, _url=None, _convert=None, _chars=None,
+                 agent_output=False, resume_output=False, **kw):
         if _url and _url != self._chat_url:
             raise EndpointError("blocked", "Unexpected inference provider destination")
         if _body is None:
             chat = getattr(prompt, "chat", None) or {"messages": [{"role": "user", "content": str(prompt)}]}
             _body = chatroute.body(self.model, chat, max_tokens, self.temperature, self.stream, self.extra)
             _chars = chatroute.chars(chat)
+            if agent_output and getattr(prompt, "chat", None) and self.SPEC is models.BIRD_35B_FACTORY:
+                _body["_agent_output"] = _AGENT_REQUEST  # local only, removed by the wire allowlist
+            if resume_output and getattr(prompt, "chat", None) and self.SPEC is models.BIRD_35B_FACTORY:
+                _body["_resume_output"] = _RESUME_REQUEST
         expects_close = getattr(prompt, "expects_think_close", False)
         # Pass the chat body directly. A rejected request must never be retried on /completions.
         return super().generate("", max_tokens, stop, _body=_body, _url=self._chat_url, _chars=_chars,
@@ -64,7 +74,12 @@ class FactoryClient(CompletionsClient):
         # Strip local cache identifiers and vLLM-only fields after all per-call options have been merged.
         clean = {k: v for k, v in body.items() if k in _FIELDS}
         clean["model"] = self.SPEC.served
-        clean["max_tokens"] = min(clean["max_tokens"], self.SPEC.max_tokens)
+        # The default stays adaptive. A confirmed empty generation exhausted
+        # the provider limit. Spend the recovery on writing the actual result.
+        if body.get("_resume_output") is _RESUME_REQUEST:
+            clean["reasoning_effort"] = "low"
+        ceiling = self.AGENT_OUTPUT if body.get("_agent_output") is _AGENT_REQUEST else self.SPEC.max_tokens
+        clean["max_tokens"] = min(clean["max_tokens"], ceiling)
         return clean
 
     def _post(self, body, read_timeout, on_piece, url=None, *args, **kw):
@@ -74,11 +89,18 @@ class FactoryClient(CompletionsClient):
         try:
             return super()._post(clean, read_timeout, on_piece, self._chat_url, *args, **kw)
         except EndpointError as exc:
+            if exc.kind == "bad_request":
+                # CompletionsClient already makes one conservative attempt on an explicit
+                # 400/422 rejection before output. Use the ordinary limit on that attempt.
+                body.pop("_agent_output", None)
+                body.pop("_resume_output", None)
             if exc.kind in {"context_too_long", "context_full", "timeout", "blocked"}:
                 raise
             # Providers may echo the prompt in an error. Never relay that text or start a GPU wake loop.
             kind = "endpoint_down" if exc.kind == "waking" or exc.status == 402 else exc.kind
-            raise EndpointError(kind, "The external provider could not complete this request", exc.status) from None
+            error = EndpointError(kind, "The external provider could not complete this request", exc.status)
+            error.unsent, error.retry_after = exc.unsent, exc.retry_after
+            raise error from None
 
 
 class PartnerClient(FactoryClient):

@@ -166,9 +166,9 @@ async function check(browser, lang, width) {
   await press(".sub-energy summary");
   await press(".sub-cloud-model:visible .sub-cloud-calc summary");
   await press("#cloud-model-0-apply");
-  // 60% gross margin at 20% VAT suggests 3× the provider's cost, independent of top-up fees.
-  assert.match(await el("#cloud-model-0-input_micros").inputValue(),/^0[.,]27$/);
-  assert.match(await el("#cloud-model-0-output_micros").inputValue(),/^0[.,]9$/);
+  // A 40% gross margin uses the supplier cost and credit price before VAT.
+  assert.match(await el("#cloud-model-0-input_micros").inputValue(),/^0[.,]15$/);
+  assert.match(await el("#cloud-model-0-output_micros").inputValue(),/^0[.,]5$/);
   await press(".sub-cloud-model:visible .sub-cloud-calc summary");
   await el("#cloud-model-0-output_micros").fill("3");
   await el("#cloud-model-0-input_micros").fill("0,9");
@@ -203,7 +203,7 @@ async function check(browser, lang, width) {
   assert.match(content, /payants.*Free|paid.*Free/s);
   assert.doesNotMatch(content,/internal\/image|0[.,]018|org\/Example/);
   await press(".model-image-prices .sub-unit-rates summary");
-  assert.match(await el(".model-image-prices .sub-unit-rates").innerText(),/×6.*80 %/s);
+  assert.match(await el(".model-image-prices .sub-unit-rates").innerText(),/×6.*83[,.]33\s*%/s);
   await shot("generators");
   await press("#edit-image-rates");
   await el("#image-cost_micros").fill("0,03");
@@ -212,15 +212,17 @@ async function check(browser, lang, width) {
   await el(".sub-dialog .error").waitFor();
   assert.equal(imageWrites.length,0, "an incomplete price pair is invalid even without a margin floor");
   await press("#image-min-price_micros");
-  assert.match(await el("#image-price_micros").inputValue(),/^0[.,]09$/);
-  assert.match(await el(".sub-dialog").innerText(),/×3.*60\s*%/s);
-  await el("#image-price_micros").fill("0,06");
-  assert.match(await el(".sub-dialog").innerText(),/×2.*40\s*%/s);
+  assert.match(await el("#image-price_micros").inputValue(),/^0[.,]05$/);
+  assert.match(await el(".sub-dialog").innerText(),/×1[,.]667.*40\s*%/s);
+  await el("#image-price_micros").fill("0,09");
+  assert.match(await el(".sub-dialog").innerText(),/×3.*66[,.]67\s*%/s);
+  await el("#image-price_micros").fill("0,05");
+  assert.match(await el(".sub-dialog").innerText(),/×1[,.]667.*40\s*%/s);
   await shot("generator-editor");
   await press("#sub-save");
   await confirm();
-  await el(".model-image-prices td").filter({hasText:/^0[.,]06$/}).waitFor();
-  assert.deepEqual(imageWrites,[{cost_micros:30000,price_micros:60000,edit_cost_micros:null,edit_price_micros:null}]);
+  await el(".model-image-prices td").filter({hasText:/^0[.,]05$/}).waitFor();
+  assert.deepEqual(imageWrites,[{cost_micros:30000,price_micros:50000,edit_cost_micros:null,edit_price_micros:null}]);
   await press("#edit-image-rates");
   image.rate_revision = "b".repeat(32);
   await el("#image-edit_cost_micros").fill("0.04");

@@ -62,7 +62,7 @@ TEXT_OUT = (".html", ".htm", ".md", ".txt", ".csv", ".json", ".tex", ".rst", ".s
 
 class WorkspaceError(Exception):
     """A refusal or a failure the model may read: ``code`` (unavailable | down | runner | sync | too_large |
-    bad_directory | not_found | bg_full | shot | convert | fetch) and a sentence that names the next step."""
+    setup | bad_directory | not_found | bg_full | shot | convert | fetch) and a sentence that names the next step."""
 
     def __init__(self, code: str, message: str = ""):
         super().__init__(f"{code}: {message}" if message else code)
@@ -217,6 +217,13 @@ class Workspace:
 
     # ------------------------------------------------------------------ commands
 
+    def prepare_setup(self) -> None:
+        """Complete private project setup before the engine stages any per-turn credentials."""
+        if self._environment().setup:
+            result = self.run(":", timeout_s=60)["got"]
+            if result.get("exit_code") != 0 or result.get("timed_out"):
+                raise WorkspaceError("setup", "Review the installation script in Cloud environment settings.")
+
     def run(self, command: str, *, directory: str = "", timeout_s: float = 120.0, on_output=None,
             harvest: bool = True) -> dict:  # fmt: skip
         """``command`` in ``project/<directory>`` on the machine, its copy first brought to the project's head; what
@@ -246,7 +253,7 @@ class Workspace:
                 self.stats["pushed_bytes"] += len(push.data)
                 self.stats["full"] += int(push.full)
             def prepare(push=push):
-                inner = project_shell.command(self._environment(), command)
+                inner = project_shell.command(self._environment(), command, directory=directory)
                 return sync.shell(inner, push=push, mark=push.mark if push else sst["mark"], directory=directory,
                                   harvest=harvest)
 
@@ -372,8 +379,10 @@ class Workspace:
         """``command`` started in the background (a dev server, a watcher, a long test suite). The copy is first
         brought to the head by a short foreground step (which also takes what earlier commands left). -> {id, saved}"""
         pre = self.run(":", directory=directory, timeout_s=60)
+        if pre["got"].get("exit_code") != 0 or pre["got"].get("timed_out"):
+            raise WorkspaceError("setup", "The private project could not be prepared for this task.")
         t = self.target()
-        inner = project_shell.command(self._environment(), command)
+        inner = project_shell.command(self._environment(), command, directory=directory)
         code = sync.shell(inner, push=None, mark=self.st["sync"]["mark"], directory=directory, background=True)
         self.stats["execs"] += 1
         with self._calling():

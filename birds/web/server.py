@@ -2489,6 +2489,13 @@ def create_app(
                     raise ApiError(409, "factory_notice_required", "Review the backup provider before sending.")
             if not partner and model_key != models_web.DEFAULT:
                 binding = binding_of(selector.backend(model_key))
+        # The production monthly tracker also serves automatic Bird routes without
+        # the legacy managed picker. Admit the exact route before charging either way.
+        bird_turn = hosted and tracking and not explicit and model_key in models_web.BIRD_ROUTES
+        if bird_turn and not managed:
+            backend = selector.for_turn(model_key, allow_fallback=False)
+            if backend is None:
+                raise ApiError(409, "factory_notice_required", "Refresh the selected model.")
         conv = tokens.digest(
             {
                 "m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in messages],
@@ -2776,14 +2783,26 @@ def create_app(
 
         def emit(event: Event) -> None:
             nonlocal auto_checked, auto_state
-            if managed and event.get("type") == "usage" and model_key in cloud_names:
-                event = {**event, "model_label": cloud_names[model_key], "model_id": model_key}
+            actual = route_key
+            managed_usage = bird_turn and event.get("type") == "usage"
+            if managed_usage:
+                actual = getattr(backend.llm, "answered_by", model_key)
+                event = {**event, "model_label": cloud_names.get(actual, "Bird35B"), "model_id": actual}
+                if actual == model_key:
+                    event.pop("model_switched", None)  # a reconnect did not change model
+                else:
+                    event["model_switched"] = True
             if (event.get("type") == "usage" and mode == "server" and not selector.local
                     and s.energy_method == "tokens"
                     and event.get("tokens_kind") != "scripted" and (hosted_cache or managed or explicit)):
-                event = model_energy.enrich(event, route_key, app.state.energy_profiles.snapshot())
+                event = model_energy.enrich(event, actual, app.state.energy_profiles.snapshot())
             if meter is not None:
-                meter.observe(event)
+                # The single cumulative receipt stays on the admitted Bird product and
+                # price. Other kinds of mixed-model usage remain unbillable.
+                if managed_usage and actual != model_key:
+                    meter.observe({**event, "model_id": route_key, "model_switched": False})
+                else:
+                    meter.observe(event)
             if (event.get("type") == "agent_start" and member is not None and qp is not None
                     and not q_state.monthly and not q_next and not q_a and not cancel.is_set()):
                 with auto_lock:
@@ -2820,7 +2839,15 @@ def create_app(
             if not cancel.is_set():
                 hand(event)
 
-        if mode == "server" and not managed and model_key != models_web.DEFAULT and not explicit:
+        if bird_turn:
+            def refresh_offer():
+                if member is None:
+                    return None
+                return cloud_pricing.account_offer(stats_rpc(), member.id)
+
+            backend = selector.with_recovery(backend, model_key, monthly, refresh_offer, emit, cancel,
+                                             pinned=bool(states))
+        elif mode == "server" and not managed and model_key != models_web.DEFAULT and not explicit:
             backend = selector.for_turn(model_key, emit)
         if model_notice:
             emit(models_web.notice(model_notice, body.model or models_web.DEFAULT, model_key))
@@ -2974,6 +3001,8 @@ def create_app(
         live = None if body.temp or body.temporary is True else live_turns.open(cancel)
 
         receipt = None
+        if live and someone:
+            live.account = "user:" + someone.id
         if live and chat_request.atelier_turn and someone and mode == "server":
             receipt = ctx.atelier_receipt = await asyncio.to_thread(atelier_resume.for_request, request, live.id)
             if receipt:
@@ -3090,22 +3119,29 @@ def create_app(
         except Gone:  # frames let go meanwhile (a very long turn): the page shows « Réessayer »
             yield _sse({"type": "error", "code": "turn_gone", "message": "this answer can no longer be resumed"})
 
+    async def follows_owner(live, request):
+        if not live.account:
+            return True
+        member = await asyncio.to_thread(app.state.account_of, request)
+        return bool(member and "user:" + member.id == live.account)
+
     @app.get("/api/chat/resume")
-    async def chat_resume(request: Request, turn: str = "", after: int = 0, project: bool = False) -> StreamingResponse:
+    async def chat_resume(request: Request, turn: str = "", after: int = 0, project: bool = False,
+                          wait: bool = False) -> StreamingResponse:
         """Read on a turn of this instance from frame ``after`` (the page counted the frames it had): the answer
         that was being written when the connection dropped, or the page was reloaded (docs/RESUME.md)."""
         guard_request(request)
         live = live_turns.get(turn)
-        if after >= 0 and (live is None or live.account):
+        if live and not await follows_owner(live, request):
+            raise ApiError(404, "turn_gone", "turn unavailable")
+        if after >= 0 and (live is None or (project and live.account)):
             receipt = await asyncio.to_thread(atelier_resume.for_request, request, turn)
-            if live and (not receipt or receipt.user != live.account):
-                raise ApiError(404, "turn_gone", "turn unavailable")
-            if (live is None or project) and receipt:
+            if receipt and (not live or receipt.user == live.account):
                 # An explicit project check bypasses the completed stream's old "pending" answer.
                 row = (await asyncio.to_thread(receipt.resume, s, codegit_web.STORE) if project
                        else await asyncio.to_thread(receipt.read))
                 if row and (not project or row.get("job")):
-                    return StreamingResponse(recover_project(receipt, row, once=project), media_type="text/event-stream",
+                    return StreamingResponse(recover_project(receipt, row, once=project and not wait, pending=project), media_type="text/event-stream",
                                              headers={"Cache-Control": "no-store, no-transform",
                                                       "X-Accel-Buffering": "no", "X-Bird-Version": assets.version()})
         if project or live is None or after < live.base or after < 0 or after > live.total:
@@ -3117,19 +3153,21 @@ def create_app(
                      "X-Bird-Version": assets.version()},
         )  # fmt: skip
 
-    async def recover_project(receipt, row, *, once=False):
-        if once and not row.get("end"):
+    async def recover_project(receipt, row, *, once=False, pending=False):
+        if not once:
+            # Follow an existing job only. An expired wait is not a failed save.
+            until = time.monotonic() + min(s.max_seconds, 180 if pending else 250)
+            while row and not row.get("end") and time.monotonic() < until:
+                yield ": keep-alive\n\n"
+                await asyncio.sleep(3)
+                row = await asyncio.to_thread(receipt.resume, s, codegit_web.STORE)
+        if pending and row and not row.get("end"):
             yield _sse({"type": "answer", "content": atelier_resume.pending_message(row["lang"]), "stop_reason": "answer"})
             yield _sse({"type": "final", "atelier_pending": True})
             yield _sse({"type": "done"})
             return
         # A stopped worker may have left a finished task on its VM. Collect that exact
         # snapshot once. Never rerun Qwen, model tools or the user's command.
-        until = time.monotonic() + min(s.max_seconds, 250)
-        while row and not row.get("end") and time.monotonic() < until:
-            yield ": keep-alive\n\n"
-            await asyncio.sleep(3)
-            row = await asyncio.to_thread(receipt.resume, s, codegit_web.STORE)
         events = await asyncio.to_thread(receipt.events, row, codegit_web.STORE) if row and row.get("end") else []
         if not events:
             events = [{"type": "error", "code": "turn_gone", "message": "No recoverable project version."},
@@ -3142,12 +3180,11 @@ def create_app(
         """« Arrêter »: the turn stops on the server too (a dropped connection alone no longer stops it)."""
         guard_request(request)
         live = live_turns.get(body.turn)
-        if live is None or live.account:
+        if live and not await follows_owner(live, request):
+            return JSONResponse({"stopped": False})
+        if live is None or (live.done and live.account):
             receipt = await asyncio.to_thread(atelier_resume.for_request, request, body.turn)
-            if not live:
-                return JSONResponse({"stopped": bool(receipt and await asyncio.to_thread(receipt.stop))})
-            if not receipt or live.account != receipt.user:
-                return JSONResponse({"stopped": False})
+            return JSONResponse({"stopped": bool(receipt and await asyncio.to_thread(receipt.stop))})
         return JSONResponse({"stopped": live_turns.cancel(body.turn)})
 
     # ------------------------------------------------------------------ frontend

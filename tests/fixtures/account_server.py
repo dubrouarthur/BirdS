@@ -150,6 +150,7 @@ def main() -> None:
     ap.add_argument("--sso", default="", help="sign-in providers shown (docs/SSO.md), e.g. google,azure")
     ap.add_argument("--email", choices=("auto", "on", "off"), default="auto", help="the emailed code next to SSO")
     ap.add_argument("--workspace", action="store_true", help="the synced workspace and the memory (docs/SYNC.md)")
+    ap.add_argument("--account-history", action="store_true", help="save account chats without opting into settings sync")
     ap.add_argument("--api", action="store_true", help="the Bird API beta: « Clés API » in Réglages")
     ap.add_argument("--personalize", action="store_true", help="BIRD_PERSONALIZE=1 (docs/PERSONALIZATION.md)")
     ap.add_argument("--share", action="store_true", help="« Lien de partage » (docs/SHARE.md)")
@@ -165,8 +166,9 @@ def main() -> None:
     app = create_app(s, server_backend=ShareModel() if args.share else Model())
     if args.share:
         share(app)
-    if args.workspace:
+    if args.workspace or args.account_history:
         workspace(app)
+        app.state.workspace.account_history = args.account_history
         app.state.workspace.personalize_mode = "1" if args.personalize else "0"
     fake = FakeSupabase(fixed_code="123456")
     app.state.accounts.auth._client = fake.client()

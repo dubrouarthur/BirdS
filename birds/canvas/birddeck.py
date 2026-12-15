@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 10  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 11  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -292,6 +292,29 @@ def _words(text) -> int:
 def _copy_key(text: str) -> str:
     """Compare prose without losing signs, amounts, units or internal punctuation."""
     return " ".join(str(text or "").casefold().split()).rstrip(".")
+
+
+def _subject_palette(title: str) -> str:
+    """Resolve the opt-in automatic theme from the title, never from a later slide's data."""
+    key = _copy_key(title)
+    for name, subjects in (
+        ("print", r"tour eiffel|eiffel tower|ch[âa]teaux?|castles?"),
+        ("lagoon", r"oc[ée]ans?|mers?|littora\w*|coast\w*|seas?|maritime\w*|plages?"),
+        ("orchid", r"fleurs?|flor\w*|flowers?|pollen\w*|pollini\w*|botan\w*|abeilles?|bees?"),
+        ("alpine", r"for[êe]ts?|forests?|montagnes?|mountains?|alpes|climat\w*|biodivers\w*|[ée]colog\w*"),
+        ("dune", r"ocres?|ochre|sable\w*|dunes?|d[ée]serts?|paysages?|cultures?|gastronom\w*"),
+        ("prism", r"verre|vitraux|glass|optique|logiciels?|software|technolog\w*|num[ée]rique|innovation|cloud|ia|ai"),
+        ("modern", r"jardins?|gardens?"),
+        ("signal", r"affiches?|posters?|festival\w*|concerts?"),
+        ("copper", r"gravure\w*|engrav\w*|patrimoine|heritage|museums?|mus[ée]es?|histoire|history|arts?"),
+        ("night", r"astronom\w*|[ée]toiles?|stars?|plan[èe]tes?|planets?|cosmos|univers\w*"),
+        ("citron", r"sports?|course|marathon|athl\w*|races?"),
+        ("tide", r"ventes?|sales|finance\w*|budget\w*|r[ée]sultats?|trimestr\w*|quarter\w*|revenues?|croissance"),
+        ("rosewood", r"cin[ée]ma|mode|fashion|couture|musique|music|op[ée]ra|jazz|th[ée][âa]tre"),
+    ):
+        if re.search(rf"\b(?:{subjects})\b", key):
+            return name
+    return "atlas"
 
 
 def _single_metric(items, message):
@@ -546,6 +569,8 @@ class Deck:
         self.w = WORDS[self.lang]
         self.folder = folder
         self.problems: list[str] = []
+        if theme == "auto":
+            theme = _subject_palette(self.title)
         if theme not in THEMES:
             self.problems.append(f"Deck: unknown theme {theme!r}; use one of {', '.join(THEMES)}")
             theme = "corporate"
@@ -554,6 +579,7 @@ class Deck:
             self.problems.append(f"Deck: unknown motif {motif!r}; use {', '.join(MOTIF_CHOICES)}")
         self.motif = MOTIFS[theme] if motif == "auto" else motif
         self._automatic_art = motif == "auto"
+        self._city = ""
         self.c = dict(THEMES[theme])
         if accent:
             a = str(accent).lstrip("#")
@@ -1316,8 +1342,147 @@ class Deck:
             return True
         return False
 
+    def _quays(self, e, frame):
+        """A low bank of roofs, bridge and water, entirely below the text."""
+        x, y, w, h = frame
+        group = e["_slide"].shapes.add_group_shape()
+        group.name = "Bird · quays"
+        e["boxes"].append({"role": "motif", "x": x, "y": y, "w": w, "h": h})
+        c = self.c
+        sky, ink = c["bg"], c["dark"]
+        blue = c["chart"].split(",")[2]
+        mist = _blend(c["accent2"], sky, .58)
+        water, stone = _blend(blue, sky, .24), _blend(blue, ink, .42)
+        self._silhouette(group, frame, [(0, 128), (220, 516, 384, 83, 636, 270), (808, 408, 870, 86, 1000, 60),
+                                        (1000, 1000), (0, 1000)], mist)
+        if self._city == "chateau":
+            for j in range(3):
+                k = 95 + j * 310
+                self._silhouette(group, frame, [(k-95, 520), (k-105, 290, k+28, -32, k+71, 281),
+                                                (k+147, 195, k+210, 319, k+240, 508)],
+                                 _blend(blue, sky, .48))
+        else:
+            far, near = [], []
+            for i in range(28):
+                u, v = 18 + 35 * i, 186 + (i*37 % 97)
+                far.append([(u, v), (u, 460)])
+                for dx in (0, 15):
+                    near.append([(u + dx, v + 122), (u + dx, 500)])
+            self._strokes(group, frame, far, _blend(c["accent"], sky, .53), w * 2.29)
+            self._strokes(group, frame, near, _blend(c["accent"], sky, .23), w * 1.59)
+            self._strokes(group, frame, [[(u+6, v-41), (u+6, v+51)] for (u, v), _ in far[1::3]],
+                          _blend(c["accent"], sky, .53), w * .34)
+        self._silhouette(group, frame, [(0, 500), (1000, 500), (1000, 1000), (0, 1000)], water)
+        self._silhouette(group, frame, [(0, 364), (162, 628, 292, 342, 578, 464),
+                                        (760, 572, 956, 268, 1000, 320), (1000, 535), (0, 535)], stone)
+        # One continuous bridge with open arches. Perspective is evoked through receding ripples.
+        for start in range(0, 1000, 250):
+            path = [(start, 477), (start + 250, 477), (start + 250, 748)]
+            for j in range(2):
+                end = start + 250 - j * 125
+                path.extend([(end-7, 748), (end-16, 496, end-109, 496, end-118, 748)])
+            self._silhouette(group, frame, [*path, (start, 748)], ink)
+        self._strokes(group, frame, [[(0, 444), (1000, 444)]], ink, h * 1.2)
+        self._strokes(group, frame, [[(i, 436), (i, 488)] for i in range(5, 1000, 10)], ink, h * .54)
+        for tone, start in ((c["on-dark"], 0), (stone, 1)):
+            self._strokes(group, frame, [[(j, v), (j + 25 + i % 45, v)]
+                                         for i in range(start, 54, 2)
+                                         for j, v in [((i*177) % 924, 779 + (i*97) % 213)]], tone, h * 1.46)
+        self._silhouette(group, frame, [(0, 617), (58, 768, 155, 813, 251, 833), (384, 1000), (0, 1000)], ink)
+        self._silhouette(group, frame, [(554, 1000), (793, 912, 917, 824, 1000, 704), (1000, 1000)], stone)
+
+    def _elevation(self, e, frame):
+        """Poster illustration, with no synthetic facts or labels. Each colour is editable."""
+        x, y, w, h = frame
+        group = e["_slide"].shapes.add_group_shape()
+        group.name = f"Bird · {self._city}"
+        e["boxes"].append({"role": "motif", "x": x, "y": y, "w": w, "h": h})
+        c = self.c
+        ink = c["head"]
+        size = min(w * .77, h * .67)
+        self._fill(group, x + .56*w - size/2, y + h * .215, size, size, c["accent2"], shape=MSO_SHAPE.OVAL)
+        if self._city == "chateau":
+            self._silhouette(group, frame, [(180, 640), (800, 640), (800, 1000), (180, 1000)], c["hair"])
+            self._silhouette(group, frame, [(162, 656), (297, 406), (685, 406), (825, 656)], ink)
+            for u, top, r in [(182, 365, 72), (685, 137, 79), (829, 407, 60), (377, 264, 94)]:
+                self._silhouette(group, frame, [(u-r, top+255), (u+r, top+255), (u+r, 1000), (u-r, 1000)],
+                                 c["on-dark"])
+                self._silhouette(group, frame, [(u, top+255), (u+r, top+255), (u+r, 1000), (u+39, 1000)],
+                                 c["muted"])
+                self._silhouette(group, frame, [(u-r-16, top+255), (u, top), (u+r+16, top+255)], ink)
+            self._strokes(group, frame, [[(u, v), (u, v+55)] for u, v0 in
+                                         [(157, 684), (342, 568), (659, 476), (809, 730), (532, 705)]
+                                         for v in range(v0, 934, 142)], ink, w * 1.35)
+            self._strokes(group, frame, [[(685, 155), (685, 88)]], ink, w * .32)
+            self._silhouette(group, frame, [(685, 88), (761, 107), (685, 124)], c["accent"])
+            return
+
+        # A lattice elevation. Double chords, crossed braces, lower arch and the three decks.
+        levels = [(142, 17, 7), (233, 21, 8), (327, 27, 11), (402, 33, 14), (468, 41, 18),
+                  (526, 50, 23), (579, 60, 29), (628, 71, 36), (677, 85, 45), (734, 104, 57),
+                  (787, 125, 71), (837, 147, 86), (884, 170, 104), (936, 199, 125), (991, 234, 151)]
+        edges, braces = [], []
+        for sign in (-1, 1):
+            for edge in (1, 2):
+                edges.append([(500 + sign * row[edge], row[0]) for row in levels])
+            for (v, a, b), (z, f, g) in zip(levels[:-1], levels[1:], strict=True):
+                braces.extend([[(500 + sign*a, v), (500 + sign*g, z)],
+                               [(500 + sign*b, v), (500 + sign*f, z)], [(500 + sign*f, z), (500 + sign*g, z)]])
+        for r in (148, 157):
+            edges.append([(500 + i, 996 - r * .78 * math.sqrt(1 - (i/160)**2)) for i in range(-150, 151, 6)])
+        self._strokes(group, frame, braces, ink, h * .33)
+        self._strokes(group, frame, edges, ink, h * .64)
+        self._strokes(group, frame, [[(500, 22), (500, 142)], [(481, 114), (519, 114)],
+                                     [(462, 143), (538, 143)]], ink, h * .51)
+        self._strokes(group, frame, [[(500, 87), (500, 143)]], ink, h * 1.31)
+        ledges = [(142, 31), (675, 100), (831, 161)]
+        self._strokes(group, frame, [[(500-r, v), (500+r, v)] for v, r in ledges], ink, h * 1.58)
+        self._strokes(group, frame, [[(500-r, v-19), (500+r, v-19)] for v, r in ledges], ink, h * .31)
+        self._strokes(group, frame, [[(i, v-19), (i, v)] for v, r in ledges
+                                     for i in range(503-r, 500+r, 12)], ink, h * .25)
+
+    def _city_cover(self, e, kicker, subtitle):
+        """Full-bleed skyline, with a clear rectangle for live title, kicker and subtitle."""
+        if not self._automatic_art or self.theme not in ("print", "linen", "corporate", "modern", "warm", "atlas"):
+            return False
+        subject = _copy_key(self.title)
+        if re.search(r"\b(?:tour eiffel|eiffel tower)\b", subject):
+            city = "eiffel"
+        elif re.search(r"\b(?:ch[âa]teaux?|castles?)\b", subject):
+            city = "chateau"
+        else:
+            return False
+        label = str(kicker or "").upper()
+        w = 7.18
+        pt = _headline_size(self.title, w, 2.83, range(94, 37, -2))
+        sub = _whole_words([subtitle], w - .45, 1.52, (28, 26, 24, 22, 20))
+        if not pt or not sub or text_width(label, 15, True) > w - .10:
+            return False
+        # A one-line name gives the illustrated poster a wide, quiet margin.
+        pt = next((p for p in range(pt, 57, -2) if text_width(self.title, p, True) < w - .12), pt)
+        th = text_height([self.title], w - .10, pt, True) + .08
+        sh = text_height([subtitle], w - .55, sub) + .08 if subtitle else 0
+        y = (5.5 - th - sh - (.27 if subtitle else 0) - (.54 if label else 0)) / 2
+        if y < .26:
+            return False
+        self._city = e["illustration"] = city
+        e["_dark"] = False
+        self._fill(e["_slide"], 0, 0, W, H, self.c["bg"], e, role="page")
+        self._quays(e, (0, 5.30, W, H-5.30))
+        self._elevation(e, (7.99, .27, 5.04, 6.08))
+        left = .77
+        if label:
+            self._text(e, left, y, w, .36, label, (15,), self.accent_ink, True, role="kicker")
+            y += .54
+        self._title(e, self.title, left, y, w, th, sizes=(pt,), anchor="m")
+        if subtitle:
+            self._text(e, left, y + th + .27, w-.45, sh, subtitle, (sub,), self.c["ink"], role="subtitle")
+        return True
+
     def _automatic_cover(self, e, kicker, subtitle):
         """New files only. Choose an opening by subject and headline scale, without changing the theme."""
+        if ART_VERSION >= 11 and self._city_cover(e, kicker, subtitle):
+            return True
         brief = _copy_key(f"{self.title} {subtitle} {kicker}")
         if self._automatic_art or self.motif == "arches":
             pasta = re.search(r"\b(?:raviol[io]s?|tortellini|pâtes? farcies?|stuffed pasta)\b", brief)
@@ -1452,6 +1617,22 @@ class Deck:
             self._check_text(e["_where"], "subtitle", subtitle)
             self._text(e, M + 0.5, 4.9, 9.5, 1.0, subtitle, (22, 20), self.c["muted"], role="subtitle")
 
+    def _strokes(self, group, frame, segments, colour, weight):
+        # One editable freeform for each pen weight, rather than a shape for every hatch.
+        shape = self._fill(group, *frame, colour)
+        paths = []
+        for line in segments:
+            for i, (u, v) in enumerate(line):
+                op = "lnTo" if i else "moveTo"
+                paths.append(f'<a:{op}><a:pt x="{int(u)}" y="{int(v)}"/></a:{op}>')
+        props = shape._element.spPr
+        props.replace(props.prstGeom, parse_xml(
+            f'<a:custGeom {nsdecls("a")}><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>'
+            '<a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="1000" h="1000" fill="none">'
+            + "".join(paths) + '</a:path></a:pathLst></a:custGeom>'))
+        shape.fill.background()
+        shape.line.color.rgb, shape.line.width = _rgb(colour), Pt(weight)
+
     def _dimension_art(self, e, x, y, side):
         """One removable native drawing. Decorative only: no inferred labels or scales."""
         group = e["_slide"].shapes.add_group_shape()
@@ -1461,20 +1642,7 @@ class Deck:
         faint = _blend(self.c["dark"], ink, 0.26)
 
         def strokes(segments, colour, weight):
-            # One editable freeform for each pen weight, rather than a shape for every hatch.
-            shape = self._fill(group, x, y, side, side, colour)
-            paths = []
-            for line in segments:
-                for i, (u, v) in enumerate(line):
-                    op = "lnTo" if i else "moveTo"
-                    paths.append(f'<a:{op}><a:pt x="{int(u)}" y="{int(v)}"/></a:{op}>')
-            props = shape._element.spPr
-            props.replace(props.prstGeom, parse_xml(
-                f'<a:custGeom {nsdecls("a")}><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>'
-                '<a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="1000" h="1000" fill="none">'
-                + "".join(paths) + '</a:path></a:pathLst></a:custGeom>'))
-            shape.fill.background()
-            shape.line.color.rgb, shape.line.width = _rgb(colour), Pt(weight * side / 4)
+            self._strokes(group, (x, y, side, side), segments, colour, weight * side / 4)
 
         # The same projection guides frame the generic axonometric view and a named landmark.
         strokes([[(i, 55), (i, 945)] for i in range(100, 901, 100)] +
@@ -1509,7 +1677,7 @@ class Deck:
 
     def _dimensions(self, e, items):
         """A narrow title page plus a measured register for two to four spatial dimensions."""
-        if self.motif == "none" or not 2 <= len(items) <= 4:
+        if (self.motif == "none" and not self._city) or not 2 <= len(items) <= 4:
             return False
         parts = [_measurement(item) for item in items]
         if not all(p and p[0] and re.search(r"(?:[cmk]?m|k?m²|m³)$", p[1]) for p in parts):
@@ -1763,7 +1931,10 @@ class Deck:
         if kicker:
             self._text(e, M, .52, left, .34, kicker, (14,), self.accent_ink, True, role="kicker")
         self._title(e, title, M, 1.05 if kicker else .73, left, 3.26, c["head"], (title_pt,), anchor="m")
-        self._motif(e, 0, 4.55, pane, H - 4.55)
+        if self._city:
+            self._quays(e, (0, 4.55, pane, H - 4.55))
+        else:
+            self._motif(e, 0, 4.55, pane, H - 4.55)
         x = e["_fx"] = pane + M
         if message:
             self._check_text(e["_where"], "message", message)
@@ -1797,7 +1968,7 @@ class Deck:
             return False
         if not message and any(re.search(r"\d", s) for s in copy):
             return False
-        if self.motif == "horizon" and self._field_notes(e, copy, labels, message):
+        if (self.motif == "horizon" or self._city and e["n"] % 2 == 0) and self._field_notes(e, copy, labels, message):
             return True
         news = self.theme in ("linen", "print", "rosewood", "signal", "dune")
         if not message and not news:

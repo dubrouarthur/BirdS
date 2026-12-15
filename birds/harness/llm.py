@@ -47,6 +47,8 @@ class EndpointError(Exception):
     """
 
     paused = False  # only set for an explicit pause reported by the provider
+    unsent = False  # only a connect/pool failure proves that the provider never got the request
+    retry_after = None
 
     def __init__(self, kind: str, message: str, status: int | None = None, context: int | None = None,
                  input_tokens: int | None = None):  # fmt: skip
@@ -397,8 +399,10 @@ class CompletionsClient:
         target, headers, ext = self._target(url)
         piece = piece or _piece  # the chat route reads reasoning and tool calls too (chatroute.ChatDeltas)
         timeout = httpx.Timeout(read_timeout, connect=min(15.0, read_timeout))
+        connected = False
         try:
             with self.http.stream("POST", target, json=body, headers=headers, extensions=ext, timeout=timeout) as r:
+                connected = True
                 check_wait()
                 if meta is not None:
                     meta["headers_at"] = time.monotonic()
@@ -406,6 +410,10 @@ class CompletionsClient:
                 if r.status_code >= 300:
                     detail = r.read()[:400].decode("utf-8", "replace")
                     err = _http_error(r.status_code, detail)
+                    if "retry-after" in r.headers:
+                        value = r.headers["retry-after"].strip()
+                        # A long wait or an HTTP date is not a reason to retry immediately.
+                        err.retry_after = int(value) if re.fullmatch(r"[0-9]{1,3}", value) else float("inf")
                     alias = _sole_alias(detail) if self.allow_model_alias and err.kind == "unknown_model" else None
                     if not alias or body.get("model") == alias:
                         raise err
@@ -470,6 +478,11 @@ class CompletionsClient:
             remaining = read_timeout if deadline is None else min(read_timeout, deadline - time.monotonic())
             return self._post({**body, "model": e.alias}, remaining, on_piece, url, meta, piece,
                               deadline=deadline, cancel=cancel)
+        except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout) as exc:
+            kind = "timeout" if isinstance(exc, httpx.TimeoutException) else "unreachable"
+            err = EndpointError(kind, "could not connect to the model endpoint")
+            err.unsent = not connected
+            raise err from None
         except httpx.TimeoutException:
             raise EndpointError("timeout", "the model endpoint did not answer in time") from None
         except httpx.HTTPError as e:
@@ -593,13 +606,13 @@ class CompletionsClient:
             loop = _LoopGuard(think_limit=think_limit)
             conv = _convert() if _convert is not None else None
 
-            def on_piece(piece, cutter=cutter, mark=mark, loop=loop):
+            def on_piece(piece, cutter=cutter, mark=mark, loop=loop, *, native=False):
                 if cancel is not None and cancel.is_set():
                     return True  # nobody is reading any more: close the stream now
                 if piece and mark["first"] is None:
                     mark["first"] = time.monotonic()
                 cutter.feed(piece)
-                if not cutter.done and loop.check(cutter.text) is not None:
+                if not native and not cutter.done and loop.check(cutter.text) is not None:
                     cutter.done = True  # closing the stream makes the server abort the request: the GPU stops
                 return cutter.done
 
@@ -613,7 +626,13 @@ class CompletionsClient:
                                        conv.feed if conv is not None else None, deadline=deadline, cancel=cancel)
                 if conv is not None and not cutter.done:
                     conv.finish = conv.finish or meta.get("finish_reason")
-                    on_piece(conv.flush())  # held content, the reasoning closed, the calls in the model's format
+                    # The prose detector mistakes data rows or repeated HTML elements for a loop.
+                    # Only a complete native batch, decoded separately from prose, gets this exemption.
+                    tail, calls = conv.flush_parts()
+                    if tail:
+                        on_piece(tail)
+                    if calls and not cutter.done:
+                        on_piece(calls, native=True)
                 if cancel is not None and cancel.is_set():
                     raise Cancelled
                 break

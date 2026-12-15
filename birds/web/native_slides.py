@@ -129,9 +129,10 @@ def _curves(group, tf):
     motif = tag.get("name", "").removeprefix("Bird · ")
     if tag.get("name") != "Bird · " + motif or motif not in {
         "arches", "waves", "orbit", "Dimensions", "facets", "horizon", "rosette",
-        "engraving", "vessel", "routes", "track", "still-life",
+        "engraving", "vessel", "routes", "track", "still-life", "quays", "eiffel", "chateau",
     }:
         return None
+    illustration = motif in {"quays", "eiffel", "chateau"}
     dimensions = motif == "Dimensions"
     solid = motif in {"facets", "horizon", "rosette", "still-life"}
     if tf.attrib or not 3 <= len(group) <= (25 if motif in {"engraving", "vessel"} else 22):
@@ -154,7 +155,7 @@ def _curves(group, tf):
         if nv is None or nv.get("hidden") in ("1", "true", "on"):
             return None
         props = child.find(P + "spPr")
-        if motif in {"Dimensions", "horizon", "routes"} and props.find(f"{A}prstGeom[@prst='ellipse']") is not None:
+        if (illustration or motif in {"Dimensions", "horizon", "routes"}) and props.find(f"{A}prstGeom[@prst='ellipse']") is not None:
             _dimension_mark(draw, props, tr, off, w, h, scale)
             continue
         if tr.find(A + "off").attrib != off.attrib or tr.find(A + "ext").attrib != ext.attrib:
@@ -164,6 +165,9 @@ def _curves(group, tf):
         if len(paths) != 1 or line is None or len(line) != 1:
             return None
         path = paths[0]
+        if illustration:
+            solid = path.get("fill") != "none"
+            dimensions = not solid
         if solid:
             if (not (color := _solid(props, {})) or line.find(A + "noFill") is None
                     or path.attrib != {"w": "1000", "h": "1000"} or not 4 <= len(path) <= 12
@@ -908,6 +912,61 @@ def _cells(table, block, palette):
             )
 
 
+def _fit_bird_title(shape, text, block, dims):
+    """Shrink a changed, single-run Bird heading in place. Never move or crop neighbouring artwork."""
+    from birds.canvas import birddeck
+
+    size = block.get("size", 0)
+    if (not text.strip() or len(text) > 200 or "\n" in text or not 22 < size <= 180 or int(size) != size
+            or not block.get("bold") or block.get("italic")):
+        return
+    body = shape.find(P + "txBody")
+    if body is None or len(body.findall(A + "p")) != 1 or len(body.findall(f"{A}p/{A}r")) != 1:
+        return
+    padding = body.find(A + "bodyPr")
+    props = body.find(f"{A}p/{A}r/{A}rPr")
+    spacing = body.find(f"{A}p/{A}pPr/{A}lnSpc/{A}spcPts")
+    if (padding is None or padding.find(A + "noAutofit") is None
+            or any(padding.get(side + "Ins") != "0" for side in "lrtb")
+            or props is None or props.get("sz") != str(round(size * 100))
+            or spacing is None or spacing.get("val") != str(round(size * birddeck.LINE * 100))):
+        return
+    face = props.find(A + "latin")
+    if face is None or face.get("typeface") not in {"Arial", "Times New Roman"}:
+        return
+    width = block["w"] * dims[0] / 12700 - 5
+    height = block["h"] * dims[1] / 12700
+
+    def fits(pt):
+        font = birddeck._font(pt, True, serif=face.get("typeface") == "Times New Roman")
+        if font is None:
+            return False
+        line, rows = "", 1
+        for word in text.split(" "):
+            trial = line + " " + word if line else word
+            if font.getlength(trial) <= width * 4:
+                line = trial
+            elif not line or font.getlength(word) > width * 4:
+                return False
+            else:
+                line, rows = word, rows + 1
+        return rows * pt * birddeck.LINE <= height + .1
+
+    # BirdDeck sets exact line spacing, so adjusting the font alone does not
+    # reclaim the vertical space needed when a longer word changes the wrap.
+    low, high = 22, int(size)
+    if fits(high) or not fits(low):
+        return
+    while low + 1 < high:
+        mid = (low + high) // 2
+        if fits(mid):
+            low = mid
+        else:
+            high = mid
+    props.set("sz", str(low * 100))
+    spacing.set("val", str(round(low * birddeck.LINE * 100)))
+
+
 def _patch(shape, edit, tf, dims, coords, kind):
     if set(edit) - (GEOMETRY | STYLE | {"id", "page", "text", "inline", "align", "fill"}):
         raise ValueError("unsupported operation")
@@ -1351,6 +1410,7 @@ def _process(z, data, edits, backgrounds):
     blocks = []
     layouts = {}
     thumbs = _Thumbnails(z)
+    managed = None
     for page, name in enumerate(names, 1):
         # Structural saves re-read the final order. Only inspect the affected original pages twice.
         if operation and page not in additions and not any(key.startswith(f"s{page}:") for key in pending):
@@ -1372,6 +1432,12 @@ def _process(z, data, edits, backgrounds):
                 if e.get("page", page) != page:
                     raise ValueError("stale page")
                 _patch(shape, e, tf, dims, block, block["kind"])
+                if ("text" in e and e["text"] != block.get("text") and e.keys() <= {"id", "page", "text"}
+                        and shape.find(f"{P}nvSpPr/{P}nvPr/{P}ph[@type='title']") is not None):
+                    if managed is None:
+                        managed = bool(bird_theme(z, names))
+                    if managed:
+                        _fit_bird_title(shape, e["text"], block, dims)
                 dirty = True
         for e in additions.get(page, []):
             shape = _new(tree, e)

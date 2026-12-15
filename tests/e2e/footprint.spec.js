@@ -50,19 +50,10 @@ const CONFIGS = [
 
 async function send(page, text) {
   const before = await page.locator(".turn-user").count();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await page.fill("#composer-input", text);
-    await page.press("#composer-input", "Control+Enter");
-    await page.waitForTimeout(1200);
-    if ((await page.locator(".turn-user").count()) > before) break;
-  }
-  await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
-  await page.waitForFunction(
-    () => !document.querySelector('.turn-bird[aria-busy="true"]'),
-    null,
-    { timeout: 60000 },
-  );
-  await page.waitForTimeout(400);
+  await page.fill("#composer-input", text);
+  await page.press("#composer-input", "Control+Enter");
+  // Wait for this answer's meter. The composer can accept another message while a turn is still running.
+  await page.locator(".turn-bird").nth(before).locator(".receipt-chip").waitFor({ state: "attached", timeout: 60000 });
 }
 
 async function noScroll(page, label, problems) {
@@ -85,8 +76,11 @@ async function noScroll(page, label, problems) {
       timezoneId: "Europe/Paris",
     });
     const page = await ctx.newPage();
+    const optional = ["footprint-panel.js", "footprint-i18n.js"];
+    const requests = [];
     page.on("request", (r) => {
       const u = r.url();
+      for (const asset of optional) if (u.endsWith("/" + asset)) requests.push(asset);
       if (
         !u.startsWith("http://127.0.0.1") &&
         !u.startsWith("data:") &&
@@ -120,8 +114,9 @@ async function noScroll(page, label, problems) {
       problems.push(
         `${name}: the receipt chip is not one line (${box?.height})`,
       );
+    if (requests.length) problems.push(`${name}: unopened receipt requested ${requests.join(", ")}`);
     await chip.click();
-    await page.waitForTimeout(250);
+    await last.locator(".fp-answer").waitFor({ timeout: 5000 }).catch(() => {});
     const fp = last.locator(".fp-answer");
     if (!(await fp.count())) {
       problems.push(`${name}: no .fp-answer in the open receipt`);
@@ -162,8 +157,9 @@ async function noScroll(page, label, problems) {
     // a tall viewport, so the sticky header and composer do not cover the open receipt
     const small = page.viewportSize();
     await page.setViewportSize({ width: small.width, height: 2600 });
-    await page.waitForTimeout(300);
-    await last.locator(".receipt").scrollIntoViewIfNeeded();
+    // Mobile resize can rebuild the turn. Resolve its fresh receipt before the screenshot.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await last.locator(".receipt .fp-answer").waitFor();
     await last
       .locator(".receipt-fold")
       .screenshot({ path: path.join(OUT, `footprint-receipt-${name}.png`) });
@@ -182,6 +178,9 @@ async function noScroll(page, label, problems) {
     ])
       if (!(await body.locator(sel).count()))
         problems.push(`${name}: the page misses ${sel}`);
+    for (const asset of optional)
+      if (requests.filter((name) => name === asset).length !== 1)
+        problems.push(`${name}: expected one shared request for ${asset}`);
     if ((await body.locator(".fp-story-item").count()) < 5)
       problems.push(`${name}: the story has fewer than 5 sections`);
     await body.locator('[data-fp="method"] > summary').click();

@@ -1,5 +1,6 @@
 // Owner-only catalogue. Keep the numbers received from the server in memory for this view only.
-import { cacheRates, cloudMargin, includedOnPlan, modelProblem, modelRates, suggestedDebit, minimumImageDebit, unitEconomics } from "./cloud-margin.js";
+import { cacheRates, cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, includedOnPlan,
+  modelProblem, modelRates, suggestedAllowance, suggestedDebit, minimumImageDebit, unitEconomics } from "./cloud-margin.js";
 export { includedOnPlan };
 
 const slug = /^[a-z][a-z0-9_]{0,23}$/;
@@ -743,16 +744,17 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   const rateSummary = (cost, rate) => creditNumber(cost) + msg(" € HT / ", " € excl. VAT / ") + credits(rate);
   const changedRates = msg("Tarifs ou fournisseur modifiés ailleurs. Fermez puis actualisez avant de réessayer.",
     "Rates or provider changed elsewhere. Close and refresh before retrying.");
+  const targetPercent = DEFAULT_MARGIN_BPS / 100;
   const imageRateHint = msg("Indiquez les deux montants entre 0,000001 et 100.",
     "Enter both amounts from 0.000001 to 100.");
   function unitSummary(cost, rate) {
     const unit = unitEconomics(cost, rate);
     if (!unit) return "—";
     return "×" + num(unit.ratio) + msg(" · ", " · ") + creditNumber(unit.net) +
-      msg(" € HT · marge brute ", " € excl. VAT · gross margin ") + num(100 * unit.grossMargin) + " %";
+      msg(" € HT · marge brute ", " € excl. VAT · gross margin ") + formatMargin(unit.grossMargin, locale);
   }
-  const referenceNote = msg("En recharge, 1 crédit = 1 € TTC. Marge brute = (vente HT − coût fournisseur HT) ÷ vente HT. TVA de 20 %.",
-    "On top-ups, 1 credit = €1 incl. VAT. Gross margin = (net sales − supplier cost) ÷ net sales. VAT is 20%.");
+  const referenceNote = msg("1 crédit = 1 € HT. La marge du modèle est la différence entre les crédits débités et le coût HT, divisée par les crédits débités.",
+    "1 credit = €1 excl. VAT. Model margin is the difference between credits charged and supplier cost excluding VAT, divided by credits charged.");
   function unitBreakdown(rows) {
     return h("details", { class:"sub-daily sub-unit-rates" }, [
       h("summary", { text:msg("Comprendre le prix par crédit", "How the credit price works") }),
@@ -811,8 +813,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           const min = minimumImageDebit(v);
           const line = v == null && d == null && defaults[c] ? automated + " · " + rateSummary(defaults[c], defaults[p]) :
             validRate(v) && validRate(d) ? unitSummary(v, d) : "";
-          hint.textContent = [Number.isFinite(min) ? msg("Suggestion à 60 % · ",
-            "Suggestion at 60% · ") + credits(min) : "", line].filter(Boolean).join(" · ");
+          hint.textContent = [min <= 100000000 ? msg(`Suggestion à ${targetPercent} % · `,
+            `Suggestion at ${targetPercent}% · `) + credits(min) : "", line].filter(Boolean).join(" · ");
           fill.hidden = !Number.isFinite(min) || min > 100000000 || d === min;
         };
         const fill = button(msg("Appliquer la suggestion", "Use suggestion"), () => {
@@ -902,8 +904,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const planLabel = id => names[id];
     const accessText = m => m.plan_ids ? m.plan_ids.map(planLabel).join(", ")
       : msg("dès ", "from ") + names[m.min_plan ?? "free"];
-    const percent = rate => rate >= .59995 && rate < .60 ? msg("< 60 %", "< 60%") :
-      new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(rate);
+    const percent = rate => formatMargin(rate, locale);
     let imageRates;
     const excluded = new Set((data?.plans || []).filter(p => p.access?.images === 0 || p.access?.chat === false).map(p => p.id));
     const simulate = p => cloudMargin(p, imageRates, excluded);
@@ -934,10 +935,14 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           entry("credits", msg("Crédits inclus","Included credits"), units(row.credits)),
           entry("inference", msg("Inférence max. HT","Max. inference excl. VAT"), cash(row.inference)),
           entry("result", msg("Résultat brut HT","Gross result excl. VAT"), cash(row.result)),
-          paid && entry("margin", msg("Marge brute","Gross margin"), percent(row.margin)),
+          paid && entry("allowance-margin", msg("Marge sur les crédits","Allowance margin"), percent(row.allowanceMargin)),
+          paid && entry("model-margin", msg("Marge minimale des modèles","Lowest model margin"), percent(row.modelMargin)),
+          paid && entry("margin", msg("Marge brute combinée","Combined gross margin"), percent(row.margin)),
         ]);
         body.replaceChildren(note(msg("Par compte et par mois, tous les crédits consommés.",
           "Per account per month, assuming all credits are used.")), table);
+        if (paid) body.append(note(msg("Les marges s’appliquent successivement. La marge combinée correspond au résultat brut divisé par le prix HT.",
+          "The margins apply in sequence. The combined margin is gross profit divided by the price excluding VAT.")));
         if (differs) body.append(note(msg("Prix du compte hors calcul · ", "Account price excluded · ") + price(account.price_cents)));
         if (!paid) body.append(note(msg("Sans revenu, la marge en pourcentage ne s’applique pas.",
           "With no revenue, a percentage margin does not apply.")));
@@ -1140,7 +1145,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
 
     // The suggestion never changes a price until explicitly applied.
     function rateCalculator(prefix, fields) {
-      const target = amount(prefix + "target", 60);
+      const target = amount(prefix + "target", targetPercent);
       target.required = false;
       const summary = h("p", { class: "sub-note" });
       const result = h("p", { role: "status", tabindex: "-1" });
@@ -1169,8 +1174,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           result.className = "error";
           result.textContent = text;
         }
-        summary.textContent = msg("Suggestion facultative. À 60 %, le prix en crédits vaut 3 fois le coût HT, TVA incluse.",
-          "Optional suggestion. At 60%, the price in credits is 3 times the supplier cost excluding VAT.");
+        summary.textContent = bps === DEFAULT_MARGIN_BPS
+          ? msg("À 40 % de marge brute, 0,36 € de coût HT donne 0,60 crédit. Vous restez libre de fixer le prix.",
+            "At 40% gross margin, a €0.36 cost before VAT gives 0.60 credits. You can set your own price.")
+          : msg("Suggestion calculée sur la vente hors TVA. Vous restez libre de fixer le prix.",
+            "Suggestion based on sales excluding VAT. You can set your own price.");
         if (!Number.isInteger(bps) || bps < 0 || bps >= 10000)
           return warn(msg("Saisissez de 0 à 99,99 %, avec deux décimales au maximum.",
             "Enter 0 to 99.99% with up to two decimals."));
@@ -1357,7 +1365,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           const debit = m.input_micros + m.output_micros / 4;
           economics.textContent = Number.isFinite(cost) && Number.isFinite(debit) && debit > 0 ?
             msg("Achat ", "Cost ") + euro(cost/1e6) + msg(" HT · Vente ", " excl. VAT · Sales ") +
-            euro(debit/1.2e6) + msg(" HT · Marge brute ", " excl. VAT · Gross margin ") + percent(1 - 1.2 * cost / debit) : "";
+            euro(debit/1e6) + msg(" HT · Marge brute ", " excl. VAT · Gross margin ") + percent(1 - cost / debit) : "";
           cacheError.hidden = !cacheRates.includes(modelProblem(m));
           if (!cacheError.hidden) cacheError.textContent = msg(
             "Saisissez les deux tarifs, positifs et au plus égaux aux tarifs d’entrée correspondants, avec six décimales au maximum.",
@@ -1496,18 +1504,60 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       return { section, values, update, invalid, rebase, selectProfile, showAll };
     }
 
+    // Estimate a monthly allowance independently of model prices. Applying
+    // a suggestion only fills this plan's field, and still needs confirmation.
+    function allowanceCalculator(id, price, units) {
+      const prefix = id + "-allowance-";
+      const target = amount(prefix + "target", targetPercent);
+      target.required = false;
+      const result = h("p", { class:"sub-note", role:"status" });
+      const propose = () => suggestedAllowance(price(), priceCents(target.value));
+      const apply = button(msg("Utiliser ces crédits", "Use these credits"), () => {
+        const cents = propose();
+        if (!validAmount(cents) || units.readOnly || units.disabled) return;
+        units.value = decimal(cents / 100);
+        units.dispatchEvent(new Event("input", { bubbles:true }));
+        units.focus();
+      }, "btn-outline", { id:"cloud-" + prefix + "apply" });
+      target.addEventListener("keydown", e => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (!apply.disabled) apply.focus();
+      });
+      const section = h("details", { class:"sub-cloud-calc" }, [
+        h("summary", { text:msg("Calculer les crédits mensuels", "Calculate monthly credits") }),
+        label(msg("Marge sur les crédits (%)", "Allowance margin (%)"), target),
+        note(msg("Bird déduit cette marge du prix HT et arrondit les crédits au centième inférieur.",
+          "Bird subtracts this margin from the price before VAT and rounds credits down to a hundredth.")),
+        result, apply,
+      ]);
+      function update() {
+        const cents = propose();
+        apply.disabled = !validAmount(cents) || priceCents(units.value) === cents || units.readOnly || units.disabled;
+        result.textContent = !validAmount(price()) ? msg("Saisissez un prix mensuel TTC.", "Enter a monthly price including VAT.")
+          : !Number.isInteger(cents) ? msg("Saisissez de 0 à 99,99 %.", "Enter 0 to 99.99%.")
+          : !cents ? msg("L’enveloppe calculée est inférieure à 0,01 crédit.", "The allowance is below 0.01 credits.")
+          : cash(price() / 120) + msg(" HT · ", " excl. VAT · ") + credits(cents * 10000);
+      }
+      target.addEventListener("input", update);
+      units.addEventListener("input", update);
+      update();
+      return { section, update };
+    }
+
     function planFields(seed) {
       const section = h("details", { class: "sub-access sub-cloud-plans" }, [
         h("summary", { text: msg("Forfaits de la page À propos", "Plans on the About page") }),
-        note(msg("Le prix du forfait est fixe. Les modèles débitent la même enveloppe de crédits. La marge de chaque forfait dépend du prix HT et du coût de son enveloppe.",
-          "Each plan has a fixed price. Models draw from a shared allowance. Each plan’s margin depends on its price excluding VAT and the cost of the allowance.")),
+        note(msg("Prix mensuels TTC, TVA de 20 %. La marge sur les crédits se calcule sur le prix HT. Le texte et les images partagent la même enveloppe.",
+          "Monthly prices include 20% VAT. The allowance margin uses the price before VAT. Text and images share one allowance.")),
       ]);
       const rows = seed.plans.map(({ id, price_cents, credit_cents, months }) => {
         const cost = amount(id + "-price", price_cents / 100);
         cost.disabled = id === "free";
         const units = amount(id + "-credits", credit_cents / 100);
         section.append(h("fieldset", { class: "sub-fields" }, [
-          h("legend", { text: names[id] }), label(msg("Prix (€)", "Price (€)"), cost), label(msg("Crédits", "Credits"), units),
+          h("legend", { text: names[id] }), label(msg("Prix TTC (€)", "Price incl. VAT (€)"), cost),
+          label(msg("Crédits", "Credits"), units),
         ]));
         if (months === 12) {
           const annual = h("output", { for: cost.id });
@@ -1519,9 +1569,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           update();
           section.append(annual);
         }
+        const calculator = id === "free" ? null : allowanceCalculator(id, () => priceCents(cost.value), units);
+        if (calculator) section.append(calculator.section);
         const margin = planMargin(id);
         section.append(margin.section);
-        return { id, months, cost, units, margin };
+        return { id, months, cost, units, calculator, margin };
       });
       section.addEventListener("invalid", () => { section.open = true; }, true);
       function values() {
@@ -1553,7 +1605,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           if (p.credit_cents === before[i].credit_cents) rows[i].units.value = decimal(after[i].credit_cents / 100);
         });
       }
-      return { section, values, invalid, summary, rebase, update: m => rows.forEach(r => r.margin.update(m)) };
+      return { section, values, invalid, summary, rebase, update: m => rows.forEach(r => { r.calculator?.update(); r.margin.update(m); }) };
     }
 
     function editCredits(seed, plan, bundle, back) {
@@ -1581,6 +1633,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         note(msg("Ce montant s’applique chaque mois à tous les comptes de l’offre.",
           "This monthly allowance applies to every account on the plan.")),
         detail.section, creditRates(seed, plan), margins, error, actions);
+      if (bundle.price_cents) {
+        const calc = allowanceCalculator("monthly", () => bundle.price_cents, units);
+        detail.section.before(calc.section);
+      }
       units.addEventListener("input", () => { error.hidden = true; quote(); });
       quote();
       form.onsubmit = async event => {

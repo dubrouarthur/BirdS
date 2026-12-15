@@ -361,6 +361,7 @@ class Mapper:
         self.st.setdefault("partial", "")
         self.st.setdefault("bad_lines", 0)
         self.offset, self.clock = offset, clock
+        self._compacting = False
         # Optional, process-local observer. Never put full arguments or a retry key on a UI event.
         self.on_tool_start = None
 
@@ -418,7 +419,15 @@ class Mapper:
             self.st["session"] = str(ev.get("session_id") or "")[:64]
             self.st["tools"] = len(ev["tools"]) if isinstance(ev.get("tools"), list) else 0
             return [{"type": "engine", "state": "started"}]
-        if ev.get("subtype") in ("compact_boundary", "compaction"):
+        subtype = ev.get("subtype")
+        if (subtype in ("compact_start", "compaction_start")
+                or (subtype == "status" and ev.get("status") == "compacting")
+                or (subtype == "compaction" and ev.get("phase") == "start")):
+            self._compacting = True
+            return [{"type": "engine", "state": "compacting"}]
+        if (subtype in ("compact_boundary", "compaction", "compaction_end")
+                or (self._compacting and subtype == "status" and ev.get("status") in (None, "idle", "ready"))):
+            self._compacting = False
             return [{"type": "engine", "state": "compacted"}]
         return []
 
@@ -660,6 +669,10 @@ _QUOTAS = {
 
 FAILURES = {
     **_QUOTAS,
+    "setup": ("Le script d’installation du projet n’a pas abouti. Dans Session, ouvrez Environnement cloud pour "
+              "modifier ou effacer le script, puis relancez la demande.",
+              "The project setup script did not complete. In Session, open Cloud environment to edit or clear "
+              "the script before retrying."),
     # Only the project summary can attest to saved files after a Git commit.
     "relay_down": ("Le modèle de Bird ne répond pas pour le moment. Réessayez dans un instant.",
                    "Bird’s model is not responding. Try again in a moment."),
@@ -833,6 +846,8 @@ class EngineTurn:
                 "skills": dict(skills or {}), "partial": self.partial, **self._args(resume)}  # fmt: skip
         from birds.harness import runner
 
+        if isinstance(self.ws, Workspace):
+            self.ws.prepare_setup()
         try:
             with self.ws._calling():
                 runner.put_file(t, self.ws.session, TURN_FILE, json.dumps(spec).encode(), client=self.ws._client)

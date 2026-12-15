@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 
 import pytest
 
@@ -441,14 +440,18 @@ def test_the_same_tool_error_three_times_gets_a_stop_naming_another_approach(pro
 
 def test_consecutive_read_only_calls_run_at_the_same_time_and_keep_their_order(project, tmp_path):
     store, token, repo = project
-    gate, order, lock = threading.Barrier(3, timeout=5), [], threading.Lock()
+    gate, order = threading.Barrier(3, timeout=5), []
+    done = {tag: threading.Event() for tag in (1, 2, 3)}
 
     def slow(tag):
         def run(args):
+            if done[tag].is_set():  # the separate read after the write must not wait on a new three-way gate
+                return f"again {tag}"
             gate.wait()  # passes only when the three reads are running at the same time
-            time.sleep(0.01 * (3 - tag))  # the first asked ends last
-            with lock:
-                order.append(tag)
+            if tag < 3 and not done[tag + 1].wait(5):
+                raise TimeoutError("parallel read did not finish")
+            order.append(tag)  # force reverse order even under heavy CPU load
+            done[tag].set()
             return f"result {tag}"
 
         return codegit_tools.ExtraTool(f"read_{tag}", codegit_tools._schema(f"read_{tag}", "A slow read.", {}, []),
@@ -457,13 +460,13 @@ def test_consecutive_read_only_calls_run_at_the_same_time_and_keep_their_order(p
     step = "\n".join([call("read_1"), call("read_2"), call("read_3"),
                       call("project_write", path="n.js", content="1\n", message="Ajoute n.js"), call("read_1")])  # fmt: skip
     loop, msgs, llm = loop_for(store, token, [step, "Fini."], tmp_path, tools_more=[slow(1), slow(2), slow(3)])
-    gate_after = threading.Barrier(1)
     run = loop.run(msgs)
-    assert order[:3] == [3, 2, 1]  # they really overlapped …
+    assert order == [3, 2, 1]  # they really overlapped …
     got = results(run)
     assert [g.split("\n")[-1] for g in got[:3]] == ["result 1", "result 2", "result 3"]  # … and the results keep the order
     assert [s.tool for s in run.steps] == ["read_1", "read_2", "read_3", "project_write", "read_1"]
-    assert run.report["work"]["parallel_reads"] == 3 and one_result_per_call(run.messages) and gate_after.parties == 1
+    assert got[-1].split("\n")[-1] == "again 1"
+    assert run.report["work"]["parallel_reads"] == 3 and one_result_per_call(run.messages)
 
 
 def test_a_failing_read_in_a_batch_fails_alone_and_writes_stay_serial(project, tmp_path):

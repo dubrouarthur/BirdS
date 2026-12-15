@@ -216,7 +216,7 @@ async function check(browser, width, lang, session, phase) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined});
   try {
     for (const args of [[1280, "fr", "1", "update"], [360, "fr", "owner"], [320, "fr", "0"], [390, "en", "1", "boot"], [1024, "en", "0", "preparing"]])
       await check(browser, ...args);

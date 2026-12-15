@@ -20,9 +20,10 @@ from birds.harness import agentfirst, deckcode, doccode, guard, officetools, per
 from birds.harness.agent import Run, Step
 from birds.harness.tools import scope
 from birds.workshop import engine, relay, store
+from birds.workshop.policy import packages_match
 from birds.workshop.workspace import TASK_ID, Workspace, WorkspaceError, manager_connect
 
-from . import atelier_plan, atelier_turn, office_slides
+from . import account_vm, atelier_plan, atelier_turn, office_slides
 
 MODE = "work-docs"
 PARENTS = {"make_deck": "make_slides", "make_word": "make_document"}
@@ -283,25 +284,24 @@ def _run_cli(active, ctx, run, prompt, lang, tools, subject, deadline, tokens, p
     active.start(guard.defang(prompt), system_prompt=system, voice_settings=config, skills=guides)
     base = getattr(ctx, "next_step", 0)
     plan = None
-    while not active.done:
-        if ctx.cancel.is_set() or time.monotonic() >= deadline:
-            active.cancel(timed_out=not ctx.cancel.is_set())
-            break
-        for event in active.poll(wait_s=2):
-            if event["type"] != "step":
-                continue  # Intermediate narration, including a proposed conclusion, stays private.
-            tool = event["tool"].removeprefix("mcp__bird__")
-            progress = atelier_plan.Progress.from_step(event)
-            label = ""
-            if progress is not None:
-                plan = progress
-                label = progress.summary(lang)
-            info = {"engine": True}
-            ctx.emit({**event, "index": base + event["index"], "tool": tool, "arguments": {}, "summary": label,
-                      "preview": "", "info": info})
-            if event["status"] != "running":
-                run.steps.append(Step(len(run.steps), tool, {}, result=label, seconds=event["seconds"],
-                                      error=event.get("code"), info=info))
+    with atelier_turn.step_stream(ctx) as steps:
+        while not active.done:
+            if ctx.cancel.is_set() or time.monotonic() >= deadline:
+                active.cancel(timed_out=not ctx.cancel.is_set())
+                break
+            for event in steps(active.poll(wait_s=2)):
+                tool = event["tool"].removeprefix("mcp__bird__")
+                progress = atelier_plan.Progress.from_step(event)
+                label = ""
+                if progress is not None:
+                    plan = progress
+                    label = progress.summary(lang)
+                info = {"engine": True}
+                ctx.emit({**event, "index": base + event["index"], "tool": tool, "arguments": {}, "summary": label,
+                          "preview": "", "info": info})
+                if event["status"] != "running":
+                    run.steps.append(Step(len(run.steps), tool, {}, result=label, seconds=event["seconds"],
+                                          error=event.get("code"), info=info))
     result = active.finish()
     atelier_turn.record_usage(run, result.usage)
     answer = result.answer
@@ -549,13 +549,14 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject,
 
         report(ctx, "private", "preparing")
         stage = "office_machine"
-        project = atelier_turn.project_key(secret, "office-" + account)
+        policy = account_vm.read(manager, owner)
+        project = atelier_turn.project_key(secret, "office-" + account, packages=policy.packages)
         wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
-        ws = OfficeWorkspace(manager_connect(manager, owner, project, wait_s=wait_s),
+        ws = OfficeWorkspace(manager_connect(manager, owner, project, policy, wait_s=wait_s),
                              session=route.session_for(secret, owner, project + turn))
         target = ws.target()
         health = runner.health(target)
-        fallback = atelier_turn.runner_issue(health)
+        fallback = atelier_turn.runner_issue(health) or ("" if packages_match(policy, health) else "policy")
         if fallback:
             return None
         if not (engine.available(ws) or {}).get("verified"):

@@ -27,7 +27,8 @@ SUITES = (
     "chat_pptx_preview", "kpi", "kpi_trend", "kpi_compare", "native_covers",
     "native_find", "native_layers", "native_themes", "native_arrange", "workbook_entry", "code_refresh", "atelier_game_touch", "canvas_three_zip",
     "chat_slice_resume", "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "monthly_badge",
-    "admin_subscriptions", "admin_quality",
+    "admin_subscriptions", "admin_quality", "admin_overview", "cloud_center", "account_history_tabs",
+    "atelier_resume", "atelier_completion", "repo_manager", "chat_compaction",
     "factory_notice", "admin_factory", "admin_model_profiles", "admin_image_name", "admin_cloud_pricing", "admin_plan_models",
 )
 
@@ -39,7 +40,7 @@ ACADEMY = (
 )
 
 
-def run(suites, output, *, exam=None, programme=False, account=False):
+def run(suites, output, *, exam=None, programme=False, account=False, energy=False):
     with tempfile.TemporaryDirectory(prefix="bird-ux-") as tmp:
         # Do not inherit provider credentials, BIRD_URL or a production database.
         keep = ("PATH", "HOME", "NODE_PATH", "LANG", "PLAYWRIGHT_BROWSERS_PATH", "BROWSER_PATH", "SystemRoot")
@@ -51,6 +52,8 @@ def run(suites, output, *, exam=None, programme=False, account=False):
         shots = output.resolve() if output else Path(tmp)
         env.update(BIRD_URL=url, TMPDIR=tmp, BIRD_RATE_LIMIT="0", BIRD_IMG_RATE_LIMIT="0")
         script = ["tests/fixtures/academy_program_server.py"] if programme else ["scripts/serve.py", "--demo"]
+        if energy:
+            script.append("--demo-energy")
         if account:
             script = ["tests/fixtures/account_server.py", "--workspace", "--messages", "100"]
         server_env = {**env, "BIRD_SIGNING_SECRET": secrets.token_hex(32)} if exam else env
@@ -105,7 +108,8 @@ def main():
     else:
         run(SUITES, args.shots)
         run(("workspace_studio",), args.shots, account=True)
-        print(f"All {len(SUITES) + 1} chat UX suites passed.")
+        run(("footprint",), args.shots, energy=True)
+        print(f"All {len(SUITES) + 2} chat UX suites passed.")
 
 
 if __name__ == "__main__":

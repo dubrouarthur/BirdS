@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 
 from lxml import etree as ET
 from pptx.util import Inches
@@ -20,13 +21,16 @@ _STYLES = ("auto", "editorial", "poster", "gallery")
 class _Cover(birddeck.Deck):
     """Use only in-memory parameters, with no local images or citation files."""
 
-    legacy = False
+    legacy = 0
 
     def _load(self):
         pass
 
+    def _city_cover(self, *args, **kwargs):
+        return self.legacy not in (9, 10) and super()._city_cover(*args, **kwargs)
+
     def _automatic_cover(self, *args, **kwargs):
-        return not self.legacy and super()._automatic_cover(*args, **kwargs)
+        return self.legacy != 9 and super()._automatic_cover(*args, **kwargs)
 
 
 def _candidate(params, layout, kicker, *, legacy=False):
@@ -46,7 +50,7 @@ def _manifest(z, data, names, title, subtitle, theme):
             or len(descriptor[1]) or not descriptor[1].text or len(descriptor[1].text) > 1_000_000):
         return None
     meta = json.loads(descriptor[1].text)
-    if (not isinstance(meta, dict) or meta.get("art_version") not in (9, 10)
+    if (not isinstance(meta, dict) or meta.get("art_version") not in (9, 10, 11)
             or meta.get("theme") != theme or meta.get("title") != title or meta.get("subtitle") != subtitle
             or meta.get("lang") not in ("fr", "en") or meta.get("motif") not in birddeck.MOTIF_CHOICES
             or not isinstance(meta.get("slides"), list) or len(meta["slides"]) != len(names)
@@ -63,7 +67,7 @@ def _manifest(z, data, names, title, subtitle, theme):
     labels = [b["text"] for b in boxes if b.get("role") == "kicker"]
     if len(labels) > 1:
         return None
-    return meta["lang"], meta["motif"], labels[0] if labels else "", boxes, meta["art_version"] == 9
+    return meta["lang"], meta["motif"], labels[0] if labels else "", boxes, meta["art_version"]
 
 
 def _matches(original, candidate, boxes):
@@ -71,10 +75,14 @@ def _matches(original, candidate, boxes):
         return False
     if ET.tostring(original) == ET.tostring(candidate):
         return True
-    if not boxes or birddeck._font(16, False) is not None:
+    if not boxes:
         return False
-    # The hosted preview may lack the runner's fonts. Accept measured text bounds only
-    # if they agree with the original manifest. All other XML must still match exactly.
+    # Pillow BASIC and RAQM can balance the same heading a fraction of a
+    # millimetre apart. Only a title width recorded in the original manifest
+    # may differ on a host with fonts. Positions, artwork and all other XML
+    # must still match. Fontless hosts keep the existing manifest fallback.
+    measured = birddeck._font(16, False) is not None
+    candidate = deepcopy(candidate)
     old_shapes, new_shapes = list(original.iter(P + "sp")), list(candidate.iter(P + "sp"))
     if len(old_shapes) != len(new_shapes):
         return False
@@ -89,6 +97,9 @@ def _matches(original, candidate, boxes):
                     for attr, key in zip(attrs, keys, strict=True):
                         if round(int(old.get(attr)) / 914400, 3) != box[key]:
                             return False
+                        if measured and old.get(attr) != new.get(attr):
+                            if role != "title" or attr != "cx" or abs(int(old.get(attr)) - int(new.get(attr))) > Inches(.01):
+                                return False
                         new.set(attr, old.get(attr))
     return ET.tostring(original) == ET.tostring(candidate)
 
@@ -134,7 +145,7 @@ def _choices(z, data, names, theme, slide):
     seen = {ET.tostring(slide)}
     for style in _STYLES:
         candidate = _candidate(params, style, kicker)
-        if candidate is None or ET.tostring(candidate) in seen:
+        if candidate is None or ET.tostring(candidate) in seen or _matches(slide, candidate, boxes):
             continue
         if [t.text for t in candidate.iter(A + "t")] != [t.text for t in slide.iter(A + "t")]:
             continue

@@ -31,6 +31,10 @@ revisions = {
     # 6ad610ae: same document runner, plus the validated after_shot flag in check_request.
     "6d5a09d1fe54d56048c0f6db62dd144f7659fae7a591bd60d37004da7e0dd386":
         "665bae3e0eadb1af5253123ece98249b5881a66d146d5430237c2f3a83f5f729",
+    "e91c91d87752b340676c8eb92413bc30644d91cc2e9bf819930b3f31513fe1bd":
+        "08f5f7f1e70896a6661717bd9fb26c75955436befea6b9ee0d2d01fd73de17e6",
+    "ac2207f52ae589211a511065b6e96e292815ae5e0ab5ded1af9ee33be215df8c":
+        "190ddaf411ccbbee39454d94b8b5ebd715a4db271d6285a05e663dda3ad23e3e",
 }
 # The v2 relay protocol is unchanged. Pin both the intermediate checkpoint
 # upgrade and the final one so a previously upgraded image can resume safely.
@@ -43,6 +47,10 @@ independent = {
         "f8cd3cec7b3db50fe808f3cd837ed033b26469c89f1aad7f95d0705928e401b3",
     "665bae3e0eadb1af5253123ece98249b5881a66d146d5430237c2f3a83f5f729":
         "ac6c2db4e4146afc5b8efdb3b59e32d4fbc7571f0dbc0f722691dc65fa7e43d4",
+    "08f5f7f1e70896a6661717bd9fb26c75955436befea6b9ee0d2d01fd73de17e6":
+        "c9666159c9ac83d8e896a081c35f1483395dc615670df4a2b8ddc0f8fd76cf5b",
+    "190ddaf411ccbbee39454d94b8b5ebd715a4db271d6285a05e663dda3ad23e3e":
+        "c504b3c2e4973450d8d37991f6d51055fb4feda1e36184edef59eade5f5fe8c3",
 }
 data = path.read_bytes()
 digest = sha256(data).hexdigest()

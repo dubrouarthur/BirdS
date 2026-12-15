@@ -22,15 +22,17 @@ Every model off: ``all_off()``, the page explains the voluntary shutdown, a turn
 from __future__ import annotations
 
 import copy
+import time
 
 from birds.harness import models
 from birds.harness.history import CHARS_PER_TOKEN
 
-from .model_switch import ModelSwitch
+from .model_switch import ModelSwitch, SwitchUnavailable
 
 DEFAULT = models.DEFAULT
 FACTORY = models.BIRD_35B_FACTORY.key
 EXPLICIT_KEYS = models.EXPLICIT_KEYS
+BIRD_ROUTES = frozenset({FACTORY, models.BIRD_35B.key, models.BIRD_35B_FAST.key})
 
 
 def public_routes(rows: list[dict]) -> list[dict]:
@@ -322,6 +324,82 @@ class Hosted:
             return next((self.extra[k] for k in self.ranked()), None)
         return self.default
 
+    def with_recovery(self, admitted, key, offer, refresh, emit, cancel, *, pinned=False):
+        """One inference recovery on the admitted Bird product. Never restart backend.run or tools.
+
+        The dynamic catalogue and explicitly selected partners are outside this policy. No
+        in-flight transfer from an internal model to a third party. An anonymous trial can
+        only reconnect to its already displayed route.
+        """
+        full, fast = models.BIRD_35B.key, models.BIRD_35B_FAST.key
+        if self.local or key not in BIRD_ROUTES or not isinstance(admitted.llm, models.TurnClient):
+            return admitted
+        primary = admitted.llm.current
+
+        def authorised():
+            # A backup may have been switched off since admission. An unavailable
+            # control plane must not silently authorise a new transfer.
+            try:
+                self.switch.enabled(fresh=True)
+            except SwitchUnavailable:
+                return False
+            if cancel.is_set() or not self.on(key):
+                return False
+            if offer is None:
+                return key == FACTORY
+            current = refresh()
+            return bool(current and current.get("remaining_micros", 0) > 0 and
+                        all(current.get(k) == offer[k] for k in ("uid", "plan_id", "version", "month", "rates")))
+
+        def recover(error, deadline):
+            # A read/write timeout, a partial SSE stream, or a gateway timeout can follow
+            # a billable generation. Absence of visible text alone is not enough.
+            rejected = (error.kind in ("server", "endpoint_down", "waking")
+                        and error.status in (429, 502, 503))
+            if not (error.unsent or rejected) or cancel.is_set():
+                return None
+            if deadline is not None and time.monotonic() + 2 >= deadline:
+                return None
+            if not authorised():
+                return None
+            if offer and not pinned and _compatible_price(offer, key):
+                for candidate in (full, fast):
+                    if candidate == key or not self.on(candidate):
+                        continue
+                    target = self.backend(candidate)
+                    status = self.status.get(candidate)
+                    if target is None or status is None or target.llm is primary:
+                        continue
+                    if not _compatible_replica(primary, key, target, candidate):
+                        continue
+                    # Only use a confirmed live route. Never probe a disabled endpoint.
+                    if status.get() == "ready" and not _refreshing(status) and self.on(candidate):
+                        if cancel.is_set() or deadline is not None and time.monotonic() + 1 >= deadline:
+                            return None
+                        return candidate, _BirdReplica(target.llm) if key == FACTORY else target.llm
+            if key != FACTORY:
+                return None  # dedicated clients already have their own bounded retry
+            delay = max(1, error.retry_after or 0)
+            if delay > 5 or deadline is not None and time.monotonic() + delay + 2 >= deadline:
+                return None
+            if cancel.wait(delay) or not self.on(key):
+                return None
+            # Same fixed HF router, credentials, profile and rate. No choice of a
+            # subprovider via a prompt, custom suffix, URL override or redirect.
+            return key, primary
+
+        def switched(_why):
+            other = turn.llm.answered_by
+            if other != key and key in self.status:
+                self.status[key].note("down")
+            emit(notice("model_retry" if other == key else "model_fallback", key, other))
+
+        turn = copy.copy(admitted)
+        turn.llm = models.TurnClient(primary, None, key, key, on_switch=switched, recover=recover)
+        # Keep the original capability and tool set. The normal TurnClient fallback
+        # binds to the old 4B renderer, which would strip the structured chat payload.
+        return turn
+
     def for_turn(self, key: str, emit=None, *, allow_fallback: bool = True):
         """The backend for one turn (a shallow copy with its own TurnClient for a model other than the default)."""
         if (key == FACTORY or not allow_fallback) and not self.on(key):
@@ -356,18 +434,90 @@ class Hosted:
         return turn
 
 
+class _BirdReplica:
+    """Preserve the admitted tools and messages, update the server identity and thinking boundary."""
+
+    def __init__(self, client):
+        self._client = client
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+    def generate(self, prompt, *args, **kwargs):
+        chat = getattr(prompt, "chat", None)
+        if chat:
+            messages = list(chat["messages"])
+            text = str(prompt)
+            for i, message in enumerate(messages):
+                if message.get("role") != "system":
+                    continue
+                content = message.get("content")
+                for lang, previous in models.BIRD_35B_FACTORY.identity.items():
+                    if isinstance(content, str) and previous in content:
+                        identity = self.model_spec.identity[lang]
+                        messages[i] = {**message, "content": content.replace(previous, identity, 1)}
+                        text = text.replace(previous, identity, 1)
+                        break
+                break
+            rendered = models.Rendered(text)
+            rendered.expects_think_close = getattr(prompt, "expects_think_close", False)
+            rendered.chat = {**chat, "messages": messages,
+                             "kwargs": self.model_spec.template_kwargs(rendered.expects_think_close)}
+            prompt = rendered
+        return self._client.generate(prompt, *args, **kwargs)
+
+
+def _compatible_price(offer, key):
+    """The admitted rate applies to every call of this turn, including a signed continuation.
+
+    A replica must have the same or higher published rates across all three components.
+    Bird absorbs any difference. Never overcharge for a less expensive fallback, nor
+    mix separate tariffs inside a single cumulative receipt.
+    """
+    from .cloud_usage import rate_id
+
+    def prices(rate):
+        return rate["input_micros"], rate["output_micros"], rate.get("cached_input_micros", rate["input_micros"])
+
+    rates = offer["rates"]
+    old, new = rates.get(rate_id(key)), rates.get("bird35")
+    return bool(old and new and old.get("enabled") and new.get("enabled")
+                and all(a <= b for a, b in zip(prices(old), prices(new), strict=True)))
+
+
+def _compatible_replica(primary, key, target, candidate):
+    old, new = models.spec_of(primary), models.spec_of(target.llm)
+    if not old or old.key != key or not new or new.key != candidate:
+        return False
+    if not new.tool_loop or not new.vision or not target.images or old.template != new.template:
+        return False
+    if getattr(target.llm, "route", None) != "chat" or not getattr(target.llm, "chat_ok", True):
+        return False
+
+    def window(llm, spec):
+        return min(spec.context_tokens, getattr(llm, "context_limit", None) or spec.context_tokens,
+                   getattr(llm, "served_context", None) or spec.context_tokens)
+
+    return window(target.llm, new) >= window(primary, old) and new.max_tokens >= old.max_tokens
+
+
 def notice(code: str, asked: str | None = None, answer: str | None = None) -> dict:
     """The page's notice: a short sentence (FR/EN) and the model that answers instead (``answer``, the default
     when not said)."""
     d = models.spec(answer if models.known(answer) else models.DEFAULT)
     name = models.REGISTRY[asked].label if models.known(asked) else ""
     words = {
+        "model_retry": ("Connexion à {d} interrompue. Bird reprend l’étape en cours.",
+                        "Connection to {d} interrupted. Bird is resuming the current step."),
         "model_unknown": ("Ce modèle n'existe pas : {d} vous répond.", "This model does not exist: {d} answers you."),
         "model_unavailable": ("{m} n'est pas disponible pour le moment : {d} vous répond.",
                               "{m} is not available right now: {d} answers you."),
         "model_fallback": ("{m} ne répond pas : {d} prend le relais pour ce message.",
                            "{m} is not answering: {d} takes over for this message."),
     }[code]  # fmt: skip
+    if code == "model_fallback" and d.label == name:
+        words = ("Bird reprend l’étape en cours sur une autre instance de {d}.",
+                 "Bird is resuming the current step on another {d} instance.")
     return {"type": "notice", "code": code, "model_id": d.key, "model_label": d.label,
             "message": {"fr": words[0].format(m=name, d=d.label), "en": words[1].format(m=name, d=d.label)}}  # fmt: skip
 

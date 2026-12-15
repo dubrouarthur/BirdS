@@ -26,7 +26,7 @@ const assert = require("node:assert/strict");
       });
       await page.route("**/api/chat/resume?*", route => {
         const q = new URL(route.request().url()).searchParams;
-        reads.push([route.request().method(), q.get("turn"), q.get("after"), q.get("project")]);
+        reads.push([route.request().method(), q.get("turn"), q.get("after"), q.get("project"), q.get("wait")]);
         return reply(route, reads.length === 1);
       });
       await page.goto(process.env.BIRD_URL || "http://127.0.0.1:9241/", { waitUntil: "networkidle" });
@@ -35,18 +35,18 @@ const assert = require("node:assert/strict");
       await page.press("#composer-input", "Control+Enter");
       const resume = page.locator('#conversation [data-act="resume-turn"]');
       await resume.waitFor();
-      await page.reload({ waitUntil: "networkidle" });
+      const nextRead = () => page.waitForResponse(r => r.url().includes("/api/chat/resume?"));
+      const firstRead = nextRead();
+      if (mobile) await page.reload({ waitUntil: "networkidle" });
+      await firstRead;
       await resume.waitFor();
-      assert.deepEqual(reads, []);
-      for (let i = 1; i <= 2; i++) {
-        const response = page.waitForResponse(r => r.url().includes("/api/chat/resume?"));
-        if (mobile) await resume.tap();
-        else await resume.click();
-        await response;
-        if (i === 1) await resume.waitFor();
-        else await page.locator("#conversation .turn-bird", { hasText: "Version récupérée" }).waitFor();
-        assert.deepEqual(reads, Array(i).fill(["GET", id, "0", "1"]));
-      }
+      assert.deepEqual(reads, [["GET", id, "0", "1", "1"]]);
+      const secondRead = nextRead();
+      if (mobile) await resume.tap();
+      else await page.reload({ waitUntil: "networkidle" });
+      await secondRead;
+      await page.locator("#conversation .turn-bird", { hasText: "Version récupérée" }).waitFor();
+      assert.deepEqual(reads, Array(2).fill(["GET", id, "0", "1", "1"]));
       assert.equal(await resume.count(), 0);
       assert.equal(await page.locator("#conversation .turn-bird").count(), 1);
       assert.deepEqual(posts, ["POST"]);

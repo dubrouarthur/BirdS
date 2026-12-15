@@ -379,6 +379,10 @@ async function privateSettings({ page, width, btn, dialog, sent, shot, cloud }) 
     public_web:{mode:"auto", hosts:[], max_hosts:8}, package_access:true
   };
   cloud.data = project;
+  const refreshed = page.waitForRequest(r => r.url().endsWith("/api/session/state"));
+  await page.evaluate(() => document.dispatchEvent(new Event("bird:cloud-settings")));
+  assert.equal((await refreshed).postDataJSON().project, id);
+  await btn.waitFor();
   await activate(page.locator(".sp-settings"));
   await dialog.locator("#ec-network").waitFor();
   await fits();

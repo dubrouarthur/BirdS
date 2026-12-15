@@ -361,6 +361,39 @@ CLOSE = {
 }
 
 
+EMPTY_RESULT = {
+    "fr": "La génération s’est interrompue sans réponse exploitable.",
+    "en": "Generation ended without a usable response.",
+}
+
+
+def resume_note(lang: str, *, page: bool) -> str:
+    """An empty length stop has no visible text to continue or tool call to execute."""
+    if lang == "en":
+        return ("Write the complete page now, starting with index.html in a named code block. Include all local "
+                "styles and scripts. Keep the implementation compact, without an introduction." if page else
+                "Resume the current step using existing results. Return the next necessary tool call or a concise, "
+                "complete answer. Do not repeat successful actions.")
+    return ("Écris directement la page complète en commençant par index.html dans un bloc de code nommé. "
+            "Inclus tous les styles et scripts locaux. Reste concis, sans introduction." if page else
+            "Reprends l’étape en cours avec les résultats disponibles. Donne le prochain appel d’outil nécessaire "
+            "ou une réponse complète et concise. Ne répète aucune action réussie.")
+
+
+# While a reasoning block streams, a file can begin long before its fence is closed.
+_DRAFT_START = re.compile(
+    r"```|<!doctype\s+html|</?(?:html|head|body|meta|script|style|svg|polygon|path|img|section|h[1-6])\b"
+    r"|(?:^|\n)\s*(?:from bird(?:deck|sheet|doc) import|import bird(?:deck|sheet|doc))\b",
+    re.I,
+)
+
+
+def trace_text(text: str) -> str:
+    """Keep the prose before a file draft, both live and in the completed trace and summary."""
+    start = _DRAFT_START.search(text)
+    return text[:start.start()] if start else text
+
+
 def kept_reasoning(text: str) -> str:
     """The reasoning worth keeping from a cut generation: without the opening tag and the unfinished sentence."""
     s = (text or "").replace("<think>", "").rstrip()
@@ -452,7 +485,7 @@ def summary(reasoning: str, lang: str = "fr", n: int = 4, drafted: bool = False)
     email draft, ``drafted``, only)."""
     from birds.harness import guard
 
-    text = guard.redact(re.sub(r"</?think>", "", reasoning or ""))
+    text = guard.redact(trace_text(re.sub(r"</?think>", "", reasoning or "")))
     for opener in SCAFFOLD_TEXTS:  # the method's openers are the harness's words, never the model's reasoning
         text = text.replace(opener, " ")
     parts = [" ".join(p.split()).strip(" -•*") for p in _SENT.split(text)]
@@ -790,7 +823,7 @@ def public(info: dict | None, lang: str = "fr") -> dict | None:
         "source": str(info.get("source") or ""),
         "line": label_line(lv.key, lang),
         "think_chars": int(info.get("think_chars") or 0),
-        "budget_chars": lv.think_chars,
+        "budget_chars": 0 if info.get("agent_managed") else lv.think_chars,
         "cut": info.get("cut"),  # None | "think_budget" | "repetition"
         "summary": [str(s) for s in (info.get("summary") or [])][:4],
         "checks": {

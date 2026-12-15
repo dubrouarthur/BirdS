@@ -213,7 +213,8 @@ export function loadAccount(force = false) {
     } else renderQuota();
     if ($("account-panel")?.open) paintPanel();
     if (back) settleReturn();
-    hooks.onAccount?.(acc.account, data?.workspace || null); // the synced workspace (workspace.js)
+    const workspace = hooks.onAccount?.(acc.account, data?.workspace || null);
+    if (force) return workspace;
   });
   loading = request;
   return loading;
@@ -262,11 +263,15 @@ function completeLogin(data, office = resumeOffice) {
   paintSide();
   hooks.refresh?.();
   if (office) return loadAccount(true);
-  const typed = !!hooks.typed?.();
+  const typed = hooks.typed?.(), owner = accountEmail(), chat = state.conv;
   toast(t(typed ? "account.welcome.sent" : "account.welcome"), "ok");
-  if (typed) hooks.send?.(); // the message kept in the box goes now
-  else $("composer-input")?.focus({ preventScroll: true });
-  loadAccount(true);
+  if (!typed) $("composer-input")?.focus({ preventScroll: true });
+  // Bind the first question to the signed-in workspace. Older guest chats
+  // remain excluded, and a draft edited during sign-in must never auto-send.
+  loadAccount(true).then(() => {
+    if (typed && !invalid && owner === accountEmail() && chat === state.conv && typed === hooks.typed?.())
+      hooks.send?.();
+  });
 }
 
 function field(id, attrs) {

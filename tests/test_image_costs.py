@@ -180,7 +180,7 @@ def test_actual_meter_keeps_generation_separate_from_user_supplied_content(tmp_p
     rpc.assert_called_once()
     payload = rpc.call_args.args[1]["p"]
     assert payload["images"] == 1 and payload["image_unknown"] == 0 and payload["image_cost_micros"] == 20_000
-    assert payload["image_amount_micros"] == 50_000
+    assert payload["image_amount_micros"] == 33_334
     assert payload["prompt_tokens"] == 94 and payload["completion_tokens"] == 5
     assert "private-" not in repr(payload) and KEY not in repr(payload) and IG.BUILTIN.id not in repr(payload)
     assert "image_cost_micros" not in repr(c.step_info)
@@ -265,7 +265,7 @@ def test_configured_generation_and_edit_tariffs_follow_each_validated_output():
     assert "private" not in repr(row)
 
 
-@pytest.mark.parametrize(("configured", "expected"), [(False, 125_000), (True, 300_000)])
+@pytest.mark.parametrize(("configured", "expected"), [(False, 83_334), (True, 300_000)])
 def test_automatic_price_change_preserves_explicit_legacy_rates(configured, expected):
     ep = IG.BUILTIN
     if configured:
@@ -298,8 +298,8 @@ def test_admission_and_receipt_apply_the_same_explicit_price_per_megapixel(editi
     route = IG.ImageRoute.of(ep, is_edit=editing)
     args = dict(provider="fal-ai", width=2048, height=1024)
     auto = estimate_image_cost(route, **args)
-    assert auto.amount_micros == (150_000 if editing else 100_000)
-    assert 2 * auto.amount_micros == 5 * auto.cost_usd_micros
+    assert auto.amount_micros == (100_000 if editing else 66_668)
+    assert auto.amount_micros == 2 * estimate_image_cost(route, provider="fal-ai", width=1024, height=1024).amount_micros
     assert _image_amount(route, 2048, 1024) == auto.amount_micros
     # Never replace an explicit low price with a calculated margin or an automatic rate.
     priced = replace(route, **{cost_field: 20_001, price_field: price})

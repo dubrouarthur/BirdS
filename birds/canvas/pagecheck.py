@@ -52,7 +52,7 @@ LOOK_TOKENS = 400
 LOOK_S = 40.0  # one look's ceiling (a waking endpoint is not waited for here: the page check already reached it)
 HEALTH_TTL_S = 60.0
 WEB_LANGS = ("html", "svg", "js", "css")
-_HEALTH: dict[str, tuple[float, dict | None]] = {}
+_HEALTH: dict[str, tuple[float, dict]] = {}
 
 
 @dataclass(frozen=True)
@@ -264,14 +264,17 @@ def previewable(doc: dict | None) -> bool:
 
 
 def health(cfg, client=None) -> dict | None:
-    """The runner's /healthz, kept a minute (one call per turn at most, never one per check)."""
+    """Cache a usable browser, never a transient outage for every session on this runner."""
     url = str(getattr(cfg, "runner_url", "") or "")
     now = time.monotonic()
     hit = _HEALTH.get(url)
     if hit is not None and now - hit[0] < HEALTH_TTL_S:
         return hit[1]
     got = runner.health(cfg, client)
-    _HEALTH[url] = (now, got)
+    if not isinstance(got, dict) or got.get("ok", True) is not True or got.get("ready", True) is not True:
+        return None
+    if got.get("browser") is True:
+        _HEALTH[url] = (now, got)
     return got
 
 
@@ -419,10 +422,15 @@ def _unplayed(rows, checks, raw_widths) -> bool:
     # started. The last width must also be absent (hard timeout before the action phase).
     if rows == []:
         return "1280" not in raw_widths and 1280 not in raw_widths
+    from birds.canvas.acceptance import _NOT_STARTED
+
+    # Older receipts only have flags. When detailed evidence is present it must agree
+    # with them: any handler or an interruption during the last steps precludes replay.
     return (isinstance(rows, list) and len(rows) == len(checks)
             and all(isinstance(row, dict) and isinstance(test, dict) and isinstance(test.get("name"), str)
                     and row.get("name") == test["name"] and row.get("pass") is False
                     and row.get("ran") is False and row.get("timeout") is True
+                    and row.get("facts", {}) == {} and row.get("why", _NOT_STARTED) == _NOT_STARTED
                     for row, test in zip(rows, checks, strict=True)))
 
 
@@ -448,7 +456,7 @@ def _recover_width(first, got, body, send, ctx):
         retry.pop("accept")
         retry.pop("after_shot", None)
     # The runner clicks generic buttons on its widest viewport, which must stay desktop.
-    if width != max(WIDTHS):
+    if width != max(WIDTHS) or first.clicks_tried or first.clicked or first.click_errors:
         retry["clicks"] = False
     started = time.monotonic()
     try:
@@ -459,8 +467,23 @@ def _recover_width(first, got, body, send, ctx):
         second = parse(raw, time.monotonic() - started, checks=retry.get("accept"))
     except (httpx.HTTPError, TypeError, ValueError):
         return first, rows
-    if not second.checked or (not empty and set(second.overflow) != {width}):
+    if not second.checked:
         return first, rows
+    timing = {k: first.timing_ms.get(k, 0) + second.timing_ms.get(k, 0)
+              for k in first.timing_ms.keys() | second.timing_ms.keys()}
+    combined = replace(
+        first, seconds=first.seconds + second.seconds, timing_ms=timing,
+        errors=(first.errors + second.errors)[:MAX_PROBLEMS], errors_total=first.errors_total + second.errors_total,
+        clicks_tried=first.clicks_tried + second.clicks_tried, clicked=first.clicked + second.clicked,
+        click_errors=first.click_errors + second.click_errors,
+        csp_blocked=tuple(dict.fromkeys(first.csp_blocked + second.csp_blocked))[:5],
+        external=tuple(dict.fromkeys(first.external + second.external))[:8],
+        vendor_missing=tuple(dict.fromkeys(first.vendor_missing + second.vendor_missing))[:8],
+    )
+    if not empty and set(second.overflow) != {width}:
+        # A second interruption can still report a script failure. Keep the error for the
+        # repair round, never a successful action or an image without its measurement.
+        return replace(combined, timed_out=True), rows
     if "accept" in retry:
         rows = raw.get("accept")
     # The first response's aggregate 'rendered' is false if a viewport never ran. parse() only
@@ -472,23 +495,14 @@ def _recover_width(first, got, body, send, ctx):
     overflow = first.overflow | second.overflow
     if actions_only:
         overflow[width] = max(first.overflow[width], second.overflow[width])
-    timing = {k: first.timing_ms.get(k, 0) + second.timing_ms.get(k, 0)
-              for k in first.timing_ms.keys() | second.timing_ms.keys()}
     _LOG.info("page check: recovered width=%d after timeout, retry seconds=%.1f", width, second.seconds)
     return replace(
-        first, rendered=(first.rendered if actions_only else not first.blank) and second.rendered,
+        combined, rendered=(first.rendered if actions_only else not first.blank) and second.rendered,
         timed_out=second.timed_out or len(overflow) < len(WIDTHS),
         overflow=overflow, painted=second.painted | first.painted,
         blank=tuple(sorted(set(first.blank + second.blank))),
-        errors=(first.errors + second.errors)[:MAX_PROBLEMS], errors_total=first.errors_total + second.errors_total,
-        clicks_tried=first.clicks_tried + second.clicks_tried, clicked=first.clicked + second.clicked,
-        click_errors=first.click_errors + second.click_errors,
-        csp_blocked=tuple(dict.fromkeys(first.csp_blocked + second.csp_blocked))[:5],
-        external=tuple(dict.fromkeys(first.external + second.external))[:8],
-        vendor_missing=tuple(dict.fromkeys(first.vendor_missing + second.vendor_missing))[:8],
         shot=thumbnail.shot, shot_width=thumbnail.shot_width,
         shots=tuple(sorted(shots, key=lambda x: (x.width, x.scheme != "light"))),
-        seconds=first.seconds + second.seconds, timing_ms=timing,
     ), rows
 
 
@@ -503,6 +517,19 @@ def _flow_facts(raw) -> dict:
     if type(raw.get("handlers")) is int and 0 <= raw["handlers"] <= 100_000_000:
         facts["handlers"] = raw["handlers"]
     return facts
+
+
+def _launch_refused(response) -> bool:
+    """Only the runner's explicit pre-launch error proves no browser action started."""
+    if response.status_code != 503:
+        return False
+    try:
+        refusal = response.json()
+    except ValueError:
+        return False
+    return (isinstance(refusal, dict) and refusal.get("error") == "no_browser"
+            and refusal.get("ok", False) is False
+            and refusal.keys() <= {"ok", "error", "message", "duration_ms", "three"})
 
 
 def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: int = 1280, timeout: float = CHECK_S,
@@ -552,13 +579,19 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
 
     if not _can_check(ctx):
         return unavailable("time")
+    retried = False
     try:
-        r = send(body)
-        cold = r.status_code == 503 and b"no_browser" in (getattr(r, "content", b"") or b"")[:400]
-        if cold and _can_check(ctx, retry=True):
-            # the runner said it has a browser (available() above) and its start failed this once: a cold machine
-            # right after a deploy (production, 11/12/2026). The second start finds the browser in memory.
+        try:
+            r = send(body)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            # The connection never opened. A read or write failure cannot give this guarantee.
+            if ctx is None or not _can_check(ctx, retry=True):
+                raise
+            retried = True
+            r = send(body)
+        if not retried and _launch_refused(r) and _can_check(ctx, retry=True):
             _LOG.info("page check: the runner's browser did not start, one more try")
+            retried = True
             r = send(body)
     except httpx.HTTPError as e:
         _LOG.info("page check: runner unreachable (%s)", type(e).__name__)
@@ -569,7 +602,7 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     except ValueError:
         got = None
     if r.status_code != 200 or not isinstance(got, dict) or not got.get("ok"):
-        code = (got or {}).get("error") if isinstance(got, dict) else ""
+        code = got["error"] if isinstance(got, dict) and isinstance(got.get("error"), str) else ""
         reason = {"no_browser": "failed", "busy": "busy", "session_quota": "quota", "not_isolated": "runner_down"
                   }.get(code or "", "runner_down" if r.status_code in (502, 503, 504) else "failed")  # fmt: skip
         _LOG.info("page check refused: HTTP %s %s", r.status_code, code)
@@ -581,7 +614,7 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
                           and _unplayed(rows, checks, got["widths"]))
     timed_out_before_render = (ctx is not None and out.checked and got.get("timed_out") is True
                                and isinstance(got.get("widths"), dict) and not out.overflow)
-    recovering = (not cold and (timed_out_before_render or (interactive and (missing_width or missed_actions)))
+    recovering = (not retried and (timed_out_before_render or (interactive and (missing_width or missed_actions)))
                   and _can_check(ctx, retry=True))
     if recovering:
         out, rows = _recover_width(out, got, body, send, ctx)

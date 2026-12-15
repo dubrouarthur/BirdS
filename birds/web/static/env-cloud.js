@@ -1,4 +1,4 @@
-// Only loaded for a private project. The server returns names and destinations, never values.
+import { mountScripts } from "./env-startup.js";
 import { h, icon } from "./core.js";
 
 const field = (label, input) => h("label", { class: "ec-field" }, label, input);
@@ -18,8 +18,8 @@ export function mount({ dialog, form, error, data, T }) {
     conflict: t("Réglages modifiés ailleurs. Fermez puis rouvrez ce panneau.", "Settings changed elsewhere. Close and reopen this panel."),
     invalid_ports: t("Jusqu’à 5 ports distincts de 1024 à 65535, sauf 3128, 8080 et 47613.",
       "Use up to 5 different ports from 1024 to 65535, except 3128, 8080 and 47613."),
-    invalid_variable: t("Utilisez un nom non réservé en majuscules et une valeur non sensible.",
-      "Use an uppercase, non-reserved name and a non-sensitive value."),
+    invalid_variable: t("Nom en majuscules non réservé, valeur sans secret.",
+      "Use a non-reserved uppercase name and no secrets."),
     invalid_secret: t("Vérifiez le nom en majuscules, l’adresse HTTPS unique et la clé sans espace.",
       "Check the uppercase name, unique HTTPS address and key without spaces."),
     secret_storage: t("Le stockage sécurisé est indisponible.", "Secure storage is unavailable."),
@@ -30,7 +30,7 @@ export function mount({ dialog, form, error, data, T }) {
     if (input) {
       input.closest("details").open = true;
       input.setAttribute("aria-invalid", "true");
-      input.focus();
+      queueMicrotask(() => input.focus());
     }
     return null;
   }
@@ -76,11 +76,12 @@ export function mount({ dialog, form, error, data, T }) {
   toggle?.addEventListener("click", () => queueMicrotask(mode));
   body.addEventListener("change", mode);
 
+  const startup = mountScripts({ data, section, field, note, t, fail, errors, dialog });
   const ports = control("text", 60, "3000, 5173");
   ports.value = data.ports.join(", ");
   const portCount = section("ec-ports", "monitor", t("Aperçus HTTP", "HTTP previews"),
-    note(t("Ports locaux de la machine privée, sans accès public. Le premier définit PORT pour les prochaines commandes.",
-      "Local ports on the private machine, without public access. The first sets PORT for future commands.")),
+    note(t("Ports privés. Le premier définit PORT pour les prochaines commandes.",
+      "Private ports. The first sets PORT for future commands.")),
     field(t("Ports séparés par des virgules", "Comma-separated ports"), ports));
   portCount.textContent = ports.value || empty;
   ports.addEventListener("input", () => { portCount.textContent = ports.value.trim() || empty; });
@@ -94,8 +95,8 @@ export function mount({ dialog, form, error, data, T }) {
       icon("plus"), secret ? t("Ajouter un secret", "Add secret") : t("Ajouter une variable", "Add variable"));
     const count = section("ec-" + key, secret ? "shield" : "terminal",
       secret ? t("Secrets HTTP", "HTTP secrets") : t("Variables d’environnement", "Environment variables"),
-      note(secret ? t("Sur demande uniquement, Bird joint la clé au GET vers l’URL exacte si l’accès Web le permet. La clé reste hors du terminal et du chat.",
-        "Only on request, Bird adds the key to a GET to the exact URL if allowed by your web settings. The key stays outside the terminal and chat.")
+      note(secret ? t("Sur demande, Bird joint la clé aux GET autorisés vers cette URL exacte. Le terminal et le chat n’y ont pas accès.",
+        "On request, Bird adds the key to allowed GETs to this exact URL. It stays outside the terminal and chat.")
         : t("Visibles par les commandes du projet. N’y mettez aucune clé ni aucun mot de passe.",
           "Visible to project commands. Do not enter keys or passwords.")),
       secret && h("p", { class: "ec-example", text: t("« Lis https://api.example.org/v1/data avec le secret HTTP du projet »",
@@ -209,16 +210,16 @@ export function mount({ dialog, form, error, data, T }) {
       if (values.length > 5 || new Set(values).size !== values.length ||
           values.some(v => v < 1024 || v > 65535 || [3128, 8080, 47613].includes(v))) return fail("invalid_ports", ports);
       if (values.join() !== data.ports.join()) patch.ports = values;
-      if (!variables(patch) || !secrets(patch)) return null;
+      if (!startup.changes(patch) || !variables(patch) || !secrets(patch)) return null;
       return { revision: data.revision, ...patch };
     },
     confirm(r, result, patch) {
       if (!r.ok) {
         conflict = r.status === 409;
-        if (conflict) clear(body);
-        return fail(conflict ? "conflict" : result?.detail?.code);
+        if (conflict) { clear(body); startup.clear(); }
+        return startup.reject(result?.detail?.code) ?? fail(conflict ? "conflict" : result?.detail?.code);
       }
-      if (!result?.revision || result.ports?.join() !== (patch.ports || data.ports).join()) return fail();
+      if (!startup.confirm(result, patch) || !result?.revision || result.ports?.join() !== (patch.ports || data.ports).join()) return fail();
       for (const [name, value] of Object.entries(patch.variables || {})) {
         if (result.variables?.includes(name) !== (value !== null)) return fail();
       }

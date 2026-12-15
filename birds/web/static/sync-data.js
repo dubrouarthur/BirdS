@@ -82,12 +82,12 @@ export function metaOf(entry, conv) {
 }
 const PROJECT_ID = /^p[A-Za-z0-9_-]{4,40}$/;
 
-const textLen = (t) =>
-  String(t?.role === "user" ? (t.content ?? "") : (t?.answer?.content ?? t?.content ?? "")).length;
+const textOf = (t) =>
+  String(t?.role === "user" ? (t.content ?? "") : (t?.answer?.content ?? t?.content ?? ""));
 
 /** The shape of a conversation's turns: role, id and length of each (cheap to compare, no text kept). */
 export function fingerprint(turns) {
-  return (turns || []).map((t) => `${t?.role}|${t?.id ?? ""}|${textLen(t)}`);
+  return (turns || []).map((t) => `${t?.role}|${t?.id ?? ""}|${textOf(t).length}`);
 }
 
 /** How the device's copy and the server's relate: "same", "push" (the server's is a prefix of the device's),
@@ -98,11 +98,20 @@ export function resolve(localTurns, serverTurns) {
   // A 409 may concern only the file. The same chat text and version number
   // can carry two different manual edits. Compare the syncable revisions only.
   const edits = t => (t?.files || []).filter(f => f?.data && (f.nativeEdit || f.wb));
+  // Two readers of one server turn can finish at different times. Never
+  // replace a completed answer with its own recoverable prefix.
+  const completed = (partial, final) =>
+    partial?.role === "assistant" && final?.role === "assistant" && partial.id && partial.id === final.id &&
+    partial.status === "error" && partial.error?.code === "dropped" && partial.resume?.id &&
+    final.status === "done" && !final.resume && textOf(final).startsWith(textOf(partial)) &&
+    (partial.files || []).every(f => (final.files || []).some(g => f?.name === g?.name && (!f?.data || f.data === g?.data)));
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    if (a[i] !== b[i]) return "fork";
     const here = edits(localTurns[i]), there = edits(serverTurns[i]);
     if (here.length !== there.length || here.some((f,j) => f.name !== there[j].name ||
         f.data !== there[j].data || JSON.stringify(f.wb) !== JSON.stringify(there[j].wb))) return "fork";
+    if (i === a.length - 1 && completed(localTurns[i], serverTurns[i])) return "take";
+    if (i === b.length - 1 && completed(serverTurns[i], localTurns[i])) return "push";
+    if (a[i] !== b[i] || textOf(localTurns[i]) !== textOf(serverTurns[i])) return "fork";
   }
   return a.length === b.length ? "same" : a.length > b.length ? "push" : "take";
 }
@@ -120,10 +129,11 @@ export function mergeIndex(local, changes, owner, pending = {}) {
     const i = at.get(item.id);
     const cur = i === undefined ? null : index[i];
     if (cur && ((cur.own && cur.own !== owner) || cur.device)) continue;
+    if (cur && item.rev < cur.rev) continue; // a slow pull predating a successful save
     if (item.deleted) {
       if (!cur) continue;
-      if (pending[item.id] === "put" && (cur.updated || 0) > (item.updated || 0)) {
-        forks.push(item.id); // a later edit here never resurrects it: it becomes a copy
+      if (pending[item.id] === "put") {
+        forks.push(item.id); // device clocks can disagree: preserve the edit under a new ID
         continue;
       }
       index[i] = null;

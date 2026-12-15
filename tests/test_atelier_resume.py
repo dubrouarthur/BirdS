@@ -242,7 +242,7 @@ def test_explicit_project_check_bypasses_the_live_stream_once(scenario, monkeypa
         app.state.account_of = lambda _: None
         assert browser.get(url + "&project=1").status_code == 404
         app.state.account_of = lambda _: USER
-        answer = browser.get(url + "&project=1")
+        answer = browser.get(url + "&project=1&wait=1")
         assert "no-store" in answer.headers["cache-control"]
         assert "Temps" in answer.text and "atelier_pending" not in answer.text
         assert "Première réponse" not in answer.text and len(launches) == len(repo.log()) == 1
@@ -339,8 +339,17 @@ def test_a_deferred_git_commit_stays_pending_until_visible_without_writing(scena
     ticket.end(None, *ticket.canvas, True)
     pending = frames(client.get(URL + "&project=1").text)
     assert len(pending) == 3 and pending[1]["atelier_pending"] and "Reprendre" in pending[0]["content"]
-    seen = sha
-    recovered = frames(client.get(URL + "&project=1").text)
+    # A browser following the already acknowledged job should receive the
+    # published revision on the original GET, even if it wasn't visible yet.
+    reads = []
+    def published(_):
+        reads.append(True)
+        return ticket.user, "main", sha if len(reads) >= 2 else ""
+
+    monkeypatch.setattr(codegit_web.STORE, "published_ref", published)
+    response = client.get(URL + "&project=1&wait=1")
+    assert ": keep-alive" in response.text and len(reads) >= 2
+    recovered = frames(response.text)
     assert recovered[0]["head"] == sha and recovered[2]["stop_reason"] == "interrupted"
 
 

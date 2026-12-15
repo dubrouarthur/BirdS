@@ -117,8 +117,14 @@ class Store:
     def lock(self, token: str):
         """One write at a time per project. Never waits: a second write while one runs (a model writing the
         message) is refused as ``conflict`` (waiting here would hold the event loop the first one needs)."""
+        with self.lock_project_id(self._dir(token).name):
+            yield
+
+    @contextmanager
+    def lock_project_id(self, pid: str):
+        """Shared with the account library, whose signed references also cover legacy projects."""
         with self._guard:
-            lk = self._locks.setdefault(self._dir(token).name, threading.Lock())
+            lk = self._locks.setdefault(pid, threading.Lock())
         if not lk.acquire(blocking=False):
             raise GitError("conflict", "busy")
         try:
@@ -128,14 +134,41 @@ class Store:
 
     def new(self, name: str, source: dict, owner: str = "") -> tuple[str, gitrepo.Repo]:
         self.sweep()
-        token = "cp_" + secrets.token_hex(16)
+        nonce = secrets.token_hex(16)
+        token = self.account_token(owner, nonce) if owner.startswith("user:") else "cp_" + nonce
         d = self._dir(token)
         repo = gitrepo.Repo.init(d)
         meta = {"name": clean_name(name), "source": source, "created": int(time.time())}
         if owner:
             meta["owner"] = owner
+            if owner.startswith("user:"):
+                meta["account_nonce"] = nonce
         self.write_meta(token, meta)
         return token, repo
+
+    def account_token(self, owner: str, nonce: str) -> str:
+        """Recover the capability for an owned disk project without storing it in the repository."""
+        return "cp_" + hmac.new(self._key, f"account|{owner}|{nonce}".encode(), hashlib.sha256).hexdigest()[:32]
+
+    @contextmanager
+    def canvas_seed(self, name: str, owner: str, *, seeded: bool = False):
+        """One first canvas commit. Do not expose the new capability until this context returns."""
+        source = {"kind": "canvas", "seeded": True} if seeded else {"kind": "canvas"}
+        token, repo = self.new(name, source, owner=owner)
+        try:
+            with self.lock(token):
+                yield token, repo
+        except GitError as error:
+            # Only an explicit refusal is final. A timeout can mean the commit went through.
+            if error.code in ("quota", "too_large"):
+                try:
+                    self.release_refused_seed(token, owner)
+                except (GitError, OSError):
+                    pass  # keep the original error and let the normal expiry sweep handle this reservation
+            raise
+
+    def release_refused_seed(self, token: str, owner: str) -> None:
+        """The disk store has no reservation quota. In particular never remove a local commit."""
 
     def open(self, token: str) -> gitrepo.Repo:
         d = self._dir(token)
@@ -204,6 +237,20 @@ def clean_name(raw) -> str:
 def repo_slug(raw) -> str:
     s = re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw or "").strip()).strip("-.")[:90]
     return s or "bird-project"
+
+
+def archive_response(repo, title, fmt, rev=None):
+    """Same export for a project capability and a read-only account snapshot."""
+    title = unicodedata.normalize("NFD", str(title or ""))
+    name = repo_slug("".join(c for c in title if not unicodedata.combining(c)))
+    if fmt == "zip":
+        data, skipped = repo.zip(rev, root=name)
+        mime, fname = "application/zip", f"{name}.zip"
+        extra = {"X-Bird-Skipped": str(len(skipped))}
+    else:
+        data, mime, fname, extra = repo.bundle(), "application/x-git-bundle", f"{name}.bundle", {}
+    return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{fname}"',
+                                                    "Cache-Control": "no-store", "Vary": "Cookie", **extra})  # fmt: skip
 
 
 def text_or_none(data: bytes) -> str | None:
@@ -491,6 +538,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
     # ---- projects
 
+    from . import codegit_library
+
+    codegit_library.register(app, store, secret, gate, refuse)
+
     @app.post("/api/code/project/config")
     def project_config(request: Request) -> dict:
         """« auto »: the canvas makes a project by itself for each page it writes, as Claude Code would (no click):
@@ -507,8 +558,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             files = files_in(body.files)
             if not files:
                 raise GitError("empty")
-            token, repo = store.new(body.name, {"kind": "canvas"}, owner=who(request))
-            with store.lock(token):
+            with store.canvas_seed(body.name, who(request)) as (token, repo):
                 message = "Première version du projet" if lang == "fr" else "First version of the project"
                 sha, _ = repo.commit(files, message, author=author(lang))
                 remember(token, sha, "first")
@@ -651,20 +701,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         gate(request)
         lang = lang_of(body.lang)
         repo = opened(body.project, lang, request)
-        # ASCII download names without splitting accented words. Do not change remote Git repository names.
-        title = unicodedata.normalize("NFD", str(store.meta(body.project).get("name") or ""))
-        name = repo_slug("".join(c for c in title if not unicodedata.combining(c)))
         try:
-            if body.format == "zip":
-                data, skipped = repo.zip(body.rev, root=name)
-                mime, fname = "application/zip", f"{name}.zip"
-                extra = {"X-Bird-Skipped": str(len(skipped))}
-            else:
-                data, mime, fname, extra = repo.bundle(), "application/x-git-bundle", f"{name}.bundle", {}
+            return archive_response(repo, store.meta(body.project).get("name"), body.format, body.rev)
         except GitError as e:
             raise refuse(e, lang) from None
-        return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{fname}"',
-                                                        "Cache-Control": "no-store", **extra})  # fmt: skip
 
     async def cloned(token: str, repo: gitrepo.Repo, url: str, branch: str | None, source: dict,
                      auth: str | None = None) -> dict:

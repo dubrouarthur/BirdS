@@ -243,3 +243,15 @@ test("the live reasoning shows its freshest words, plain: the tail, no tag, no b
   // the summary of a finished reasoning is unchanged
   assert.equal(reasoningPeek("<think>Un.\n\n- Deux **points**"), "Deux points");
 });
+
+test("compaction is one transient activity and never exposes the content being summarised", () => {
+  const turn = { status: "running", steps: SESSION, live: { state: "compacting", summary: "PRIVATE" }, reasoning: "PRIVATE" };
+  const now = activityNow(turn);
+  assert.deepEqual(now, { state: "compacting", key: "live.compacting", vars: {}, tool: "", ctx: [] });
+  assert.equal(T.fr(now.key), "Compactage de la session en cours…");
+  assert.equal(T.en(now.key), "Compacting the session…");
+  assert.equal(slowKey(90, now.state), "");
+  assert.equal(activityNow({ ...turn, live: null }).state, "tool");
+  assert.notEqual(activityNow({ ...turn, status: "done" }).state, "compacting");
+  assert.notEqual(activityNow({ ...turn, live: null, usage: { history: { dropped_turns: 20 } } }).state, "compacting");
+});

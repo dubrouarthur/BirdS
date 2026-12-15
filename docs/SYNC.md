@@ -1,26 +1,32 @@
 # Espace de travail synchronisé et mémoire (« Personnalisation »)
 
-Une personne connectée peut, si elle le choisit, **retrouver son environnement de travail** sur chaque appareil
-(conversations, documents en cours et leurs versions, réglages, instructions personnalisées, agents du Studio) et
-**laisser Bird apprendre sa façon de travailler** (quelques repères : métier, sujets, ton, formats, langue, à
-éviter), visibles et modifiables dans Réglages › Personnalisation. Deux options, désactivées tant qu'elle ne dit pas
-oui, proposées juste après la connexion. Sans compte, hors ligne, sans son accord, sur la page de Bird local ou en
-mode sécurisé : rien ne change, le module ne fait rien.
+Sur le service hébergé avec comptes, la personne choisit après connexion si elle souhaite conserver
+ses nouvelles conversations sur son compte. Ce choix vaut pour les appareils suivants. Un compte
+qui a déjà activé la synchronisation conserve son historique sans nouvelle demande. Un refus
+ou un choix « Plus tard » ne déclenche aucun enregistrement. Les conversations temporaires et
+celles réservées à l’onglet restent exclues. Une conversation commencée avant la connexion
+nécessite un choix d’import distinct.
+
+La synchronisation étendue (`sync.on`, projets, réglages, agents) et la mémoire personnalisée
+restent deux options distinctes. Les quotas, le chiffrement, les contrôles de révision et le
+cloisonnement par compte s’appliquent également à l’historique seul.
 
 ## Fichiers
 
 | Où | Quoi |
 |---|---|
 | `birds/web/workspace/crypto.py` | Chiffrement au repos : `Keyring` (`BIRD_DATA_KEY`), `seal`, `open_` (AES-256-GCM, zlib, AAD propriétaire/type/id) |
-| `birds/web/workspace/store.py` | `SupabaseWorkspace` (RPC `bird_workspace`) et `MemoryWorkspace` (même contrat, tests et e2e) |
+| `birds/web/workspace/store.py` | `SupabaseWorkspace` (RPC `bird_workspace_account`, `bird_workspace` et `bird_projects`) et `MemoryWorkspace` (même contrat, tests et e2e) |
 | `birds/web/workspace/api.py` | Routes `/api/workspace/*`, `public_state` (objet `workspace` de `/api/auth/me`), notes de la mémoire d'un tour |
 | `birds/harness/memory.py` | Le modèle décide : `SCHEMA`, `prompt_messages`, `validate`, `extract`, `excerpt`, `remember_lines` |
 | `birds/harness/memory_guard.py` | Filet de secours : lexique FR/EN des catégories sensibles, formats de données personnelles, ordres |
 | `birds/harness/personal.py` | Troisième champ du bloc personnel : « Ce que Bird retient de la personne » (cité, nettoyé) |
 | `deploy/supabase/migrations/0008_workspace.sql` | Tables, `public.bird_workspace(op, uid, args)`, `bird_forget` étendu |
 | `deploy/supabase/migrations/0009_workspace_memory_prune.sql` | Un repère modifié ou supprimé par la personne ne survit dans aucun instantané |
+| `deploy/supabase/migrations/20261215085500_account_history.sql` | RPC `bird_workspace_account` pour l’accord distinct sur l’historique de compte |
 | `static/sync-data.js` | Logique pure : `eligible`, `slimForSync`, `resolve`, `mergeIndex`, `evictable`, `excerptFrom`… |
-| `static/workspace.js` | Moteur de synchro, feuille de consentement, panneaux « Synchronisation » et « Mémoire », déconnexion |
+| `static/workspace.js`, `static/workspace-consent.js` | Moteur de synchronisation, choix après connexion, panneaux « Synchronisation » et « Mémoire » |
+| `static/chat-memory.js`, `static/keep.js`, `static/account.js` | Historique et pièces jointes de l’onglet, déconnexion et changement de compte |
 | `static/workspace-i18n.js`, `static/workspace.css` | Textes FR/EN, styles (clair/sombre, 360 px et bureau) |
 | `scripts/rekey_workspace.py` | Rotation de la clé |
 | `scripts/memory_eval.py`, `tests/evals/memory_cases.jsonl` | Mesure de l'extracteur (`docs/measures/memory-2026-12-02.md`) |
@@ -29,33 +35,47 @@ mode sécurisé : rien ne change, le module ne fait rien.
 
 | Élément | Synchronisé |
 |---|---|
-| Conversations (tours, versions ‹1/2›, `canvas` et toutes ses versions, pièces jointes texte, fichiers produits ≤ 400 ko base64) | Oui, chiffrées, 3 Mo de JSON au plus par conversation |
-| Index (titre chiffré ; dates, `n`, `att`, épinglage, archivage en clair) | Oui |
-| PDF et fichiers bureautiques joints, vignettes d'images | Non : ils restent sur l'appareil (`keep.js`) ; ailleurs, « à joindre de nouveau » |
-| Réglages : `lang, theme, thinking, reflexion, custom{on,about,style}, agent, brief_city` | Oui (liste autorisée côté serveur) |
-| Historique d'empreinte | Seulement si « Inclure mon historique d'empreinte » est coché |
+| Conversations (tours, versions ‹1/2›, `canvas` et toutes ses versions, pièces jointes texte, fichiers produits ≤ 400 ko base64) | Avec l’historique seul ou la synchronisation étendue. Chiffrées, 3 Mo de JSON au plus par conversation |
+| Index (titre chiffré, dates, `n`, `att`, épinglage, archivage en clair) | Avec l’historique seul ou la synchronisation étendue |
+| PDF et fichiers bureautiques joints, vignettes d’images | Non. Sur le service avec comptes, les copies de la conversation restent en mémoire dans l’onglet. Après rechargement, il faut joindre de nouveau ces fichiers. |
+| Réglages autorisés, dont la langue, le thème et les instructions personnalisées | Avec la synchronisation étendue |
+| Historique d'empreinte | Avec la synchronisation étendue et « Inclure mon historique d'empreinte » coché |
 | `endpoint, token, model, access, mode, localBase`, couplage, conversation ouverte | **Jamais** |
 | Conversations temporaires | **Jamais** (le serveur refuse aussi `temp` / `device`) |
-| Conversations dont un tour vient de Bird local ou d'un point d'accès personnel | **Jamais** (`device: true`, icône « Sur cet appareil seulement ») |
+| Conversations dont un tour vient de Bird local ou d’un point d’accès personnel | **Jamais** (`device: true`) |
 | Page servie par Bird local / mode sécurisé | **Jamais** (`/api/health` y annonce `workspace: {sync: false, memory: false}`) |
-| Projets (nom, icône, couleur, consignes, fichiers texte ; appartenance des conversations dans la `meta` scellée) | Oui, chiffrés, table `bird.ws_projects` (`0013_projects.sql`, `docs/PROJECTS.md`) ; leurs PDF et fichiers bureautiques restent sur l'appareil |
+| Projets (nom, icône, couleur, consignes, fichiers texte, appartenance des conversations dans la `meta` scellée) | Avec la synchronisation étendue, chiffrés, table `bird.ws_projects` (`0013_projects.sql`, `docs/PROJECTS.md`). Leurs PDF et fichiers bureautiques restent sur l’appareil. |
 | Agents du Studio enregistrés sur cet appareil | Copie facultative vers le compte avec les compétences liées. Les connecteurs, sources, brouillons et anciennes versions restent sur l’appareil. |
-
-Choix par défaut à confirmer par le propriétaire : une conversation Bird local n'est jamais synchronisée (CLAUDE.md
-dit que Bird local garde toutes les fonctions en ligne ; la politique dit que ses messages restent sur l'ordinateur).
 
 ## Consentement
 
-`/api/auth/me` renvoie `workspace: {sync: {available, on, decided, footprint}, memory: {available, on, paused,
-decided, last_run, manual_ok, count, rev, due}, ask, epoch, cursor, quota}` quand l'une des options est offerte à la
-personne. `ask` : une option disponible et pas encore choisie, ou « Plus tard » il y a 14 jours et demandé une seule
-fois ; ensuite, seulement dans les Réglages. La feuille `#ws-consent` (dialogue modal, focus piégé, Échap = « Plus
-tard pour les deux ») s'ouvre après la connexion, jamais pendant une réponse. **Rien n'est envoyé avant le choix**
-(vérifié par l'e2e : aucun `PUT`). Chaque clic appelle `POST /api/workspace/consent` et ajoute une ligne à
-`bird.consents`. Désactiver la mémoire efface ses repères. La page attend une confirmation de l’état demandé.
-Après une erreur, la question reste ouverte et la personne peut réessayer.
+`/api/auth/me` expose les choix du compte dans `workspace`. `sync.available` indique si le service
+est proposé. `sync.history_offer` vrai indique qu’un choix sur l’historique seul est possible.
+Le navigateur attend l’accord confirmé avant d’envoyer une conversation à l’historique.
+Sans cet accord, les routes de synchronisation refusent la lecture et l’écriture des conversations
+(`403 no_consent`).
 
-Avec la synchronisation activée, les agents enregistrés dans ce navigateur ont leur propre choix.
+| État confirmé par le serveur | Accès |
+|---|---|
+| `sync.history` vrai | Historique seul, après `POST /api/workspace/consent` avec `{"history":true}`. Les routes des projets et des réglages restent fermées. |
+| `sync.on` vrai | Synchronisation étendue, historique compris. Un accord antérieur suffit. |
+| Aucun des deux | Aucune synchronisation de conversations, y compris si la personne a seulement activé la mémoire. |
+
+La feuille `#ws-consent` apparaît après connexion si `ask` indique une option à proposer.
+La première conversation commencée après connexion peut déjà être en cours. Elle rejoint alors
+l’historique après confirmation de l’accord. Pour un choix d’historique reporté avec « Plus tard »,
+un rappel est possible après 14 jours. La mémoire a son propre choix. Sa désactivation efface
+ses repères. Après une erreur, la personne peut réessayer.
+
+La RPC `bird_workspace_account` lit le dernier choix explicite de la version 2 du consentement
+`sync` uniquement si `sync_on` vaut `null`. Un choix explicite sur la synchronisation étendue,
+y compris sa désactivation, prévaut sur un ancien accord limité à l’historique.
+Quand `sync.history_available` est vrai, la personne peut réactiver le seul historique depuis les réglages.
+Après un refus explicite de la synchronisation étendue, la page reprend la valeur `sync.history_after`
+fournie par le serveur avec sa nouvelle demande. Une ancienne fenêtre dont le choix est périmé
+ne peut pas annuler un refus plus récent.
+
+Avec la synchronisation étendue, les agents enregistrés dans ce navigateur ont leur propre choix.
 S’il y a aussi des conversations ou des projets, l’option Studio est décochée au départ.
 Sinon, une demande dédiée permet d’importer les agents. Échap à cette étape les laisse sur l’appareil.
 On peut revenir à cette décision dans **Réglages → Données → Synchronisation**, même après un ancien transfert
@@ -64,23 +84,31 @@ On peut alors renvoyer le même lot sans doublon. Voir le [fonctionnement du Stu
 
 ## Moteur (navigateur)
 
-- État par appareil `bird.sync = {owner, epoch, cursor, pending, last, device, prefsRev}` ; `owner` = 16 caractères
-  hex de SHA-256 de l'adresse (jamais l'adresse). Entrées de `bird.convs` : `own`, `rev`, `remote`, `device`.
-- `saveConv` → `touch` (2 s, après la fin de la réponse en cours) ; suppression → pierre tombale après la fenêtre
-  « Annuler » ; épingler / archiver / renommer → `PATCH flags` (dernière écriture gagne, horodatage client).
-- Récupération `GET /api/workspace/changes?since=cursor` : après `/api/auth/me`, au retour de l'onglet, au retour
-  du réseau, toutes les 60 s onglet visible. Pas de WebSocket (Vercel).
-- Envoi : file `pending` persistée, 2 à la fois ; 429/5xx/réseau : 2 s puis ×2, plafond 5 min ; 413 `quota` : arrêt et
-  « Espace plein » dans les Réglages ; 413 `too_large` : la conversation devient `device`.
-- Le `localStorage` est un cache : quand il est plein, `saveConv` évince d'abord les corps synchronisés et à jour
-  (`remote: true`, retéléchargés à l'ouverture), avant toute conversation qui n'existe qu'ici.
-- Ouverture d'une conversation `remote` : la zone de conversation passe en `aria-busy`, le corps est téléchargé, mis
-  en cache, affiché.
-- Changement de compte : une conversation d'un autre propriétaire est masquée et jamais envoyée. Déconnexion d'un
-  compte synchronisé : feuille « Se déconnecter » avec « Retirer mes conversations synchronisées de cet appareil »
-  (cochée par défaut, pour les ordinateurs partagés) ; les conversations `device` restent toujours.
+- Quand le serveur propose des comptes, `data-account-history` est présent dès la première page.
+  `chat-memory.js` garde en mémoire dans chaque onglet l’index, les conversations, les brouillons,
+  l’identifiant courant et `bird.sync` (propriétaire, révisions et file d’envoi). `keep.js` fait de même
+  pour les pièces jointes de la conversation. Ceci s’applique aussi avant connexion, en cas de panne
+  et après un refus. Les fichiers de projet ont un stockage distinct dans IndexedDB.
+- Les anciennes copies sur disque ne servent pas à reconstruire cet historique. `retireCache`
+  ne retire que les copies du compte connecté dont la révision et la date correspondent au serveur,
+  sans brouillon ni envoi en attente. Une ancienne copie non confirmée peut donc rester sur l’appareil.
+- `saveConv` et `touch` mettent les changements en file. Le client peut sauvegarder la question
+  et l’état de reprise pendant la réponse, puis le résultat final. Il attend la fin du délai « Annuler »
+  avant d’envoyer une suppression. L’épinglage, l’archivage et le titre utilisent `PATCH flags`.
+- `GET /api/workspace/changes?since=cursor` récupère les révisions après connexion, au retour de
+  l’onglet ou du réseau, et toutes les 30 s si l’onglet est visible. Un autre onglet peut demander
+  une actualisation par `BroadcastChannel` ou un signal dans `localStorage`, sans contenu de conversation.
+  Une entrée `remote` charge son contenu à l’ouverture.
+- Deux envois au maximum partent à la fois. Après une erreur réseau, 429 ou 5xx, le délai de reprise
+  double jusqu’à 5 min. Un 413 `quota` suspend l’envoi et signale l’espace plein. Un 413 `too_large`
+  marque la conversation `device`. **Fermer ou recharger l’onglet peut perdre tout changement
+  non confirmé par le serveur.** Exporter d’abord les éléments à conserver.
+- Avant une déconnexion volontaire, `signingOut` tente de terminer les envois et avertit en cas de risque
+  de perte. Une déconnexion confirmée ou un changement de compte invalide l’onglet et vide son
+  historique, y compris les conversations `device`. Les autres onglets reçoivent le signal et le compte
+  conserve les conversations déjà synchronisées.
 
-### Conflits (rien n'est jamais perdu)
+### Conflits de révision
 
 `PUT` envoie `base_rev` ; le serveur accepte si `base_rev` = révision stockée (ou ligne absente / supprimée et
 `base_rev = 0`), sinon `409 {code: "conflict", rev, updated, deleted}`. Le client lit la copie du serveur et applique
@@ -89,8 +117,10 @@ On peut alors renvoyer le même lot sans doublon. Voir le [fonctionnement du Stu
 serveur remplace), `same`, `fork` (les deux ont bougé : la version locale devient « {titre} (copie de cet appareil) »,
 la conversation prend la version du serveur). Une modification locale d'une conversation supprimée ailleurs devient
 une copie, jamais une résurrection. Pierres tombales purgées à 90 jours ; `ws_floor` dit au client trop ancien de
-refaire l'index (`reset`). « Effacer mes conversations synchronisées » et « Désactiver » font avancer `epoch` : les
-autres appareils s'arrêtent et gardent leurs copies (« La synchronisation est désactivée… »).
+refaire l'index (`reset`). Après désactivation, le serveur refuse les requêtes de synchronisation.
+Un changement d’`epoch` ou un refus provoque un contrôle de l’état sur les autres appareils.
+Ils peuvent garder les conversations déjà ouvertes en mémoire jusqu’à la fermeture ou au
+rechargement de leur onglet.
 
 ## Chiffrement (`BIRD_DATA_KEY`)
 
@@ -98,9 +128,8 @@ autres appareils s'arrêtent et gardent leurs copies (« La synchronisation est 
   scelle**, toutes ouvrent ; identifiants `^[a-z0-9]{1,8}$`. Générer : `printf 'k1:%s' "$(openssl rand -base64 32 |
   tr '+/' '-_' | tr -d '=')"`.
 - **Aucun repli** : clé absente ou invalide → synchro et mémoire coupées, `/api/health` → `workspace: {sync: false,
-  memory: false}`, une ligne de journal `{"event": "workspace", "error": "no_data_key"}`, et la page dit « La
-  synchronisation n'est pas disponible pour le moment : vos conversations restent sur cet appareil et rien n'est
-  envoyé. »
+  memory: false}`, une ligne de journal `{"event": "workspace", "error": "no_data_key"}`. Sur le service
+  avec comptes, les nouvelles conversations restent alors dans l’onglet sans sauvegarde locale persistante.
 - AES-256-GCM, nonce aléatoire de 12 octets, AAD = `bird-data|v1|uid|kind|id` (`kind` ∈ conv, meta, prefs, mem) :
   une ligne recopiée vers un autre compte ou un autre id ne s'ouvre pas. Format `\x01 + nonce + chiffré` (JSON
   compact, zlib 6). Échec → `500 {code: "unreadable"}`, sans contenu dans les journaux.
@@ -184,19 +213,29 @@ par un tour porte aussi les identifiants et types des notes (sélection sous bud
 | `BIRD_MEMORY_RUNS_PER_DAY` | entier | 2000 |
 | `BIRD_SYNC_QUOTA_FREE`, `BIRD_SYNC_QUOTA_PRO` | `conversations,octets` | `500,50000000`, `5000,500000000` |
 
-Étapes : code fusionné avec les drapeaux à 0 et la migration appliquée (fait) ; `BIRD_DATA_KEY` générée et mise
-sur Vercel ; `owner` au moins 3 jours (deux appareils réels, conseillers et journaux) ; pages légales publiées avec
-leur date ; `BIRD_SYNC=1`, puis `BIRD_MEMORY=1` après la mesure de l'effet sur les réponses.
-Coupe-circuit : `BIRD_SYNC=0` → routes en `404 sync_off`, les pages repassent en local seulement, aucune donnée
-n'est effacée.
+La migration `20261215085500_account_history.sql` doit précéder la version qui appelle
+`bird_workspace_account` pour lire l’état et enregistrer les choix. Sans cette RPC, le service
+ne peut pas confirmer le consentement, y compris pour un compte déjà synchronisé.
+
+Pour une première installation, appliquer les migrations avec les options à 0, générer
+`BIRD_DATA_KEY` et la configurer sur Vercel. Vérifier le mode `owner` au moins 3 jours
+(deux appareils réels, conseillers et journaux) et publier les pages légales avec leur date.
+Activer `BIRD_SYNC=1`, puis `BIRD_MEMORY=1` après la mesure de l’effet sur les réponses.
+Avec `BIRD_SYNC=0`, les routes de synchronisation renvoient `404 sync_off`. Les données du compte
+restent intactes et le service avec comptes garde les nouvelles conversations uniquement dans l’onglet.
 
 ## Tests
 
+- `tests/test_account_history_store.py` vérifie la séparation des accords et leur portée par compte.
 - `tests/test_workspace_crypto.py`, `tests/test_workspace_api.py`, `tests/test_memory.py`, `tests/test_personal.py`
   (bloc `remember`).
 - `tests/js/sync.test.mjs` (éligibilité, `resolve`, `mergeIndex`, éviction, consentement, parité des textes),
   `tests/js/backup.test.mjs` (réimport de l'export du compte).
+- `tests/e2e/account_history_tabs.spec.js` vérifie dans un navigateur la reprise d’une réponse,
+  les changements d’onglet et les limites de l’historique seul. Ce test simule des pannes puis utilise
+  l’API locale avec des données en mémoire.
 - `tests/e2e/workspace.spec.js` : deux contextes de navigateur = deux appareils d'une même personne (connexion,
   consentement, étape 2, conversation temporaire et Bird local jamais envoyées, thème et instructions appliqués,
-  conflit → copie, suppression propagée, mémoire, effacement, déconnexion avec retrait, « Plus tard » sans aucun
-  `PUT`), puis captures `docs/screenshots/workspace-*` à 360 et 1 440 px, clair et sombre.
+  conflit → copie, suppression propagée, mémoire, effacement, déconnexion multi-onglet, changement de compte,
+  absence de copies persistantes et « Plus tard » sans aucun `PUT`), puis captures
+  `docs/screenshots/workspace-*` à 360 et 1 440 px, clair et sombre.

@@ -22,6 +22,7 @@ from birds.harness import (
     calc,
     chartedit,
     codearms,
+    compaction,
     correction,
     deliveries,
     facts,
@@ -1399,7 +1400,7 @@ class Run:
     partial: bool = False  # the time budget ended while the answer streamed: the text shown is kept, as cut
     links_removed: int = 0  # links of the answer whose address carried the person's private data
     retried: int = 0  # generations asked again after the connection to the model dropped
-    shrunk: int = 0  # times the conversation was made smaller after the model's context overflowed
+    shrunk: int = 0  # context reductions before a generation or after an overflow
     # older steps' reasoning shortened (then dropped) before a generation, the prompt near the model's window
     think_trimmed: int = 0
     lang: str = "en"
@@ -1561,7 +1562,7 @@ class AnswerStream:
             text = text[:cut]
         if not done:
             text = text[: max(text.rfind(" "), text.rfind("\n")) + 1]
-        clean = guard.redact(text)
+        clean = guard.redact(reflex.trace_text(text))
         if len(clean) - self.thought >= (1 if done else self.THINK_STEP) and len(clean) > self.thought:
             piece, self.thought = clean[self.thought :], len(clean)
             self.think(piece)
@@ -1644,13 +1645,44 @@ def _result_groups(messages, turn_at):
             continue
         results = messages[i + 1:i + 1 + len(calls)]
         if len(results) == len(calls) and all(m.get("role") == "tool" for m in results):
-            yield calls, results
+            yield i, calls, results
+
+
+_PROGRAM_FIELDS = {"run_python": "code", "make_deck": "code", "make_word": "code", "make_excel": "code",
+                   "run_office_script": "code", "write_file": "content"}
+
+
+def _compact_programs(messages, turn_at, gap):
+    """Elide old tool inputs in the conversation, never in the executed steps or a queued action.
+
+    A long write can add 20k characters to every prompt while its result is just a path.
+    Protect the newest complete batch for repairs and leave all tool results, paths, IDs,
+    user messages, plans and calls still awaiting a result intact. Return characters freed.
+    """
+    freed = 0
+    for i, calls, _ in list(_result_groups(messages, turn_at))[:-1]:
+        for pos, call in enumerate(calls):
+            fn = call.get("function", {})
+            field = _PROGRAM_FIELDS.get(fn.get("name"))
+            args = fn.get("arguments")
+            program = args.get(field) if field and isinstance(args, dict) else None
+            if not isinstance(program, str) or len(program) <= SHRUNK_RESULT:
+                continue
+            shorter = guard.truncate_both(program, SHRUNK_RESULT)
+            # Original arguments are shared with Step, its receipt and the duplicate guard.
+            rendered = list(messages[i]["tool_calls"])
+            rendered[pos] = {**call, "function": {**fn, "arguments": {**args, field: shorter}}}
+            messages[i] = {**messages[i], "tool_calls": rendered}
+            freed += len(program) - len(shorter)
+            if gap and freed >= gap:
+                return freed
+    return freed
 
 
 def _office_reads(messages, turn_at, seen, memory):
     """Index the last successful, still-current native reads before compacting this turn."""
     latest = {}
-    for calls, results in _result_groups(messages, turn_at):
+    for _, calls, results in _result_groups(messages, turn_at):
         for call, result in zip(calls, results, strict=True):
             fn = call.get("function", {})
             args = fn.get("arguments")
@@ -1692,7 +1724,7 @@ def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) ->
                     return True
     # The work loop records file reads by message index. Elide payloads, never the messages
     # themselves. Both ends matter: the untrusted-data notice and the failure at the bottom.
-    for _, results in list(_result_groups(messages, turn_at))[:-1]:
+    for _, _, results in list(_result_groups(messages, turn_at))[:-1]:
         for result in results:
             text = result.get("content")
             if isinstance(text, str) and len(text) > SHRUNK_TURN:
@@ -1737,7 +1769,7 @@ def shrink_messages(messages: list[dict], turn_at: int = 0, *, gap_chars: int = 
         return _shrink_gap(messages, turn_at, gap_chars, thinking)
     if trim_reasoning(messages, turn_at, whole=True):
         return True
-    groups = [results for _, results in _result_groups(messages, turn_at)]
+    groups = [results for _, _, results in _result_groups(messages, turn_at)]
     if not groups:  # Older transcripts may contain only individual tool messages.
         groups = [[m] for m in messages[turn_at + 1:] if m.get("role") == "tool"]
     for batches, limit in ((groups[:-1], SHRUNK_RESULT), (groups[-1:], 2 * SHRUNK_RESULT)):
@@ -2743,11 +2775,11 @@ class Agent:
         the refusal). Estimated from its characters with the endpoint's measured characters per token (llm.py; 3
         until one came back, the client's own figure). When the prompt passes FULL_AT of the window, or leaves less
         than this step's output budget, the older steps' reasoning gives way (``trim_reasoning``) until it is under
-        LOW_AT and the budget fits again. Tool results and the person's words are never touched here: a real
-        overflow still goes through the refusal and ``shrink_messages``."""
+        LOW_AT and the budget fits again. Large programs of earlier completed steps come next, even without
+        thinking. Tool results and the person's words are never touched here."""
         prompt = render_prompt(self.tok, messages, offered, thinking)
         window = self._window()
-        if not window or not thinking:  # no reasoning is replayed without thinking (render._clean)
+        if not window:
             return prompt
         cpt = getattr(self.llm, "chars_per_token", None)
         cpt = cpt if isinstance(cpt, int | float) and not isinstance(cpt, bool) and cpt > 0 else 3.0
@@ -2759,25 +2791,39 @@ class Agent:
 
         if not over(prompt, FULL_AT):
             return prompt
-        while trim_reasoning(messages, turn_at):
-            run.think_trimmed += 1
-            prompt = render_prompt(self.tok, messages, offered, thinking)
-            if not over(prompt, LOW_AT):
-                break
+        with compaction.progress(self.hooks.on_status) as mark:
+            while thinking and trim_reasoning(messages, turn_at):
+                mark()
+                run.think_trimmed += 1
+                prompt = render_prompt(self.tok, messages, offered, thinking)
+                if not over(prompt, LOW_AT):
+                    return prompt
+            target = min(LOW_AT * window, window - need - 32)
+            if _compact_programs(messages, turn_at, len(prompt) - int(target * cpt)):
+                mark()
+                run.shrunk += 1
+                prompt = render_prompt(self.tok, messages, offered, thinking)
         return prompt
+
+    def _agent_reasoning(self) -> bool:
+        """Canvas handoffs run their own loop but retain the originating model's autonomy."""
+        cfg = self.cfg
+        return (cfg.work is not None or agentfirst.enabled(cfg)
+                or (getattr(cfg, "canvas_sink", None) is not None and (cfg.agent_first or cfg.free_code)))
 
     def _generate(
         self, prompt: str, thinking: bool, deadline: float, *, quiet: bool = False, lead: bool = False,
-        cont: bool = False,
+        cont: bool = False, recovering: bool = False,
     ) -> tuple[dict, AnswerStream | None]:  # fmt: skip
         """One generation. ``quiet``: nothing is streamed (the review of a draft); ``lead``: the prompt already
         closed the reasoning (budget forcing), the output is answer text from its first character; ``cont``: the
         prompt ends inside the answer (a cut answer continued), the output goes on from its last word."""
         hooks = self.hooks
         budget = self._think_chars or self.cfg.think_chars
-        # a work loop's generations reason as long as they need (addendum A2): its budgets are steps and time
-        can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit") \
-            and getattr(self.cfg, "work", None) is None
+        # Agent, project and canvas steps share the real generation, window and deadline limits.
+        # A character count is not a stop signal. The endpoint's loop detector stays enabled.
+        managed = self._agent_reasoning()
+        can_cut = thinking and not lead and not managed and accepts(self.llm.generate, "think_limit")
         max_tokens = self.cfg.max_tokens + (self._extra_tokens if thinking and not lead else 0)
         # the measured arms of the 35B's code turns (birds/harness/codearms.py; none on by default, never the 4B)
         arms = codearms.active() if codearms.code_turn(self.cfg, self.llm) else frozenset()
@@ -2788,6 +2834,10 @@ class Agent:
             can_cut = room is not None
             max_tokens = max(max_tokens, self.cfg.max_tokens + codearms.NOCUT_THINK_TOKENS)
         limit = {"think_limit": budget} if can_cut else {}
+        if managed and thinking and not lead and getattr(self.llm, "AGENT_OUTPUT", None):
+            limit["agent_output"] = True
+        if (recovering or (cont and self._new_code_page())) and getattr(self.llm, "AGENT_OUTPUT", None):
+            limit["resume_output"] = True
         self._live = None
         if not self._llm_kwargs:
             return self.llm.generate(prompt, max_tokens, STOP, **limit), None
@@ -3745,6 +3795,8 @@ class Agent:
                          "reviewed": False, "review_changed": False, "checks": {}}  # fmt: skip
                 if codearms.code_turn(cfg, self.llm) and codearms.active():
                     rinfo["arms"] = sorted(codearms.active())  # the measured arms this code turn ran with
+            if self._agent_reasoning():
+                rinfo["agent_managed"] = True
         if hasattr(self.tok, "with_lean") and codearms.applies("lean", cfg, self.llm):
             self.tok = self.tok.with_lean()  # « lean » arm: short tool block, a prefix stable across days
         # the model's own self-check before the answer leaves (selfcheck.py): rounds from the level
@@ -3789,6 +3841,10 @@ class Agent:
         writer_reminders = set(st.get("writer_reminders", [])) if resume is not None else set()
         batch_retry = bool(st.get("batch_retry")) if resume is not None else False
         awaiting_batch = False
+        # At most one extra generation after a confirmed, empty length stop in this turn, including resumes.
+        retry_empty = False
+        reasoning_prefix = ""  # local thought prefix, never used for public events or retained in history
+        retried_empty = any(u.get("empty_length") for u in run.usage)
         # One explicit document illustration uses one attempt across batches, repairs and signed resumes.
         # A tool call still has to pass the normal validation, consent, quota and billing gates.
         ctx.office_illustration = picture_task in ("new", "unavailable")
@@ -3866,20 +3922,41 @@ class Agent:
                                     "successful steps.")
                             last = messages[-1]
                             step_messages = [*messages[:-1], {**last, "content": last["content"] + "\n\n" + note}]
+                        if retry_empty:
+                            # Keep the real chat template, tools, images and prior results. Never put the
+                            # recovery instruction into the person's history or pretend it is a tool result.
+                            note = reflex.resume_note(run.lang, page=self._new_code_page())
+                            step_messages = [*step_messages, {"role": "user", "content": note}]
+                            opener = ""
                         if opening and isinstance(self.tok, ModelTemplate):
                             # No history or tool results to compress on this path.
                             prompt = render_prompt(self.tok.without_code_env(), step_messages, [], step_thinking)
                         else:
                             prompt = self._fit_window(step_messages, offered, step_thinking, turn_at, run)
-                        out, stream = self._generate(prompt + opener, step_thinking, deadline)
-                        if opener:
+                        if retry_empty and reasoning_prefix:
+                            # A raw engine can reuse its work privately, if it fits next to the answer.
+                            # A chat-only provider still receives the structured step and tools.
+                            room = codearms.think_room(self.llm, prompt, cfg.max_tokens)
+                            keep = reasoning_prefix if room is None or room >= len(reasoning_prefix) else ""
+                            prompt = prompt + close_reasoning(self.tok, keep)
+                            out, stream = self._generate(prompt, step_thinking, deadline, lead=True)
+                            out = {**out, "text": "</think>" + (out.get("text") or "").removeprefix("</think>")}
+                        else:
+                            out, stream = self._generate(prompt + opener, step_thinking, deadline, recovering=retry_empty)
+                        # Some providers use the entire generation on hidden reasoning. A local
+                        # </think> boundary or whitespace isn't an answer. Don't synthesize a thought.
+                        raw = out.get("text") or ""
+                        in_thought = step_thinking and "</think>" not in raw and self._agent_reasoning()
+                        empty_limit = (out.get("finish_reason") == "length" and not out.get("incomplete_tool_batch")
+                                       and (in_thought or not raw.split("</think>", 1)[-1].strip()))
+                        if opener and not empty_limit:
                             got = out.get("text") or ""
                             got = got.lstrip()[len("<think>"):].lstrip("\n") if got.lstrip().startswith("<think>") else got
                             out = {**out, "text": opener + got}
                         # « length »: max_tokens ran out inside the reasoning. Closed like a spent budget, so the
                         # step still answers (before: an empty answer, « empty_output »)
                         stuck = out.get("finish_reason") in ("think_budget", "repetition", "length")
-                        if (step_thinking and stuck and not out.get("incomplete_tool_batch")
+                        if (step_thinking and stuck and not empty_limit and not out.get("incomplete_tool_batch")
                                 and "</think>" not in (out.get("text") or "")):
                             # the reasoning ran on, or looped, with no answer in sight: count it, then answer this
                             # step directly instead of showing nothing
@@ -3925,7 +4002,10 @@ class Agent:
                             closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)
                             out, stream = self._generate(head + closed, True, deadline, lead=True)
-                            out = {**out, "text": closed.replace("\n</think>\n\n", "</think>") + (out.get("text") or "")}
+                            # The internal note belongs only in the prompt. Never count it as model
+                            # reasoning, expose it as an event or retain it in a later tool step.
+                            kept = reflex.trace_text(reflex.kept_reasoning(thought)).strip()
+                            out = {**out, "text": kept + "</think>" + (out.get("text") or "")}
                 except EndpointError as e:
                     if hooks.cancel is not None and hooks.cancel.is_set():
                         raise Cancelled from None
@@ -3940,18 +4020,25 @@ class Agent:
                     if e.kind in ("context_full", "context_too_long") and context_retries < MAX_CONTEXT_RETRIES:
                         gap = context_gap(e, prompt, cfg.max_tokens + (self._extra_tokens if step_thinking else 0))
                         old_reads = _office_reads(messages, turn_at, seen, memory) if af else {}
-                        if shrink_messages(messages, turn_at, gap_chars=gap, thinking=step_thinking):
-                            # The old result is no longer available in full. Let the model
-                            # request it once, subject to the same permissions and read budget.
-                            for key, (result, size) in old_reads.items():
-                                if len(result["content"]) < size and key not in reopened_reads:
-                                    seen.discard(key)
-                                    reopened_reads.add(key)
-                            context_retries += 1
-                            run.shrunk += 1
-                            if self._live is not None and self._live.streamed and hooks.on_reset:
-                                self._reset("retry")
-                            continue
+                        with compaction.progress(hooks.on_status) as mark:
+                            freed = _compact_programs(messages, turn_at, gap)
+                            reduced = freed > 0
+                            if not reduced or freed < gap:
+                                reduced = shrink_messages(messages, turn_at, gap_chars=gap - freed,
+                                                          thinking=step_thinking) or reduced
+                            if reduced:
+                                mark()
+                                # The old result is no longer available in full. Let the model
+                                # request it once, subject to the same permissions and read budget.
+                                for key, (result, size) in old_reads.items():
+                                    if len(result["content"]) < size and key not in reopened_reads:
+                                        seen.discard(key)
+                                        reopened_reads.add(key)
+                                context_retries += 1
+                                run.shrunk += 1
+                                if self._live is not None and self._live.streamed and hooks.on_reset:
+                                    self._reset("retry")
+                                continue
                     live = self._live
                     cut_mid = e.kind in ("unreachable", "server") and e.status != 429
                     # A stalled stream can time out well before the turn deadline. Once tools have
@@ -3999,6 +4086,24 @@ class Agent:
                 # representation from the accompanying prose or try to continue it on the raw route.
                 broken_native = out.get("incomplete_tool_batch")
                 text = "" if broken_native else out.get("text") or ""
+                if empty_limit or (retry_empty and not broken_native and not text.split("</think>", 1)[-1].strip()):
+                    if empty_limit:
+                        step_usage["empty_length"] = True
+                        if in_thought and raw.strip():
+                            step_usage["think_tokens"] = meter.tokens_of(out, "completion")
+                            reasoning_prefix = reflex.kept_reasoning(codearms.window_tail(raw))
+                    if hooks.cancel is not None and hooks.cancel.is_set():
+                        raise Cancelled
+                    if not retried_empty and gen + 1 < cfg.max_steps + spare and deadline - time.monotonic() > 20:
+                        # Unlike a transport error, a confirmed length stop has a known cost and no action.
+                        # Account for it, then ask for the next concrete step under the original deadline.
+                        retried_empty = retry_empty = True
+                        gen += 1
+                        continue
+                    run.stop_reason = "empty_output"
+                    content = reflex.EMPTY_RESULT["fr" if run.lang == "fr" else "en"]
+                    break
+                retry_empty = False
                 if step_thinking and "</think>" not in text:
                     # ran out of budget while reasoning: there is no answer. A call written before the reasoning
                     # was closed is still the model's decision: only what precedes it is reasoning
@@ -4929,6 +5034,16 @@ class Agent:
                     shots = []  # do not forward untrusted images stripped of their source and warning
                     result = "Reading budget spent: nothing more can be read. Answer now from the results above."
                     withdrawn.update(READ_TOOLS)
+                elif (af and budget < 200 and len(result) > budget
+                      and step.tool in _DOCUMENT_WRITERS | {"write_file", "edit_file"}):
+                    # An exhausted reading budget used to return the same "[truncated]" for a
+                    # rejected write and a successful one. Report status only, no output or image.
+                    shots = []
+                    if step.error or step.decision not in ("allow", "confirmed"):
+                        result = "This action failed or was refused. Do not claim success or repeat the same call."
+                    else:
+                        result = ("This action completed. Do not repeat it. Output details are unavailable. "
+                                  "Do not claim the result was verified.")
                 else:
                     # agent vs Qwen Code: a program's output keeps its head AND its tail (the error is at the end)
                     cut = guard.truncate_both if (step.tool in _CODE_TOOLS and getattr(ctx, "agent_first", False)) \
@@ -5367,7 +5482,7 @@ class Agent:
         text = reasoning
         if (cut := _call_at(text)) >= 0:
             text = text[:cut]
-        text = guard.redact(text.strip())
+        text = guard.redact(reflex.trace_text(text).strip())
         if not text:
             return
         if len(text) > THOUGHT_CHARS:

@@ -28,6 +28,7 @@ import threading
 import time
 import unicodedata
 from collections import OrderedDict
+from contextlib import contextmanager
 
 MAX_FACTS = 5  # per block of dropped turns
 FACT_MIN, FACT_MAX = 12, 170  # characters of one fact
@@ -270,8 +271,25 @@ def _keep(k: str, facts: list[dict]) -> None:
             _cache.popitem(last=False)
 
 
+@contextmanager
+def progress(on_status):
+    """Report one transient phase per real reduction, never the material being summarised."""
+    active = False
+
+    def mark(running=True):
+        nonlocal active
+        if on_status and active != running:
+            active = running
+            on_status("compacting" if active else "compacted", {})
+
+    try:
+        yield mark
+    finally:
+        mark(False)
+
+
 def propose(llm, tok, turns: list[list[dict]], *, first: int = 1, lang: str = "fr",
-            cache_salt: str | None = None, deadline: float | None = None) -> dict:  # fmt: skip
+            cache_salt: str | None = None, deadline: float | None = None, on_start=None) -> dict:  # fmt: skip
     """{"facts": [{"turn", "fact"}], "source": "cache" | "model" | "none", "reason"?, "usage"?}. Never raises.
     A result from the model is kept (even an empty one: that block has nothing more to say); a failure is not, so
     the next turn tries again."""
@@ -289,6 +307,8 @@ def propose(llm, tok, turns: list[list[dict]], *, first: int = 1, lang: str = "f
         return {"facts": [], "source": "none", "reason": "no_endpoint"}
     if end - t0 < 1.0:
         return {"facts": [], "source": "none", "reason": "no_time"}
+    if on_start:
+        on_start()
     try:
         kind = router.structured_kind(llm, deadline=end)
         p = render_prompt(tok, messages(turns, first, lang), [], False) + ("" if kind else PREFIX)
@@ -309,7 +329,8 @@ def propose(llm, tok, turns: list[list[dict]], *, first: int = 1, lang: str = "f
     return {"facts": facts, "source": "model", "usage": usage}
 
 
-def facts_for(llm, tok, *, cache_salt: str | None = None, deadline: float | None = None, max_calls: int = MAX_CALLS):
+def facts_for(llm, tok, *, cache_salt: str | None = None, deadline: float | None = None, max_calls: int = MAX_CALLS,
+              on_start=None):
     """The ``facts_for`` callable ``history.window`` takes: the facts of each block of dropped turns, at most
     ``max_calls`` model calls per turn (the blocks already summarised come from the cache). ``.log`` records what
     happened, for the turn's stats."""
@@ -330,7 +351,8 @@ def facts_for(llm, tok, *, cache_salt: str | None = None, deadline: float | None
                 log.append({"source": "none", "reason": "later"})
                 continue
             calls += 1
-            got = propose(llm, tok, b["turns"], first=b["first"], lang=lang, cache_salt=cache_salt, deadline=deadline)
+            got = propose(llm, tok, b["turns"], first=b["first"], lang=lang, cache_salt=cache_salt,
+                          deadline=deadline, on_start=on_start)
             out.append(got["facts"])
             log.append(
                 {k2: got[k2] for k2 in ("source", "reason", "usage") if k2 in got} | {"facts": len(got["facts"])}

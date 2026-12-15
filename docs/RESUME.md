@@ -30,7 +30,9 @@ La limite d’exécution du serveur s’applique même lorsque l’onglet est ma
    serveur l'a peut-être fini entre-temps.
 4. Après un **rechargement** pendant une réponse, la page voit que le dernier tour s'est coupé et que le serveur le
    garde peut-être : elle le reprend d'elle-même, depuis son premier événement (« Reprise de la réponse en
-   cours… »). Pour cela, le tour en cours est enregistré sur l'appareil dès que le serveur l'a ouvert.
+   cours… »). Pour un compte avec l’historique activé, la page demande la sauvegarde du tour dès la réception
+   de son identifiant serveur. À la réouverture elle cherche la dernière réponse interrompue du compte.
+   Une conversation temporaire ne rejoint jamais cet historique.
 5. **« Arrêter »** prévient le serveur (`POST /api/chat/cancel`) : une connexion coupée n'arrête plus le tour, le
    bouton, lui, l'arrête vraiment. En général, le serveur arrête aussi le tour après 45 s sans lecteur.
    Un Atelier privé déjà lancé avec un reçu de reprise garde son budget initial.
@@ -55,16 +57,28 @@ Il ne contient ni discussion, ni fichiers, ni sortie du terminal. Il suit la pur
 Si les lectures de la sortie ou de l’archive échouent à cause d’une coupure, Bird vérifie la tâche d’origine
 sur le même Atelier isolé. Si la tâche est terminée et que le délai le permet, il récupère les fichiers sans
 relancer Qwen, les commandes ou les tests. Il signale que la fin du travail reste à vérifier. Si la tâche tourne
-encore ou que le délai est trop court, « Reprendre » reste disponible sur la dernière réponse tant que le reçu
-est valide. Chaque clic envoie une seule lecture authentifiée à `/api/chat/resume?turn=…&project=1`, y compris
-sur l’instance qui a terminé le flux. Si le travail est encore en cours, le bouton reste disponible. Rouvrir la
-conversation ne lance aucune vérification automatique de cette sauvegarde.
+encore, le navigateur suit automatiquement la sauvegarde en attente dans la conversation affichée.
+Il effectue une lecture authentifiée `GET /api/chat/resume?turn=…&project=1&wait=1`. Le serveur attend
+au maximum 180 secondes avec un contrôle toutes les trois secondes. Si la tâche n’est toujours pas terminée,
+« Reprendre » reste disponible tant que le reçu est valide. Cette vérification ne renvoie ni la question,
+ni les accords, ni les commandes. Une autre fenêtre peut reprendre le suivi du même travail.
 
 La reprise exige le même propriétaire, la même machine et la même branche. Elle ne peut enregistrer de fichiers
 que sur la version de départ et ne montre une version sauvegardée que si elle est toujours en tête du projet.
 Une seule instance peut collecter le résultat à la fois. Si la machine disparaît avant la sauvegarde, le reçu
 seul ne contient pas les fichiers. Un arrêt demandé depuis une autre instance est vérifié toutes les six
 secondes pendant l’exécution.
+
+## Quand le modèle devient indisponible
+
+Bird vérifie si le même travail peut continuer sur un moteur Bird actif, compatible avec les
+outils en cours et autorisé pour le compte. Il vérifie le prix, les droits et la période de facturation.
+Une reprise après un refus temporaire du routeur peut aussi revenir sur la même destination.
+L’interface indique ce qui s’est réellement passé. Une requête dont le traitement est incertain,
+un arrêt explicite ou une action déjà exécutée ne justifient pas de relancer tout le tour.
+
+Le compactage de la session a son propre indicateur. Une réduction du contexte de calcul conserve
+l’historique du compte. Elle ne modifie pas les fichiers du projet.
 
 ## Sur Vercel
 
@@ -77,8 +91,8 @@ est possible :
 - **Reprise sur une autre instance** : la mémoire n'est pas partagée. En dehors de l’Atelier, la route répond `404 turn_gone` et la page
   affiche « Réessayer » avec la phrase « La suite n'est plus disponible sur le serveur ». Jamais d'erreur muette.
 - **Après la fin de la réponse HTTP** : une fonction peut être suspendue quand plus aucune requête n'est en cours.
-  Si la page a disparu, le tour peut donc s'arrêter plus tôt que les 45 s prévues ; c'est sans conséquence (rien
-  n'est perdu de ce que la page avait, « Continuer » et « Réessayer » restent là).
+  Si la page a disparu, le tour peut s’arrêter avant les 45 secondes prévues. Le texte en mémoire
+  qui n’a pas encore reçu d’accusé de sauvegarde peut être perdu.
 - **Pour aller plus loin** (non fait) : écrire les événements dans le magasin partagé déjà utilisé pour les quotas
   (Upstash Redis, `BIRD_QUOTA_STORE`), chiffrés, avec une durée de vie de 2 minutes, pour reprendre depuis n'importe
   quelle instance ; ou rattacher la page à l'instance (affinité de session).

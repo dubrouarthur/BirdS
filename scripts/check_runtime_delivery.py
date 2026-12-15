@@ -33,7 +33,7 @@ from birds.harness import runner
 from birds.harness.config import Config
 from birds.web import atelier_turn
 from birds.web.canvas_web import FRAME_CSP, FRAME_HTML
-from birds.workshop import RUNNER_ENV, lifecycle, policy, railway, store
+from birds.workshop import RUNNER_ENV, lifecycle, policy, project_env, project_shell, railway, store
 from birds.workshop.preview_stdio import flow_checks, flow_status
 
 PUBLIC = "https://www.askbird.io"
@@ -116,6 +116,17 @@ def exercise(cfg, http):
         result = runner.execute(cfg, probe + code, session=session, client=http)
         require(result.get("exit_code") == 0 and not result.get("timed_out") and not result.get("truncated")
                 and result.get("stdout", "").strip() == marker, "session_continuity")
+    # Two distinct commands, the same private session. A duplicated install,
+    # missing variable or stale port leaves a different receipt.
+    runtime = project_env.runtime({project_env.KEY: project_env.updated(
+        {}, variables={"ATELIER_REGION": "centre"}, ports=[5300],
+        setup='echo "$PORT-$ATELIER_REGION" >> starts.txt')})
+    for n in (1, 2):
+        command = project_shell.command(runtime, f'cat starts.txt && echo {n}')
+        result = runner.execute(cfg, "mkdir -p essai && cd essai && " + command,
+                                kind="shell", session=session, client=http)
+        require(result.get("exit_code") == 0 and not result.get("timed_out") and not result.get("truncated")
+                and result.get("stdout", "").strip().splitlines() == ["5300-centre", str(n)], "project_startup")
     checks = flow_checks({"steps": [{"do": "click", "target": "Open"}, {"do": "click", "target": "Confirm"}],
                           "appears": "Visit confirmed"})
     frame = (FRAME_HTML, FRAME_CSP)
@@ -126,7 +137,7 @@ def exercise(cfg, http):
     fault = pagecheck.check(cfg, site_files(marker, broken=True), frame, session=session, shot=0, client=http)
     require(fault.complete and fault.rendered and not fault.ok and fault.errors_total > 0
             and any(marker in error.text for error in fault.errors), "javascript_control_missing")
-    return {"session": "resumed", "widths": sorted(live.overflow), "mobile": True, "javascript_control": "detected",
+    return {"session": "resumed", "setup": "once", "widths": sorted(live.overflow), "mobile": True, "javascript_control": "detected",
             "network": "isolated", "packages": False, "site_ms": round(1000 * live.seconds),
             "control_ms": round(1000 * fault.seconds)}
 

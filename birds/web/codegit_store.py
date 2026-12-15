@@ -84,9 +84,11 @@ class SupabaseCode:
         return {"apikey": self._key, "Authorization": f"Bearer {self._key}", **extra}
 
     def call(self, op: str, args: dict) -> dict:
-        if op not in OPS:
+        account = op in ("account_list", "account_remove", "account_commit")
+        if not account and op not in OPS:
             raise RemoteError("bad_request")
-        r = self._http().post(self.url + "/rest/v1/rpc/bird_code", json={"op": op, "args": args},
+        route = "bird_code_account" if account else "bird_code"
+        r = self._http().post(self.url + "/rest/v1/rpc/" + route, json={"op": op.removeprefix("account_"), "args": args},
                               headers=self._headers(), timeout=self.timeout)  # fmt: skip
         if r.status_code != 200:
             raise RemoteError("store_error")
@@ -415,15 +417,20 @@ class RemoteStore(Store):
                 if len(blob) > self.max_project_bytes:
                     raise GitError("too_large")
                 path = f"{pid}/{version}-{secrets.token_hex(8)}.bin"
+                repo = gitrepo.Repo(d)
+                args = {"id": pid, "version": base.version, "path": path, "key_id": key_id,
+                        "head": repo.ref() or "", "size": len(blob), "max_project_bytes": self.max_project_bytes,
+                        "max_owner_bytes": self.max_owner_bytes}
+                if base.owner.startswith("user:"):
+                    from .codegit_library import seal_card
+
+                    args.update(owner=base.owner, card=seal_card(self, repo, token, base.owner, pid, version))
                 try:
                     self.remote.put(path, blob)
                 except RemoteError as e:
                     _LOG.warning("code store: upload failed (%s)", e.code)
                     raise GitError("store_error") from None
-                head = gitrepo.Repo(d).ref() or ""
-                got = self._call("commit", {"id": pid, "version": base.version, "path": path, "key_id": key_id,
-                                            "head": head, "size": len(blob), "max_project_bytes": self.max_project_bytes,
-                                            "max_owner_bytes": self.max_owner_bytes})  # fmt: skip
+                got = self._call("account_commit" if "card" in args else "commit", args)
                 if got.get("ok"):
                     self._snaps[pid] = read_snap(d, int(got["version"]), base.owner, path, key_id)
                     self._delete_objects([got.get("old_path")])
@@ -585,6 +592,19 @@ class RemoteStore(Store):
         except GitError:
             pass  # the sweep removes it later
         self._forget(d.name, d)
+
+    def release_refused_seed(self, token: str, owner: str) -> None:
+        """Only for a private first save. Its token has never been sent to any other writer.
+        A rejected upload may have invalidated the cache. Verify the untouched reservation in the DB.
+        """
+        d = self._dir(token)
+        with super().lock(token), self._sync_lock(d.name):
+            row = self._call("get", {"id": d.name})
+            pristine = {"ok": True, "id": d.name, "owner": owner, "version": 0, "size": 0,
+                        "path": None, "head": None, "key_id": None}
+            if all(key in row and type(row[key]) is type(value) and row[key] == value for key, value in pristine.items()):
+                self._call("delete", {"id": d.name})
+                self._forget(d.name, d)
 
     def discard_empty(self, token: str, original: dict) -> bool:
         """Only this instance can open a version-zero reservation (_sync). Never delete a published project.

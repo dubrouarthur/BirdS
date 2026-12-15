@@ -385,22 +385,29 @@ class Manager:
         want = self._fingerprint(pol)
         try:
             row = self._call("machine_get", acct, {"ws": ws}).get("machine")
-            force = False
+            retire = False
             if row and row["state"] == "ready":
                 if row.get("policy") != want:
-                    force = True  # the policy changed: a machine is prepared with one policy, a new one replaces it
+                    retire = True  # a machine is prepared with one policy
                 else:
-                    got = self._use(acct, row, pol)
+                    got = self._use(acct, row, pol, deadline)
                     if got is not None:
                         return got
-                    force = True  # it no longer answers (put away by the provider): prepare a new one
-            if row and row["state"] == "preparing" and not force:
+                    retire = True  # it no longer answers (put away by the provider): prepare a new one
+            elif row and row["state"] == "preparing":
                 if row.get("policy") != want:
-                    force = True
+                    retire = True
                 elif self.clock() - (row.get("updated_at") or 0) < self.stale_s:
                     return self._settle(acct, row, pol, deadline)
+            if retire:
+                # Another request may already have replaced this machine during the probes. Retire only
+                # the observed lease, then compete for a normal claim. A forced claim would kill the winner.
+                if not self._unchanged(acct, row):
+                    return Ensured("preparing", reason="timeout")
+                if not self._put_away(acct, row):
+                    return Ensured("unavailable", reason="provider")
             args = {"ws": ws, "policy": want, "cap": self.cap, "fleet_cap": self.fleet_cap,
-                    "stale_s": self.stale_s, "force": force,
+                    "stale_s": self.stale_s,
                     "pool": bool(self.pool) and want == self._fingerprint(self.pool_policy),
                     "pool_max_age_s": self.pool_max_age_s}  # fmt: skip
             claim = self._call("machine_claim", acct, {**args, "nonce": secrets.token_hex(16)})
@@ -408,10 +415,14 @@ class Manager:
                 # no scheduled reaper is guaranteed: a full cap first puts away what is idle (rows whose machine
                 # the provider already took count for ever otherwise), then asks once more. A full fleet also
                 # gives up a waiting pool machine: a person comes before a machine nobody has asked for yet
-                freed = self._tidy(acct if claim["reason"] == "cap" else None, refill=False)
-                if claim["reason"] == "fleet":
+                now = self.clock()
+                # Leave most of the turn's remaining boot allowance for the new VM. Provider
+                # calls already in flight have their own timeouts.
+                cleanup_until = now + (deadline - now) / 4
+                freed = self._tidy(acct if claim["reason"] == "cap" else None, deadline=cleanup_until)
+                if not freed and claim["reason"] == "fleet" and self.clock() < deadline:
                     freed += self._shrink_pool(1)
-                if freed:
+                if freed and self.clock() < deadline:
                     claim = self._call("machine_claim", acct, {**args, "nonce": secrets.token_hex(16)})
             if not claim.get("claimed"):
                 reason, other = claim.get("reason"), claim.get("machine")
@@ -422,6 +433,8 @@ class Manager:
                 if other and reason in ("preparing", "ready"):  # another request won the race: follow its machine
                     if other.get("policy") != want:
                         return Ensured("preparing", reason="timeout")
+                    if reason == "ready":
+                        return self._use(acct, other, pol, deadline) or Ensured("preparing", reason="timeout")
                     return self._settle(acct, other, pol, deadline)
                 return Ensured("unavailable", reason="store")
             row = claim["machine"]
@@ -466,7 +479,8 @@ class Manager:
                                                       "machine_id": mid, "url": url, "failures": 0})  # fmt: skip
             if got.get("ok"):
                 self._beat(row["ws"])
-                self._call("machine_touch", acct, {"ws": row["ws"], "kept": True})
+                if not self._call("machine_touch", acct, {"ws": row["ws"], "kept": True}).get("ok"):
+                    return Ensured("preparing", reason="timeout")
                 return self._answer({**got["machine"], "packages_open": pol.packages})
             self._destroy_quietly(mid)  # the row was taken meanwhile: this machine is nobody's
             return Ensured("preparing", reason="timeout")
@@ -499,8 +513,11 @@ class Manager:
             healthy_url = url if probe_first and serving(self.health(url, token)) else None
             if not mid:  # claimed by another request that has not created it yet
                 fresh = self._call("machine_get", acct, {"ws": row["ws"]}).get("machine")
-                if not fresh or fresh["nonce"] != row["nonce"]:
-                    return self._answer(fresh, reason="timeout") if fresh else Ensured("none")
+                if not fresh:
+                    return Ensured("none")
+                if fresh["nonce"] != row["nonce"]:
+                    # The new claim can have a different network policy. Never return its credentials.
+                    return Ensured("preparing", reason="timeout")
                 if fresh["state"] == "ready":
                     return self._answer({**fresh, "packages_open": pol.packages})
                 if fresh["state"] != "preparing":
@@ -542,7 +559,13 @@ class Manager:
                 return Ensured("preparing", reason="timeout")
             self._sleep(self.poll_s)
 
-    def _use(self, acct: str, row: dict, pol) -> Ensured | None:
+    def _defer(self, ws: str, reason: str) -> Ensured:
+        # A previous doubt must survive a failed probe, including inside the recent-use window.
+        with self._beats_lock:
+            self._doubts.add(ws)
+        return Ensured("unavailable", reason=reason)
+
+    def _use(self, acct: str, row: dict, pol, deadline: float) -> Ensured | None:
         """A ready machine about to serve: checked when it has not served for ``check_s``, kept alive at the
         provider every ``keepalive_s``. None: it is gone."""
         now = self.clock()
@@ -555,16 +578,34 @@ class Manager:
         if doubted or now - (row.get("last_used_at") or 0) >= self.check_s:
             # asked twice: one lost answer must not cost a machine and the tasks running in it
             if not any(serving(self.health(row["url"], token)) for _ in range(2)):
-                return None
+                # The runner and the provider may both be temporarily unreachable. Do not destroy
+                # an active task on an ambiguous transport failure. A running VM gets one last probe.
+                if self.clock() >= deadline:
+                    return self._defer(row["ws"], "timeout")
+                try:
+                    info = self.driver.status(row["machine_id"])
+                except DriverError:
+                    return self._defer(row["ws"], "provider")
+                if info.id != row["machine_id"] or info.status not in (GONE, FAILED, RUNNING):
+                    return self._defer(row["ws"], "provider")
+                if info.status in (GONE, FAILED):
+                    return None
+                if self.clock() >= deadline:
+                    return self._defer(row["ws"], "timeout")
+                if not serving(self.health(row["url"], token)):
+                    return None
         kept = False
         if now - max(row.get("kept_at") or 0, self._beats.get(row["ws"], 0)) >= self.keepalive_s:
             try:
                 self.driver.keepalive(row["machine_id"])
                 kept = True
                 self._beat(row["ws"])
-            except DriverError:
-                pass  # the runner answered: the machine serves this call; the next one tries again
-        self._call("machine_touch", acct, {"ws": row["ws"], "kept": kept})
+            except DriverError as exc:
+                if exc.code == "gone":
+                    return None  # provider confirmed the loss even if the last health response is recent
+                # A transient heartbeat failure alone does not evict a serving machine.
+        if not self._call("machine_touch", acct, {"ws": row["ws"], "kept": kept}).get("ok"):
+            return Ensured("preparing", reason="timeout")
         return self._answer({**row, "last_used_at": now, "packages_open": pol.packages})
 
     def sleep(self, owner: str, project_key: str) -> bool:
@@ -579,10 +620,14 @@ class Manager:
         except store_mod.StoreError:
             return False
 
-    def _put_away(self, acct: str, row: dict) -> bool:
+    def _unchanged(self, acct: str, row: dict) -> bool:
+        """Do not act on a listing from before a heartbeat, resumed task or replacement."""
+        return self._call("machine_get", acct, {"ws": row["ws"]}).get("machine") == row
+
+    def _put_away(self, acct: str, row: dict, *, gone: bool = False) -> bool:
         if row["state"] not in store_mod.LIVE:
             return True
-        if not self._destroy_quietly(row.get("machine_id")):
+        if not gone and not self._destroy_quietly(row.get("machine_id")):
             return False  # still alive at the provider: the row keeps saying so, the reaper comes back
         return bool(self._call("machine_update", acct, {"ws": row["ws"], "nonce": row["nonce"], "state": "stored",
                                                         "machine_id": None, "url": None}).get("ok"))  # fmt: skip
@@ -615,19 +660,47 @@ class Manager:
             pass
         return n
 
-    def _tidy(self, acct: str | None, refill: bool = True) -> int:
+    def _tidy(self, acct: str | None, *, deadline: float) -> int:
         """Put away the idle machines of one account (None: of every account). How many went."""
+        if self.clock() >= deadline:
+            return 0
         if acct is None:
-            return self.reap(refill=refill)
+            return self.reap(refill=False, deadline=deadline)
         now, n = self.clock(), 0
-        for row in self._call("machine_list", acct, {}).get("machines") or []:
+        rows = self._call("machine_list", acct, {}).get("machines") or []
+        for row in rows:
+            if self.clock() >= deadline:
+                return n
             idle = row["state"] == "ready" and (row.get("last_used_at") or 0) < now - self.idle_min * 60
             stale = row["state"] == "preparing" and (row.get("updated_at") or 0) < now - max(600.0, self.stale_s)
-            if (idle or stale) and self._put_away(acct, row):
+            if (idle or stale) and self._unchanged(acct, row) and self._put_away(acct, row):
                 n += 1
-        return n
+        if n:
+            return n
+        # A provider may reclaim a machine well before idle_min. Check only this account on a
+        # capacity refusal. One unresponsive candidate, two explicit confirmations, no destroy.
+        for row in sorted(rows, key=lambda r: r.get("last_used_at") or 0):
+            mid = row.get("machine_id")
+            if (row["state"] != "ready" or not mid or not row.get("url")
+                    or now - (row.get("last_used_at") or 0) < self.check_s):
+                continue
+            if self.clock() >= deadline:
+                break
+            if self.health(row["url"], self._token(row)) is not None:
+                continue
+            for _ in range(2):
+                if self.clock() >= deadline:
+                    return 0
+                try:
+                    info = self.driver.status(mid)
+                except DriverError:
+                    return 0
+                if info.id != mid or info.status != GONE:
+                    return 0
+            return int(self._unchanged(acct, row) and self._put_away(acct, row, gone=True))
+        return 0
 
-    def reap(self, limit: int = 50, *, refill: bool = True) -> int:
+    def reap(self, limit: int = 50, *, refill: bool = True, deadline: float | None = None) -> int:
         """Put away what has been idle for ``idle_min``, and what stayed « preparing » too long; then refill the
         warm pool (``refill``). Meant for a scheduled call (every 5 minutes); the provider's own idle timeout is the
         second net, this one keeps the rows honest. How many account machines went."""
@@ -638,8 +711,12 @@ class Manager:
             rows = []
         n = 0
         for row in rows:
+            if deadline is not None and self.clock() >= deadline:
+                break
             try:
-                n += 1 if self._put_away(row["owner"], row) else 0
+                acct = row["owner"]
+                if self._unchanged(acct, row) and self._put_away(acct, row):
+                    n += 1
             except store_mod.StoreError:
                 break
         if refill:
@@ -813,6 +890,7 @@ class Manager:
             except DriverError:  # gone (its idle timeout) or the provider did not answer: the next call decides
                 with self._beats_lock:
                     self._beats.pop(ws, None)
+                    self._doubts.add(ws)
                 return False
             self._call("machine_touch", acct, {"ws": ws, "kept": True})
             return True

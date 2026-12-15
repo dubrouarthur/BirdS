@@ -1,10 +1,7 @@
 import { accountHistory } from "./chat-memory.js";
 // Account sync and memory. Consent, storage and privacy boundaries in docs/SYNC.md.
 
-import { skillText } from "./studio-data.js";
-import { load as loadStudio } from "./studio-lib.js";
 import { $, announce, button, h, icon, onLocalOrigin, prefsListeners, savePrefs, state, store, t, toast } from "./core.js";
-import { legalLinks } from "./account-data.js";
 import { STRINGS } from "./i18n.js";
 import * as D from "./sync-data.js";
 import { WORKSPACE_STRINGS } from "./workspace-i18n.js";
@@ -59,6 +56,13 @@ prefsListeners.add(() => prefsChanged());
 
 const syncOn = () => !!(ws.info?.sync?.on && ws.owner && !onLocalOrigin() && !ws.stopped);
 export const syncing = () => syncOn();
+// Account history does not opt a person into syncing preferences, projects or guest chats.
+const historyOnly = info => accountHistory && info?.sync?.history === true && !info.sync.on;
+const historyOffer = info => accountHistory && info?.sync?.history_offer === true && !info.sync.on;
+export const historyOn = () => syncOn() || !!(historyOnly(ws.info) && ws.owner && !onLocalOrigin() && !ws.stopped);
+export const historyOff = () => !!(accountHistory && ws.owner && ws.info?.sync?.available && !historyOn() && !onLocalOrigin());
+const guestIds = new Set();
+let firstAccountChat;
 export const owner = () => (ws.account ? ws.owner : "");
 // Personalization can be enabled globally or per account. Recall requires sync.
 export const perso = () => ({
@@ -109,7 +113,12 @@ async function api(path, { method = "GET", body, signal, keepalive = false } = {
 // start, sign-in, sign-out
 
 export async function initWorkspace(account, info) {
-  if (ws.account?.email !== account?.email) resetConsent();
+  if (ws.account?.email !== account?.email) {
+    firstAccountChat = null;
+    resetConsent();
+  }
+  if (accountHistory && !ws.account && account)
+    for (const entry of state.convs) if (!entry.own) guestIds.add(entry.id);
   ws.account = account || null;
   ws.info = account ? info || null : null;
   if (!account) {
@@ -128,19 +137,20 @@ export async function initWorkspace(account, info) {
     // « Effacer mes conversations synchronisées » or « Désactiver » elsewhere: this device stops, keeps its copies
     keepHere();
     st = { ...st, epoch: info.epoch, cursor: 0, pending: {}, last: 0 };
-    ws.stopped = !info.sync?.on;
+    ws.stopped = !info.sync?.on && !historyOnly(info);
   }
   ws.st = st;
   saveState();
   hooks.renderSidebar?.();
-  if (info.sync?.on) {
+  watch();
+  if (info.sync?.on || historyOnly(info)) {
     ws.stopped = false;
+    if (historyOnly(info)) acceptFirstChat();
     await firstPull();
-    if (accountHistory && owner === ws.owner && syncOn()) retireCache(owner);
+    if (accountHistory && owner === ws.owner && historyOn()) retireCache(owner);
   }
   if (info.memory?.on) maybeRefreshMemory();
-  if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown })) openConsent();
-  watch();
+  if (D.consentDue(info, { busy: state.busy && !historyOffer(info), shown: ws.sheetShown }) && questionsLeft()) openConsent();
 }
 
 // Drop only old, acknowledged cache entries of this authenticated account.
@@ -194,7 +204,7 @@ function keepHere() {
 // turn before the cookie disappears. Never claim a failed save succeeded.
 export const waiting = () => !!Object.keys(ws.st?.pending || {}).length;
 export async function signingOut() {
-  if (syncOn() && waiting()) {
+  if (historyOn() && waiting()) {
     const end = Date.now() + 4000;
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     while (ws.pushing && Date.now() < end) await pause(50);
@@ -218,6 +228,10 @@ export function signedOut(remove) {
   clearTimeout(ws.prefsTimer);
   for (const timer of ws.timers.values()) clearTimeout(timer);
   ws.timers.clear();
+  guestIds.clear();
+  firstAccountChat = null;
+  mutations.clear();
+  waitForReply.clear();
   Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false, deviceCustom: null });
   for (const fn of signOutListeners) fn({ remove, owner: oldOwner });
   state.wsOwner = "";
@@ -232,13 +246,16 @@ export function signedOut(remove) {
 // pull
 
 let pulling = null;
+let pullAgain = false;
 export function pull() {
-  if (!syncOn() || pulling) return pulling || Promise.resolve();
+  if (!historyOn() || pulling) return pulling || Promise.resolve();
   pulling = (async () => {
     let more = true;
     let guard = 0;
-    while (more && guard++ < 50) {
+    while ((more || pullAgain) && historyOn() && guard++ < 50) {
+      pullAgain = false;
       const { ok, status, data } = await api(`/api/workspace/changes?since=${ws.st.cursor || 0}&limit=200`);
+      if (!historyOn()) return;
       if (!ok) {
         if (status === 403 || status === 404) await refreshInfo();
         return;
@@ -257,49 +274,63 @@ export function pull() {
       ws.st.last = Date.now();
       saveState();
       more = !!data.more;
+      if (!more && accountHistory) hooks.restoreAccountTurn?.();
     }
   })().finally(() => {
     pulling = null;
     paintSync();
-    for (const fn of pullListeners) fn();
+    if (syncOn()) for (const fn of pullListeners) fn();
   });
   return pulling;
 }
 
 function applyChanges(items) {
   if (!items.length) return;
-  const got = D.mergeIndex(state.convs, items, ws.owner, ws.st.pending);
-  for (const id of got.drop) {
+  const open = hooks.currentId?.();
+  const running = new Set(hooks.runningIds?.() || []);
+  // An early save can be acknowledged before the reply ends. Advancing
+  // its base revision now would overwrite a concurrent edit without a 409.
+  const got = D.mergeIndex(state.convs, items.filter(item => !running.has(item.id)), ws.owner, ws.st.pending);
+  const copies = new Map(got.forks.map(id => [id, forkLocal(id, null)]));
+  for (const id of [...got.drop, ...got.forks]) {
     store.set(`bird.conv.${id}`, null);
     delete ws.st.pending[id];
   }
-  for (const id of got.forks) forkLocal(id, null);
-  const open = hooks.currentId?.();
-  for (const id of got.changed) {
-    if (id === open && !(hooks.runningIds?.() || []).includes(id)) continue; // the open one is fetched below
-    if (id !== open) store.set(`bird.conv.${id}`, null);
-  }
-  state.convs = got.index.filter((e) => !got.forks.includes(e.id) || store.get(`bird.conv.${e.id}`));
+  for (const id of got.changed) if (id !== open) store.set(`bird.conv.${id}`, null);
+  // Only adopt the open chat's new revision together with its body. A
+  // message sent during the GET must still collide with the remote edit.
+  const current = got.changed.includes(open) && state.convs.find(e => e.id === open);
+  state.convs = [...[...copies.values()].filter(Boolean), ...got.index.filter(e => !got.forks.includes(e.id))
+    .map(e => current && e.id === open ? current : e)];
   hooks.saveIndex?.();
   if (got.drop.includes(open)) hooks.openConv?.(null);
-  else if (got.changed.includes(open) && !(hooks.runningIds?.() || []).includes(open))
+  else if (got.forks.includes(open)) hooks.openConv?.(copies.get(open)?.id || null);
+  else if (current)
     fetchBody(open).then((conv) => conv && hooks.reopen?.(open));
 }
 
 // Cache a remote conversation on first open.
-export async function fetchBody(id) {
-  if (!syncOn() || !state.convs.some(e => e.id === id && e.own === ws.owner)) return null;
+export async function fetchBody(id, newerOnly = false) {
+  if (!historyOn() || !state.convs.some(e => e.id === id && e.own === ws.owner)) return null;
   const { ok, data } = await api(`/api/workspace/convs/${encodeURIComponent(id)}`);
-  if (!ok || !data?.conv || !syncOn() || !state.convs.some(e => e.id === id && e.own === ws.owner)
-      || ws.st.pending[id] === "put") return null;
+  const entry = state.convs.find(e => e.id === id && e.own === ws.owner);
+  if (!ok || !data?.conv || !historyOn() || !entry || data.rev < entry.rev || (newerOnly && data.rev === entry.rev) ||
+      ws.st.pending[id] === "put" || hooks.runningIds?.().includes(id)) return null;
   const conv = { ...data.conv, id };
   if (!store.set(`bird.conv.${id}`, JSON.stringify(conv))) {
     evictOne(id);
     store.set(`bird.conv.${id}`, JSON.stringify(conv));
   }
-  state.convs = state.convs.map((e) => (e.id === id ? { ...e, rev: data.rev, remote: false } : e));
+  const update = D.mergeIndex([entry], [{ ...data, id }], ws.owner).index[0];
+  state.convs = state.convs.map((e) => (e.id === id ? { ...update, remote: false } : e));
   hooks.saveIndex?.();
   return conv;
+}
+
+// A producer may have published the next segment while another tab was
+// reading the previous one. Only switch the reader to a newer server revision.
+export async function refreshNewer(id) {
+  if (await fetchBody(id, true)) hooks.reopen?.(id);
 }
 
 /** Storage full: drop one synced body (safe on the server), oldest first; its id, or null. */
@@ -316,7 +347,8 @@ export function evictOne(except = null) {
 // push
 
 function eligibleEntry(entry, conv) {
-  return D.eligible(conv, entry, { on: syncOn(), owner: ws.owner, localOrigin: onLocalOrigin() });
+  if (!syncOn() && guestIds.has(entry.id)) return false;
+  return D.eligible(conv, entry, { on: historyOn(), owner: ws.owner, localOrigin: onLocalOrigin() });
 }
 
 // Local-only branches include unadopted, oversized and other accounts’ chats.
@@ -324,17 +356,27 @@ export function keptHere(id) {
   const entry = state.convs.find((e) => e.id === id);
   if (!entry) return false;
   if (entry.device) return true;
-  return syncOn() && !!ws.owner && entry.own !== ws.owner;
+  return historyOn() && !!ws.owner && entry.own !== ws.owner;
 }
 
-// Debounce local edits until the reply ends.
+// Guest chats need their own import decision, even if a reply finishes
+// between account sign-in and the import prompt.
 export function touch(conv) {
-  if (!syncOn() || !conv?.id) return;
+  if (!conv?.id) return;
   const entry = state.convs.find((e) => e.id === conv.id);
   if (!entry) return;
   if (D.deviceOnly(conv) && !entry.device) {
-    entry.device = true; // Bird local or one's own server answered here: it never leaves this device
+    entry.device = true; // Also applies before consent while a local answer is still streaming.
     store.set("bird.convs", JSON.stringify(state.convs));
+    return;
+  }
+  if (!entry.own && guestIds.has(conv.id)) return;
+  if (!historyOn()) {
+    // The question kept in the composer can start while consent is being
+    // requested. Only that first signed-in chat is covered by this choice.
+    if (historyOffer(ws.info) && ws.sheetShown && !ws.answers.history && !entry.own &&
+        D.eligible(conv, entry, { on: true, owner: ws.owner, localOrigin: onLocalOrigin() })) firstAccountChat ||= conv.id;
+    if (accountHistory && ws.owner && !entry.own) guestIds.add(conv.id);
     return;
   }
   if (!eligibleEntry(entry, conv)) return;
@@ -342,15 +384,26 @@ export function touch(conv) {
   queue(conv.id, "put");
 }
 
+function acceptFirstChat() {
+  const id = firstAccountChat;
+  firstAccountChat = null;
+  if (!id || !historyOn()) return;
+  const conv = hooks.loadConv?.(id);
+  if (!conv) return;
+  guestIds.delete(id);
+  touch(conv);
+  flushSaved();
+}
+
 // Propagate a tombstone after the undo window.
 export function removed(id, entry) {
-  if (!syncOn() || !entry || entry.own !== ws.owner) return;
+  if (!historyOn() || !entry || entry.own !== ws.owner) return;
   queue(id, entry.rev ? "del" : null);
 }
 
 // Last write wins for metadata only.
 export function flagged(id) {
-  if (!syncOn()) return;
+  if (!historyOn()) return;
   const entry = state.convs.find((e) => e.id === id);
   if (!entry || entry.own !== ws.owner || !entry.rev) return;
   entry.flagsAt = Date.now();
@@ -358,8 +411,10 @@ export function flagged(id) {
 }
 
 const mutations = new Map();
+const waitForReply = new Set();
 function queue(id, op) {
   if (!ws.st) return;
+  if (op !== "put" || !hooks.runningIds?.().includes(id)) waitForReply.delete(id);
   mutations.set(id, (mutations.get(id) || 0) + 1);
   if (op === null) delete ws.st.pending[id];
   else if (!(op === "flags" && ws.st.pending[id] === "put")) ws.st.pending[id] = op;
@@ -370,22 +425,24 @@ function queue(id, op) {
 }
 
 export function flushSaved() {
-  if (!waiting() || !syncOn()) return;
+  if (!waiting() || !historyOn()) return;
   clearTimeout(ws.timers.get("push"));
   void push();
 }
 
 async function push() {
-  if (!syncOn() || ws.pushing || !navigator.onLine) return;
+  if (!historyOn() || ws.pushing || !navigator.onLine) return;
   if (Date.now() < ws.retryAt) return schedule(ws.retryAt - Date.now());
   ws.pushing = true;
   try {
     const running = new Set(hooks.runningIds?.() || []);
-    const ids = Object.keys(ws.st.pending).filter((id) => !running.has(id));
+    // Hosted chats have no persistent local copy. Save their question and recovery
+    // checkpoint while the stream is active, then replace it with the final reply.
+    const ids = Object.keys(ws.st.pending).filter((id) => !running.has(id) || (accountHistory && !waitForReply.has(id)));
     // two at a time
     for (let i = 0; i < ids.length; i += 2) {
       const results = await Promise.all(ids.slice(i, i + 2).map(sendOne));
-      if (!ws.st) return;
+      if (!ws.st || !historyOn()) return;
       if (results.includes("retry")) {
         ws.failures++;
         ws.retryAt = Date.now() + D.backoff(ws.failures);
@@ -399,7 +456,8 @@ async function push() {
 
   } finally {
     ws.pushing = false;
-    if (syncOn() && waiting() && !ws.quotaFull && !ws.failures) schedule(1000);
+    if (historyOn() && !ws.quotaFull && !ws.failures &&
+        Object.keys(ws.st.pending).some(id => !waitForReply.has(id))) schedule(500);
     saveState();
     paintSync();
   }
@@ -412,19 +470,28 @@ function schedule(ms) {
 
 async function sendOne(id) {
   const op = ws.st.pending[id];
+  const version = mutations.get(id);
   const entry = state.convs.find((e) => e.id === id);
-  const done = () => (delete ws.st.pending[id], "ok");
+  const done = () => {
+    if (ws.st && mutations.get(id) === version) delete ws.st.pending[id];
+    return "ok";
+  };
+  if (!op) return "ok";
   if (op === "del") {
     const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (r.ok) notifyPeers();
     return r.ok || r.status === 404 ? done() : r.status === 0 || r.status >= 429 ? "retry" : done();
   }
   if (!entry) return done();
   if (op === "flags") {
     const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}/flags`, {
       method: "PATCH",
-      body: { pin: entry.pin || null, arch: entry.arch || null, title: entry.title || "", project: entry.project || "", at: entry.flagsAt || Date.now() },
+      body: { pin: entry.pin || null, arch: entry.arch || null, title: entry.title || "", project: syncOn() ? entry.project || "" : "", at: entry.flagsAt || Date.now() },
     });
-    if (r.ok) entry.rev = r.data.rev;
+    if (r.ok) {
+      entry.rev = r.data.rev;
+      notifyPeers();
+    }
     store.set("bird.convs", JSON.stringify(state.convs));
     return r.ok || r.status === 404 ? done() : r.status === 0 || r.status >= 429 ? "retry" : done();
   }
@@ -437,15 +504,19 @@ async function putConv(entry, conv, base, depth) {
   const id = entry.id;
   const version = mutations.get(id);
   const body = { base_rev: base, updated: entry.updated || Date.now(), meta: D.metaOf(entry, conv), conv: D.slimForSync(hooks.slim(conv)) };
-  const keepalive = document.hidden && JSON.stringify(body).length < 15000;
+  if (!syncOn()) { delete body.conv.project; delete body.meta.project; }
+  const keepalive = (accountHistory || document.hidden) && JSON.stringify(body).length < 15000;
   const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}`, { method: "PUT", body, keepalive });
+  if (!historyOn()) return "ok";
   if (r.ok) {
     setEntry(id, { rev: r.data.rev, own: ws.owner, remote: false });
     if (mutations.get(id) === version) delete ws.st.pending[id];
     else schedule(0);
     ws.quotaFull = false;
+    notifyPeers();
     return "ok";
   }
+  if (mutations.get(id) !== version) return "ok";
   if (r.status === 413) {
     if (r.data?.detail?.code === "quota") {
       ws.quotaFull = true;
@@ -464,11 +535,19 @@ async function putConv(entry, conv, base, depth) {
 
 // Merge prefixes. Fork divergent conversations to keep both edits.
 async function resolveConflict(entry, conv, detail, depth) {
+  const version = mutations.get(entry.id);
+  // An in-flight reply may still diverge. Its final save will reconcile
+  // these versions without delaying unrelated chats or retrying the stream.
+  if (hooks.runningIds?.().includes(entry.id)) {
+    waitForReply.add(entry.id);
+    return "ok";
+  }
   if (detail.deleted) {
-    forkLocal(entry.id, conv);
+    applyChanges([{ id: entry.id, ...detail }]);
     return "ok";
   }
   const { ok, data } = await api(`/api/workspace/convs/${encodeURIComponent(entry.id)}`);
+  if (!historyOn() || mutations.get(entry.id) !== version || ws.st.pending[entry.id] !== "put") return "ok";
   if (!ok) return "retry";
   const how = D.resolve(conv.turns, data.conv?.turns);
   if (how === "push") return putConv(entry, conv, data.rev, depth + 1);
@@ -492,10 +571,12 @@ function forkLocal(id, conv) {
   const title = t("ws.copy.title", { title: entry.title || t("side.untitled") });
   const copy = { ...hooks.slim(local), id: nid, title, titled: true, cid: undefined };
   store.set(`bird.conv.${nid}`, JSON.stringify(copy));
-  state.convs = [{ ...entry, id: nid, title, rev: 0, own: ws.owner, remote: false }, ...state.convs.filter((e) => e.id !== nid)];
-  if (ws.st) ws.st.pending[nid] = "put";
+  const saved = { ...entry, id: nid, title, rev: 0, own: ws.owner, remote: false };
+  state.convs = [saved, ...state.convs.filter((e) => e.id !== nid)];
+  queue(nid, "put");
   store.set("bird.convs", JSON.stringify(state.convs));
   toast(t("ws.copy.made"), "info");
+  return saved;
 }
 
 function setEntry(id, patch) {
@@ -516,6 +597,7 @@ function setEntry(id, patch) {
 async function firstPull(offerStudio = !accountHistory) {
   const owner = ws.owner;
   await pull();
+  if (owner === ws.owner && historyOn() && !syncOn()) return push();
   if (!syncOn() || owner !== ws.owner) return;
   await pullSettings();
   const local = state.convs.filter((e) => !e.own && !e.device && store.get(`bird.conv.${e.id}`));
@@ -614,221 +696,104 @@ function adopt(yes) {
   paintSync();
 }
 
-// Copy only the agents shown at consent and their linked skills. Never include
-// credentials, server definitions, local sources, drafts or history.
-async function copyStudio(signal) {
-  const lib = ws.studio;
-  const agents = lib.agents.map(a => {
-    const spec = { mcp: [], knowledge: [] };
-    for (const key of ["id", "name", "description", "instructions", "color", "reflexion", "starters", "tools", "skills"]) {
-      const value = a[key];
-      if (value === undefined) continue;
-      if (typeof value !== "string" && !(Array.isArray(value) && value.every(v => typeof v === "string"))) throw Error();
-      spec[key] = value;
-    }
-    return spec;
-  });
-  const needed = new Set(agents.flatMap(a => a.skills));
-  const skills = (lib.skills || []).filter(s => needed.has(s.id)).map(s => ({ id: s.id, text: skillText(s) }));
-  const body = { owner: ws.owner, agents, skills };
-  const { ok, data, status } = await api("/api/studio/import", { method: "POST", body, signal });
-  if (ok && data?.ok === true && ["agents", "skills"].every(k => Array.isArray(data[k]) &&
-      data[k].length === body[k].length && data[k].every((id, i) => id === body[k][i].id))) return;
-  if (data?.detail?.code === "import_conflict") return "ws.step2.conflict";
-  return status === 409 || status === 422 ? "ws.step2.review" : "ws.step2.failed";
-}
-
 // watching
 
+// This signal carries no account, titles, IDs or messages. Always read the
+// authenticated server index, including when a second tab was already open.
+const channelName = "bird.history.changed";
+let peers, peerTimer;
+function notifyPeers(kind = "refresh") {
+  if (!accountHistory) return;
+  if (peers) peers.postMessage(kind);
+  else try {
+    localStorage.setItem(channelName, kind);
+    localStorage.removeItem(channelName);
+  } catch { /* Visibility and polling still work. */ }
+}
+async function changedInPeer(kind) {
+  if (kind === "consent" && ws.owner && ws.account) {
+    const account = ws.account;
+    const { ok, data } = await api("/api/workspace");
+    if (!ok || account !== ws.account || !data?.sync) return;
+    // Settings belong to the account, but a pending question in this tab
+    // was not the conversation shown when the other tab asked for consent.
+    firstAccountChat = null;
+    if (data.sync.decided && $("ws-consent")?.open && !ws.adopt) {
+      resetConsent();
+      ws.sheetShown = true;
+    }
+    if (!data.sync.on && !historyOnly(data) && historyOn()) return stopSync(data, t("ws.sync.stopped"), true);
+    await initWorkspace(account, data);
+    paintSync();
+    return;
+  }
+  if (kind !== "refresh") return;
+  if (!historyOn()) return;
+  if (pulling) { pullAgain = true; return; }
+  if (!peerTimer) peerTimer = setTimeout(() => { peerTimer = 0; pull(); }, 100);
+}
 let watching = false;
 function watch() {
   if (watching) return;
   watching = true;
-  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && syncOn() && (pull(), push()));
-  window.addEventListener("online", () => syncOn() && ((ws.retryAt = 0), pull(), push()));
-  setInterval(() => document.visibilityState === "visible" && syncOn() && pull(), POLL_MS);
+  if (accountHistory) {
+    try {
+      peers = new BroadcastChannel(channelName);
+      peers.onmessage = event => changedInPeer(event.data);
+    } catch { /* Storage pulse fallback. */ }
+    window.addEventListener("storage", event => event.key === channelName && changedInPeer(event.newValue));
+  }
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && historyOn() && (pull(), push()));
+  window.addEventListener("online", () => historyOn() && ((ws.retryAt = 0), pull(), push()));
+  setInterval(() => document.visibilityState === "visible" && historyOn() && pull(), POLL_MS);
 }
 
 async function refreshInfo() {
+  const before = ws.info;
   const { ok, data } = await api("/api/workspace");
-  if (ok && data) {
+  // A transient read failure, or a stale quota response after opt-out,
+  // cannot change the person's choice.
+  if (ok && data?.sync && before === ws.info) {
     ws.info = { ...ws.info, ...data };
-    if (!data.sync?.on && ws.st?.cursor) keepHere();
-  } else ws.info = { ...(ws.info || {}), sync: { ...(ws.info?.sync || {}), on: false } };
+    if (!historyOn() && ws.st) keepHere();
+  }
   paintSync();
 }
 
 // consent sheet
 
-export function openConsent({ step = 1 } = {}) {
+let consentSheet;
+export async function openConsent({ step = 1 } = {}) {
+  const owner = ws.owner;
+  if (!owner || !ws.account) return;
   ws.sheetShown = true;
-  let dlg = $("ws-consent");
-  if (!dlg) {
-    dlg = h("dialog", { id: "ws-consent", class: "ws-sheet", "aria-labelledby": "ws-consent-title", "aria-modal": "true" });
-    dlg.addEventListener("cancel", (e) => {
-      e.preventDefault();
-      ws.transfer?.abort();
-      laterBoth();
-      dlg.close();
+  try {
+    const { makeSheet } = await import("./workspace-consent.js");
+    if (owner !== ws.owner || !ws.account) return;
+    consentSheet ??= makeSheet({
+      ws, adoptProviders, syncOn, adopt, api, resetConsent, adoptPending, historyOnly, historyOffer,
+      firstOpen, answer, questionsLeft, laterBoth,
     });
-    dlg.addEventListener("close", () => {
-      if ($("ws-studio-import")?.offsetWidth) $("ws-studio-import").focus({ preventScroll: true });
-      else if (!document.querySelector("dialog[open]")) $("composer-input")?.focus({ preventScroll: true });
-    });
-    document.body.append(dlg);
-  }
-  paintConsent(step);
-  if (!dlg.open) dlg.showModal();
-  dlg.querySelector("[data-ws-focus]")?.focus();
-}
-
-function adoptionCard(dlg) {
-  const list = ws.adopt, n = list.length, k = ws.studio?.agents?.length;
-  const extra = [...adoptProviders].filter(p => p.count());
-  const label = n ? t(n === 1 ? "ws.step2.add.one" : "ws.step2.add", { n }) : extra[0]?.add(n);
-  const agents = k && t(k === 1 ? "ws.step2.agent" : "ws.step2.agents", { k, name: ws.studio.agents[0]?.name });
-  const pick = k && label ? h("input", { type: "checkbox", id: "ws-studio-add", "aria-describedby": "ws-scope" }) : null;
-  const error = h("p", { class: "ws-error", role: "alert", hidden: true });
-  const submit = button("btn-primary", "", label || t("ws.step2.copy"), accept, { "data-ws-focus": "", "data-act": "ws-adopt" });
-  const keep = button("btn-outline", "", t("ws.step2.keep"), () => (adopt(false), dlg.close()), { "data-act": "ws-keep" });
-  if (pick) pick.onchange = () => {
-    error.hidden = true;
-    submit.textContent = pick.checked ? t("ws.step2.copy") : label;
-  };
-  async function accept() {
-    if (list !== ws.adopt || !syncOn() || ws.transfer) return;
-    if (k && (!pick || pick.checked)) {
-      submit.textContent = t("ws.step2.busy");
-      keep.textContent = t("ws.close");
-      const ctrl = ws.transfer = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 20000);
-      error.hidden = true;
-      submit.disabled = keep.disabled = true;
-      if (pick) pick.disabled = true;
-      const failed = await copyStudio(ctrl.signal).catch(() => "ws.step2.review");
-      clearTimeout(timer);
-      ws.transfer = null;
-      if (list !== ws.adopt || !dlg.open) return;
-      if (!syncOn()) return resetConsent();
-      if (failed) {
-        error.textContent = t(failed);
-        error.hidden = false;
-        submit.disabled = keep.disabled = false;
-        if (failed === "ws.step2.failed") {
-          if (pick) pick.disabled = false;
-          submit.textContent = t("turn.retry");
-        } else if (pick) {
-          pick.checked = false;
-          submit.textContent = label;
-        } else {
-          const view = button("btn-primary", "", t("ws.step2.open"), () => {
-            adopt(false);
-            dlg.close();
-            loadStudio({ force: true });
-            $("nav-studio").click();
-          });
-          submit.replaceWith(view);
-          view.focus();
-          return;
-        }
-        submit.focus();
-        return;
-      }
-      ws.st.studioMoved = true;
-      loadStudio({ force: true }).catch(() => {});
+    consentSheet.openConsent({ step });
+  } catch {
+    if (owner === ws.owner) {
+      ws.sheetShown = false;
+      toast(t("ws.err"), "error");
     }
-    adopt(true);
-    dlg.close();
   }
-  dlg.replaceChildren(h("div", { class: "ws-card" },
-    h("div", { class: "ws-grip", "aria-hidden": "true" }),
-    h("h2", { id: "ws-consent-title", class: "ws-title", text: n ? t("ws.step2.title") : extra.length ? t("ws.step2.title.other") : agents }),
-    n ? h("p", { class: "ws-body", text: t(n === 1 ? "ws.step2.body.one" : "ws.step2.body", { n }) }) : null,
-    ...extra.map(p => h("p", { class: "ws-body", "data-adopt": "extra", text: p.note(n) })),
-    pick && h("label", { class: "check" }, pick, h("span", { class: "check-title", text: agents })),
-    k && h("p", { class: "ws-body", id: "ws-scope", text: t("ws.step2.scope") }),
-    k > 1 && h("details", { class: "ws-more" }, h("summary", { text: t("ws.step2.list") }),
-      h("ul", { class: "ws-examples" }, ws.studio.agents.map(a => h("li", { text: a?.name })))),
-    error, h("div", { class: "ws-actions ws-actions-col" }, submit, keep)));
-}
-
-function paintConsent(step) {
-  const dlg = $("ws-consent");
-  if (!dlg) return;
-  if (step === 2 && adoptPending()) return adoptionCard(dlg);
-  const info = ws.info || {};
-  const extra = (kind) =>
-    kind === "memory"
-      ? [
-          h("ul", { class: "ws-examples", "aria-label": t("ws.mem.examples") }, ["ws.mem.ex1", "ws.mem.ex2", "ws.mem.ex3"].map((k) => h("li", { text: t(k) }))),
-          h("p", { class: "ws-trust" }, icon("shield"), h("span", { text: t("ws.mem.trust") })),
-        ]
-      : [h("details", { class: "ws-more" }, h("summary", { text: t("ws.sync.never") }), h("p", { class: "ws-body", text: t("ws.sync.never.body") }))]; // prettier-ignore
-  const row = (kind, q, body, available) => {
-    if (!available) return null;
-    const chosen = ws.changing === kind ? null : ws.answers[kind];
-    return h(
-      "section",
-      { class: `ws-q${chosen ? " is-done" : ""}`, "aria-labelledby": `ws-q-${kind}` },
-      h("div", { class: "ws-q-icon", "aria-hidden": "true" }, icon(kind === "sync" ? "monitor" : "spark")),
-      h(
-        "div",
-        { class: "ws-q-text" },
-        h("h3", { id: `ws-q-${kind}`, class: "ws-q-title", text: t(q) }),
-        h("p", { class: "ws-body", text: t(body) }),
-        ...extra(kind),
-        chosen
-          ? h(
-              "div",
-              { class: "ws-chosen-row" },
-              h("p", { class: `ws-chosen ws-chosen-${chosen}`, role: "status" }, icon(chosen === "yes" ? "check" : "minus"), h("span", { text: t(`ws.chosen.${chosen}`) })),
-              h("button", { class: "link ws-change", type: "button", text: t("ws.change"), "aria-label": t("ws.change.aria", { q: t(q) }), "data-act": `ws-${kind}-change`, onclick: () => ((ws.changing = kind), paintConsent(1), $("ws-consent")?.querySelector(`[data-act="ws-${kind}-yes"]`)?.focus()) }),
-            )
-          : h(
-              "div",
-              { class: "ws-actions" },
-              button("btn-primary", "", t("ws.yes"), () => answer(kind, true), { "data-act": `ws-${kind}-yes`, "data-ws-focus": kind === firstOpen() ? "" : null }),
-              button("btn-outline", "", t("ws.no"), () => answer(kind, false), { "data-act": `ws-${kind}-no` }),
-            ),
-      ),
-    ); // prettier-ignore
-  };
-  const legal = legalLinks(state.health?.site_url, state.prefs.lang);
-  const left = questionsLeft();
-  dlg.replaceChildren(
-    h(
-      "div",
-      { class: "ws-card" },
-      h("div", { class: "ws-grip", "aria-hidden": "true" }),
-      h("div", { class: "ws-head" }, h("h2", { id: "ws-consent-title", class: "ws-title", text: t("ws.title") }), button("btn-quiet btn-icon ws-x", "cross", t("ws.close"), () => (laterBoth(), dlg.close()))),
-      h("p", { class: "ws-lead", text: t("ws.lead") }),
-      row("sync", "ws.sync.q", "ws.sync.body", info.sync?.available && (!info.sync?.decided || ws.answers.sync)),
-      row("memory", "ws.mem.q", "ws.mem.body", info.memory?.available && (!info.memory?.decided || ws.answers.memory)),
-      h(
-        "div",
-        { class: "ws-foot" },
-        h("p", null, h("span", { text: `${t("ws.foot")} ` }), legal && h("a", { href: `${legal.privacy}#d-sync`, target: "_blank", rel: "noopener", text: t("ws.privacy") })),
-        left
-          ? h(
-              "div",
-              { class: "ws-later" },
-              button("btn-outline", "", t("ws.later.both"), () => (laterBoth(), dlg.close()), { "data-act": "ws-later-both", "aria-describedby": "ws-again" }),
-              h("p", { id: "ws-again", class: "ws-again", text: t("ws.again") }),
-            )
-          : button("btn-primary", "", t("ws.done"), () => dlg.close(), { "data-act": "ws-done" }),
-      ),
-    ),
-  ); // prettier-ignore
 }
 
 function firstOpen() {
   const info = ws.info || {};
-  if (info.sync?.available && !info.sync?.decided && !ws.answers.sync) return "sync";
+  if (historyOffer(info) && !ws.answers.history) return "history";
+  if (!historyOnly(info) && info.sync?.available && !info.sync?.decided && !ws.answers.sync) return "sync";
   return "memory";
 }
 
 function questionsLeft() {
-  return ws.changing || ["sync", "memory"].some(k => ws.info?.[k]?.available && !ws.info[k].decided && !ws.answers[k]);
+  if (historyOffer(ws.info) && !ws.answers.history) return true;
+  return ws.changing || (historyOnly(ws.info) ? ["memory"] : ["sync", "memory"])
+    .some(k => ws.info?.[k]?.available && !ws.info[k].decided && !ws.answers[k]);
 }
 
 async function answer(kind, value) {
@@ -841,10 +806,15 @@ async function answer(kind, value) {
   }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
-  const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { [kind]: value, v: 1 }, signal: ctrl.signal });
+  const body = { [kind]: value, v: 1 };
+  if (kind === "history" && value && ws.info.sync.history_after) body.history_after = ws.info.sync.history_after;
+  const { ok, data } = await api("/api/workspace/consent", { method: "POST", body, signal: ctrl.signal });
   clearTimeout(timer);
   if (owner !== ws.owner || (card && (!card.isConnected || !dlg.open))) return;
-  if (!ok || data?.[kind]?.on !== value || !data[kind].decided) {
+  const accepted = kind === "history"
+    ? data?.sync?.decided && (data.sync.history === true) === value
+    : data?.[kind]?.on === value && data[kind].decided;
+  if (!ok || !accepted) {
     if (card) {
       card.removeAttribute("aria-busy");
       card.querySelector("#ws-q-" + kind).parentNode.append(h("p", { class: "ws-error", role: "alert", text: t("ws.err") }));
@@ -858,6 +828,17 @@ async function answer(kind, value) {
   if (!syncOn()) ws.adopt = ws.studio = null;
   const info = ws.info;
   const left = questionsLeft();
+  if (kind === "history" || kind === "sync") notifyPeers("consent");
+  if (kind === "history") {
+    if (value) {
+      ws.stopped = false;
+      if (ws.st) ws.st.epoch = info.epoch;
+      saveState();
+      acceptFirstChat();
+      firstPull();
+    } else firstAccountChat = null;
+    hooks.renderSidebar?.();
+  }
   if (value === true && kind === "sync") {
     announce(t("ws.announce.on"));
     toast(t("ws.announce.on"), "ok");
@@ -881,9 +862,12 @@ async function answer(kind, value) {
       import("./personal.js").then((m) => m.maybeFirstDay({ on: perso().on }));
     }, value === true && kind === "sync" ? 900 : 300);
   }
-  paintConsent(left ? 1 : 2);
-  $("ws-consent")?.querySelector("[data-ws-focus]")?.focus();
+  if (card) {
+    consentSheet?.paintConsent(left ? 1 : 2);
+    dlg.querySelector("[data-ws-focus]")?.focus();
+  }
   paintSync();
+  if (!card && kind === "history") $("sync-on")?.focus();
   paintMemory();
 }
 
@@ -891,7 +875,13 @@ function laterBoth() {
   if (ws.adopt) adopt(false);
   const body = { v: 1 };
   const info = ws.info || {};
-  if (info.sync?.available && !info.sync?.decided && !ws.answers?.sync) body.sync = "later";
+  if (historyOffer(info)) {
+    firstAccountChat = null;
+    ws.answers.history = "later";
+    api("/api/workspace/consent", { method: "POST", body: { sync: "later", v: 1 } });
+    return;
+  }
+  if (!historyOnly(info) && info.sync?.available && !info.sync?.decided && !ws.answers?.sync) body.sync = "later";
   if (info.memory?.available && !info.memory?.decided && !ws.answers?.memory) body.memory = "later";
   if (body.sync || body.memory) api("/api/workspace/consent", { method: "POST", body });
 }
@@ -913,7 +903,24 @@ export function syncPanel() {
   return body;
 }
 
+// Only report a saved copy after the server has acknowledged it. Pending
+// writes live in this tab, so losing the connection must stay visible.
+export function paintHistory(el = $("history-settings")) {
+  if (!el) return;
+  const on = historyOn();
+  const key = !on ? historyOff() ? "ws.history.off" : "ws.tab"
+    : ws.quotaFull ? "ws.history.full"
+    : waiting() ? !navigator.onLine ? "ws.history.offline" : ws.failures ? "ws.history.retry" : "ws.history.saving"
+    : state.convs.some(e => e.own === ws.owner && e.rev) ? "ws.history.saved" : "ws.history.on";
+  const label = t(key);
+  if (el.textContent === label) return;
+  el.title = t(!on ? "ws.device" : ws.quotaFull ? "ws.sync.full" : waiting() ? "ws.history.wait" : "ws.sync.title");
+  el.replaceChildren(icon(!on ? "monitor" : ws.quotaFull || waiting() ? "info" : "check"),
+    h("span", { role: "status", text: label }));
+}
+
 function paintSync(el = $("ws-sync")) {
+  paintHistory();
   if (!el) return;
   const info = ws.info;
   const title = h("h4", { class: "ws-sub", id: "ws-sync-title", text: t("ws.sync.title") });
@@ -925,14 +932,20 @@ function paintSync(el = $("ws-sync")) {
     return el.replaceChildren(title, h("p", { class: "hint", text: t("ws.sync.signin") }),
       button("btn-outline btn-small", "", t("ws.sync.signin.cta"), () => hooks.signIn?.(), { id: "ws-sync-signin" }));
   if (shown === "unavailable") return el.replaceChildren(title, h("p", { class: "hint ws-off-line", text: t("ws.sync.unavailable") }));
-  const on = !!info.sync.on && !ws.stopped;
+  const on = historyOn();
+  const history = historyOnly(info) && on;
+  const offer = !on && accountHistory && (info.sync.history_available || historyOffer(info));
   const sw = h("input", {
     type: "checkbox",
     id: "sync-on",
     role: "switch",
     checked: on,
     onchange: (e) => {
-      if (e.target.checked) answer("sync", true);
+      if (e.target.checked) {
+        e.target.checked = false;
+        e.target.disabled = true;
+        answer(offer ? "history" : "sync", true);
+      }
       else {
         e.target.checked = true; // the inline choice decides
         offStep = "ask";
@@ -943,20 +956,22 @@ function paintSync(el = $("ws-sync")) {
   });
   const parts = [
     title,
-    h("p", { class: "hint", text: t("ws.sync.lead") }),
-    h("label", { class: "check ws-switch" }, sw, h("span", { class: "check-title", text: t("ws.sync.switch") })),
+    h("p", { class: "hint", text: t(offer ? "ws.history.enable" : history ? "ws.history.lead" : "ws.sync.lead") }),
+    h("label", { class: "check ws-switch" }, sw, h("span", { class: "check-title", text: t(offer ? "ws.history.q" : history ? "ws.sync.switch" : "ws.sync.fullSwitch") })),
   ];
   if (ws.stopped || (!on && info.sync.decided)) parts.push(h("p", { class: "ws-status", role: "status", text: t(info.sync.partial ? "ws.wipe.partial" : "ws.sync.stopped") }));
   if (on) {
-    if (studioLocal()) parts.push(button("btn-outline btn-small", "", t("ws.step2.import"), () => {
+    if (history) parts.push(button("btn-outline btn-small", "", t("ws.history.extra"), () => answer("sync", true),
+      { id: "ws-sync-extra" }));
+    if (syncOn() && studioLocal()) parts.push(button("btn-outline btn-small", "", t("ws.step2.import"), () => {
       const lib = studioLocal();
       if (lib && syncOn()) offerAdoption([], lib);
     }, { id: "ws-studio-import" }));
     const n = Object.keys(ws.st?.pending || {}).length;
     const status = ws.quotaFull
       ? t("ws.sync.full")
-      : n && !navigator.onLine
-        ? t(n === 1 ? "ws.sync.pending.one" : "ws.sync.pending", { n })
+      : n
+        ? t(navigator.onLine ? "ws.sync.saving" : n === 1 ? "ws.sync.pending.one" : "ws.sync.pending", { n })
         : ws.st?.last
           ? t("ws.sync.uptodate", { when: ago(ws.st.last) })
           : t("ws.sync.never");
@@ -971,7 +986,7 @@ function paintSync(el = $("ws-sync")) {
         h("span", { class: "ws-meter-label", id: "ws-space", text: t("ws.sync.space", { used: q.used, max: q.max }) }),
         h("div", { class: "ws-meter", role: "meter", "aria-labelledby": "ws-space", "aria-valuemin": "0", "aria-valuemax": String(info.quota?.max_bytes || 0), "aria-valuenow": String(info.quota?.bytes || 0) }, fill),
       ),
-      h(
+      syncOn() && h(
         "label",
         { class: "check ws-check" },
         h("input", { type: "checkbox", id: "ws-footprint", checked: !!info.sync.footprint, onchange: async (e) => {
@@ -1031,7 +1046,7 @@ async function wipe() {
     return toast(t("ws.wipe.unknown"), "error", { key: "wipe" });
   const partial = !Array.isArray(incomplete) || incomplete.length > 0;
   const note = t(partial ? "ws.wipe.partial" : "ws.wipe.done");
-  stopSync({ epoch, sync: { ...ws.info.sync, on: false, partial }, quota: { ...ws.info.quota, bytes: 0, convs: 0 } }, note);
+  stopSync({ epoch, sync: { ...ws.info.sync, on: false, history: false, partial }, quota: { ...ws.info.quota, bytes: 0, convs: 0 } }, note);
   toast(note, partial ? "error" : "ok", { key: "wipe" });
 }
 
@@ -1041,15 +1056,17 @@ async function turnOff() {
   stopSync(data, t("ws.sync.stopped"));
 }
 
-function stopSync(data, note) {
+function stopSync(data, note, fromPeer = false) {
   offStep = null;
   keepHere();
   ws.info = { ...ws.info, ...data };
   ws.st = { ...ws.st, epoch: data.epoch, cursor: 0, pending: {} };
   saveState();
   announce(note);
+  if (!fromPeer) notifyPeers("consent");
+  hooks.renderSidebar?.();
   paintSync();
-  $("sync-on")?.focus();
+  if (!fromPeer) $("sync-on")?.focus();
 }
 
 async function exportAll() {
@@ -1076,297 +1093,27 @@ async function exportAll() {
 
 // Réglages › Personnalisation › Mémoire
 
-let memEditing = null; // id being edited, or "new"
-let memError = "";
-let memBusy = false;
+let editor;
+function paintMemory() {
+  editor?.paintMemory();
+}
 
 export function memoryPanel() {
   if (!ws.account || !ws.info?.memory?.available || onLocalOrigin()) return null;
-  const el = h("section", { class: "panel pz-panel ws-mem", id: "settings-memory", "aria-labelledby": "ws-mem-title" });
-  paintMemory(el);
-  if (ws.info.memory.on && !ws.memory) loadMemory();
+  const el = h("section", { class: "panel pz-panel ws-mem", id: "settings-memory", "aria-labelledby": "ws-mem-title" },
+    h("h3", { id: "ws-mem-title", text: t("ws.mem.title") }));
+  const owner = ws.owner;
+  const show = () => {
+    if (owner !== ws.owner || !ws.info?.memory?.available) return;
+    editor.paintMemory(el);
+    if (ws.info.memory.on && !ws.memory) editor.loadMemory();
+  };
+  if (editor) show();
+  else import("./workspace-memory.js").then(({ memoryEditor }) => {
+    editor ??= memoryEditor({ ws, api, refreshMemory, provenanceText });
+    show();
+  }).catch(() => el.append(h("p", { role: "alert", text: t("ws.err") })));
   return el;
-}
-
-async function loadMemory() {
-  const { ok, data } = await api("/api/workspace/memory");
-  if (ok) ws.memory = data;
-  paintMemory();
-}
-
-function paintMemory(el = $("settings-memory")) {
-  if (!el) return;
-  const info = ws.info?.memory || {};
-  const mem = ws.memory || { items: [], ...info };
-  const on = !!info.on;
-  const items = on ? mem.items || [] : [];
-  const sw = h("input", {
-    type: "checkbox",
-    id: "mem-on",
-    role: "switch",
-    checked: on,
-    "aria-describedby": "ws-mem-switch-hint",
-    onchange: async (e) => {
-      const yes = e.target.checked;
-      if (!yes && items.length) {
-        // never a silent erase (audit 02/12): ask inline, with « pause » as the gentler way out
-        e.target.checked = true;
-        memEditing = "off";
-        paintMemory();
-        $("ws-mem-off-go")?.focus();
-        return;
-      }
-      if (!yes) return turnMemoryOff();
-      // switched back on while the erase is still waiting: that is an « Annuler », not a new consent (else the
-      // waiting erase would land 8 s later and turn memory off behind the person's back)
-      if (offUndo) return offUndo();
-      const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { memory: true, v: 1 } });
-      if (!ok) return toast(t("ws.err"), "error");
-      ws.info = { ...ws.info, ...data };
-      ws.memory = null;
-      loadMemory();
-      paintMemory();
-      $("mem-on")?.focus();
-    },
-  });
-  const parts = [
-    h("h3", { id: "ws-mem-title", text: t("ws.mem.title") }),
-    h("label", { class: "check ws-switch" }, sw, h("span", null, h("span", { class: "check-title", text: t("ws.mem.switch") }), h("span", { class: "hint", id: "ws-mem-switch-hint", text: t(on ? "ws.mem.switch.hint" : "ws.mem.switch.off") }))),
-  ]; // prettier-ignore
-  if (memEditing === "off" && on)
-    parts.push(
-      h(
-        "div",
-        { class: "ws-inline", role: "group", "aria-labelledby": "ws-mem-off-q" },
-        h("p", { id: "ws-mem-off-q", class: "ws-inline-q", text: t(items.length === 1 ? "ws.mem.off.ask.one" : "ws.mem.off.ask", { n: items.length }) }),
-        button("btn-danger-solid", "", t("ws.mem.off.go"), () => turnMemoryOff(), { id: "ws-mem-off-go", "data-act": "mem-off-go" }),
-        mem.paused ? null : button("btn-outline", "pause", t("ws.mem.off.pause"), () => ((memEditing = null), pauseAll(true)), { "data-act": "mem-off-pause" }),
-        button("btn-quiet", "", t("ws.cancel"), () => ((memEditing = null), paintMemory(), $("mem-on")?.focus()), { "data-act": "mem-off-cancel" }),
-      ),
-    ); // prettier-ignore
-  if (on) {
-    const c = D.memoryCounts(items);
-    const days = D.ageDays(mem.last_run);
-    const when = days === null ? "" : days === 0 ? t("ws.now.min") : days === 1 ? t("ws.now.day") : t("ws.now.days", { n: days });
-    const status = mem.paused
-      ? t("ws.mem.paused.banner")
-      : !items.length
-        ? t("ws.mem.empty")
-        : t(c.n === 1 ? "ws.mem.status.one" : "ws.mem.status", { when: when || t("ws.now.min"), n: c.n });
-    parts.push(h("p", { class: `ws-status${mem.paused ? " is-paused" : ""}`, role: "status", text: status }));
-    if (items.length)
-      parts.push(
-        h(
-          "div",
-          { class: `ws-list${mem.paused ? " is-paused" : ""}` },
-          h("h4", { class: "ws-sub", text: t("ws.mem.list") }),
-          h("p", { class: "hint ws-list-hint", text: t("ws.mem.list.hint") }),
-          ...D.memoryGroups(items).map(groupBlock),
-        ),
-      ); // prettier-ignore
-    if (memEditing === "new") parts.push(noteForm(null));
-    const manualOk = info.manual_ok !== false && !mem.paused;
-    const why = mem.paused ? "ws.mem.now.paused" : !manualOk ? "ws.mem.now.wait" : "ws.mem.now.once";
-    parts.push(
-      h(
-        "div",
-        { class: "ws-mem-actions" },
-        memEditing !== "new" && items.length < D.MEMORY_MAX.items
-          ? button("btn-outline btn-small", "plus", t("ws.mem.add"), () => ((memEditing = "new"), (memError = ""), paintMemory(), $("ws-note-text")?.focus()), { "data-act": "mem-add" })
-          : null,
-        button(`${items.length ? "btn-outline" : "btn-primary"} btn-small`, "retry", t(memBusy ? "ws.mem.now.running" : "ws.mem.now"), () => refreshMemory(true), { disabled: !manualOk || memBusy, "aria-describedby": "ws-mem-wait", "data-act": "mem-now" }),
-        items.length || mem.paused
-          ? button("btn-quiet btn-small", mem.paused ? "play" : "pause", t(mem.paused ? "ws.mem.resume.all" : "ws.mem.pause.all"), () => pauseAll(), { "aria-pressed": String(!!mem.paused), "data-act": "mem-pause" })
-          : null,
-        items.length ? button("btn-quiet btn-small btn-danger", "trash", t("ws.mem.clear"), () => ((memEditing = "clear"), paintMemory(), $("ws-mem-clear-go")?.focus()), { "data-act": "mem-clear" }) : null,
-      ),
-      h("p", { class: "hint", id: "ws-mem-wait", text: t(why) }),
-    ); // prettier-ignore
-    if (memEditing === "clear")
-      parts.push(
-        h(
-          "div",
-          { class: "ws-inline", role: "group", "aria-labelledby": "ws-mem-clear-q" },
-          h("p", { id: "ws-mem-clear-q", class: "ws-inline-q", text: t("ws.mem.clear.ask") }),
-          button("btn-danger-solid", "", t("ws.mem.clear"), clearMemory, { id: "ws-mem-clear-go" }),
-          button("btn-outline", "", t("ws.cancel"), () => ((memEditing = null), paintMemory())),
-        ),
-      ); // prettier-ignore
-  }
-  parts.push(h("p", { class: "pz-safe" }, icon("shield"), h("span", { text: t("ws.mem.safe") })));
-  el.replaceChildren(...parts.filter(Boolean));
-}
-
-// Delay erasure for undo, flushing on exit.
-let offPending = null;
-let offUndo = null;
-function turnMemoryOff() {
-  const before = { info: ws.info?.memory, memory: ws.memory };
-  memEditing = null;
-  ws.info = { ...ws.info, memory: { ...(ws.info?.memory || {}), on: false } };
-  ws.memory = { items: [] };
-  paintMemory();
-  $("mem-on")?.focus();
-  const send = async () => {
-    if (offPending !== send) return;
-    offPending = offUndo = null;
-    window.removeEventListener("pagehide", send);
-    const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { memory: false, v: 1 }, keepalive: true });
-    if (ok && data) ws.info = { ...ws.info, ...data };
-    else {
-      ws.info = { ...ws.info, memory: before.info };
-      ws.memory = before.memory;
-      toast(t("ws.err"), "error");
-    }
-    paintMemory();
-  };
-  offPending = send;
-  window.addEventListener("pagehide", send);
-  const timer = setTimeout(send, 8000);
-  const undo = () => {
-    if (offPending !== send) return;
-    offPending = offUndo = null;
-    clearTimeout(timer);
-    window.removeEventListener("pagehide", send);
-    ws.info = { ...ws.info, memory: before.info };
-    ws.memory = before.memory;
-    paintMemory();
-    $("mem-on")?.focus();
-  };
-  offUndo = undo;
-  toast(t("ws.mem.off.done"), "ok", { ms: 8000, action: { label: t("act.undo"), run: undo } });
-}
-
-function groupBlock(g) {
-  return h(
-    "div",
-    { class: "ws-group" },
-    h("h5", { class: "ws-group-title", text: t(`ws.mem.kind.${g.kind}`) }),
-    h("ul", { class: "ws-notes" }, g.items.map((it) => (memEditing === it.id ? h("li", { class: "ws-note ws-note-editing" }, noteForm(it)) : noteRow(it)))),
-  );
-}
-
-function noteRow(it) {
-  const paused = it.status === "paused";
-  return h(
-    "li",
-    { class: `ws-note${paused ? " is-paused" : ""}`, "data-note": it.id },
-    h(
-      "div",
-      { class: "ws-note-text" },
-      h("span", { class: "ws-note-body", text: it.text }),
-      paused ? h("span", { class: "ws-chip ws-chip-paused", text: t("ws.mem.chip.paused") }) : null,
-      it.source === "you" ? h("span", { class: "ws-chip ws-chip-you", text: t("ws.mem.by.you") }) : null,
-      provenanceText(it) ? h("span", { class: "ws-note-prov", text: provenanceText(it) }) : null,
-    ),
-    h(
-      "div",
-      { class: "ws-note-acts" },
-      button("btn-quiet btn-icon btn-small", "edit", t("ws.mem.edit.aria", { text: it.text }), () => ((memEditing = it.id), (memError = ""), paintMemory(), $("ws-note-text")?.focus())),
-      button("btn-quiet btn-icon btn-small", paused ? "play" : "pause", t(paused ? "ws.mem.resume.aria" : "ws.mem.pause.aria", { text: it.text }), () => saveNote({ ...it, status: paused ? "on" : "paused" }), { "aria-pressed": String(paused) }),
-      button("btn-quiet btn-icon btn-small btn-danger", "trash", t("ws.mem.delete.aria", { text: it.text }), () => deleteNote(it)),
-    ),
-  ); // prettier-ignore
-}
-
-function noteForm(it) {
-  const kind = h(
-    "select",
-    { id: "ws-note-kind" },
-    D.MEMORY_KINDS.map((k) => h("option", { value: k, selected: (it?.kind || "role") === k }, t(`ws.mem.kind.${k}`))),
-  );
-  const count = h("span", { class: "ws-count num", "aria-hidden": "true" });
-  const text = h("input", {
-    id: "ws-note-text",
-    type: "text",
-    maxlength: String(D.MEMORY_MAX.text),
-    placeholder: t("ws.mem.add.ph"),
-    value: it?.text || "",
-    "aria-invalid": memError ? "true" : null,
-    "aria-describedby": memError ? "ws-note-error" : null,
-  });
-  const sync = () => (count.textContent = `${text.value.length} / ${D.MEMORY_MAX.text}`);
-  text.addEventListener("input", sync);
-  sync();
-  const save = () => text.value.trim() && saveNote({ id: it?.id || D.newNoteId(), kind: kind.value, text: text.value.trim(), status: it?.status || "on" });
-  text.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") (e.preventDefault(), save());
-    if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), (memEditing = null), (memError = ""), paintMemory());
-  });
-  return h(
-    "div",
-    { class: "ws-note-form" },
-    h("label", { class: "ws-field ws-field-kind" }, h("span", { class: "ws-field-label", text: t("ws.mem.add.kind") }), kind),
-    h(
-      "div",
-      { class: "ws-field ws-field-text" },
-      h("label", { class: "ws-field-label", for: "ws-note-text", text: t("ws.mem.add.text") }),
-      h("div", { class: "ws-note-input" }, text, count),
-      memError ? h("p", { class: "ws-error", id: "ws-note-error", role: "alert", text: t(memError) }) : null,
-    ),
-    h(
-      "div",
-      { class: "ws-note-form-acts" },
-      button("btn-primary btn-small", "", t("ws.mem.save"), save, { "data-act": "mem-save" }),
-      button("btn-quiet btn-small", "", t("ws.cancel"), () => ((memEditing = null), (memError = ""), paintMemory())),
-    ),
-  );
-}
-
-async function saveNote(it) {
-  const { ok, status, data } = await api(`/api/workspace/memory/items/${encodeURIComponent(it.id)}`, {
-    method: "PUT",
-    body: { kind: it.kind, text: it.text, status: it.status, lang: state.prefs.lang === "en" ? "en" : "fr" },
-  });
-  if (!ok) {
-    const code = data?.detail?.code;
-    memError = status === 422 && ["sensitive", "instruction", "too_long"].includes(code) ? `ws.mem.${code}` : status === 409 ? "ws.mem.limit" : "ws.err";
-    if (memEditing === null) memEditing = it.id; // a row action that failed shows its form with the reason
-    paintMemory();
-    $("ws-note-text")?.focus();
-    return false;
-  }
-  memEditing = null;
-  memError = "";
-  const items = (ws.memory?.items || []).filter((x) => x.id !== it.id);
-  ws.memory = { ...(ws.memory || {}), items: [...items, data.item] };
-  paintMemory();
-  document.querySelector(`[data-note="${CSS.escape(it.id)}"] button`)?.focus();
-  return true;
-}
-
-async function deleteNote(it) {
-  const rows = [...document.querySelectorAll("#settings-memory [data-note]")].map((x) => x.dataset.note);
-  const at = rows.indexOf(it.id);
-  const next = rows[at + 1] || rows[at - 1] || null;
-  const { ok } = await api(`/api/workspace/memory/items/${encodeURIComponent(it.id)}`, { method: "DELETE" });
-  if (!ok) return toast(t("ws.err"), "error");
-  ws.memory = { ...ws.memory, items: (ws.memory?.items || []).filter((x) => x.id !== it.id) };
-  paintMemory();
-  const target = next && document.querySelector(`[data-note="${CSS.escape(next)}"] button`);
-  (target || $("mem-on"))?.focus();
-  toast(t("ws.mem.deleted"), "ok", { ms: 8000, action: { label: t("act.undo"), run: () => saveNote(it) } });
-}
-
-async function pauseAll(force) {
-  const paused = force === undefined ? !ws.memory?.paused : force;
-  const { ok, data } = await api("/api/workspace/memory/pause", { method: "POST", body: { paused } });
-  if (!ok) return toast(t("ws.err"), "error");
-  ws.memory = { ...ws.memory, paused: data.paused };
-  ws.info = { ...ws.info, memory: { ...ws.info.memory, paused: data.paused } };
-  paintMemory();
-  if (force) toast(t("ws.mem.paused.done"), "ok");
-  document.querySelector('[data-act="mem-pause"]')?.focus();
-}
-
-async function clearMemory() {
-  const { ok } = await api("/api/workspace/memory", { method: "DELETE" });
-  if (!ok) return toast(t("ws.err"), "error");
-  memEditing = null;
-  ws.memory = { ...ws.memory, items: [] };
-  announce(t("ws.mem.cleared"));
-  paintMemory();
-  $("mem-on")?.focus();
 }
 
 function newMessagesSince(iso) {
@@ -1401,10 +1148,10 @@ async function refreshMemory(manual) {
     if (manual) toast(t("ws.mem.now.few"), "info");
     return;
   }
-  memBusy = manual;
+  ws.memBusy = manual;
   paintMemory();
   const { ok, status, data } = await api("/api/workspace/memory/refresh", { method: "POST", body: { excerpt, manual, lang: state.prefs.lang } });
-  memBusy = false;
+  ws.memBusy = false;
   if (ok && data) {
     ws.memory = data;
     ws.info = { ...ws.info, memory: { ...ws.info.memory, last_run: data.last_run, manual_ok: manual ? false : ws.info.memory.manual_ok, rev: (ws.info.memory.rev || 0) + (data.changed ? 1 : 0) } };

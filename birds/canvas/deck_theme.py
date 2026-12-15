@@ -69,6 +69,13 @@ def _art(p):
         yield mix(a, b, k)
         yield mix(p["dark"], a, k)
         yield mix(mix(a, b, k), b, .4)
+    blue = p["chart"].split(",")[2]
+    yield mix(b, p["bg"], .58)
+    yield mix(blue, p["bg"], .24)
+    yield mix(blue, p["dark"], .42)
+    yield mix(blue, p["bg"], .48)
+    yield mix(a, p["bg"], .53)
+    yield mix(a, p["bg"], .23)
     for k in (.63, .31, 0):
         yield mix(birddeck._legible(a, p["bg"], 3), p["bg"], k)
 

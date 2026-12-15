@@ -1,0 +1,68 @@
+.cl-root {
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.cl-note, .cl-row, .cl-setting {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: center;
+}
+.cl-note {
+  color: var(--ink-2);
+  padding: 12px;
+  border-radius: var(--radius-s);
+  background: var(--hover);
+}
+.cl-note .icon { flex: none; color: var(--link) }
+.cl-root p { margin: 0 }
+.cl-setting { justify-content: space-between }
+.cl-setting strong { font: 550 var(--fs-s)/1.4 var(--sans) }
+.cl-setting .hint { margin-block-start: 4px }
+.cl-divider { height: 1px; background: var(--line); margin-block: 4px }
+.cl-row :is(input, select), .ec-field textarea {
+  min-inline-size: 0;
+  width: 100%;
+  min-block-size: 44px;
+  font-size: 1rem;
+  color: var(--ink);
+  border-radius: var(--radius-s);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  padding: 8px 10px;
+}
+.cl-root .btn, .cl-create summary { min-block-size: 44px }
+.cl-row .btn { flex: none }
+.cl-create summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--link);
+  font-size: var(--fs-s);
+  padding-block: 10px;
+  cursor: pointer;
+}
+.cl-create summary:hover { text-decoration: underline }
+.cl-create[open] summary .icon { transform: rotate(90deg) }
+.cl-create summary::-webkit-details-marker { display:none }
+.cl-live { font-size: var(--fs-s); color: var(--ink-2) }
+.cl-live:empty, .cl-row[hidden] { display: none }
+.ec-code { min-inline-size: 0 }
+.ec-code p { margin-block-start: 6px }
+.ec-count { color: var(--muted); font: 400 var(--fs-xs)/1.25 var(--sans); text-align: end }
+.ec-field textarea {
+  resize: vertical;
+  font: 400 1rem/1.45 var(--sans);
+}
+.ec-field textarea[dir=ltr] { font-family: var(--mono) }
+.ec-box { min-inline-size: 0 }
+.ec-box summary :is(strong,span) { min-inline-size: 0; overflow-wrap: anywhere }
+@container (max-width: 430px) {
+  .cl-row { align-items: stretch; flex-direction: column; gap: 8px }
+  .cl-note, .cl-setting { align-items: flex-start }
+}
+@media (max-width: 480px) {
+  .panel.cl-root { padding: 14px }
+}

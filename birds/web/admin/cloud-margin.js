@@ -11,12 +11,30 @@ export function includedOnPlan(book, model, plan) {
     (model.plan_ids ? model.plan_ids.includes(plan) : start >= 0 && index(plan) >= start);
 }
 
-// Basis points of revenue excluding VAT. Round the suggestion up once,
-// to the next microcredit. One credit buys €1 incl. 20% VAT on top-ups.
-export function suggestedDebit(cost, target = 6000) {
+// Mirror birds.web.credit_pricing. One nominal credit is €1 before VAT.
+// Apply VAT only to the public plan price, never to the model debit.
+export const DEFAULT_MARGIN_BPS = 4000;
+
+export function suggestedDebit(cost, target = DEFAULT_MARGIN_BPS) {
   if (!valid(cost, 1e11) || !Number.isInteger(target) || target < 0 || target >= 10000) return NaN;
   const d = BigInt(10000 - target);
-  return Number((BigInt(cost) * 12000n + d - 1n) / d);
+  return Number((BigInt(cost) * 10000n + d - 1n) / d);
+}
+
+// Price is monthly even when billed annually. Round down to a hundredth
+// of a credit. A free allowance has no price to derive it from.
+export function suggestedAllowance(price, target = DEFAULT_MARGIN_BPS) {
+  if (!valid(price, 1e7) || !Number.isInteger(target) || target < 0 || target >= 10000) return NaN;
+  return Math.floor(price * (10000 - target) / 12000);
+}
+
+// A result just below the target must not round up to an apparent success.
+// Ignore floating-point noise on an exact target.
+export function formatMargin(rate, locale) {
+  const format = new Intl.NumberFormat(locale, { style:"percent", maximumFractionDigits:2 }).format;
+  const target = DEFAULT_MARGIN_BPS / 10000;
+  return rate < target - Number.EPSILON && format(rate) === format(target)
+    ? "< " + format(target) : format(rate);
 }
 
 export const minimumImageDebit = cost => valid(cost, 1e8) ? suggestedDebit(cost) : NaN;
@@ -89,6 +107,8 @@ export function cloudMargin(pricing, imageRates, excluded = new Set()) {
     const net = gross / 1.2, inference = credits * costPerCredit;
     breakdown[plan.id] = {
       gross, net, credits, inference, costPerCredit, result:net - inference,
+      allowanceMargin:net ? 1 - credits / net : null,
+      modelMargin:costPerCredit > 0 ? 1 - costPerCredit : null,
       margin:net ? 1 - inference / net : null, months:plan.months,
       imageIncluded:withImages && images.length > 0, imageUnknown:withImages && !imageKnown,
       available:costPerCredit > 0,
@@ -98,9 +118,7 @@ export function cloudMargin(pricing, imageRates, excluded = new Set()) {
 }
 
 // A multiple in credits per euro of cost is not a profit percentage.
-// Compare a unit to its VAT-exclusive revenue before payment and operating costs.
-export function unitEconomics(cost, debit, grossPerCredit = 1) {
-  if (!valid(cost, 1e11) || !valid(debit, 1e11) || !Number.isFinite(grossPerCredit) || grossPerCredit <= 0) return null;
-  const gross = debit * grossPerCredit, net = gross / 1.2;
-  return { ratio: debit / cost, gross, net, grossMargin: 1 - cost / net };
+export function unitEconomics(cost, debit) {
+  if (!valid(cost, 1e11) || !valid(debit, 1e11)) return null;
+  return { ratio: debit / cost, net: debit, grossMargin: 1 - cost / debit };
 }

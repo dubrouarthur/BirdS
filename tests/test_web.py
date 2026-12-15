@@ -905,7 +905,20 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in cloud) <= 16_000
     assert sum(p.stat().st_size for p in canvas) <= 470_000
     assert labels.stat().st_size <= 39_241
-    optional = cloud | canvas | {labels}
+    center = {STATIC_DIR / name for name in ("cloud-center.js", "cloud-center.css", "env-startup.js")}
+    assert sum(p.stat().st_size for p in center) <= 18_000
+    consent = STATIC_DIR / "workspace-consent.js"
+    assert consent.stat().st_size <= 12_500
+    assert 'import("./workspace-consent.js")' in (STATIC_DIR / "workspace.js").read_text()
+    repositories = {STATIC_DIR / name for name in ("repo-manager.js", "repo-manager.css")}
+    assert sum(p.stat().st_size for p in repositories) <= 16_000
+    memory_editor = STATIC_DIR / "workspace-memory.js"
+    assert memory_editor.stat().st_size <= 15_000
+    assert 'import("./workspace-memory.js")' in (STATIC_DIR / "workspace.js").read_text()
+    footprint = {STATIC_DIR / name for name in ("footprint-panel.js", "footprint-i18n.js")}
+    assert sum(p.stat().st_size for p in footprint) <= 57_000
+    assert 'import("./footprint-panel.js")' in (STATIC_DIR / "footprint.js").read_text()
+    optional = cloud | center | repositories | footprint | canvas | {labels, consent, memory_editor}
     names = {p.name for p in optional}
     for entry in ("app.js", *assets.ENGINE, "session-panel.js", "env-settings.js"):
         assert names.isdisjoint(assets.static_graph(entry)), entry
@@ -1378,7 +1391,8 @@ def test_static_payload_budget():
     # Move 5 kB to Studio and 6.5 kB to the on-demand arena above.
     # Move the original 454,940 bytes of canvas and charts and 39,241 bytes of translations
     # into the deferred budgets above. No extra headroom for the first screen.
-    assert total < 4_517_819, f"static payload is {total} bytes"
+    # Move the 54 kB receipt and energy labels out of the first-screen budget.
+    assert total < 4_463_819, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

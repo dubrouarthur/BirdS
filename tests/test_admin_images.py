@@ -118,8 +118,8 @@ def test_the_default_list_and_what_the_page_is_told(monkeypatch):
     assert ep["pricing"] == {"generate": "automatic", "edit": "automatic"}
     assert ep["label"] == ep["model_label"] == "birdimage"
     assert ep["license"] == "Apache-2.0"
-    assert ep["rate_defaults"] == dict(cost_micros=20000, price_micros=50000,
-                                       edit_cost_micros=30000, edit_price_micros=75000)
+    assert ep["rate_defaults"] == dict(cost_micros=20000, price_micros=33334,
+                                       edit_cost_micros=30000, edit_price_micros=50000)
     assert (ep["kind"], ep["base_url"], ep["model"], ep["key_env"], ep["enabled"], ep["default"], ep["key_set"]) == (
         "hf_providers", "https://router.huggingface.co", "Qwen/Qwen-Image-2512", "HF_TOKEN", True, True, True)  # fmt: skip
     assert [k["id"] for k in got["kinds"]] == ["hf_providers", "openai_images", "hf_endpoint"]
@@ -358,7 +358,7 @@ def test_disabled_known_image_route_shows_its_automatic_edit_price():
                  json={"enabled": False}).json()["endpoints"][0]
     assert row["enabled"] is False
     assert row["pricing"] == {"generate": "automatic", "edit": "automatic"}
-    assert row["rate_defaults"]["edit_price_micros"] == 75000
+    assert row["rate_defaults"]["edit_price_micros"] == 50000
 
 
 def test_price_reset_and_activation_do_not_depend_on_the_text_catalogue():
@@ -385,7 +385,7 @@ def test_price_reset_and_activation_do_not_depend_on_the_text_catalogue():
     reset = c.patch(path + "/rates", headers=WRITE, json=change)
     assert reset.status_code == 200
     assert reset.json()["endpoints"][0]["rate_defaults"] == dict(
-        cost_micros=20_000, price_micros=50_000, edit_cost_micros=30_000, edit_price_micros=75_000)
+        cost_micros=20_000, price_micros=33_334, edit_cost_micros=30_000, edit_price_micros=50_000)
     assert stored == [IG.BUILTIN.public()]
     assert c.post(path + "/enabled", headers=WRITE, json={"enabled": False}).status_code == 200
     assert c.post(path + "/enabled", headers=WRITE, json={"enabled": True}).status_code == 200

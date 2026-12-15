@@ -17,6 +17,7 @@ import {
   locked,
   newProjectFiles,
   nextProjectNumber,
+  ownedRepos,
   pickerShown,
   registryAdd,
   registryDrop,
@@ -27,6 +28,24 @@ import {
 
 const id = (n) => `cp_${String(n).padStart(32, "0")}`;
 const t = (k) => RP_STRINGS.fr[k] || k;
+
+test("the project menu only restores the signed owner's code projects", () => {
+  const state = {
+    convs:[{id:"old",own:"other"},{id:"guest"},{id:"active",own:"me"},{id:"synced",own:"me"}],
+    conv:{id:"active",repo:{id:id(2),name:"Current"}},
+  };
+  const read = key => {
+    assert.equal(key, "bird.conv.synced");
+    return JSON.stringify({canvas:{list:{code:{project:{id:id(3),name:"Restored"}}}}});
+  };
+  assert.deepEqual(ownedRepos(state,read),[]);
+  state.wsOwner="me";
+  assert.deepEqual(ownedRepos(state,read).map(r=>r.name),["Current","Restored"]);
+  assert.deepEqual(ownedRepos(state,read,new Set([id(3)])).map(r=>r.name),["Current"]);
+  state.conv.repo.where="local";
+  assert.deepEqual(ownedRepos(state,read).map(r=>r.name),["Restored"]);
+  assert.deepEqual(ownedRepos(state,()=>"{cp_"),[]);
+});
 
 test("a known repository is checked: capability, GitHub name, branch", () => {
   assert.equal(cleanRepo({ id: "cp_short" }), null);

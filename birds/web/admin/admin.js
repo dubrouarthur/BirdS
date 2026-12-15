@@ -243,6 +243,8 @@ const state = {
   session: null,
   leaving: null,
   overview: null,
+  refreshing: false,
+  showMetrics: false,
   tab: "users",
   lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, kind: "all" }, academy: { page: 1 } },
   serviceDays: 7,
@@ -386,6 +388,8 @@ function clearConsole() {
   loadSeq++;
   state.session = { ...state.session, signed_in:false };
   state.overview = state.adEdit = state.purged = null;
+  state.refreshing = false;
+  state.showMetrics = false;
   state.vaultTest = {};
   for (const list of Object.values(state.lists)) {
     list.page = 1;
@@ -436,6 +440,7 @@ function setLang(lang) {
     /* storage unavailable: this page only */
   }
   for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  document.getElementById("btn-sections").setAttribute("aria-label", t("nav.search"));
   const btn = document.getElementById("btn-lang");
   btn.textContent = t("lang");
   btn.lang = state.lang === "fr" ? "en" : "fr";
@@ -511,19 +516,59 @@ function stat(label, value, sub, extra) {
   ]);
 }
 
+function count(n) {
+  return Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString(state.lang === "en" ? "en-GB" : "fr-FR") : "—";
+}
+
 function statsView() {
-  // the overview failed (no database, 503): one short line, never an empty band announced as loading forever
-  if (state.overview?.failed) return h("p", { class: "stats stats-failed", role: "status", text: t("stat.failed") });
   const c = state.overview?.counts;
-  if (!c) return h("ul", { class: "stats", "aria-busy": "true" });
-  const nf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR");
+  if (!c) return null;
   const api = c.api || {};
-  return h("ul", { class: "stats", "aria-label": t("title") }, [
-    stat(t("stat.users"), nf.format(c.users || 0), t("stat.users.sub", { n: c.new_7d || 0 }), c.pro ? t("stat.pro", { n: c.pro }) : null),
-    stat(t("stat.active"), nf.format(c.active_7d || 0), t("stat.active.sub", { n: c.active_today || 0 })),
-    stat(t("stat.beta"), nf.format(c.beta || 0), c.beta_pending === 1 ? t("stat.beta.sub.one") : t("stat.beta.sub", { n: c.beta_pending || 0 })),
-    api.available ? stat(t("stat.api"), nf.format(api.beta || 0), t("stat.api.sub", { keys: api.keys || 0, pending: api.pending || 0 })) : stat(t("stat.api"), "—", t("stat.api.off")),
-    stat(t("stat.webinar"), nf.format(c.webinar || 0), t("stat.webinar.sub")),
+  const sub = (key,n) => Number.isSafeInteger(n) && n >= 0 ? t(key, {n:count(n)}) : null;
+  return h("ul", { id:"metrics", class: "stats", "aria-label": t("stat.title") }, [
+    stat(t("stat.users"), count(c.users), sub("stat.users.sub", c.new_7d), c.pro ? sub("stat.pro", c.pro) : null),
+    stat(t("stat.active"), count(c.active_7d), sub("stat.active.sub", c.active_today)),
+    stat(t("stat.beta"), count(c.beta), sub(c.beta_pending === 1 ? "stat.beta.sub.one" : "stat.beta.sub", c.beta_pending)),
+    stat(t("stat.api"), api.available ? count(api.beta) : "—", api.available
+      ? t(api.keys === 1 ? "stat.api.sub.one" : "stat.api.sub", { keys: count(api.keys), pending: count(api.pending) })
+      : api.available === false ? t("stat.api.off") : null),
+    stat(t("stat.webinar"), count(c.webinar), t(c.webinar === 1 ? "stat.webinar.sub.one" : "stat.webinar.sub")),
+  ]);
+}
+
+function overviewView() {
+  const data = state.overview;
+  const time = data?.at?.toLocaleTimeString(state.lang === "en" ? "en-GB" : "fr-FR", {hour:"2-digit", minute:"2-digit"});
+  const refresh = h("button", { id:"overview-refresh", type:"button", class:"btn btn-outline",
+    title:t("stat.refresh"), "aria-label":t("stat.refresh"), "aria-disabled":String(state.refreshing),
+    onclick:() => { if (!state.refreshing) refreshOverview(); },
+  }, h("span", { "aria-hidden":"true", text:"↻" }));
+  const items = [];
+  for (const [id, key] of [["requests","stat.todo"], ["contact","stat.mail"]]) {
+    const n = tabBadge(id, data?.counts);
+    if (n) items.push(h("button", { id:"overview-" + id, type:"button", class:"queue-item",
+      text:t(n === 1 ? key + ".one" : key, {n:count(n)}), onclick:() => selectTab(id, true) }));
+  }
+  return h("section", { id:"overview", "aria-labelledby":"overview-title", class:state.showMetrics ? "expanded" : null }, [
+    h("div", { class:"overview-head" }, [
+      h("h1", { id:"overview-title", text:t("stat.title") }),
+      items.length ? h("div", { class:"queue-items" }, items) : null,
+      h("div", { class:"overview-time" }, [
+        h("span", { role:"status", text:state.refreshing ? t("loading") :
+          data?.failed || !time ? "" : t("stat.at", {time}) }),
+        data?.counts && h("button", { id:"overview-details", type:"button", class:"btn btn-quiet",
+          "aria-label":t("stat.details"), "aria-controls":"metrics", "aria-expanded":String(state.showMetrics),
+          onclick:() => { state.showMetrics = !state.showMetrics; updateOverview(); } }),
+        refresh,
+      ]),
+    ]),
+    data?.failed && h("div", { class:"overview-error stats-failed", role:"alert" }, [
+      h("p", { text:time ? t("stat.stale", {time}) : t("stat.failed") }),
+      h("button", { id:"overview-retry", type:"button", class:"btn btn-outline", text:t("retry"),
+        "aria-disabled":String(state.refreshing), onclick:() => { if (!state.refreshing) refreshOverview(); } }),
+    ]),
+    data?.accounts === false && h("p", {class:"note", text:t("accounts.off")}),
+    statsView(),
   ]);
 }
 
@@ -537,9 +582,87 @@ export function tabBadge(id, counts = {}) {
   return 0;
 }
 
+const visibleTabs = () => ALL_TABS.filter(id => id !== "ads" || state.session?.ads);
+const sections = {
+  people:["users", "requests", "subscriptions", "keys"],
+  content:["contact", "academy", "webinar", "ads"],
+  system:["models", "images", "services", "caches", "vault"],
+};
+
+function openSections() {
+  if (!state.session?.signed_in || document.querySelector("dialog[open]")) return;
+  const back = document.activeElement;
+  const dlg = h("dialog", { class:"dialog sections", "aria-labelledby":"section-title" });
+  const input = h("input", { type:"search", autocomplete:"off", spellcheck:"false",
+    "aria-label":t("nav.search"), placeholder:t("nav.placeholder") });
+  const results = h("div", { class:"section-results" });
+  const close = h("button", { type:"button", class:"btn btn-quiet", "aria-label":t("nav.close"),
+    text:"×", onclick:() => dlg.close() });
+  const fold = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const allowed = visibleTabs();
+  let selected;
+  function show() {
+    const query = fold(input.value.trim()).split(/\s+/);
+    results.replaceChildren();
+    for (const [key, ids] of Object.entries(sections)) {
+      const group = t(`nav.${key}`);
+      const links = [];
+      for (const id of ids) {
+        if (!allowed.includes(id)) continue;
+        const name = t(`tab.${id}`);
+        const alias = ADMIN_STRINGS[state.lang]["nav.alias." + id] || "";
+        const text = fold([name, alias, group].join(" "));
+        if (!query.every(word => text.includes(word))) continue;
+        links.push(h("button", { type:"button", class:"section-item", id:"section-" + id,
+          "aria-current":id === state.tab ? "page" : null,
+          onclick:() => { selected = id; dlg.close(); },
+        }, [name, tabBadgeView(id)]));
+      }
+      if (links.length) results.append(h("div", { class:"section-group" }, [
+        h("h3", { text:group }), ...links,
+      ]));
+    }
+    if (!results.childElementCount) results.append(h("p", {class:"muted", role:"status", text:t("nav.none")}));
+    results.scrollTop = 0;
+  }
+  input.addEventListener("input", show);
+  dlg.addEventListener("keydown", event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Escape") { event.preventDefault(); dlg.close(); return; }
+    const items = [...results.querySelectorAll("button")];
+    const index = items.indexOf(event.target);
+    if (!items.length || (index < 0 && event.target !== input)) return;
+    if (event.target === input && event.key === "Enter") {
+      event.preventDefault();
+      items[0].click();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = index + (event.key === "ArrowDown" ? 1 : -1);
+      (index < 0 && next < 0 ? items.at(-1) : items[next] || input).focus();
+    }
+  });
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    if (selected && state.session?.signed_in && selected !== state.tab) selectTab(selected, true);
+    else if (back?.isConnected) back.focus({preventScroll:true});
+  });
+  dlg.append(h("div", {class:"section-head"}, [
+    h("h2", { id:"section-title", text:t("nav.search") }), close, input,
+  ]), results);
+  show();
+  document.body.append(dlg);
+  dlg.showModal();
+  input.focus();
+}
+
+function tabBadgeView(id) {
+  const n = tabBadge(id, state.overview?.counts);
+  if (!n) return null;
+  return h("span", { class:"badge", text:count(n), "aria-label":t(id === "contact" ? "msg.unread.n" : "req.pending.n", {n:count(n)}) });
+}
+
 function tabsView() {
-  const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
-  const c = state.overview?.counts || {};
+  const TABS = visibleTabs();
   const list = h("div", { class: "tabs", role: "tablist", "aria-label": t("title") });
   for (const id of TABS) {
     const selected = state.tab === id;
@@ -564,7 +687,7 @@ function tabsView() {
     }, [
       // Short labels leave room for both model tabs. Keep the full label in the tooltip.
       h("span", { text: t(`tab.${id}${SHORT_TABS.has(id) ? ".short" : ""}`) }),
-      tabBadge(id, c) ? h("span", { class: "badge", text: String(tabBadge(id, c)), "aria-label": t(id === "contact" ? "msg.unread.n" : "req.pending.n", { n: tabBadge(id, c) }) }) : null,
+      tabBadgeView(id),
     ]);
     list.append(b);
   }
@@ -1831,25 +1954,42 @@ function adsView(data) {
 
 // ------------------------------------------------------------------ loading
 
+let overviewSeq = 0;
+function updateOverview() {
+  const block = document.getElementById("overview");
+  if (!block) return;
+  const focused = block.contains(document.activeElement) && document.activeElement.id;
+  const offset = block.querySelector(".stats")?.scrollLeft;
+  const next = overviewView();
+  block.replaceWith(next);
+  if (offset && next.querySelector(".stats")) next.querySelector(".stats").scrollLeft = offset;
+  if (focused) (document.getElementById(focused) || document.getElementById("overview-refresh")).focus({preventScroll:true});
+}
+
 async function refreshOverview() {
   const session = state.session;
-  const r = await call("/api/admin/overview");
-  if (session !== state.session || !session?.signed_in) return;
-  if (!r.ok && !state.overview?.counts) {
-    state.overview = { failed: true };
-    document.querySelector(".stats")?.replaceWith(statsView());
-  }
-  if (r.ok) {
-    state.overview = r.data;
-    const stats = document.querySelector(".stats");
-    if (stats) stats.replaceWith(statsView());
-    const tabs = document.querySelector(".tabs");
-    if (tabs) {
-      const focused = tabs.contains(document.activeElement) ? document.activeElement.id : null;
-      tabs.replaceWith(tabsView());
-      if (focused) document.getElementById(focused)?.focus(); // a badge update never steals the keyboard focus
+  if (!session?.signed_in) return;
+  const seq = ++overviewSeq;
+  state.refreshing = true;
+  updateOverview();
+  const r = await call("/api/admin/overview", {signal:AbortSignal.timeout(12000)});
+  if (session !== state.session || seq !== overviewSeq) return;
+  state.refreshing = false;
+  if (r.status === 401) return failed({status:401, code:"admin_signed_out"});
+  if (!r.ok || !r.data?.counts || typeof r.data.counts !== "object" || Array.isArray(r.data.counts)) {
+    state.overview = { ...state.overview, failed:true };
+  } else {
+    state.overview = { ...r.data, at:new Date() };
+    // Keep focus, the current section's draft and a manually scrolled tab row intact.
+    for (const id of ["contact", "requests"]) {
+      for (const button of document.querySelectorAll(`#tab-${id}, #section-${id}`)) {
+        button.querySelector(".badge")?.remove();
+        const badge = tabBadgeView(id);
+        if (badge) button.append(badge);
+      }
     }
   }
+  updateOverview();
 }
 
 let loadSeq = 0;
@@ -1956,6 +2096,9 @@ async function loadPanel({ keepFocus, manageModels } = {}) {
     const r = await call(`/api/admin/${tab}?${qs}`);
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
+    if (!Array.isArray(r.data?.rows) && !(tab === "keys" && r.data?.available === false)) {
+      return panelError(panel, {status:503});
+    }
     let catalogue;
     if (tab === "users" && r.data.subscriptions !== false && (r.data.subscriptions || r.data.rows?.some(u => u.plan_id))) {
       const loaded = await loadCatalogue(panel, seq);
@@ -1982,7 +2125,15 @@ function panelError(panel, r) {
   panel.replaceChildren(
     h("div", { class: "state-box", role: "alert" }, [
       h("p", { text: t(errorKey(r.status, r.code)) }),
-      h("button", { class: "btn btn-outline", type: "button", text: t("retry"), onclick: () => loadPanel() }),
+      h("button", { class:"btn btn-outline", type:"button", text:t("retry"), onclick:async e => {
+        const retry = e.currentTarget;
+        if (panel.hasAttribute("aria-busy")) return;
+        retry.setAttribute("aria-disabled", "true");
+        await loadPanel();
+        if (panel.isConnected && document.activeElement === document.body) {
+          (panel.querySelector(".state-box button, input[type=search]") || panel).focus();
+        }
+      } }),
     ]),
   );
 }
@@ -1991,6 +2142,7 @@ function render(manageModels = false) {
   const main = document.getElementById("main");
   const signed = !!state.session?.signed_in;
   const exit = document.getElementById("btn-logout");
+  document.getElementById("btn-sections").hidden = !signed;
   exit.hidden = !signed && !state.leaving;
   exit.disabled = state.leaving === "pending";
   if (state.leaving) {
@@ -2004,12 +2156,8 @@ function render(manageModels = false) {
     document.getElementById("admin-code")?.focus();
     return;
   }
-  const notes = [];
-  if (state.overview && state.overview.accounts === false) notes.push(h("p", { class: "note", text: t("accounts.off") }));
   main.replaceChildren(
-    h("h1", { class: "sr-only", text: t("title") }),
-    ...notes,
-    statsView(),
+    overviewView(),
     tabsView(),
     h("div", { id: "panel", class: "panel", role: "tabpanel", "aria-labelledby": `tab-${state.tab}`, tabindex: "0" }),
   );
@@ -2020,20 +2168,16 @@ function render(manageModels = false) {
 
 async function boot() {
   const r = await call("/api/admin/session");
-  if (!r.ok) {
+  if (!r.ok || typeof r.data?.signed_in !== "boolean") {
     document.getElementById("main").replaceChildren(
       h("div", { class: "state-box", role: "alert" }, [h("p", { text: t(errorKey(r.status, r.code)) }), h("button", { class: "btn btn-outline", type: "button", text: t("retry"), onclick: boot })]),
     );
     return;
   }
   state.session = r.data;
-  if (state.session.signed_in) {
-    const o = await call("/api/admin/overview");
-    if (o.ok) state.overview = o.data;
-    else if (o.status === 401) state.session.signed_in = false;
-    else state.overview = { failed: true }; // no database (503): one short line, not an empty band (audit 4)
-  }
   render();
+  // A slow count query must not block opening Accounts or a deep-linked section.
+  if (state.session.signed_in) refreshOverview();
 }
 
 if (typeof document !== "undefined" && document.getElementById("main")) {
@@ -2044,6 +2188,16 @@ if (typeof document !== "undefined" && document.getElementById("main")) {
     render();
   });
   document.getElementById("btn-logout").addEventListener("click", signOut);
+  const jump = document.getElementById("btn-sections");
+  jump.addEventListener("click", openSections);
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) jump.querySelector("kbd").textContent = "⌘ K";
+  document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k"
+        && state.session?.signed_in && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      openSections();
+    }
+  });
   wireDeleteDialog();
   wirePurgeDialog();
   boot();

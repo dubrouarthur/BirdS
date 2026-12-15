@@ -133,7 +133,11 @@ class ChatDeltas:
     def flush(self) -> str:
         """What is left at the end of the generation: held content, the reasoning closed when the model finished
         (never when the length limit cut it: the harness's own budget forcing handles that), then the calls."""
-        out = ""
+        return "".join(self.flush_parts())
+
+    def flush_parts(self) -> tuple[str, str]:
+        """Keep provider-validated calls apart from held prose, including on the last chunk."""
+        out = calls = ""
         ended = self.finish not in ("length",)
         if self.held:
             out += (TEXT_CLOSE if ended else "") + self.held
@@ -151,11 +155,11 @@ class ChatDeltas:
                     call = next(iter(self.calls.values()))
                     if call["arguments"] is None:
                         call["arguments"] = {}
-                out += "".join(call_text(c["name"], c["arguments"]) for _, c in sorted(self.calls.items()))
+                calls = "".join(call_text(c["name"], c["arguments"]) for _, c in sorted(self.calls.items()))
             except (ValueError, RecursionError):
                 self.incomplete_calls = True
         self.calls = {}
-        return out
+        return out, calls
 
 
 # The image budget of one request (pictures cost the model's context: a 640 x 1400 screenshot is about a thousand
@@ -265,5 +269,11 @@ def carries_images(chat: dict) -> bool:
 
 
 def chars(chat: dict) -> int:
-    return sum(len(_text(m.get("content"))) for m in chat.get("messages") or []) + len(
-        json.dumps(chat.get("tools") or [], ensure_ascii=False))
+    # A native call keeps a script or file in tool_calls, often with empty content.
+    # Include that input when learning chars/token, never the bytes of a picture.
+    total = len(json.dumps(chat.get("tools") or [], ensure_ascii=False))
+    for m in chat.get("messages") or []:
+        total += len(_text(m.get("content")))
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            total += len(json.dumps(m["tool_calls"], ensure_ascii=False))
+    return total

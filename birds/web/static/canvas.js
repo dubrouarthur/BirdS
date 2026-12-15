@@ -589,6 +589,17 @@ export function openImport(c = conv) {
   return loadGit().then((m) => m.openImport(gitCtx({ aid: "", project: null }, c)));
 }
 
+export async function openRepo(st, current) {
+  const git = await loadGit();
+  if (!current()) return;
+  const c = state.conv;
+  const a = Object.values(store(c).list).find(x => x.project?.id === st.project);
+  if (!a) return git.opened(gitCtx({aid:"",project:null},c),st,current);
+  open(a.aid);
+  Object.assign(view, { tab: "project", userTab: true });
+  render();
+}
+
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 /** A local edit (inline text, reorder, theme…): a new version, the conversation saved, the panel redrawn. */

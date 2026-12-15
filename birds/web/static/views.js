@@ -1522,6 +1522,7 @@ export function renderSettings() {
     body,
     settingsLayout({
       general: [general, help],
+      cloud: [cloudSettings()],
       perso: [
         perso().on ? voicePanel() : null, // « Votre ton » (BIRD_PERSONALIZE): typed, applied in a temporary chat too
         personalPanel(),
@@ -1554,9 +1555,23 @@ export function renderSettings() {
 // the rail following the scroll. A phone: the list of sections first, then one section as its own page (« Toutes les
 // sections » goes back). #reglages-modele, #reglages-donnees… open on their section (app.js).
 
-export const SETTINGS_SECTIONS = ["general", "perso", "model", "data", "account"];
-const SECTION_KEY = { general: "set.sec.general", perso: "set.sec.perso", model: "set.sec.model", data: "set.sec.data", account: "set.sec.account" };
-const SECTION_ICON = { general: "gear", perso: "edit", model: "spark", data: "folder", account: "shield" };
+function cloudSettings() {
+  const panel = h("section", { class:"panel", id:"cloud-settings" });
+  const active = () => panel.isConnected && state.view === "settings" && !panel.closest("[hidden]");
+  const load = () => import("./cloud-center.js")
+    .then(m => {
+      const email = profile().account?.email;
+      const visible = () => active() && email === profile().account?.email;
+      if (active()) return m.mount(panel, { headers:hooks.cloudHeaders, visible, signIn:openAccountPanel, email });
+    })
+    .catch(() => { if (active()) panel.replaceChildren(button("btn-outline", "retry", t("set.sec.cloud"), load)); });
+  // A phone has one settings page per section. Do not fetch a hidden page.
+  if (!setPhone() || setSection === "cloud") load();
+  return panel;
+}
+export const SETTINGS_SECTIONS = ["general", "perso", "model", "cloud", "data", "account"];
+const SECTION_KEY = { general: "set.sec.general", perso: "set.sec.perso", model: "set.sec.model", cloud: "set.sec.cloud", data: "set.sec.data", account: "set.sec.account" };
+const SECTION_ICON = { general: "gear", perso: "edit", model: "spark", cloud: "monitor", data: "folder", account: "shield" };
 let setSection = null; // the section a phone shows (null: the list); a large screen: the one the rail marks
 const setPhone = () => window.matchMedia("(max-width: 640px)").matches;
 

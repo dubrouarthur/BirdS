@@ -1737,32 +1737,52 @@ def check_page(session: str, spec: dict) -> dict:
     {"ok", "rendered", "widths", "errors", "csp_blocked", "clicks", "shot", "duration_ms", "timed_out"...}."""
     if not BROWSER:
         return {"ok": False, "error": "no_browser", "message": "this runner has no browser for page checks"}
+    return _browser_job(session, spec, look=False)
+
+
+def _browser_job(session: str, spec: dict, *, look: bool) -> dict:
+    """Reserve this session's browser files from the first write through the final cleanup.
+
+    Both tools use the same Chromium scratch directory. Never wait behind a running check,
+    replay its actions or tie up the other sessions' slots. A refusal costs no check.
+    """
     d = session_dir(session)
     u = usage(d.name)
+    paths = (LOOK_INPUT, LOOK_OUTPUT) if look else (CHECK_INPUT, CHECK_IMAGES)
     with _USAGE_LOCK:
+        if u.get("browser_active"):
+            return {"ok": False, "error": "busy", "message": "this session already has a browser check in progress"}
         now = time.monotonic()
-        u.setdefault("checks", [])
-        u["checks"] = [t for t in u["checks"] if now - t < 60]
+        u["checks"] = [t for t in u.get("checks", ()) if now - t < 60]
         if len(u["checks"]) >= CHECK_RATE:
             return {"ok": False, "error": "busy", "message": "too many page checks this minute"}
         u["checks"].append(now)
+        u["browser_active"] = True
+    try:
+        return _look(session, spec, d) if look else _check(session, spec, d)
+    finally:
+        try:
+            for name in paths:
+                try:
+                    os.unlink(d / name)
+                except OSError:
+                    pass
+            shutil.rmtree(d / ".bird_check_tmp", ignore_errors=True)
+        finally:
+            with _USAGE_LOCK:
+                u.pop("browser_active", None)
+
+
+def _check(session: str, spec: dict, d: Path) -> dict:
     try:
         os.unlink(d / CHECK_IMAGES)  # never one left by an earlier check
     except OSError:
         pass
     _write(d, CHECK_INPUT, json.dumps({**spec, "images_to": CHECK_IMAGES}, ensure_ascii=False).encode("utf-8"))
-    images: dict = {}
-    try:
-        got = execute(session, "check", CHECK_INPUT, spec["budget_s"] + 1.0)
-        images = _check_images(d)
-    finally:
-        for leftover in (CHECK_INPUT, CHECK_IMAGES, ".bird_check_tmp"):
-            try:
-                (shutil.rmtree if leftover.endswith("_tmp") else os.unlink)(d / leftover)
-            except OSError:
-                pass
+    got = execute(session, "check", CHECK_INPUT, spec["budget_s"] + 1.0)
     if not got.get("ok"):
         return got
+    images = _check_images(d)
     line = next((x for x in reversed(got.get("stdout", "").splitlines()) if x.strip().startswith("{")), "")
     try:
         out = json.loads(line) if line else None
@@ -1775,6 +1795,8 @@ def check_page(session: str, spec: dict) -> dict:
                     "csp_blocked": [], "clicks": {"tried": 0, "clicked": 0, "errors": 0}, "shot": None, "shots": [],
                     "duration_ms": got.get("duration_ms"), "three": THREE_VERSION}  # fmt: skip
         return {"ok": False, "error": "check_failed", "message": (got.get("stderr") or "")[-200:]}
+    if got.get("timed_out"):
+        out["timed_out"] = True  # a partial line cannot overrule the process deadline
     out["duration_ms"] = got.get("duration_ms", out.get("duration_ms"))
     out["three"] = THREE_VERSION
     out.pop("images_file", None)
@@ -1836,33 +1858,20 @@ def look_site(session: str, spec: dict) -> dict:
     time and in its page checks of the minute: {"ok", "widths", "shots", "facts", "timed_out", "duration_ms"}."""
     if not LOOK:
         return {"ok": False, "error": "no_browser", "message": "this runner has no browser to look at a site"}
-    d = session_dir(session)
-    u = usage(d.name)
-    with _USAGE_LOCK:
-        now = time.monotonic()
-        u.setdefault("checks", [])
-        u["checks"] = [t for t in u["checks"] if now - t < 60]
-        if len(u["checks"]) >= CHECK_RATE:
-            return {"ok": False, "error": "busy", "message": "too many page checks this minute"}
-        u["checks"].append(now)
+    return _browser_job(session, spec, look=True)
+
+
+def _look(session: str, spec: dict, d: Path) -> dict:
     _write(d, LOOK_INPUT, json.dumps(spec, ensure_ascii=False).encode("utf-8"))
     _write(d, LOOK_OUTPUT, b"")  # never an answer left there before this look
-    raw = None
-    try:
-        got = execute(session, "look", LOOK_INPUT, spec["budget_s"] + 1.0)
-        raw = _read(d, LOOK_OUTPUT, MAX_LOOK_OUT)
-    finally:
-        for leftover in (LOOK_INPUT, LOOK_OUTPUT, ".bird_check_tmp"):
-            try:
-                (shutil.rmtree if leftover.endswith("_tmp") else os.unlink)(d / leftover)
-            except OSError:
-                pass
+    got = execute(session, "look", LOOK_INPUT, spec["budget_s"] + 1.0)
     if not got.get("ok"):
         return got
     line = next((x for x in reversed(got.get("stdout", "").splitlines()) if x.strip().startswith("{")), "")
     try:
         out = json.loads(line) if line else None
         if isinstance(out, dict) and out.get("file") is True:
+            raw = _read(d, LOOK_OUTPUT, MAX_LOOK_OUT)
             out = json.loads(raw.decode("utf-8")) if raw else None
     except ValueError:
         out = None
@@ -1871,6 +1880,8 @@ def look_site(session: str, spec: dict) -> dict:
             return {"ok": True, "timed_out": True, "widths": {}, "shots": {}, "facts": None,
                     "duration_ms": got.get("duration_ms")}  # fmt: skip
         return {"ok": False, "error": "look_failed", "message": (got.get("stderr") or "")[-200:]}
+    if got.get("timed_out"):
+        out["timed_out"] = True
     out["duration_ms"] = got.get("duration_ms", out.get("duration_ms"))
     return out
 
@@ -1912,7 +1923,7 @@ def _expire_sessions(now: float) -> None:
         # Detach an idle project atomically. Never remove an active run or a private staging directory.
         with _USAGE_LOCK:
             u = _USAGE.get(d.name)
-            if u and (u["running"] or u.get("bg") or u["uploads"].locked()):
+            if u and (u["running"] or u.get("browser_active") or u.get("bg") or u["uploads"].locked()):
                 continue
             if now - d.stat().st_mtime <= SESSION_TTL:
                 continue
@@ -1936,14 +1947,48 @@ def janitor() -> None:
             pass
 
 
+def _check_event(status: int, started: float, body: dict, actions: tuple[bool, ...]) -> str:
+    """Fixed aggregate only. No request values, session keys, page messages or error text."""
+    def count(value):
+        return value if type(value) is int and 0 <= value <= 10000 else 0
+
+    widths = body.get("widths")
+    measured = 0
+    if isinstance(widths, dict):
+        for width in CHECK_WIDTHS:
+            row = widths.get(str(width))
+            if isinstance(row, dict) and type(row.get("rendered")) is bool and not row.get("error"):
+                measured += 1
+    clicks = body.get("clicks") if isinstance(body.get("clicks"), dict) else {}
+    errors = len(body["errors"]) if isinstance(body.get("errors"), list) else 0
+    errors = max(errors, count(body.get("errors_total")), count(clicks.get("errors")))
+    timeout = body.get("timed_out") is True
+    ran = 0
+    # Each 'ran' is a scenario started, not a count of individual keystrokes or planned steps.
+    # Exclude passive baselines. Generic clicks are counted separately, only when completed.
+    if isinstance(body.get("accept"), list):
+        for action, row in zip(actions, body["accept"], strict=False):
+            if isinstance(row, dict):
+                timeout |= row.get("timeout") is True
+                ran += action and row.get("ran") is True
+    return json.dumps({"event": "check_page", "status": status, "ms": int((time.monotonic() - started) * 1000),
+                       "widths": measured, "timeout": timeout, "action_checks": ran,
+                       "clicks": count(clicks.get("clicked")), "js_errors": errors}, separators=(",", ":"))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BirdRunner/2"
     timeout = 30  # seconds a client may stay silent on its connection
 
     def log_message(self, fmt, *args):  # one line per request, never a body, never the token
+        if self.command == "POST" and self.path == "/v1/check-page":
+            return  # the aggregate below replaces the usual access line
         sys.stderr.write(f"{self.command} {self.path.split('?')[0]} {args[1] if len(args) > 1 else ''}\n")
 
     def _send(self, status: int, body: dict) -> None:
+        if (started := getattr(self, "_check_started", None)) is not None:
+            self._check_started = None  # a broken connection can cause a second _send
+            _log(_check_event(status, started, body, self._action_checks))
         raw = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1995,6 +2040,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
+        if self.path == "/v1/check-page":
+            self._check_started = time.monotonic()
+            self._action_checks = ()
         if self.path not in ("/v1/exec", "/v1/files", "/v1/file", "/v1/check-page", "/v1/bg", "/v1/look-site"):
             return self._send(404, {"ok": False, "error": "not_found"})
         given = self.headers.get("Authorization", "")
@@ -2029,6 +2077,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
             elif self.path == "/v1/check-page":
                 spec = check_request(req)
+                self._action_checks = tuple(any(step["do"] != "wait" for step in row["steps"])
+                                            for row in spec["accept"])
             elif self.path == "/v1/look-site":
                 spec = look_request(req)
             else:

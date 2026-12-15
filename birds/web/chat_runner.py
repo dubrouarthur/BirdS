@@ -13,13 +13,13 @@ from birds.harness.config import RunnerLease
 from birds.workshop import store
 from birds.workshop.workspace import WorkspaceError
 
-from . import atelier_turn, project_runner
+from . import account_vm, atelier_turn, project_runner
 
 
-def machine_key(secret, owner):
+def machine_key(secret, owner, *, packages=True):
     """One account-level machine for chat and Office, separate from per-project VMs."""
     account = store.account_id(owner)
-    return atelier_turn.project_key(secret, "office-" + account) if account else ""
+    return atelier_turn.project_key(secret, "office-" + account, packages=packages) if account else ""
 
 
 def attach(ctx, request, settings, grant, chat, stack, *, preview_only=False):
@@ -52,12 +52,14 @@ def attach(ctx, request, settings, grant, chat, stack, *, preview_only=False):
                 if ctx.seconds_left() < 45:
                     facts["reason"] = "budget"
                 elif capability and (manager := capability.manager()):
-                    machine = project_runner._target(manager, owner, project, ctx, facts=facts)
+                    policy = account_vm.read(manager, owner)
+                    selected = machine_key(secret, owner, packages=policy.packages)
+                    machine = project_runner._target(manager, owner, selected, ctx, facts=facts, policy=policy)
                     ctx.check()
                     if ctx.seconds_left() < 30:
                         facts["reason"] = "budget"
                     elif machine and not closed.is_set():
-                        stack.enter_context(manager.heartbeat(owner, project))
+                        stack.enter_context(manager.heartbeat(owner, selected))
                         target = machine
                         project_runner.report(ctx, "private", "ready",
                                               packages=facts["packages"], web_mode="off")
@@ -65,7 +67,7 @@ def attach(ctx, request, settings, grant, chat, stack, *, preview_only=False):
             except WorkspaceError as exc:
                 facts["reason"] = exc.message if exc.message in ("cap", "fleet") else (
                     "starting" if exc.message == "timeout" else "unavailable")
-            except (OSError, TimeoutError, ValueError):
+            except (OSError, TimeoutError, ValueError, store.StoreError):
                 pass
             ctx.check()
             project_runner.report(ctx, "private", "unavailable", reason=facts.get("reason", "unavailable"))

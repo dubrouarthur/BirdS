@@ -206,3 +206,24 @@ def test_stop_on_the_server_and_the_routes_checks():
         assert client.post("/api/chat/cancel", json={"turn": "../etc"}).status_code == 422
         cross = client.get(f"/api/chat/resume?turn={tid}&after=0", headers={"Origin": "https://evil.example"})
         assert cross.status_code == 403, "same origin only, like every route of the page"
+
+
+def test_signed_in_answer_is_bound_to_owner_without_project_or_receipt():
+    from birds.web import accounts
+
+    with make_client() as client:
+        user = accounts.Member("4f10bc79-047c-405c-a333-f6a407132213", "test@example.org")
+        other = accounts.Member("12345678-1234-1234-1234-123456789abc", "second@example.org")
+        live = client.app.state.live_turns.open(threading.Event())
+        live.account = "user:" + user.id
+        live.add('data: {"type":"answer","content":"synthetic"}\n\n')
+        url = "/api/chat/resume?turn=" + live.id
+        for member in (None, other):
+            client.app.state.account_of = lambda _, member=member: member
+            assert client.get(url).status_code == 404
+            assert not client.post("/api/chat/cancel", json={"turn": live.id}).json()["stopped"]
+            assert not live.cancel.is_set()
+        client.app.state.account_of = lambda _: user
+        assert client.post("/api/chat/cancel", json={"turn": live.id}).json()["stopped"]
+        live.finish()
+        assert "synthetic" in client.get(url).text

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from dataclasses import dataclass, field
 
 from birds.envs import model
@@ -9,6 +10,11 @@ from birds.workshop.policy import secret_looking
 
 KEY = "atelier_runtime"
 RESERVED_PORTS = {3128, 8080, 47613}
+_CREDENTIAL = re.compile(
+    r"(?i)(?:\b(?:bearer|basic)\s+\S{8,}|(?:^|[^a-z0-9])(?:[a-z0-9_-]*[_-])?"
+    r"(?:token|auth|secret|pass|password|passwd|passphrase|cookie|(?:api[_-]?)?key|authorization|credential)"
+    r"""["']?\s*[:=]\s*\S)"""
+)
 _RESERVED = re.compile(
     r"^(?:PORT$|BASH|ENV$|IFS$|SHELLOPTS|PS[0-9]|PROMPT_COMMAND$|CDPATH$|SHELL$|ZDOTDIR$|"
     r"PROXY|.*_PROXY$|PYTHON|NODE_|NPM_|YARN_|PNPM_|BUN_|DENO_|GIT_|GITHUB_|SSH_|"
@@ -25,6 +31,18 @@ _RESERVED = re.compile(
 class Runtime:
     variables: dict[str, str] = field(default_factory=dict, repr=False)
     ports: tuple[int, ...] = ()
+    setup: str = field(default="", repr=False)
+    instructions: str = field(default="", repr=False)
+    setup_version: str = field(default="", repr=False)
+
+
+def _text(raw, name, limit):
+    value = raw.get(name, "")
+    if (not isinstance(value, str) or len(value) > limit
+            or any(not c.isprintable() and c not in "\n\t" for c in value)
+            or _CREDENTIAL.search(value) or secret_looking(value)):
+        raise ValueError("invalid_" + name)
+    return value if value.strip() else ""
 
 
 def _checked(raw):
@@ -42,7 +60,12 @@ def _checked(raw):
             raise ValueError
     except (TypeError, ValueError):
         raise ValueError("invalid_variable") from None
-    return Runtime(values, tuple(ports))
+    setup = _text(raw, "setup", model.MAX_SCRIPT)
+    instructions = _text(raw, "instructions", 2000)
+    version = raw.get("setup_version", "")
+    if setup and (not isinstance(version, str) or not re.fullmatch(r"[a-f0-9]{32}", version)):
+        raise ValueError("invalid_setup")
+    return Runtime(values, tuple(ports), setup, instructions, version if setup else "")
 
 
 def runtime(meta) -> Runtime:
@@ -56,7 +79,7 @@ def runtime(meta) -> Runtime:
         return Runtime()
 
 
-def updated(meta, variables=None, ports=None):
+def updated(meta, variables=None, ports=None, *, setup=None, instructions=None):
     existing = runtime(meta)
     values = dict(existing.variables)
     if variables is not None:
@@ -68,5 +91,14 @@ def updated(meta, variables=None, ports=None):
             else:
                 values[key] = value
     record = {"variables": values, "ports": list(existing.ports) if ports is None else ports}
+    script = existing.setup if setup is None else _text({"setup": setup}, "setup", model.MAX_SCRIPT)
+    preferences = (existing.instructions if instructions is None
+                   else _text({"instructions": instructions}, "instructions", 2000))
+    if script:
+        # A fresh revision also covers removing and later restoring the same script.
+        same = (script == existing.setup and values == existing.variables and record["ports"] == list(existing.ports))
+        record.update(setup=script, setup_version=existing.setup_version if same else secrets.token_hex(16))
+    if preferences:
+        record["instructions"] = preferences
     _checked(record)
     return record

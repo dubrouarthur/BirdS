@@ -166,17 +166,17 @@ async function check(browser, lang, width, colorScheme) {
   assert.ok(await el("#cloud-model-1-id").isDisabled());
   assert.match(await el(".sub-cloud-model:first-child output").innerText(), /0[.,]90/);
   assert.doesNotMatch(await el(".sub-dialog").innerText(),/reserve|réserve|900 comptes|card fees|publication bloquée|publishing is blocked/i);
-  assert.match(summaryText, /80\s*%.*80\s*%/s);
+  assert.match(summaryText, /83[.,]33\s*%.*83[.,]33\s*%/s);
   await el("#cloud-model-0-cost_output_micros").fill("0,15");
   await el("#cloud-model-0-output_micros").fill("0,50");
   const demo = el(".sub-cloud-model:first-child");
-  assert.match(await demo.locator(":scope > summary").innerText(), /80\s*%.*64\s*%/s);
+  assert.match(await demo.locator(":scope > summary").innerText(), /83[.,]33\s*%.*70\s*%/s);
   assert.match(await demo.locator("output").innerText(), /0[.,]485/);
-  assert.match(await demo.locator(".sub-unit-rates").innerText(), /0[.,]0975.*0[.,]40416.*75[.,]88/s);
+  assert.match(await demo.locator(".sub-unit-rates").innerText(), /0[.,]0975.*0[.,]485.*79[.,]9/s);
   await shot("example");
   await el("#cloud-model-0-cost_output_micros").fill("0,36");
   await el("#cloud-model-0-output_micros").fill("0,90");
-  assert.match(await el("#cloud-model-0-output_micros-net").innerText(),/0[,.]75.*52\s*%/s);
+  assert.match(await el("#cloud-model-0-output_micros-net").innerText(),/0[,.]9.*60\s*%/s);
   await shot("approved");
   await el("#cloud-model-0-cost_output_micros").fill("0.36");
   await el("#cloud-model-0-output_micros").fill("2.16");
@@ -196,9 +196,11 @@ async function check(browser, lang, width, colorScheme) {
   const suggestion = el(calculator + " [role=status]");
   const target = el("#cloud-model-2-target"), apply = "#cloud-model-2-apply";
   await press(calculator+" summary");
-  assert.equal(await target.inputValue(),"60");
-  assert.match(await suggestion.innerText(),/0[,.]45.*1[,.]8.*0[,.]009/);
+  assert.equal(await target.inputValue(),"40");
+  assert.match(await suggestion.innerText(),/0[,.]25.*1.*0[,.]005/);
+  assert.match(await el(calculator).innerText(),/0[,.]36.*0[,.]60/);
   await target.fill("59.99");
+  assert.doesNotMatch(await el(calculator).innerText(),/0[,.]36.*0[,.]60/);
   assert.ok(await el(apply).isEnabled());
   await target.fill("100");
   assert.ok(await el(apply).isDisabled());
@@ -211,7 +213,7 @@ async function check(browser, lang, width, colorScheme) {
   assert.ok(await el(apply).isDisabled());
   await cacheCost.fill("0.003");
   await target.press("Enter");
-  assert.match(await suggestion.innerText(),/0[.,]52174.*2[.,]086957.*0[.,]010435/);
+  assert.match(await suggestion.innerText(),/0[.,]434783.*1[.,]739131.*0[.,]008696/);
   assert.equal(await cached.inputValue(), lang === "fr" ? "0,018" : "0.018");
   assert.equal(writes.length,0);
   await el(calculator).evaluate(e=>e.scrollIntoView({block:"center"}));
@@ -219,7 +221,7 @@ async function check(browser, lang, width, colorScheme) {
   await press(apply);
   assert.ok(await el(apply).isDisabled());
   assert.ok(await suggestion.evaluate(e=>document.activeElement === e));
-  for (const [k,v] of Object.entries({input_micros:"0.52174", output_micros:"2.086957", cached_input_micros:"0.010435"}))
+  for (const [k,v] of Object.entries({input_micros:"0.434783", output_micros:"1.739131", cached_input_micros:"0.008696"}))
     assert.equal((await el("#cloud-model-2-"+k).inputValue()).replace(",","."),v);
   assert.equal(await cacheCost.inputValue(),"0.003");
   assert.equal((await el("#cloud-model-0-input_micros").inputValue()).replace(",","."),"0.36");
@@ -258,8 +260,8 @@ async function check(browser, lang, width, colorScheme) {
   assert.ok(await el("#cloud-model-4-apply").isDisabled());
   await el("#cloud-model-4-cost_output_micros").fill("0,36");
   await press("#cloud-model-4-apply");
-  assert.equal((await el("#cloud-model-4-input_micros").inputValue()).replace(",","."),"0.18");
-  assert.equal((await el("#cloud-model-4-output_micros").inputValue()).replace(",","."),"1.08");
+  assert.equal((await el("#cloud-model-4-input_micros").inputValue()).replace(",","."),"0.1");
+  assert.equal((await el("#cloud-model-4-output_micros").inputValue()).replace(",","."),"0.6");
   assert.equal(await el("#cloud-model-4-cached_input_micros").inputValue(),"");
   assert.equal(writes.length,0);
   await press(".sub-cloud-model:last-child .btn-quiet");
@@ -299,6 +301,21 @@ async function check(browser, lang, width, colorScheme) {
   await press(".sub-cloud-plans > summary");
   const premium = ".sub-cloud-plans .sub-margin[data-plan=pro]";
   await press(premium+" summary");
+  await el("#cloud-pro-price").fill("12");
+  assert.equal(await el("#cloud-free-allowance-target").count(), 0);
+  await press(".sub-cloud-calc:has(#cloud-pro-allowance-target) summary");
+  const allowanceTarget = el("#cloud-pro-allowance-target");
+  assert.equal(await allowanceTarget.inputValue(), "40");
+  await press("#cloud-pro-allowance-apply");
+  assert.equal(await el("#cloud-pro-credits").inputValue(), "6");
+  assert.equal(await el("#cloud-pro-price").inputValue(), "12");
+  assert.match(await el(premium+" [data-amount=allowance-margin]").innerText(),/40\s*%/);
+  await allowanceTarget.fill("100");
+  assert.ok(await el("#cloud-pro-allowance-apply").isDisabled());
+  await allowanceTarget.fill("25");
+  await press("#cloud-pro-allowance-apply");
+  assert.equal((await el("#cloud-pro-credits").inputValue()).replace(",","."), "7.5");
+  await el("#cloud-pro-credits").fill("10.8");
   await el("#cloud-pro-price").fill("17.90");
   const income = el(premium+" [data-amount=net]");
   assert.match(await income.innerText(),/14[.,]92/);

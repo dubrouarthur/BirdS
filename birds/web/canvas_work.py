@@ -181,8 +181,7 @@ def _seeded(request, p: turn.Plan, words: str, lang: str) -> str:
         raise ValueError("no file to seed the project from")
     name = str((p.base or {}).get("title") or "") or codefiles.page_title(codefiles.files_of(p.base)) or \
         " ".join(str(words or "").split()[:NEW_NAME_WORDS])  # fmt: skip
-    token, repo = codegit_web.STORE.new(name[:60] or "Projet", {"kind": "canvas", "seeded": True}, owner=_owner(request))
-    with codegit_web.STORE.lock(token):
+    with codegit_web.STORE.canvas_seed(name[:60] or "Projet", _owner(request), seeded=True) as (token, repo):
         repo.commit(files, "Page du canevas" if lang != "en" else "The canvas's page")
     return token
 
@@ -1036,10 +1035,8 @@ def _page_prompt(agent, repo, extra, lg):
 
 
 def _start(agent, p, request, ctx, *, token: str, repo, extra: dict, system, body: str, history, lg: str,
-           tainted: bool = False, shown: str = ""):  # fmt: skip
-    """The loop of a new turn on ``token``: its tools, its policy, its first messages; (loop, messages).
-    ``shown``: the overview's text as the model gets it: the files it shows whole count as read (the project tools'
-    read-before-write record, codegit_tools ``mark_shown``), so a small project needs no read step."""
+           tainted: bool = False):  # fmt: skip
+    """Start a project turn. The loop marks whole files as seen only after the first prompt was accepted."""
     from . import codegit_web, project_runner
 
     project_state: dict = {}
@@ -1049,11 +1046,9 @@ def _start(agent, p, request, ctx, *, token: str, repo, extra: dict, system, bod
     agent = project_runner.for_loop(agent, ctx, codegit_web.STORE, token, project_state, extra)
     sys_text = _system(system, lg, BUILD[lg] if extra.get("new") else "", _page_prompt(agent, repo, extra, lg))
     tools = _tools(token, lg, agent.cfg, ctx, project_state, live, agent=agent, extra=extra)
-    if shown and callable(live.get("shown")):
-        try:
-            live["shown"](shown)
-        except Exception:  # noqa: BLE001 - the model then reads the file before changing it
-            pass
+    if preferences := live.pop("project_preferences", ""):
+        body = preferences + "\n\n" + body
+        extra["ask_chars"] = extra.get("ask_chars", 0) + len(preferences) + 2
     a = _loop_agent(agent, tools, lvl)
     if agent.hooks.on_reflexion:
         agent.hooks.on_reflexion({"level": lvl.key, "auto": not chosen})
@@ -1086,7 +1081,11 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     try:
         token = _seeded(request, p, words, lg) if seeded else project_of(request)["id"]
         repo = codegit_web.STORE.open(token)
-    except Exception:  # noqa: BLE001 - quota reached, store down: the page is edited at once, as before
+    except Exception as error:  # noqa: BLE001 - quota reached, store down: the page is edited at once, as before
+        reason = _store_reason(error)
+        if isinstance(p, turn.Plan):
+            p.storage_full = reason == "quota"
+        code_path("direct", "seed" if seeded else "open", reason)
         return None
     names = [f["name"] for f in codefiles.files_of(p.base)]
     extra = {"aid": p.aid, "version": p.version, "names": names, "words": words[:2000], "token": token,
@@ -1111,6 +1110,7 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
         extra["visual_edit"] = True
         if p.hint:
             ask += "\n\n" + p.hint
+    extra["ask_chars"] = len(ask)
     # the project's files are data, like a project_read result: secrets redacted, chat markers defanged, wrapped
     # as untrusted, and text that looks like orders makes every run ask (the same door as extras.call)
     overview = workmod.unforge(guard.defang(guard.redact(_overview(repo, lg, names))))
@@ -1126,7 +1126,7 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
         managed.steps = [*searches, *managed.steps]
         return managed
     loop, messages = _start(agent, p, request, ctx, token=token, repo=repo, extra=extra, body=body, history=history, lg=lg,
-                            system=system, tainted=tainted, shown=overview)  # fmt: skip
+                            system=system, tainted=tainted)  # fmt: skip
     out = _run_loop(loop, ctx, lg, messages)
     out.steps = [*searches, *out.steps]
     return out
@@ -1207,7 +1207,8 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
         extra["brief"] = brief.state()
         extra["requested_photos"] = bool((p.kit or {}).get("images"))
     ask = ("Demande de l'utilisateur" if lg == "fr" else "The user's request") + f" :\n{user_sent}"
-    tainted, overview = False, ""
+    extra["ask_chars"] = len(ask)
+    tainted = False
     if repo.ref():
         overview = workmod.unforge(guard.defang(guard.redact(_overview(repo, lg, []))))
         tainted = bool(guard.scan_injection(overview))
@@ -1240,23 +1241,32 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
             managed.steps = [*brief.steps, *managed.steps]
         return managed
     loop, messages = _start(agent, p, request, ctx, token=token, repo=repo, extra=extra, body=body, history=history, lg=lg,
-                            system=system, tainted=tainted, shown=overview)  # fmt: skip
+                            system=system, tainted=tainted)  # fmt: skip
     out = _run_loop(loop, ctx, lg, messages)
-    # A model can finish twice without a project_write. Recover via the independent
-    # canvas writer only for a pristine, newly allocated project. Never replay a
-    # command, connector action, user repository, cancellation, or pending turn.
-    if (out.answer == NO_FILE[lg] and not attached and not repo.ref() and not tainted
-            and not out.flagged and not out.pending and not out.files
-            and all(step.tool in {"todo_write", "project_list", "project_read", "check_page"} for step in out.steps)
-            and not (brief and (brief.steps or brief.note))
-            and not (getattr(ctx, "cancel", None) and ctx.cancel.is_set())):
+    # Even a zero-byte reservation consumes a slot. Clean up after a cancelled or researched
+    # request without replaying it. Only a pristine first attempt can use the independent writer.
+    cancelled = bool(getattr(ctx, "cancel", None) and ctx.cancel.is_set())
+    unpublished = (not attached and not extra.get("base") and not loop.project.get("made")
+                   and out.stop_reason == "answer" and not out.pending and not out.files)
+    reads = {"todo_write", "project_list", "project_files", "project_read", "check_page"}
+    actions = [step.tool for step in out.steps if step.tool not in reads]
+    # When a failed upload invalidates the cache, reading the head can end the loop before the
+    # trace is returned. An explicit refusal still requires a server check on the reservation.
+    if (unpublished and actions in ([], ["project_write"]) and not loop.project.get("save_uncertain")
+            and loop.project.get("save_error") in ("quota", "too_large")):
         try:
-            if not codegit_web.STORE.discard_empty(token, original):
-                return out
+            codegit_web.STORE.release_refused_seed(token, _owner(request))
+        except (GitError, OSError):
+            pass
+    elif (unpublished and not actions and not loop.project.get("save_error") and not tainted
+          and not out.flagged and (out.answer == NO_FILE[lg] or cancelled)):
+        try:
+            released = not repo.ref() and codegit_web.STORE.discard_empty(token, original)
         except Exception:  # noqa: BLE001 - if another writer is active or the store is down, never replay the turn
-            return out
+            released = False
         deadline = _deadline(ctx)
-        if (deadline is None or deadline - time.monotonic() > 45) and not (
+        if released and not cancelled and not (brief and (brief.steps or brief.note)) and (
+                deadline is None or deadline - time.monotonic() > 45) and not (
                 getattr(ctx, "cancel", None) and ctx.cancel.is_set()):
             code_path("direct", "empty", "pristine")
             return None
@@ -1315,6 +1325,9 @@ def _snapshot(run, extra: dict, ctx=None) -> None:
         if sum(map(len, now.values())) + sum(map(len, before.values())) > SNAP_CHARS:
             return
         snap = {"before": before, "now": now}
+        # A committed empty tree is different from an absent head or a binary-only tree.
+        if not now and (head := repo.ref()) and not repo.read_tree(repo.commit_of(head).tree):
+            snap["empty_head"] = True
         owner = codegit_web.STORE.owner(token)
         if owner.startswith("user:"):
             snap["account"] = _account_tag(ctx, token, owner)
@@ -1357,7 +1370,7 @@ def _restore(state: dict, extra: dict, ctx=None) -> str:
         if snap.get("before"):
             base, _ = repo.commit({k: str(v).encode("utf-8") for k, v in snap["before"].items()},
                                   "Page du canevas" if lg == "fr" else "The canvas's page")  # fmt: skip
-        if snap["now"]:
+        if snap["now"] or snap.get("empty_head"):
             repo.commit({k: str(v).encode("utf-8") for k, v in snap["now"].items()},
                         "Travail en cours (repris)" if lg == "fr" else "Work in progress (resumed)")  # fmt: skip
     project = state.setdefault("project", {})
@@ -1389,15 +1402,32 @@ def resume_work(agent, state: dict, decision: bool | None, ctx, steers=None):
     token = str(extra.get("token") or "")
     lg = "en" if state.get("lang") == "en" else "fr"
     try:
+        owner = _owner(ctx)
+        # Another instance has no local copy of a version-zero reservation. Only a
+        # signed continuation for its original account can use this read path.
+        reserved = (extra.get("new") and not extra.get("attached") and not extra.get("base")
+                    and not (state.get("project") or {}).get("made") and owner.startswith("user:")
+                    and callable(getattr(codegit_web.STORE, "open_reserved", None)))
+
+        def reopen():
+            return codegit_web.STORE.open_reserved(token, owner) if reserved else codegit_web.STORE.open(token)
+
         try:
-            repo = codegit_web.STORE.open(token)
+            repo = reopen()
         except GitError as error:
-            if error.code != "not_found":
+            if error.code == "not_found" and not reserved:
+                token = _restore(state, extra, ctx)
+            elif error.code != "store_error":
                 raise
-            token = _restore(state, extra, ctx)
-            repo = codegit_web.STORE.open(token)
-        if not codegit_web.STORE.allowed(token, _owner(ctx)):
+            # One read retry for a transient store failure. Never recreate the project
+            # from an older snapshot on an ambiguous error, or skip the owner check.
+            repo = reopen()
+        if not codegit_web.STORE.allowed(token, owner):
             raise ValueError("project account mismatch")
+        if reserved and repo.ref():  # a concurrent continuation has already saved the first file
+            run = Run(lang=lg, answer=codegit_web.msg("conflict", lg), stop_reason="answer")
+            run.harness_answer = True
+            return run
     except Exception:  # noqa: BLE001 - missing or inaccessible, never expose another account's project
         run = Run(lang=lg)
         run.answer, run.stop_reason, run.harness_answer = LOST[lg], "answer", True
@@ -1864,7 +1894,9 @@ def _reask(run, loop, kind: str, lang: str):
     and counters, one harness note added."""
     work = (getattr(run, "report", None) or {}).get("work") or {}
     messages = [*(run.messages or []), {"role": "user", "content": workmod.harness_note(FILE_CONTRACT[kind][lang])}]
-    mem = {"turn_at": int(loop.extra["turn_at"])} if isinstance(loop.extra.get("turn_at"), int) else {}
+    mem = dict(getattr(loop, "reask_context", {}))
+    if isinstance(loop.extra.get("turn_at"), int):
+        mem.setdefault("turn_at", loop.extra["turn_at"])
     state = loop.state(messages, run, int(work.get("steps") or 0), [], [], mem, "continue")
     loop.extra["reasked"] = True
     return loop.run(resume=state)

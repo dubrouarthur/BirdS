@@ -49,16 +49,28 @@ _DIRECTIONS = (
      "tide", "chart",
      "Ouvre sur l’écart le plus utile. Graphique pour la tendance, tableau pour les montants exacts. Garde unités et périodes.",
      "Lead with the most useful variance. Chart the trend and tabulate exact amounts. Keep units and periods visible."),
-    (r"histoire|histori\w*|history|monuments?|patrimoine|muse\w*|chateaux?|tour eiffel|heritage|castles?", "print", "timeline",
+    (r"chateaux?|tour eiffel|eiffel tower|castles?", "print", "timeline",
+     "Conserve le nom du monument dans le titre. Relie les dates aux tournants.",
+     "Keep the landmark in the title. Pair dates with turning points."),
+    (r"fleurs?|floral\w*|flowers?|pollen\w*|pollini\w*|botan\w*|abeilles?|bees?", "orchid", "custom",
+     "Passe de la plante au détail. Utilise un schéma légendé pour montrer le mécanisme étudié.",
+     "Move from the whole plant to the detail. Label a diagram of the mechanism being studied."),
+    (r"verre|vitraux|vitrail|glass|optique|optics", "prism", "steps",
+     "Montre les changements de matière ou de lumière étape par étape et légende un exemple.",
+     "Show how material or light changes step by step and caption an example."),
+    (r"ocres?|ochre|sables?|dunes?|deserts?", "dune", "image_text",
+     "Relie un détail de texture au paysage. Distingue les observations des hypothèses.",
+     "Connect a detail of texture to the whole landscape. Separate observations from hypotheses."),
+    (r"histoire|histori\w*|history|monuments?|patrimoine|muse\w*|heritage|louvre|gravure\w*|engrav\w*", "copper", "timeline",
      "Ouvre sur un détail documenté. Relie les dates aux tournants et termine sur ce qui subsiste aujourd’hui.",
      "Open with a documented detail. Pair dates with turning points and end with what survives today."),
-    (r"voyages?|itineraire|territoires?|travel|routes?|destinations?|touris\w*|paysages?", "lagoon", "image_text",
+    (r"voyages?|itineraire|territoires?|travel|routes?|destinations?|touris\w*|oceans?|littoral|coastal|mers?", "lagoon", "image_text",
      "Organise un parcours par lieux. Alterne vue d’ensemble et détail légendé pour distinguer chaque étape.",
      "Build a route through places. Alternate an overview with captioned details that distinguish each stop."),
-    (r"climat\w*|energie|energy|biodivers\w*|environnement\w*|environment\w*|ecologi\w*|forests?|forets?", "alpine", "custom",
+    (r"climat\w*|energie|energy|biodivers\w*|environnement\w*|environment\w*|ecologi\w*|forests?|forets?|paysages?", "alpine", "custom",
      "Pars d’un phénomène observable. Schématise le mécanisme avec des légendes et distingue mesure et projection.",
      "Start from an observable phenomenon. Label the mechanism in a diagram and separate measurements from projections."),
-    (r"scien\w*|biolog\w*|physi\w*|chimie|chemistry|astronom\w*|abeilles?|bees?", "night", "custom",
+    (r"scien\w*|biolog\w*|physi\w*|chimie|chemistry|astronom\w*", "night", "custom",
      "Pose une question observable. Légende un schéma pour expliquer le phénomène et distingue faits et hypothèses.",
      "Ask an observable question. Label a diagram to explain the phenomenon and separate observations from hypotheses."),
     (r"arts?|artistes?|artists?|musi\w*|jazz|opera|cinema|films?|peinture|painting|theatre", "rosewood", "two_columns",
@@ -133,11 +145,20 @@ def _gallery_cover(text: str) -> tuple[str, str]:
     return theme, topic
 
 
+def _normal(words: str) -> str:
+    words = (words or "")[:4000].replace("’", "'").replace("–", "-").replace("—", "-")
+    return " ".join(unicodedata.normalize("NFKD", words).encode("ascii", "ignore").decode().lower().split())
+
+
+def requested_cover(words: str) -> str:
+    """An unambiguous gallery example requested for a new file, never an inferred style."""
+    theme, text = _gallery_cover(_normal(words))
+    return theme if theme and text and not _EDIT.search(text) else ""
+
+
 def suggest(words: str, lang: str, *, native: bool = False) -> str:
     """Return a bounded optional suggestion for a trusted creation route."""
-    words = (words or "")[:4000].replace("’", "'").replace("–", "-").replace("—", "-")
-    text = " ".join(unicodedata.normalize("NFKD", words).encode("ascii", "ignore")
-                    .decode().lower().split())
+    text = _normal(words)
     cover, text = _gallery_cover(text) if native else ("", text)
     if not text or _EDIT.search(text):
         return ""
@@ -151,9 +172,12 @@ def suggest(words: str, lang: str, *, native: bool = False) -> str:
     if direction:
         _, theme, method, french, english = direction
         notes.append(french if fr else english)
-        if native and not cover and not _STYLE.search(text):
-            notes.append(f'Exemple possible avec theme="{theme}" et d.{method}.' if fr else
-                         f'Possible example with theme="{theme}" and d.{method}.')
+        if native and not cover and not _STYLE.search(text) and not _GALLERY.search(text):
+            options = f'theme="{theme}"'
+            if theme == "print":
+                options += ', motif="auto", d.cover(layout="auto")'
+            notes.append(f'Exemple possible avec {options} et d.{method}.' if fr else
+                         f'Possible example with {options} and d.{method}.')
     if cover:
         options = f'theme="{cover}", motif="auto"'
         notes.append(f'Pour la galerie, utilise {options} dans Deck puis d.cover(layout="auto") sans photo '

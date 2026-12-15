@@ -319,7 +319,7 @@ def test_advisory_image_rates_are_admin_only_read_only_and_operation_specific(en
         return {"endpoints": deepcopy(rows)}
 
     c.app.state.image_endpoints.attach(store)
-    default = [dict(cost_micros=20_000, price_micros=50_000), dict(cost_micros=30_000, price_micros=75_000)]
+    default = [dict(cost_micros=20_000, price_micros=33_334), dict(cost_micros=30_000, price_micros=50_000)]
     assert c.get(ADMIN).json()["image_rates"] == default
     assert rows == [ig.BUILTIN.public()]
     rows[0].update(cost_micros=40_000, price_micros=1)

@@ -338,6 +338,26 @@ call). It is built file by file in the work loop (split css/ and js/, README, te
 in a browser before the end), shown in the canvas as each version is saved, and bound to its repository for the
 next turns. Live, on 3 requests: 11–14 files instead of 1–3, tests passing, every page checked.
 
+## Retrouver les dépôts de son compte
+
+Dans le sélecteur de dépôts du chat ou dans l’environnement cloud, choisir **Gérer mes dépôts Bird**.
+La liste est calculée côté serveur pour le compte connecté. La recherche porte sur les noms et branches.
+Les réservations en cours comptent dans la capacité et restent protégées. Aucune suppression automatique
+d’un dépôt existant ne résulte d’une limite atteinte.
+
+Pour chaque dépôt récent, on peut ouvrir les fichiers du projet, le renommer, récupérer une archive ou
+confirmer sa suppression. Le ZIP contient les fichiers et le bundle conserve l’historique Git.
+La suppression ne vise que la copie Bird de la version confirmée. Un changement entre la liste et
+la confirmation impose une actualisation. Le dépôt GitHub d’origine reste intact.
+
+Les versions antérieures à la création des fiches chiffrées peuvent ne plus avoir de clé d’ouverture
+dans les conversations. Le propriétaire peut en consulter les informations et en exporter le contenu
+avec une référence signée limitée à sa version. L’édition ou le renommage exige la clé du projet.
+
+La migration `20261215090500_code_account.sql` ajoute la table privée des fiches et le point d’entrée
+`bird_code_account` réservé au serveur. Les tests de contrat se trouvent dans `tests/test_code_library.py`
+et le parcours mobile et bureau dans `tests/e2e/repo_manager.spec.js`.
+
 ## Connecter un dépôt à une conversation
 
 *10/12/2026. Demande : « propose comme dans Claude Code de connecter un repo avant de commencer une conversation »,

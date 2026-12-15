@@ -62,6 +62,12 @@ class StateBody(BaseModel):
     have: dict[str, str] | None = None
 
 
+class AccountVMBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    packages: StrictBool | None = None
+    previous: StrictBool | None = None
+
+
 class PublicWebBody(BaseModel):
     project: str = Field(max_length=80)
     mode: str | None = None
@@ -75,6 +81,8 @@ class EnvironmentBody(PublicWebBody):
     variables: dict | None = Field(default=None, repr=False)
     secrets: dict | None = Field(default=None, repr=False)
     ports: list | None = None
+    setup: str | None = Field(default=None, repr=False)
+    instructions: str | None = Field(default=None, repr=False)
 
 
 def register(app: FastAPI, settings, *, guard_request, check_access, store=None, client_ip=None, admin_emails=(),
@@ -196,8 +204,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
                     updated[public_web.KEY] = {"mode": policy.mode, "hosts": list(policy.hosts)}
                 if body.packages is not None:
                     updated[PROJECT_PACKAGES] = body.packages
-                if body.ports is not None or body.variables is not None:
-                    updated[project_env.KEY] = project_env.updated(meta, body.variables, body.ports)
+                if body.model_fields_set & {"ports", "variables", "setup", "instructions"}:
+                    updated[project_env.KEY] = project_env.updated(
+                        meta, body.variables, body.ports, setup=body.setup, instructions=body.instructions)
                 if body.secrets is not None:
                     updated[project_http.KEY] = project_http.changes(meta, body.secrets, body.project, who(request))
                 result = project_http.view(updated, secret)
@@ -209,8 +218,49 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
                 raise HTTPException(409 if exc.code == "conflict" else 503, {"code": exc.code}) from None
             raise not_found() from None
         except ValueError as exc:
-            code = str(exc) if str(exc) in ("invalid_ports", "invalid_secret", "invalid_variable", "secret_storage") else "invalid_setting"
+            known = {"invalid_ports", "invalid_secret", "invalid_variable", "secret_storage",
+                     "invalid_setup", "invalid_instructions"}
+            code = str(exc) if str(exc) in known else "invalid_setting"
             raise HTTPException(400, {"code": code}) from None
+
+    @app.post("/api/session/cloud")
+    def cloud(body: AccountVMBody, request: Request) -> dict:
+        from birds.workshop.store import StoreError
+
+        from . import account_vm
+
+        guard_request(request)
+        check_access(request)
+        ident = identity_of(request)
+        admin = bool(ident.email and str(ident.email).lower() in owners)
+        if not ident.user_id or not route.allowed(SWITCH, owner=admin):
+            raise not_found()
+        access = private_workspace(request, ident, admin)
+        editing = bool(body.model_fields_set)
+        if not access or not access.required:
+            if editing:
+                raise not_found()
+            return {"private_chat": False, "projects": bool(access)}
+        manager = access.manager()
+        if getattr(manager, "store", None) is None:
+            raise HTTPException(503, {"code": "unavailable"})
+        owner = who(request)
+        try:
+            packages = account_vm.read(manager, owner).packages
+            if editing:
+                if body.previous is None or body.packages is None:
+                    raise HTTPException(400, {"code": "invalid_setting"})
+                if body.previous != packages:
+                    raise HTTPException(409, {"code": "conflict"})
+                if body.packages != packages:
+                    account_vm.save(manager, owner, body.packages)
+                    packages = body.packages
+            return {"private_chat": True, "projects": True, "packages": packages}
+        except (StoreError, ValueError) as exc:
+            code = getattr(exc, "code", "")
+            if code == "conflict":
+                raise HTTPException(409, {"code": code}) from None
+            raise HTTPException(503, {"code": "unavailable"}) from None
 
     @app.post("/api/session/public-web")
     def set_public_web(body: PublicWebBody, request: Request) -> dict:
@@ -309,7 +359,16 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
             if manager:
                 registry = _PanelRegistry(manager)  # no VM creation or renewal on a panel read
         owner = who(request)
-        key = chat_runner.machine_key(secret, owner) if private_chat else ""
+        if private_chat and manager:
+            from birds.workshop.store import StoreError
+
+            from . import account_vm
+
+            try:
+                packages = account_vm.read(manager, owner).packages
+            except (StoreError, ValueError):
+                raise HTTPException(503, {"code": "unavailable"}) from None
+        key = chat_runner.machine_key(secret, owner, packages=packages) if private_chat else ""
         if body.project:
             key = atelier_turn.project_key(secret, body.project, packages=packages)
         target = route.runner_for(settings, env, owner=owner, project_key=key, workspaces=registry)

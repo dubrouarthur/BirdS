@@ -89,7 +89,13 @@ async function journey(browser, cfg) {
   await page.click("#tab-vault");
   await page.waitForSelector(".vault-group");
   check(T.tab.test(await page.locator("#tab-vault").innerText()), "the « Réglages sécurisés » tab");
-  check((await page.locator(".vault-item").count()) === 2, "two settings in the GitHub card");
+  const github = page.locator('.vault-group[aria-labelledby="vault-g-github"]');
+  check(await github.locator(".vault-item").count() === 2 &&
+    await github.locator(SEC_IN + ", " + ID_IN).count() === 2, "two settings in the GitHub card");
+  const partners = page.locator('.vault-group[aria-labelledby="vault-g-catalogue"] .vault-item input');
+  check(await partners.evaluateAll(inputs => inputs.length >= 2 && inputs.every(field =>
+    field.type === "password" && field.autocomplete === "new-password" && !field.value)),
+    "partner model tokens have their own card with empty masked fields");
   check((await page.locator(SEC_ST).innerText()) === T.none, "the secret is « not set »");
   const attrs = await page.evaluate((sel) => {
     const el = document.querySelector(sel);

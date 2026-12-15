@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cloudMargin, suggestedDebit, unitEconomics } from "../../birds/web/admin/cloud-margin.js";
+import { cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, suggestedAllowance, suggestedDebit, unitEconomics } from "../../birds/web/admin/cloud-margin.js";
 
 function defaults() {
   return {
@@ -25,21 +25,36 @@ test("Bird35B example compares supplier cost to sales excluding VAT on both side
   const p = defaults(), m = p.models[0];
   Object.assign(m, {output_micros:500000,cost_output_micros:150000,cached_input_micros:18000,cost_cached_input_micros:3000});
   const estimate = cloudMargin(p);
-  assert.deepEqual(estimate.models[0],{input:.8,output:.64,cached:.8});
+  assert.deepEqual(estimate.models[0],{input:1-1/6,output:.7,cached:1-1/6});
   const cost = m.cost_input_micros + m.cost_output_micros / 4;
   const debit = m.input_micros + m.output_micros / 4;
   assert.equal(cost,97500);
   assert.equal(debit,485000);
-  assert.equal(unitEconomics(cost,debit).grossMargin.toFixed(5),"0.75876");
-  assert.deepEqual([60000,150000,3000].map(c=>suggestedDebit(c)),[180000,450000,9000]);
+  assert.equal(unitEconomics(cost,debit).grossMargin.toFixed(5),"0.79897");
+  assert.deepEqual([60000,150000,3000].map(c=>suggestedDebit(c)),[100000,250000,5000]);
+});
+
+test("default 40% margin uses the net credit price and distinguishes near misses", () => {
+  assert.equal(DEFAULT_MARGIN_BPS, 4000);
+  for (const cost of [1, 20000, 30000, 37000, 120000, 170000, 360000]) {
+    const debit = suggestedDebit(cost);
+    assert.equal(debit, Math.ceil(5 * cost / 3));
+    if (cost < 20000) continue;
+    const rate = unitEconomics(cost, debit).grossMargin;
+    for (const locale of ["fr-FR", "en-GB"]) {
+      assert.match(formatMargin(rate, locale), /^40\s*%$/);
+      assert.match(formatMargin(0.399999, locale), /^< 40\s*%$/);
+    }
+  }
+  assert.equal(suggestedDebit(120000, 6000), 300000); // different custom target
 });
 
 test("gross targets round upward at one microcredit, regardless of recharge size", () => {
   for (const cost of [1,3,20000,60000,150000,33333333333,100000000000]) {
-    for (const bps of [0,3000,5999,6000,6550,8736,9999]) {
+    for (const bps of [0,3000,3999,4000,5999,6000,6550,8736,9999]) {
       const rate = suggestedDebit(cost,bps);
-      assert.ok(BigInt(rate)*BigInt(10000-bps)>=BigInt(cost)*12000n);
-      assert.ok(BigInt(rate-1)*BigInt(10000-bps)<BigInt(cost)*12000n);
+      assert.ok(BigInt(rate)*BigInt(10000-bps)>=BigInt(cost)*10000n);
+      assert.ok(BigInt(rate-1)*BigInt(10000-bps)<BigInt(cost)*10000n);
     }
   }
   for (const args of [[0],[1.2],[1,10000],[1,-1],[1,.1],[1e11 + 1]])
@@ -111,4 +126,26 @@ test("cached rates are paired, capped and included in both on-demand and bundle 
   }
   delete model.cached_input_micros;
   assert.equal(cloudMargin(p), null);
+});
+
+
+test("the plan pays for credits, then credits pay for models, VAT is applied once", () => {
+  const p = defaults(), plan = p.plans[3], m = p.models[0];
+  plan.price_cents = 1200;
+  plan.credit_cents = suggestedAllowance(plan.price_cents);
+  m.output_micros = suggestedDebit(m.cost_output_micros);
+  assert.equal(plan.credit_cents, 600);
+  assert.equal(m.output_micros, 600000);
+  const {pro} = cloudMargin(p, []).breakdown;
+  assert.equal(pro.net, 10);
+  assert.equal(pro.allowanceMargin, .4);
+  assert.equal(pro.modelMargin, .4);
+  assert.ok(Math.abs(pro.margin - .64) < 1e-12);
+  assert.ok(Math.abs(pro.result - 6.4) < 1e-12);
+  assert.equal(suggestedAllowance(100), 50); // monthly, even if billed annually
+  assert.equal(suggestedAllowance(1999), 999);
+  assert.equal(suggestedAllowance(1200, 2500), 750);
+  assert.equal(suggestedAllowance(1), 0);
+  for (const args of [[0],[1.2],[1,10000],[1,-1],[1,.1],[1e7+1]])
+    assert.ok(Number.isNaN(suggestedAllowance(...args)));
 });

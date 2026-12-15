@@ -155,6 +155,7 @@ async function check(browser, lang, width, colorScheme) {
     [row.dataset.amount, row.querySelector("dd").innerText.replace(/\D/g, "")])));
   // 17.90 incl. VAT / 1.20, less the provider's cost of all 10.80 credits. No fees or reserve.
   assert.deepEqual(numbers, {gross:"1790", net:"1492", credits:"1080", inference:imageHeavy ? "360" : "180",
+    "allowance-margin":"276", "model-margin":imageHeavy ? "6667" : "8333",
     result:imageHeavy ? "1132" : "1312", margin:imageHeavy ? "7587" : "8793"});
   assert.equal(await el(".sub-card .sub-margin[data-plan=free] [data-amount=margin]").count(),0);
   assert.match(await el(".sub-card .sub-margin[data-plan=essential]").textContent(),/12 mois|12 months/);
@@ -169,6 +170,11 @@ async function check(browser, lang, width, colorScheme) {
   await hit("#sub-credits-pro");
   assert.equal(await credit.inputValue(), lang === "fr" ? "10,8" : "10.8");
   assert.ok(await el("#sub-save").isDisabled());
+  await hit(".sub-dialog .sub-cloud-calc summary");
+  await hit("#cloud-monthly-allowance-apply");
+  assert.equal((await credit.inputValue()).replace(",","."), "8.95");
+  assert.deepEqual(budgets, []);
+  await credit.fill("10.8");
   await hit(".sub-dialog .sub-margin summary");
   assert.match(await form.locator(".sub-margin [data-amount=inference]").innerText(),imageHeavy ? /3[.,]60/ : /1[.,]80/);
   await credit.fill("1000");

@@ -20,7 +20,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         id: "hf-qwen-image", label: "Qwen-Image (Hugging Face)", model: "Qwen/Qwen-Image-2512",
         model_label: "Qwen-Image-2512", provider: "", key_env: "HF_TOKEN", enabled:true,
         default:true, kind:"hf_providers", license:"Apache-2.0", steps:0, base_url:"https://router.huggingface.co",
-        rate_defaults:{cost_micros:20000, price_micros:50000, edit_cost_micros:30000, edit_price_micros:75000},
+        rate_defaults:{cost_micros:20000, price_micros:33334, edit_cost_micros:30000, edit_price_micros:50000},
       };
       const data = { source:"console", max:12, endpoints:[endpoint], active:endpoint.id,
         kinds:[{ id:endpoint.kind, fr:"Hugging Face", en:"Hugging Face" }] };
@@ -61,15 +61,15 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       const clean = text => text.replace(/\s+/g," ");
       await open();
       const pricing = clean(await page.locator(".img-prices").innerText());
-      assert.match(pricing, mobile ? /TVA 20 %/ : /20% VAT/);
-      assert.match(pricing, mobile ? /tarif automatique de Bird.*2,5 fois/ : /Bird’s automatic rate.*2\.5 times/);
+      assert.match(pricing, mobile ? /1 crédit vaut 1 € HT/ : /1 credit is €1 excl. VAT/);
+      assert.match(pricing, mobile ? /tarif automatique de Bird.*40 % de marge/ : /Bird’s automatic rate.*40% margin/);
       assert.doesNotMatch(pricing, /minimum|fees|reserve|frais|réserve|5 €|€5/i);
       assert.match(clean(await hints.first().innerText()), mobile ?
-        /Marge brute HT en recharge · 52 % Suggestion pour 60 % de marge · 0,06 crédits/ :
-        /Gross margin on top-ups, excl. VAT · 52% Suggested for a 60% margin · 0.06 credits/);
-      assert.match(clean(await hints.last().innerText()), /· 52 ?%.*0[,.]09/);
-      assert.equal(await page.locator("[name=price_micros]").getAttribute("placeholder"), mobile ? "0,05" : "0.05");
-      assert.equal(await page.locator("[name=edit_price_micros]").getAttribute("placeholder"), mobile ? "0,075" : "0.075");
+        /Marge brute HT · 40 % Suggestion pour 40 % de marge · 0,033334 crédits/ :
+        /Gross margin excl. VAT · 40% Suggested for a 40% margin · 0.033334 credits/);
+      assert.match(clean(await hints.last().innerText()), /· 40 ?%.*0[,.]05/);
+      assert.equal(await page.locator("[name=price_micros]").getAttribute("placeholder"), mobile ? "0,033334" : "0.033334");
+      assert.equal(await page.locator("[name=edit_price_micros]").getAttribute("placeholder"), mobile ? "0,05" : "0.05");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('input[name=steps]').fill("5");
       await save();
@@ -99,12 +99,12 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         assert.equal(writes.length, 2);
       }
       await price.fill("0.060003");
-      assert.match(clean(await hints.first().innerText()), /· 60 ?%/);
+      assert.match(clean(await hints.first().innerText()), /· 66[,.]67 ?%/);
       await price.fill("0.012");
-      assert.match(clean(await hints.first().innerText()), /· -100[,.]01 ?%.*0[,.]060003/);
+      assert.match(clean(await hints.first().innerText()), /· -66[,.]68 ?%.*0[,.]033335/);
       await page.locator("[name=edit_cost_micros]").fill(".03");
       await page.locator("[name=edit_price_micros]").fill("0,04");
-      assert.match(clean(await hints.last().innerText()), /· 10 ?%.*0[,.]09/);
+      assert.match(clean(await hints.last().innerText()), /· 25 ?%.*0[,.]05/);
       assert.equal(await page.locator("#img-form-error").isVisible(), false);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (process.env.BIRD_IMAGE_PROOF) {
@@ -116,7 +116,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       await page.locator("#img-form").waitFor({ state:"detached" });
       assert.deepEqual([writes[2].cost_micros,writes[2].price_micros,writes[2].edit_cost_micros,
         writes[2].edit_price_micros], [20001,12000,30000,40000]);
-      assert.match(clean(await page.locator(".img-facts").innerText()), /· -100[,.]01 ?%.*· 10 ?%/);
+      assert.match(clean(await page.locator(".img-facts").innerText()), /· -66[,.]68 ?%.*· 25 ?%/);
       await open();
       assert.equal(await price.inputValue(), mobile ? "0,012" : "0.012");
       await cost.fill("");

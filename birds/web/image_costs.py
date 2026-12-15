@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from birds.harness import imagegen as IG
+from birds.web.credit_pricing import suggested_debit
 
 _PIXELS_PER_MP = 1024 * 1024  # fal's published per-megapixel example, not a payment receipt
 
@@ -25,9 +26,9 @@ class ImageCost:
     def amount_micros(self) -> int:
         if self.configured_amount is not None:
             return self.configured_amount
-        # Automatic fal rates only. 2.5 × HT gives 52% gross margin at 20% VAT,
-        # assuming USD/EUR parity. Both unit costs are even, so division is exact.
-        return 5 * self.cost_usd_micros // 2
+        # Round the tariff once per MP, like a configured rate. Admission,
+        # receipts and the price displayed for one MP use identical micros.
+        return self.megapixels * suggested_debit(self.cost_usd_micros // self.megapixels)
 
 
 def estimate_image_cost(

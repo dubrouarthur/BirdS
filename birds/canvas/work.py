@@ -579,6 +579,24 @@ def _call_key(name: str, args: dict) -> str:
     return name + ":" + _digest(json.dumps(args, sort_keys=True, ensure_ascii=False, default=str))
 
 
+def _effect_key(name: str, args: dict) -> str:
+    """Identity of an action across a recovery, independent of the model's new description."""
+    if name == "project_run":
+        args = {"command": str(args.get("command") or "").strip(), "directory": args.get("directory") or ""}
+    elif name.startswith("project_"):
+        args = {k: v for k, v in args.items() if k != "message"}
+    return _call_key(name, args)
+
+
+def _after_change(effects: dict, args: dict) -> dict:
+    """A new revision can be checked again. An append in a different file still stands."""
+    path = args.get("path")
+    if not path:
+        return {}  # move, delete or undo
+    target = _digest(path)
+    return {key: previous for key, previous in effects.items() if previous and previous != target}
+
+
 # A literal scratch-file probe cannot test the page. Match only a plain overwrite and,
 # optionally, a read of exactly that file. No appends, substitutions, pipes or other commands.
 _TMP_PRINTF = re.compile(
@@ -631,8 +649,8 @@ HANDOFF_TOKENS = 1200  # of the summary the model writes
 HANDOFF_FAILS = 2  # summaries that failed in a row before the harness stops asking for one (circuit breaker)
 HANDOFF_TAIL = 0.3  # of the window: the last step stays verbatim after a handoff when it is this small (one full
 # result, RESULT_SHARE, always is: a page just read is never thrown away with the rest)
-HANDOFF_REUSE = 2  # a handoff this few steps after the last one reuses its summary (no second model call in a row)
-REQUEST_KEEP = 0.3  # of the window: past this, the request message keeps its head (the ask) and loses its overview
+HANDOFF_REUSE = 2  # steps since the summary was actually written, not since it was last reused
+REQUEST_KEEP = 0.3  # of the window: above this, the project overview can give way to the complete request
 RESULT_SHARE = 0.2  # of the window, in characters at CPT: the most one tool result may take
 RESULT_FLOOR = 16_800  # characters: one page of project_read (codegit_tools READ_CHARS) and its envelope always fit
 PARALLEL_MAX = 6  # read-only calls of one step run at the same time (qwen-code tool-concurrency-partition: 10)
@@ -775,6 +793,32 @@ def _chars(messages: list[dict]) -> int:
     return n
 
 
+def _handoff_tail(rows: list[dict], limit: int) -> list[dict]:
+    """Retain the most recent complete batch, including any reminders that followed it.
+
+    A large parallel read can exceed the entire tail allowance. Shorten results at both ends
+    without splitting a call from its result, cutting user messages, or changing the tool log.
+    """
+    from birds.harness import guard
+
+    count = len(rows[0].get("tool_calls") or [])
+    results = rows[1:1 + count]
+    if (not count or len(results) != count or any(m.get("role") != "tool" for m in results)
+            or any(m.get("role") != "user" for m in rows[count + 1:])):
+        return []
+    if _chars(rows) <= limit:
+        return rows
+    call = {**rows[0], "reasoning_content": ""}
+    notes = rows[1 + count:]
+    if _chars([call, *results, *notes]) <= limit:
+        return [call, *results, *notes]
+    share = (limit - _chars([call, *notes])) // count
+    if share < 512 or any(not isinstance(m.get("content"), str) for m in results):
+        return []
+    excerpts = [{**m, "content": guard.truncate_both(m["content"], share)} for m in results]
+    return [call, *excerpts, *notes]
+
+
 def _first_line(text: str) -> str:
     """What a cleared result keeps: its first line when it is short (« $ npm test », « calc.py (40 lines): »)."""
     lines = [ln for ln in text.split("\n")[:3] if ln.strip()]
@@ -828,6 +872,11 @@ def microcompact(messages: list[dict], turn_at: int, keep: int = MICRO_KEEP[0], 
     dropped. No message is added or removed: every call keeps its one result, and indexes stay valid."""
     changed = False
     results = [i for i, m in enumerate(messages) if i > turn_at and m.get("role") == "tool"]
+    acts = [i for i, m in enumerate(messages) if i > turn_at and m.get("role") == "assistant"]
+    # A parallel read is one step. Do not clear the front of the batch before the
+    # handoff has a chance to keep a usable excerpt of every result.
+    if acts:
+        keep = max(keep, len(messages[acts[-1]].get("tool_calls") or []))
     protected = set()
     if early:
         # Preserve the last failing checks until the normal hard-window pass. Bound this exception
@@ -847,7 +896,6 @@ def microcompact(messages: list[dict], turn_at: int, keep: int = MICRO_KEEP[0], 
         if i not in protected and len(c) > MICRO_MIN and not c.endswith(CLEARED):
             messages[i]["content"] = _first_line(c) + CLEARED
             changed = True
-    acts = [i for i, m in enumerate(messages) if i > turn_at and m.get("role") == "assistant"]
     for i in acts[: max(0, len(acts) - steps)]:
         m = messages[i]
         if m.get("reasoning_content"):
@@ -992,6 +1040,12 @@ MODEL_DISCONNECTED = {
     "fr": "La connexion au modèle a échoué de nouveau. Le projet reste inachevé.",
     "en": "The connection to the model failed again. The project is incomplete.",
 }
+MODEL_UNCERTAIN = {
+    "fr": "La connexion au modèle s’est interrompue. Pour éviter une double facturation, Bird n’a pas "
+          "renvoyé la demande. Le travail reste inachevé.",
+    "en": "The connection to the model was interrupted. Bird did not resend the request to avoid "
+          "a duplicate charge. The work is incomplete.",
+}
 SEGMENT_TOO_SHORT = {
     "fr": "Même après la reprise, il restait trop peu de temps pour interroger le modèle. Le travail reste inachevé.",
     "en": "Even after resuming, there was too little time left to call the model. The work is incomplete.",
@@ -1098,6 +1152,8 @@ class Loop:
     deadline: float | None = None
     steer: str = ""  # the turn's id for the person's messages sent while it works (STEER), "" when none
 
+    reask_context: dict = field(default_factory=dict, init=False, repr=False)
+
     # ---------------------------------------------------------------- state across a pause or a continuation
 
     def state(self, messages, run, gen, queue, pre_notes, mem, why: str = "confirm") -> dict:
@@ -1109,7 +1165,7 @@ class Loop:
     # ---------------------------------------------------------------- the loop
 
     def run(self, messages: list[dict] | None = None, *, resume: dict | None = None, decision: bool | None = None):
-        from birds.harness import extras, guard, meter, repair
+        from birds.harness import compaction, extras, guard, meter, reflexion, repair
         from birds.harness.agent import MAX_CONTEXT_RETRIES, Run, Step, context_gap, shrink_messages
         from birds.harness.config import Context
         from birds.harness.llm import EndpointError
@@ -1179,20 +1235,19 @@ class Loop:
         mem.setdefault("wrote_at", -99)  # the generation of the last change of a file
         box = STEER.open(self.steer) if self.steer else None
         # the person's request: fixed at the first segment (the harness's notes come later as « user » messages, and
-        # a context too long must never cut the request or the project's overview)
+        # only the known project appendix can give way under pressure, never the request itself)
         mem.setdefault("turn_at", max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0))
         turn_at = int(mem["turn_at"])
-        if resume is None and callable(self.live.get("shown")):
-            try:  # the files the first message shows whole count as read (codegit_tools ``mark_shown``)
-                self.live["shown"](str(messages[turn_at].get("content") or "") if messages else "")
-            except Exception:  # noqa: BLE001 - at worst the model reads a file once more
-                pass
+        ask_n = self.extra.get("ask_chars")  # a trusted boundary, never inferred from user or project text
         ctx = Context(config=cfg, http=agent.http, search=agent.search, lang=lang)
         offered = [t.schema for t in self.tools.values()]
         offered_names = set(self.tools)
         content = ""
         fresh = True  # nothing generated or run yet in this segment
         window = agent._window() if callable(getattr(agent, "_window", None)) else 0  # tokens; 0: unknown
+        learned = mem.get("context_limit")  # the provider can serve less than the profile, even across a pause
+        if type(learned) is int and learned > 0:
+            window = min(window or learned, learned)
         max_out = int(cfg.max_tokens)  # the profile's output budget; each generation gets what its prompt leaves
 
         def tokens_out() -> int:
@@ -1283,7 +1338,8 @@ class Loop:
             cfg.max_tokens = max(1, min(int(cap), policy.out_tokens - tokens_out()))
             deadline = min(deadline, t0 + policy.session_s - policy.spent_s)
             try:
-                out, stream = agent._generate(prompt, think, deadline, quiet=quiet)
+                out, stream = agent._generate(prompt, think, deadline, quiet=quiet,
+                                              recovering=bool(mem.get("resuming_empty")) and not quiet)
             finally:
                 cfg.max_tokens = max_out
             run.usage.append({k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
@@ -1315,7 +1371,7 @@ class Loop:
                 stream.finish()
             return text
 
-        def handoff() -> bool:
+        def handoff(mark) -> bool:
             """The conversation of this turn replaced by a handoff: the request and the person's messages verbatim,
             one summary written by the model (a generation without tools, never shown to the person), the state the
             harness holds (files, to-do list, last check), and the last step when it is small. False when this very
@@ -1323,9 +1379,10 @@ class Loop:
             comp = mem["compact"]
             if comp.get("at") == gen and comp.get("n"):
                 return False
+            mark()
             summary = ""
-            if comp.get("n") and gen - int(comp.get("at", -9)) <= HANDOFF_REUSE and mem.get("summary"):
-                summary = str(mem["summary"])  # two steps ago: the same summary, the state below is the fresh part
+            if mem.get("summary") and 0 <= gen - int(comp.get("summary_at", -9)) <= HANDOFF_REUSE:
+                summary = str(mem["summary"])
             elif comp["fail"] < HANDOFF_FAILS:  # the circuit breaker: after failed summaries, the state alone
                 view = copy.deepcopy(messages)
                 ask = {"role": "user", "content": harness_note(HANDOFF_ASK[lang])}
@@ -1343,24 +1400,16 @@ class Loop:
                         summary = ""
                 if len(summary) < 80:
                     summary, comp["fail"] = "", comp["fail"] + 1
+                    mem.pop("summary", None)
                 else:
-                    comp["fail"], mem["summary"] = 0, summary[:6000]
+                    summary = summary[:6000]
+                    comp["fail"], comp["summary_at"], mem["summary"] = 0, gen, summary
             head = messages[: turn_at + 1]
-            req = head[-1] if head else {}
-            body = str(req.get("content") or "")
-            most = int(window * REQUEST_KEEP * cpt())
-            if len(body) > most and not body.endswith(REQUEST_CUT):
-                ask_n = self.extra.get("ask_chars")  # where the person's words end, when the caller says it
-                keep_n = ask_n if isinstance(ask_n, int) and 0 < ask_n < len(body) else max(2000, most // 3)
-                req["content"] = body[:keep_n].rstrip() + REQUEST_CUT
             last_a = max((i for i, m in enumerate(messages) if i > turn_at and m.get("role") == "assistant"
                           and m.get("tool_calls")), default=None)  # fmt: skip
             tail: list[dict] = []
             if last_a is not None:
-                cand = messages[last_a:]
-                if all(m.get("role") in ("tool", "user") for m in cand[1:]) \
-                        and _chars(cand) <= window * HANDOFF_TAIL * cpt():  # fmt: skip
-                    tail = cand
+                tail = _handoff_tail(messages[last_a:], int(window * HANDOFF_TAIL * cpt()))
             if not tail:  # the notes waiting after the last result stay (a gate's note, a reminder)
                 last_a = len(messages)
                 while last_a - 1 > turn_at and messages[last_a - 1].get("role") == "user":
@@ -1379,13 +1428,38 @@ class Loop:
             comp["n"], comp["at"] = comp["n"] + 1, gen
             return True
 
-        def fit(think: bool):
+        def trim_overview(prompt) -> bool:
+            # Unknown boundary (legacy resumption or direct loop): never guess where instructions end.
+            # Discard only an attachment larger than its replacement. Do not send a clipped request.
+            req = messages[turn_at] if messages else {}
+            body = str(req.get("content") or "")
+            if type(ask_n) is not int or ask_n <= 0 or len(body) <= ask_n + len(REQUEST_CUT):
+                return False
+            if len(body) <= window * REQUEST_KEEP * cpt() and room_for(prompt) >= OUT_MIN:
+                return False
+            messages[turn_at] = {**req, "content": body[:ask_n] + REQUEST_CUT}
+            return True
+
+        def fit(think: bool, mark):
             """(the step's prompt, its output budget in tokens), compacted BEFORE it is sent whenever it would pass
             the window: first the microcompaction (old results, old writes' text, old reasoning), harder once, then
             the handoff summary, then what ``shrink_messages`` still gives."""
+            if mem.get("measured_at") == gen:
+                # The measured reduction already protected the latest batch. If that batch alone is
+                # too big, retain both ends of its results before resorting to another handoff.
+                prompt = render_prompt(agent.tok, messages, offered, think)
+                for _ in range(8):
+                    room = room_for(prompt)
+                    if room >= OUT_MIN:
+                        return prompt, room
+                    if not shrink_messages(messages, turn_at):
+                        break
+                    mark()
+                    prompt = render_prompt(agent.tok, messages, offered, think)
             if (len(messages) > turn_at + 6
                     and _chars(messages[turn_at + 1:]) >= EARLY_COMPACT_TOKENS * cpt()
                     and microcompact(messages, turn_at, early=True)):
+                mark()
                 mem["compact"]["micro"] += 1
             prompt = render_prompt(agent.tok, messages, offered, think)
             if not window:
@@ -1394,14 +1468,20 @@ class Loop:
                 if not over(prompt):
                     break
                 if microcompact(messages, turn_at, keep):
+                    mark()
                     mem["compact"]["micro"] += 1
                     prompt = render_prompt(agent.tok, messages, offered, think)
-            if over(prompt) and handoff():
+            if over(prompt) and trim_overview(prompt):
+                mark()
+                mem["compact"]["micro"] += 1
+                prompt = render_prompt(agent.tok, messages, offered, think)
+            if gen and over(prompt) and handoff(mark):
                 prompt = render_prompt(agent.tok, messages, offered, think)
             for _ in range(8):  # still no room for a step: the last resort every other turn has
                 if tokens_of(prompt) + min(max_out, OUT_FLOOR) + MARGIN <= window \
                         or not shrink_messages(messages, turn_at):  # fmt: skip
                     break
+                mark()
                 prompt = render_prompt(agent.tok, messages, offered, think)
             return prompt, room_for(prompt)
 
@@ -1444,6 +1524,11 @@ class Loop:
             return run
 
         def finish(reason: str, text: str):
+            # A missing-file correction is still this same turn. Preserve the observed window,
+            # user instructions and read indexes without carrying a stale answer or end gates.
+            if reason == "answer":
+                self.reask_context = {k: mem[k] for k in ("turn_at", "context_limit", "cpt", "compact", "summary",
+                                                         "reads", "files", "steers", "steer_seen") if k in mem}
             run.stop_reason, run.answer = reason, text
             run.messages = messages
             if box is not None:
@@ -1473,6 +1558,24 @@ class Loop:
                                   "max_steps": policy.max_steps}  # fmt: skip
             return run
 
+        def prepare_recovery():
+            # A provider starting again can propose the last batch a second time. Keep only
+            # fingerprints, independent of compacted messages, through the signed continuation.
+            effects = {}
+            for step in run.steps[mem.get("steer_at", 0):]:
+                tool = self.tools.get(step.tool)
+                if (not tool or step.decision not in ("allow", "confirmed") or step.tool == "todo_write"
+                        or (tool.kind == "read" and step.tool != "check_page")):
+                    continue
+                if tool.kind == "write" and not step.error:
+                    effects = _after_change(effects, step.arguments)
+                path = step.arguments.get("path") if tool.kind == "write" else None
+                effects[_effect_key(step.tool, step.arguments)] = _digest(path) if path else ""
+            if effects:
+                mem["resume_effects"] = effects
+            note = CONTINUE[lang] if mem["partial"] else reflexion.resume_note(lang, page=False)
+            messages.append({"role": "user", "content": harness_note(note)})
+
         def defer_generation(*, timed_out=False, disconnected=False):
             # Only the pending generation is retried. Never rerun a tool, or ask a
             # non-responsive endpoint for one more generation to explain the stop.
@@ -1481,8 +1584,14 @@ class Loop:
             if timed_out or disconnected:
                 mem["model_disconnects" if disconnected else "model_timeouts"] += 1
                 mem["consecutive_timeouts"] += 1
+                # A new segment must respect the same no-replay policy as the transport.
+                # A completed, metered empty response is handled separately below.
+                if not getattr(agent.llm, "RETRIES", 1):
+                    return finish("timeout", MODEL_UNCERTAIN[lang])
                 if mem["consecutive_timeouts"] >= MAX_GENERATION_STALLS:
                     return finish("timeout", (MODEL_DISCONNECTED if disconnected else MODEL_TIMEOUT)[lang])
+                if policy.calls:
+                    prepare_recovery()
             elif fresh:
                 mem["short_segments"] += 1
                 if mem["short_segments"] >= MAX_GENERATION_STALLS:
@@ -1524,7 +1633,7 @@ class Loop:
         # six copies of the report. Like the tool's own cache, this marker never crosses a segment boundary.
         unproven_page = repeated_call = None
         repeated_batches = 0
-        context_retries = gap_chars = 0
+        context_retries = 0
         while True:
             if hooks.cancel is not None and hooks.cancel.is_set():
                 return finish("stopped", content)
@@ -1539,6 +1648,9 @@ class Loop:
                     mem["errors"], mem["fail_seen"] = {}, []
                     mem["idle"], mem["nudged"], mem["gates"], mem["todo_told"] = 0, False, 0, False
                     mem["conts"], mem["partial"] = 0, ""
+                    mem["steer_at"] = len(run.steps)
+                    mem.pop("resume_effects", None)
+                    mem.pop("resuming_empty", None)
                     unproven_page = repeated_call = None
                     repeated_batches = 0
                 told = self._background_notes()
@@ -1572,13 +1684,8 @@ class Loop:
                 if not context_retries:  # a continuation requested without reasoning stays that way on retry
                     think = self.thinking and not mem.get("plain", False)
                 handoffs = mem["compact"]["n"]
-                if gap_chars:
-                    # The last refusal already triggered a measured reduction. Running the proactive
-                    # compactor again here could discard more recent reads, or ask for a summary.
-                    prompt = render_prompt(agent.tok, messages, offered, think)
-                    room = room_for(prompt)
-                else:
-                    prompt, room = fit(think)
+                with compaction.progress(hooks.on_status) as mark:
+                    prompt, room = fit(think, mark)
                 if window and room < OUT_MIN:
                     if reserve_page(context_full=True):
                         continue
@@ -1594,6 +1701,7 @@ class Loop:
                         gap_chars = context_gap(e, prompt, room + MARGIN)
                         if gap_chars:
                             window = min(window or e.context, e.context)
+                            mem["context_limit"], mem["measured_at"] = window, gen
                             mem["cpt"] = round(min(4.5, max(1.5, len(prompt) / e.input_tokens)), 3)
                             short = room_for(prompt) < room
                         else:
@@ -1613,7 +1721,16 @@ class Loop:
                             and e.status in (None, 500, 502, 503, 504)):
                         return defer_generation(disconnected=True)
                     raise
-                context_retries = gap_chars = 0
+                if hooks.cancel is not None and hooks.cancel.is_set():
+                    return finish("stopped", content)
+                if not gen and callable(self.live.get("shown")):
+                    # Only the overview that reached the first accepted step establishes read baselines.
+                    body = str(messages[turn_at].get("content") or "")
+                    try:
+                        self.live["shown"](body[ask_n:] if type(ask_n) is int and ask_n > 0 else body)
+                    except Exception:  # noqa: BLE001 - at worst the model reads the file again
+                        pass
+                context_retries = 0
                 mem["consecutive_timeouts"] = mem["short_segments"] = 0
                 mem.pop("plain", None)
                 fresh = False
@@ -1682,10 +1799,20 @@ class Loop:
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
                         messages.append({"role": "user", "content": harness_note(MALFORMED[lang])})
                         continue
+                resuming_empty = mem.pop("resuming_empty", False)
                 if not calls:
-                    if not content.strip() and think and out.get("finish_reason") in ("length", "think_budget"):
-                        # the reasoning filled the answer's room: this step once more without it (addendum A2)
-                        mem["plain"] = True
+                    incomplete = (mem["partial"] or self.project.get("web_missing")
+                                  or (self.extra.get("new") and not self.project.get("made"))
+                                  or any(t.get("status") != "done" for t in self.project.get("todos") or []))
+                    reason = out.get("finish_reason")
+                    if not content.strip() and (resuming_empty or reason in ("length", "think_budget")
+                                                or (incomplete and reason in (None, "stop"))):
+                        # A hosted provider may ignore the thinking switch. Give it a distinct
+                        # next step, keeping the tool results and this one retry across segments.
+                        if resuming_empty or budget_left():
+                            return finish("empty_output", reflexion.EMPTY_RESULT[lang])
+                        mem["plain"] = mem["resuming_empty"] = True
+                        prepare_recovery()
                         continue
                     messages.append({"role": "assistant", "content": said,
                                      "reasoning_content": parsed["reasoning"]})  # fmt: skip
@@ -1772,6 +1899,15 @@ class Loop:
                     queue.pop(0)
                     messages.append({"role": "tool", "content": STUB_REFUSED})
                     mem["plain"] = True
+                    continue
+                if (mem.get("resume_effects") and forced is None and not c.get("gate")
+                        and _effect_key(name, args) in mem["resume_effects"]):
+                    queue.pop(0)
+                    if tool.kind == "exec" or name == "check_page":
+                        mem["runs_refused"] += 1
+                    messages.append({"role": "tool", "content": (
+                        "Already attempted before the interruption. Not run again. Inspect the saved state or "
+                        "use the previous result. Continue with the remaining work.")})
                     continue
                 head = self.head() if callable(self.head) else None
                 key = _call_key(name, args)
@@ -1935,6 +2071,8 @@ class Loop:
                     result += REDO_NOTE.format(n=redo, where=str(args.get("path") or "the project"))
                 flip = 0
                 if tool.kind == "write" and not step.error and len(self.project.get("made") or []) > made_n:
+                    if mem.get("resume_effects"):
+                        mem["resume_effects"] = _after_change(mem["resume_effects"], step.arguments)
                     if missing := self.project.get("web_missing"):
                         result += "\n" + missing_web_note(missing, self.lang)
                     trees = self.project.get("trees") or []

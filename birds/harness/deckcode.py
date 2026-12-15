@@ -103,9 +103,9 @@ requested wording and complete lists visible. For lists, tables and steps pass t
 final count. For exact counts d.save(sources_slide=False) keeps sources in notes. Otherwise long references \
 can span pages. Choose relevant calls below. Replace example content with the actual evidence.
 from birddeck import Deck
-d = Deck(title, subtitle="", theme="linen", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
+d = Deck(title, subtitle="", theme="auto", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
 or themes below. Optional accent="RRGGBB"
-# Pick a theme for this subject. Keep motif auto for new illustrated covers unless specifically requested. Motifs: arches, waves, routes, orbit, track, vessel, horizon, facets, rosette, engraving or none. Keep strong photos plain.
+# Auto themes match the title to gallery artwork. Keep motif and layout auto unless the user directs the cover. Motifs: arches, waves, routes, orbit, track, vessel, horizon, facets, rosette, engraving or none. Keep strong photos plain.
 # Other new-file themes: panoramic lagoon (teal), alpine (pine), dune (ochre), typographic linen (ivory) \
 or signal (vermilion), illustrated prism (indigo), orchid (plum) or copper (petrol).
 d.cover(kicker="", layout="auto")  # title/subtitle in Deck(). gallery: image="img1" if available, else motif. Text only: editorial (paper), poster (brand colour)
@@ -691,6 +691,39 @@ def _unfence(code: str) -> str:
     return m.group(1) if m else code
 
 
+def _gallery_source(code, ctor, cover, theme):
+    """Apply a named About reference to a simple creation, preserving edits, comments and user copy."""
+    if len(ctor.args) > 2 or cover.args or any(isinstance(v, ast.Starred) for v in ctor.args):
+        return code
+    raw = code.encode()
+    lines = raw.splitlines(keepends=True)
+    changes = []
+    for call, presets in ((ctor, {"theme": theme, "motif": "auto"}), (cover, {"layout": "auto"})):
+        if any(kw.arg in (None, "image", "accent") for kw in call.keywords):
+            return code
+        for key, value in presets.items():
+            obj = next((kw.value for kw in call.keywords if kw.arg == key), None)
+            if obj:
+                if not isinstance(obj, ast.Constant) or not isinstance(obj.value, str):
+                    return code
+                if obj.value != value:
+                    start = sum(map(len, lines[:obj.lineno - 1])) + obj.col_offset
+                    end = sum(map(len, lines[:obj.end_lineno - 1])) + obj.end_col_offset
+                    changes.append((start, end, json.dumps(value).encode()))
+            elif key == "theme":
+                at = sum(map(len, lines[:call.end_lineno - 1])) + call.end_col_offset - 1
+                prefix = b"" if raw[:at].rstrip().endswith((b"(", b",")) else b", "
+                changes.append((at, at, prefix + b"theme=" + json.dumps(value).encode()))
+    for start, end, replacement in sorted(changes, reverse=True):
+        raw = raw[:start] + replacement + raw[end:]
+    try:
+        updated = raw.decode()
+        ast.parse(updated)
+    except (UnicodeError, ValueError, SyntaxError):
+        return code
+    return updated
+
+
 def finish_draft(ctx, code: str, *, word=False) -> str:
     """Complete only straightforward new scripts, before validation. Keep the executable source for revision."""
     try:
@@ -720,6 +753,11 @@ def finish_draft(ctx, code: str, *, word=False) -> str:
     photos = getattr(ctx, "office_photos", None)
     request = str(getattr(ctx, "request", ""))
     generated = getattr(ctx, "office_illustration", False) and len(ctx.generated_pictures) == 1
+    if not word and not generated and "cover" in calls:
+        from birds.canvas.deck_directions import requested_cover
+
+        if theme := requested_cover(request):
+            return _gallery_source(code, ctor.value, calls["cover"], theme)
     if not generated and (not photos or len(photos) != 1):
         return code
     if generated and re.search(r"\b(?:(?:slide|diapo(?:sitive)?|page) (?:n° ?)?\d+|conclusion|"
@@ -835,9 +873,9 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
     # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
     head = HEAD
-    if previous is not None and previous.get("art_version") != 10:
+    if previous is not None and previous.get("art_version") != 11:
         prior = previous.get("art_version")
-        version = prior if type(prior) is int and 2 <= prior <= 9 else 1
+        version = prior if type(prior) is int and 2 <= prior <= 10 else 1
         head = _LOAD + f"_m.ART_VERSION = {version}; del _s, _t, _m; "
     try:
         ast.parse(head + code)

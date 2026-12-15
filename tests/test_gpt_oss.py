@@ -13,6 +13,7 @@ from birds.harness import agentsystem, answer_cache, brandguard, models, router
 from birds.harness.factory import ExplicitClient, FactoryClient
 from birds.harness.llm import EndpointError, FakeClient
 from birds.harness.template import TemplateTokenizer
+from birds.parse import parse_output
 from birds.web import models_web, tokens
 from birds.web.admin import models_view
 from birds.web.model_switch import ModelSwitch, SwitchConflict
@@ -85,7 +86,11 @@ def test_tools_effort_and_text_only_without_paid_probes(level, expected):
         [{"role": "user", "content": "Bonjour"}], tools=tools, enable_thinking=level != "colibri",
         add_generation_prompt=True)
     answer = llm.generate(prompt, 32_000, [], extra={"cache_salt": "private", "model": "other"})
-    assert answer["text"] == "Bonjour." and answer["completion_tokens"] == 8
+    # The internal template opens reasoning for every level but Colibri.
+    # Check its exact boundary as well as what reaches the reader.
+    assert answer["text"] == ("" if level == "colibri" else "</think>") + "Bonjour."
+    assert answer["completion_tokens"] == 8
+    assert parse_output(answer["text"]) == {"reasoning": "", "content": "Bonjour.", "tool_calls": []}
     data, = calls
     assert data["reasoning_effort"] == expected and data["model"] == SPEC.served
     assert data["max_tokens"] == 16384 and data["tools"] == tools

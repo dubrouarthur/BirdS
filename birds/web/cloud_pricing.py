@@ -1,7 +1,7 @@
-"""Versioned BirdCloud quotes. One credit is one euro including VAT.
+"""Versioned BirdCloud quotes. One nominal credit is one euro before VAT.
 
-Both rates and supplier costs use micro-euros per million tokens. A token priced
-at one such unit costs one pico-euro. No rounding per request, no payment here.
+Supplier costs use micro-euros before VAT, model rates use microcredits, both per
+million tokens. The monthly plan price includes VAT. No payment is taken here.
 Margin estimates are advisory. Validate the rates without repricing or hiding a published book.
 """
 from __future__ import annotations

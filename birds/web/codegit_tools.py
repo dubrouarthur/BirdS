@@ -327,6 +327,7 @@ WORK_DESC = {
 # it, and only the files the previous version had and this one has not are removed (a manifest written next to it)
 SYNC = ("python3 -c \"import zipfile,os,json\n"
         "z=zipfile.ZipFile('project.zip');new={i.filename for i in z.infolist()}\n"
+        "os.makedirs('project',exist_ok=True)\n"  # extractall creates nothing for an empty new project
         "old=set(json.load(open('.bird_manifest'))) if os.path.exists('.bird_manifest') else set()\n"
         "for p in old-new:\n"
         " f=os.path.join('project',p)\n"
@@ -756,8 +757,11 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         if len(data) > cap or gitrepo.is_binary(data) or low.endswith((".env", ".pem", ".key")) or "/.env." in low:
             return None
         lines = data.decode("utf-8", "replace").split("\n")
+        numbered = exactedit.numbered(lines, 0, len(lines))
+        if len(numbered) > cap:  # thousands of short lines can grow beyond the restoration budget
+            return None
         seen[path] = got[1]
-        return exactedit.numbered(lines, 0, len(lines))
+        return numbered
 
     live["shown"] = mark_shown
     live["reread"] = reread
@@ -1378,6 +1382,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 if (risk == "write" and len(st["made"]) == made
                         and e.code in {"quota", "too_large", "store_error", "conflict"}):
                     st["save_error"] = e.code
+                    if e.code in {"store_error", "conflict"}:
+                        st["save_uncertain"] = True  # a later refusal cannot disprove an earlier ambiguous commit
                 raise guard.ToolError(f"{e.code}: {e.detail}" if e.detail else e.code) from None
             except (TypeError, ValueError, KeyError) as e:
                 raise guard.ToolError(f"invalid arguments ({type(e).__name__})") from None
@@ -1453,7 +1459,9 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             from birds.workshop import project_shell
 
             try:
-                hint = project_shell.hint(project_shell.current(store, token, environment_owner))
+                runtime = project_shell.current(store, token, environment_owner)
+                hint = project_shell.hint(runtime)
+                live["project_preferences"] = project_shell.preferences(runtime)
             except gitrepo.GitError:
                 hint = ""  # upload will reject the command, but unrelated tools must remain usable
             desc = (desc + " " + hint).rstrip()

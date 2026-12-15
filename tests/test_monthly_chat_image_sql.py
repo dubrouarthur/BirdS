@@ -51,13 +51,13 @@ class _Model(Scripted):
         return super().generate(*args, **kwargs) | {"prompt_tokens": 10_000, "completion_tokens": 1_000}
 
 
-@pytest.mark.parametrize(("last_turn", "image_price"), [(False, 50_000), (True, 50_000), (True, 120_000), (True, 1)])
+@pytest.mark.parametrize(("last_turn", "image_price"), [(False, 33_334), (True, 33_334), (True, 120_000), (True, 1)])
 def test_one_monthly_debit_for_an_image_and_its_chat_tokens(monkeypatch, provider, accounts, last_turn, image_price):
     uid, _ = accounts
     assert rpc("assign", uid=uid, plan_id="pro", previous="free")["ok"]
     # 20k input at .36/M, 2k output at 2.16/M, one 1-MP image at automatic or explicit rate.
     included, debit = 10_800_000, 11_520 + image_price
-    if image_price != 50_000:
+    if image_price != 33_334:
         configured = replace(ig.BUILTIN, cost_micros=20_000, price_micros=image_price)
         monkeypatch.setattr(ig, "active", lambda *_: configured)
     if last_turn:
@@ -98,9 +98,9 @@ def test_one_monthly_debit_for_an_image_and_its_chat_tokens(monkeypatch, provide
             assert report["amount_micros"] == (included if last_turn else debit)
             assert report["models"][0]["measured"] == (2 if last_turn else 1)
             account = client.get("/api/birdcloud/usage").json()
-            assert account["usage"]["percent"] == (100 if last_turn else 0.56)
+            assert account["usage"]["percent"] == (100 if last_turn else debit * 10_000 // included / 100)
             assert account["images"]["count"] == 1
-            assert account["images"]["percent"] == {1: 0, 50_000: 0.46, 120_000: 1.11}[image_price]
+            assert account["images"]["percent"] == image_price * 10_000 // included / 100
             assert account["images"]["enabled"] is (not last_turn)
             if last_turn:
                 refused = client.post("/api/chat", json=body)

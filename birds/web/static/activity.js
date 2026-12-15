@@ -264,8 +264,9 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false, i
   if (a.auto.textContent !== slow) a.auto.textContent = slow;
   a.auto.hidden = !slow;
   // Live reasoning, then its summary.
-  const live = !writing && typeof turn.thinkingLive === "string";
-  const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive, 200) : A.reasoningPeek(turn.reasoning);
+  const compacting = view.state === "compacting";
+  const live = !writing && !compacting && typeof turn.thinkingLive === "string";
+  const peek = writing || compacting ? "" : live ? A.thinkingTail(turn.thinkingLive, 200) : A.reasoningPeek(turn.reasoning);
   if (a.peekText.textContent !== peek) a.peekText.textContent = peek;
   a.peek.classList.toggle("act-peek-live", live);
   if (live) a.peek.setAttribute("aria-hidden", "true");

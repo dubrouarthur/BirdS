@@ -137,10 +137,12 @@ export const reviewing = (turn) => !!turn?.redraft;
 /**
  * What Bird is doing now. `{ state, key, vars, tool, ctx }`: `key`/`vars` for the line, `ctx` a list of
  * `{ key, vars }` for the quiet line under it (« 3ᵉ recherche », « nouvel essai · plus précis », « À compléter : … »).
- * States: waking | confirm | tool | review | results | thinking | starting | writing (the answer streams: no line,
+ * States: waking | compacting | confirm | tool | review | results | thinking | starting | writing (the answer streams: no line,
  * the folded summary takes its place).
  */
 export function activityNow(turn) {
+  if (turn?.status === "running" && turn.live?.state === "compacting")
+    return { state: "compacting", key: "live.compacting", vars: {}, tool: "", ctx: [] };
   const steps = (turn?.steps || []).filter((s) => !s.agent);
   const running = steps.filter((s) => s.status === "running");
   const review = reviewing(turn);
@@ -254,7 +256,7 @@ export function activityNow(turn) {
 
 /** The line of a long wait, by what is still running: said after 20 s, with the way out after 60 s. */
 export function slowKey(seconds, state) {
-  if (!(seconds >= SLOW_AFTER_S) || state === "waking" || state === "writing")
+  if (!(seconds >= SLOW_AFTER_S) || state === "waking" || state === "compacting" || state === "writing")
     return "";
   const kind =
     state === "tool" ? "tool" : state === "review" ? "review" : "think";
