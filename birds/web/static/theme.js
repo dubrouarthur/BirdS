@@ -5,6 +5,10 @@
     if (prefs.theme === "light" || prefs.theme === "dark") document.documentElement.dataset.theme = prefs.theme;
     if (prefs.lang === "en" || prefs.lang === "fr") document.documentElement.lang = prefs.lang;
     if (localStorage.getItem("bird.side") === "0") document.documentElement.dataset.side = "closed";
+    if (document.documentElement.hasAttribute("data-account-history")) {
+      document.documentElement.dataset.first = "";
+      return;
+    }
     // a stored conversation opens: the empty chat's hero stays hidden until its turns are drawn (app.js init)
     var current = localStorage.getItem("bird.current");
     var all = JSON.parse(localStorage.getItem("bird.convs") || "[]");

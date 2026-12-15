@@ -18,9 +18,11 @@ export const $ = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------------ storage (always optional)
 
+import { inTab, sessionChats } from "./chat-memory.js";
 export const store = {
   get(key) {
     try {
+      if (inTab(key)) return sessionChats.get(key) ?? null;
       return localStorage.getItem(key);
     } catch {
       return null;
@@ -28,6 +30,11 @@ export const store = {
   },
   set(key, value) {
     try {
+      if (inTab(key)) {
+        if (value == null) sessionChats.delete(key);
+        else sessionChats.set(key, value);
+        return true;
+      }
       if (value === null || value === undefined) localStorage.removeItem(key);
       else localStorage.setItem(key, value);
       return true;
@@ -37,7 +44,7 @@ export const store = {
   },
   json(key, fallback) {
     try {
-      const value = JSON.parse(localStorage.getItem(key) ?? "null");
+      const value = JSON.parse(store.get(key) ?? "null");
       return value ?? fallback;
     } catch {
       return fallback;
@@ -45,6 +52,7 @@ export const store = {
   },
   keys(prefix) {
     try {
+      if (inTab(prefix)) return [...sessionChats.keys()].filter(k => k.startsWith(prefix));
       return Object.keys(localStorage).filter((k) => k.startsWith(prefix));
     } catch {
       return [];

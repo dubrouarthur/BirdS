@@ -1,3 +1,4 @@
+import { accountHistory } from "./chat-memory.js";
 // Bird chat (ES modules).
 import { placePayload } from "./brief-place.js"; // the morning brief's place
 import {
@@ -269,7 +270,12 @@ state.agent = loadAgentMode(globalThis.localStorage, globalThis.sessionStorage);
 
 const PASTE_AS_FILE = 3000; // characters: longer pasted text becomes an attached document
 
-// — conversations (localStorage)
+// Account conversations live in the tab until the server acknowledges them.
+let leavingAccount = false;
+const readable = id => {
+  const e = state.convs.find(c => c.id === id);
+  return !!e && (!e.own || e.own === state.wsOwner);
+};
 
 // The composer follows only the visible chat's stream.
 const running = new Map();
@@ -524,8 +530,7 @@ function slimTurn(turn) {
   };
 }
 
-// A rejected browser write must never evict another local chat or its draft.
-// Keep the latest copy in this tab, under the same account, until saved or discarded.
+// Keep failed writes in the originating tab and account.
 const unsaved = new Map();
 function pendingSave(id) {
   const item = unsaved.get(id);
@@ -551,7 +556,7 @@ function saveResult(conv, saved) {
 }
 
 function saveConv(conv = state.conv) {
-  if (!conv || pz.isTemp(conv)) return; // a temporary chat is never written to this browser
+  if (leavingAccount || !conv || pz.isTemp(conv)) return; // a temporary chat is never written to this browser
   let persisted;
   if (!conv.turns.length) {
     store.set(`bird.conv.${conv.id}`, null);
@@ -587,7 +592,7 @@ function saveConv(conv = state.conv) {
   // Never select a background chat.
   if (saved && conv === state.conv)
     store.set("bird.current", conv.turns.length ? conv.id : null);
-  if (conv.turns.length) wsp.touch(conv); // the synced workspace: sent in 2 s (never a temporary chat)
+  if (conv.turns.length) wsp.touch(conv);
   sidebarSoon();
   return saved;
 }
@@ -652,11 +657,13 @@ function saveRunning() {
   for (const [id, { turn, conv }] of running)
     if (turn.resume?.id && !pz.isTemp(conv)) laterBodies.set(id, conv);
   flushBodies();
+  if (accountHistory && !leavingAccount) wsp.flushSaved();
 }
 window.addEventListener("pagehide", saveRunning);
 document.addEventListener("visibilitychange", () => document.hidden && saveRunning());
 
 function loadConv(id) {
+  if (leavingAccount || !readable(id)) return null;
   flushBodies();
   const held = pendingSave(id);
   if (held) return prj ? prj.reconcile(held) : held;
@@ -748,6 +755,7 @@ const leaveOffice = () => document.querySelector("dialog.dr[open]")?.dispatchEve
   new Event("bird:leave-office", { cancelable: true })) !== false;
 
 function openConv(id) {
+  if (leavingAccount || (id && !readable(id))) return;
   if (menuFor !== null) {
     menuFor = null;
     document.removeEventListener("pointerdown", convMenuOutside, true);
@@ -1035,7 +1043,7 @@ function renderSidebar() {
   const snippets = new Map();
   // Wait for project ownership before listing chats.
   const inProjects = prj ? prj.knownIds() : { has: (id) => !!id };
-  const items = state.convs.filter((c) => !c.arch && !(c.own && state.wsOwner && c.own !== state.wsOwner)).filter((c) => {
+  const items = state.convs.filter((c) => !c.arch && (!c.own || c.own === state.wsOwner)).filter((c) => {
     if (!q && c.project && inProjects.has(c.project)) return false;
     if (!q || findIn(c.title || "", q)) return true;
     const hit = findIn(searchText(c), q, 12);
@@ -1043,7 +1051,7 @@ function renderSidebar() {
     return !!hit;
   });
   if (!items.length) {
-    const arch = state.convs.filter((c) => c.arch);
+    const arch = state.convs.filter((c) => c.arch && (!c.own || c.own === state.wsOwner));
     const archHits = q ? arch.filter((c) => findIn(c.title || "", q) || findIn(searchText(c), q, 12)).length : 0;
     const projects = q ? null : prj?.sideSection();
     list.replaceChildren(
@@ -1147,8 +1155,7 @@ function renderSidebar() {
               ),
             )
           : h("span", { class: "conv-title", text: title }),
-        c.device &&
-          state.wsOwner &&
+        (c.device || (accountHistory && !wsp.syncing())) &&
           h("span", { class: "ws-device-icon", role: "img", "aria-label": t("ws.device"), title: t("ws.device") }, icon("monitor")),
         running.has(c.id) &&
           h("span", {
@@ -1253,6 +1260,10 @@ function renderSidebar() {
   pz.syncArchivedLink();
   list.replaceChildren(
     (!q && prj?.sideSection()) || "",
+    (!q && accountHistory && !wsp.syncing() && items.length) ?
+      h("button", { class: "btn btn-quiet btn-nav", type:"button",
+        title: t("ws.device"), onclick: () => accountEmail() ? showSettingsAt("#reglages-donnees") : openAccountPanel() },
+        icon("monitor"), h("span", {text:t("ws.tab")})) : "",
     ...groups
       .filter(([, g]) => g.length)
       .map(([label, g]) =>
@@ -1455,8 +1466,7 @@ function setSidebar(open) {
   if (!open && side.contains(document.activeElement)) $("btn-menu").focus();
   side.inert = !open;
   if (!isNarrow()) store.set("bird.side", open ? "1" : "0");
-  // a modal drawer is a dialog for assistive tech; its first visible control takes the focus (« Nouvelle
-  // conversation » is hidden while the list is empty: the focus stayed on <body>, UX audit 03/12/2026)
+  // The first visible control gets focus in a modal drawer.
   if (modal) {
     side.setAttribute("role", "dialog");
     side.setAttribute("aria-modal", "true");
@@ -1846,8 +1856,7 @@ function syncFootprintChip(s) {
   const chip = $("btn-footprint");
   chip.hidden = !s.n;
   if (!s.n) return;
-  // C13 / N11: « Empreinte » and its figure (Wh or g CO₂e); a scripted demo answer has no figure: the word alone
-  // (« 1 réponse » next to a leaf read as a reply counter)
+  // Scripted demos have no measured footprint.
   const value = s.energyN ? fmtEnergy(s.energy, s.energyKind) : s.co2N ? fmtCo2(s.co2) : "";
   $("footprint-total").textContent = value;
   $("footprint-total").hidden = !value;
@@ -1956,8 +1965,7 @@ function renderEmpty() {
   syncHome();
   syncPlaceholder();
   if (turns.length) return;
-  // with a document attached, the actions that apply to it (the same catalogue, filtered by the kind of file:
-  // « Tableur » for a spreadsheet only, four at most in a 2 × 2 grid); a card sends its request at once
+  // Limit document actions to four relevant suggestions.
   const docActions = withFiles() ? qa.docActions(fileNames(), { runner: hasComputer() }) : [];
   $("examples-title").textContent = t(filesTitle());
   $("demo-note").hidden = !isDemo();
@@ -2015,8 +2023,7 @@ function renderChat() {
 // — scrolling
 
 let stick = true;
-// pinned: a long answer reached the top of the view; we hold it there so it is read from its start, and the scroll
-// listener never clears this (only an explicit jump, a send or opening a conversation does)
+// Hold a long answer at its start until a jump, send or conversation switch.
 let pinned = false;
 let followTurn = null; // id of the answer being streamed: the only one we anchor to
 let scrolledDuring = false; // the person scrolled while the answer was written: its end does not move the view
@@ -2089,8 +2096,7 @@ function followEnd(turnId) {
   stick = nearBottom();
   updateJump();
 }
-// A card action can wrap under the jump button. Probe its centre and touch rim, never walk
-// the thread. Visibility keeps its box measurable while the underlying command owns the click.
+// Hit-test only the jump button centre and rim. Keep its box measurable.
 let jumpFrame;
 const jumpPoints = [[0,0],[0,1],[0,-1],[1,0],[-1,0],[.7,.7],[.7,-.7],[-.7,.7],[-.7,-.7]];
 function clearJump() {
@@ -2138,9 +2144,7 @@ function trackViewport() {
   const vv = window.visualViewport;
   if (!vv) return;
   let frame = 0;
-  // the soft keyboard is open: a text field has the focus and the visible height lost more than 30 % of the tallest
-  // seen at this width (html.kb-open: a very short landscape view then gives the header's room to the dock; a
-  // browser zoomed to 400 % is short too, but keeps its header)
+  // Detect a soft keyboard by focus and a 30% height drop at the same width.
   let tallest = 0;
   let width = 0;
   const apply = () => {
@@ -2706,8 +2710,7 @@ const kpiFiles = () => (state.conv?.attachments || []).filter(doc =>
   !doc.lost && doc.content && /\.(csv|tsv|xlsx|zip)$/i.test(doc.name));
 const withDoc = () => (state.conv?.attachments || []).length > 0;
 const docNames = () => (state.conv?.attachments || []).map((a) => a.name);
-// the files at hand before the first message: the documents and the pictures waiting in the composer. What Bird
-// offers to do follows what they are (quick-actions.js fileActions): a photo, a PDF, an archive…
+// Quick actions follow the pending files.
 const fileNames = () => [...docNames(), ...readyImages().map((x) => x.name || "image.jpg")];
 const withFiles = () => fileNames().length > 0;
 // Bird's remote computer is there (/api/health lists the files only it opens): its jobs are offered
@@ -2785,8 +2788,7 @@ function updateSlash() {
     );
   const isMine = (a) => !!(a.req || a.more);
   const mine = matches.filter(isMine).length;
-  // with kept requests: labelled groups in the one list, one per run (« Mes demandes », Bird's actions, and the kept
-  // requests only a word of their text matches, after Bird's)
+  // Group saved requests and built-in actions in a single list.
   const runs = [];
   matches.forEach((a, i) => {
     const last = runs[runs.length - 1];
@@ -2897,8 +2899,7 @@ function pickSlash(key) {
   updateSlash();
   el.focus();
   el.setSelectionRange(tpl.from, tpl.to);
-  // « Tableur »: the request waits, the file picker opens (not when the file is already attached: the request is
-  // about it, Enter sends)
+  // With no attached file, pick a workbook before sending.
   if (qa.byKey(key)?.pick && !withDoc()) $("file-input")?.click();
 }
 
@@ -3004,8 +3005,7 @@ function branchAt(turn) {
   input().focus();
 }
 
-// the placeholder of an empty chat shows three concrete requests in turn (one of them a site); fixed when the
-// person asked for less motion
+// Disable rotating examples for reduced motion.
 let phTimer = 0;
 let phI = 0;
 let phCtx = null;
@@ -3485,8 +3485,7 @@ function apiMessages(resend = false, conv = state.conv, canvas = null) {
             );
       messages.push({
         role: "user",
-        // quoted passages: between Bird's markers, every line « > » (answer-menu-data.js withQuotes); a resumed
-        // shared conversation's exchanges ahead of the first own message (withQuoted)
+        // Quote each line and prepend any shared exchanges.
         content: withQuoted(withQuotes([turn.content, ...notes].join("\n"), turn.quotes, conv.lang || state.prefs.lang)),
       });
     } else if (turn === saved) {
@@ -3650,8 +3649,7 @@ function followSoon() {
       scrollToEnd(false);
     }, wait);
 }
-// the reasoning while it is written (« reasoning_live », a piece about every 48 characters): the turn is redrawn
-// once per frame at most, and no faster than every 150 ms (the eye reads lines, not letters)
+// Throttle live reasoning to one frame every 150 ms.
 const thinkingTurns = new Map();
 function thinkSoon(turn) {
   if (thinkingTurns.has(turn)) return;
@@ -3683,8 +3681,7 @@ function paintSoon(turn) {
   });
 }
 
-// a second view of the same conversation (a workbook's Bird panel, sheet-assist.js) redraws the turn it shows: one
-// « bird:turn » per frame and turn, never per streamed word
+// Coalesce updates to other views per frame and turn.
 const newsing = new Set();
 function turnNews(turn) {
   if (newsing.has(turn)) return;
@@ -3741,9 +3738,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     }
     case "delta":
       if (turn.mode === "server" && wakingShown()) wakingReady(); // the model writes: its machine runs, « Prêt »
-      // the answer starts to write: how long Bird worked before it, for the folded line (« A réfléchi 12 s »)
-      // (activity-data.js beforeAnswer chooses the word: « A réfléchi » for a pure reasoning, « A travaillé » when
-      // the time also holds tools or a first draft; the server's wake-up is left out)
+      // Time to first text excludes server startup.
       if (turn.started && (turn.redraft || !turn.text || turn.text === (turn.cont || ""))) {
         turn.thought_s = Math.round((Date.now() - (turn.workFrom || turn.started)) / 100) / 10;
         if (turn.redraft) turn.worked = true;
@@ -3760,8 +3755,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.live = null;
       return paintSoon(turn);
     case "act":
-      // « voir Bird agir »: a change the harness applied, before the answer is written (birds/harness/workbook/hooks.py
-      // act_event); the editor open beside the chat replays it step by step (workbook.js), nothing is drawn here
+      // The workbook replays confirmed harness changes.
       if (conv === state.conv) document.dispatchEvent(new CustomEvent("bird:act", { detail: { turn, act: event } }));
       return;
     case "user": {
@@ -3776,8 +3770,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       return;
     }
     case "delta_reset":
-      // the harness sends a full draft back once to check or complete it: the draft stays, dimmed, under a calm
-      // line (« Bird vérifie et complète sa réponse… ») until the new text arrives; text before a tool call goes
+      // Keep the checked draft visible until its replacement starts.
       if (event.why === "check" && turn.text && turn.text !== (turn.cont || "")) {
         turn.redraft = true;
         // what the check found (server: action « search » | « rewrite », the items still missing): said in the line
@@ -3792,8 +3785,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       } else turn.text = turn.cont || "";
       break;
     case "attachment_text": {
-      // what the server read on the scanned pages of a PDF: kept with the attachment and sent back, so the
-      // next turns do not read (and pay for) the same pages again
+      // Reuse OCR results across turns.
       const doc = docs[event.index];
       if (doc && event.pages && typeof event.pages === "object")
         doc.ocr = event.pages;
@@ -3813,8 +3805,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       }
       if (event.state === "waking" && (event.attempt || 1) === 1)
         announce(t("live.waking"));
-      // the hosted model's machine is starting for this message: the card above the message box says it waits (never
-      // a modal over the page); an open waiting sheet says « Votre message est gardé »
+      // Show startup inline and preserve the queued message.
       if (event.state === "waking" && turn.mode === "server" && state.conv === conv) {
         if (modelState() !== "waking") state.modelTrouble = "waking";
         updateTop(); // the card turns compact: the answer shows its own waking line
@@ -3843,8 +3834,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (!T || !T.applyStepPending(turn, event)) return;
       break;
     case "step_output": {
-      // what a program prints on Bird's remote computer while it runs: written in its console in place (terminal.js
-      // feedLive keeps the end of it on the step); the run's card replaces it when the program ends
+      // Stream terminal output until the completed card replaces it.
       const step = turn.steps.find((s) => s.index === event.index + (turn.stepBase || 0));
       if (!step || step.status !== "running" || typeof event.text !== "string") return;
       const key = event.stream === "stderr" ? "err" : "out";
@@ -3853,8 +3843,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       return; // nothing else is drawn again
     }
     case "widget": {
-      // a pre-called tool's card (map, company, rate, forecast), sent as soon as the tool returns: shown at once and
-      // kept in the turn (saved with it) even if the model then fails; the answer's own list supersedes it
+      // Preserve early tool cards if the answer fails.
       const at = event.index + (turn.stepBase || 0); // « Continuer »: numbered like its step
       const cards = (Array.isArray(event.widgets) ? event.widgets : []).map(
         (w) => ({ ...w, step: at }),
@@ -3896,13 +3885,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.flight = { level: String(event.level || ""), auto: !!event.auto };
       break;
     case "reasoning_live":
-      // the reasoning while it is written: shown by the activity line (its last lines), never kept nor announced;
-      // one redraw per frame at most
+      // Live thoughts are transient.
       if (applyThinkEvent(turn, event) && state.conv === conv) thinkSoon(turn);
       return;
     case "thought":
-      // one finished reasoning, where it happened among the steps (trace-data.js): the trace « Réflexion » reads
-      // thinking → search → pages read → thinking → code run, in order; kept on the turn
+      // Preserve completed thoughts in trace order.
       endThinking(turn);
       if (T) T.addThought(turn, event);
       else import("./trace-data.js").then((m) => m.addThought(turn, event) && state.conv === conv && updateTurn(turn));
@@ -3935,8 +3922,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
           : [], // syntax badges
         widgets: Array.isArray(event.widgets) ? event.widgets : [],
         figures: event.figures && typeof event.figures === "object" ? event.figures : null, // checked when drawn (figures.js)
-        // Bird's signature of this answer for its question (« Lien de partage »: share.py); a continued answer's
-        // words are two streams joined here, so it has none
+        // A continued stream has no single share signature.
         ...(typeof event.sig === "string" && !turn.cont ? { sig: event.sig.slice(0, 80) } : {}),
         fallback: event.fallback ? String(event.fallback) : "", // written from the results, not by the model
         canvas: event.canvas?.aid ? canvasRef(event.canvas) : null,
@@ -3996,8 +3982,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       break;
     }
     case "bg_task": {
-      // a command Bird started in the background on its remote computer (Bird Runner v8): its card in the console
-      // follows the state the harness read from the runner (terminal-data.js bgOf), never the model's words
+      // Background command status comes from the runner.
       if (typeof event.id !== "string" || !/^b[0-9a-f]{8}$/.test(event.id)) return;
       turn.bg = { ...(turn.bg || {}) };
       turn.bg[event.id] = {
@@ -4023,8 +4008,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       }
       break;
     case "work_continue":
-      // Bird's work loop used this request's time (birds/canvas/work.py): the signed state, sent back at once when
-      // the stream ends to carry on (no click); Stop in between ends the work, the versions saved stay
+      // Resume the signed checkpoint unless stopped.
       if (typeof event.token === "string" && event.token) {
         turn.workNext = event.token;
         turn.workStep = { n: Number(event.step) || 0, max: Number(event.max) || 0 };
@@ -4734,6 +4718,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       });
     if (running.get(conv.id)?.controller === controller)
       running.delete(conv.id);
+    if (leavingAccount) { release(); return; }
     syncBusy();
     if (turn.wakeStart) endWake(turn);
     turn.live = null;
@@ -4744,8 +4729,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
           if (turn.status === "stopped") turn.stoppedAt = step.tool; // named in the notice
           step.status = turn.status === "stopped" ? "stopped" : "error";
         }
-    // Stop, a lost connection or a server failure mid-answer: the words already shown are kept (saved, sent back
-    // as interrupted history, « Continuer » picks them up), never thrown away for a « Réessayer » from scratch
+    // Keep interrupted text as history for Continue.
     delete turn.redraft;
     endThinking(turn);
     delete turn.workFrom;
@@ -4786,6 +4770,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       updateTop();
     }
     saveConv(conv);
+    if (accountHistory) wsp.flushSaved();
     adsAfter(turn, conv);
     afterTurn(turn);
     if (shown) turnNews(turn);
@@ -4819,8 +4804,7 @@ function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
     }
     return;
   }
-  // Only remove the refused pair when the original composer can take it back in full.
-  // A background chat, a workbook question or a newer draft must never be replaced.
+  // Restore refused input only into its original empty composer.
   if (state.conv !== conv || user.scope || input().value || pending.images.length || readingFiles() || conv.quotes?.length ||
       state.editing || conv.attachments.some(a => !a.sent && !docs.includes(a))) return;
   conv.turns.splice(n - 2, 2);
@@ -4925,7 +4909,7 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
   }
   if (activeMode() === "server" && quotaStop()) return quotaNudge();
   // a newer deployment is known: a typed message goes right after a reload, with the code that knows its tools
-  if (scope?.kind !== "photo" && !review && state.stale && upd && !opts.resumed && text === input().value && !images.length &&
+  if (!accountHistory && scope?.kind !== "photo" && !review && state.stale && upd && !opts.resumed && text === input().value && !images.length &&
       upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
     return;
   const conv = state.conv;
@@ -5294,8 +5278,7 @@ async function chartXlsx(turn, spec) {
           columns: spec.columns,
           rows: spec.rows,
         },
-        // the chart itself, as a native Excel chart beside the table (type, horizontal, named colours); a table
-        // taken from an answer (modules.js) has none
+        // Only chart exports add a native chart alongside the table.
         chart: spec.type
           ? {
               type: spec.type,
@@ -5419,8 +5402,7 @@ function editSend(i, text) {
   fork(turns, i, [user, turn]);
   lazy.mods.canvas?.followBranch(conv);
   keepThumbs(conv, user);
-  // the first question edited: a title the user typed stays; an automatic one follows the new question (the start
-  // of it now, a clean proposal once the new answer is there)
+  // Refresh automatically generated titles only.
   if (i === 0 && !userTitled(conv, old)) {
     conv.title = autoTitle(text);
     conv.titled = false;
@@ -5741,8 +5723,7 @@ function bind() {
       }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      // a phone or a tablet: the keyboard's return key starts a new line (it has no Shift+Enter), the send button
-      // sends; Ctrl / ⌘ + Enter still sends from a keyboard plugged in
+      // Touch keyboards use Enter for a newline.
       if (cx.touchNewline() && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       send(el.value);
@@ -5991,8 +5972,7 @@ function bind() {
   $("btn-side-close").addEventListener("click", () => setSidebar(false));
   $("backdrop").addEventListener("click", () => setSidebar(false));
   $("sidebar").addEventListener("keydown", trapDrawer);
-  // the search runs once the typing pauses (120 ms): each pass reads every conversation's text, 100-200 ms with 300
-  // conversations on a mid-range phone (audit 4); cleared, the list comes back at once
+  // Debounce full-text scans, but clear search immediately.
   let searchTimer = 0;
   $("conv-search").addEventListener("input", (e) => {
     search = e.target.value;
@@ -6028,8 +6008,7 @@ function bind() {
     closeProfileMenu(false);
     engine().then(() => V.openShortcuts(), needEngine);
   });
-  // « À propos » opens Bird's own About site (the owner's choice, 29/11): in this tab when nothing is being written,
-  // in a new tab while an answer streams (leaving would cut it, SET-02); the in-app page stays the fallback (no site)
+  // Open About separately during a stream to avoid interrupting it.
   $("nav-about").addEventListener("click", () => {
     closeProfileMenu(false);
     const site = state.health?.site_url;
@@ -6043,9 +6022,7 @@ function bind() {
   $("btn-jump").addEventListener("click", () => scrollToEnd(true));
   scroller().addEventListener("toggle", updateJump, true);
   document.addEventListener("visibilitychange", syncTitle);
-  // only the person stops the following: a wheel, a touch, a key or the scrollbar just before the scroll. A layout
-  // change (chips removed, a card drawn, the browser's own anchoring) moved scrollTop on its own and turned the
-  // following off: the new question stayed under the message box (UX audit 03/12/2026)
+  // Only user input cancels following. Layout changes also fire scroll.
   let userScrollAt = -1e9;
   const byUser = () => {
     userScrollAt = performance.now();
@@ -6137,18 +6114,15 @@ function bind() {
     }
   });
   document.addEventListener("keydown", (e) => {
-    // An inline edit (a canvas title or slide text, contenteditable) counts as typing, like a field: « / », « ? »
-    // and Ctrl+B / Ctrl+K stay in it instead of jumping to the composer and saving a half-typed edit
+    // Inline edits own typing shortcuts.
     const a = document.activeElement;
     const inline = !!a?.isContentEditable;
     const typing = inline || /^(INPUT|TEXTAREA|SELECT)$/.test(a?.tagName || "");
     const mod = e.ctrlKey || e.metaKey;
     if (inline && mod && /^[bko]$/i.test(e.key)) return;
-    // a module that took the shortcut for itself (the spreadsheet's grid: Ctrl+B is bold) keeps it: the sidebar
-    // does not fold at the same time
+    // Respect a shortcut already handled by the focused module.
     if (mod && e.defaultPrevented && /^[bko]$/i.test(e.key)) return;
-    // N7: Ctrl/⌘+K searches the conversations and Ctrl/⌘+Shift+O starts one, as people know them elsewhere;
-    // Ctrl/⌘+Shift+F (the former search) stays an alias
+    // Global search and new chat shortcuts.
     const searchKey = mod && !e.altKey && ((!e.shiftKey && e.key.toLowerCase() === "k") || (e.shiftKey && e.key.toLowerCase() === "f"));
     if (mod && e.shiftKey && !e.altKey && (e.code === "KeyO" || e.key.toLowerCase() === "o")) {
       e.preventDefault();
@@ -6174,9 +6148,7 @@ function bind() {
     } else if (e.key === "Escape") {
       if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
       const target = e.target;
-      // Escape in another field (the conversation search, a rename box) never stops the answer that is being
-      // written; it still closes the drawer or leaves a page view (the stop() branch below checks the target)
-      // a floating menu on top (a row's ⋯, a phone's sheet; the profile menu) closes first, whatever has the focus
+      // Close floating menus first. Escape inside another field must not stop generation.
       if (menuFor !== null) closeConvMenu(true);
       else if (!$("side-menu").hidden) closeProfileMenu(true);
       else if (isNarrow() && document.body.classList.contains("side-open"))
@@ -6199,13 +6171,11 @@ function bind() {
       engine().then(() => V.openShortcuts(), needEngine);
     }
   });
-  // N15: #reglages, #empreinte… typed or followed while the app is open switch the view too (read only at start
-  // before); an entry the view already shows (Back and Forward, cx.onForward) is left alone
+  // Handle incoming hashes unless navigation already restored the view.
   window.addEventListener("hashchange", () => {
     const hash = location.hash;
     if (!hash || hash.length < 2) return;
-    // Back and Forward between the app's own entries (a page, the Studio's workspace #studio/agent/…) carry their
-    // layer: conversation.js reopens them (cx.onForward); only an address typed or followed is opened here
+    // Forward navigation restores its own layer.
     if (history.state?.birdLayer) return;
     openFromHash();
   });
@@ -6371,8 +6341,7 @@ let healthSeenDone = () => {};
 const healthSeen = new Promise((done) => (healthSeenDone = done));
 async function init() {
   cx.ensureStyles();
-  // the answers' menu (docs/UX.md): « Mes demandes » follow the synced settings; « Transformer en agent » opens Bird
-  // AI Studio on a new agent prefilled with the request; a passage selected in an answer can be quoted
+  // Answer actions include saved requests, agent templates and quotations.
   am.setRequestHooks({
     changed: () => wsp.prefsChanged(),
     taken: actionWords,
@@ -6408,8 +6377,7 @@ async function init() {
   setWakingHooks({
     onHealth: (health) => {
       state.health = health;
-      // ready, or down (paused, in error): the health says it now, not a turn's earlier « waking »; the sheet then
-      // closes and the paused card takes over
+      // Use the server health snapshot.
       if (health.model_state === "ready" || health.model_state === "down") state.modelTrouble = null;
       refreshAll();
     },
@@ -6436,8 +6404,23 @@ async function init() {
   initAccount({
     // Leave the sync prompt for a chat visit.
     onAccount: (account, ws) => wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws),
-    beforeSignOut: () => wsp.signingOut(),
+    beforeSignOut: () => {
+      flushBodies();
+      return wsp.signingOut();
+    },
     afterSignOut: (remove) => {
+      if (accountHistory) {
+        leavingAccount = true;
+        for (const r of running.values()) r.controller.abort();
+        state.late?.abort();
+        clearTimeout(bodyTimer);
+        clearTimeout(draftTimer);
+        laterBodies.clear();
+        unsaved.clear();
+        drafts.clear();
+        input().value = "";
+        window.removeEventListener("beforeunload", guardSave);
+      }
       pending.drop();
       stopWaiting(false);
       const owner = wsp.owner();
@@ -6447,6 +6430,12 @@ async function init() {
           kept.drop(entry.id);
         }
       wsp.signedOut(remove);
+      if (leavingAccount) {
+        state.convs = [];
+        state.conv = newConv();
+        $("conversation").replaceChildren();
+        $("conv-list").replaceChildren();
+      }
     },
     typed: () => input().value.trim(),
     send: () => send(input().value),
@@ -6545,8 +6534,7 @@ async function init() {
       },
       busy: () => state.busy || !!pendingConfirm(),
       mode: activeMode,
-      // the chat's columns before the panel opens: they glide from there to their new place (FLIP, transform only,
-      // so the conversation never jumps: CLS of a deck turn 0.25-0.52 before, docs/UX.md lot 2)
+      // Record the initial bounds for a transform-only panel transition.
       beforeOpen: () =>
         isNarrow()
           ? null
@@ -6716,8 +6704,7 @@ async function init() {
       updateComposer();
     },
     onPrefs: () => {
-      // the Settings switch, only when it is the switch that changed (a theme or language change keeps the bird):
-      // off is the hummingbird (no reasoning); on again gives the choice back to Bird
+      // Only changing the switch resets the reasoning preference.
       const now = !!state.prefs.thinking;
       if (now !== prefsThinking) {
         if (!now) state.reflexion = "colibri";
@@ -6755,8 +6742,7 @@ async function init() {
     },
     testEndpoint,
   }));
-  // a card's next ask (opendata.js « Pour continuer »): sent like a typed message, never while a turn runs
-  // the personal recall's « Ouvrir » (recall.js): the conversation, then its deliverable in the canvas
+  // Respect the running turn when dispatching a card action.
   document.addEventListener("bird:open", (e) => {
     const { conv, aid } = e.detail || {};
     if (!conv || !/^[\w-]{1,80}$/.test(conv)) return;
@@ -6788,8 +6774,7 @@ async function init() {
     if (text && text.length <= 300 && !state.busy && !pendingConfirm()) send(text);
     else e.preventDefault(); // ask-user.js keeps its card open: nothing was sent
   });
-  // a workbook's Bird panel (sheet-assist.js): a turn of THIS conversation, scoped to the selected range; the panel
-  // reads back why nothing left (detail.status), to say it where the person is looking
+  // Report workbook submission status back to its panel.
   document.addEventListener("bird:send-scoped", (e) => {
     const d = e.detail && typeof e.detail === "object" ? e.detail : {};
     const text = typeof d.text === "string" ? d.text.trim().slice(0, 2000) : "";
@@ -6815,9 +6800,7 @@ async function init() {
     d.status = state.conv.turns.length > before ? "sent" : !T ? "queued" : "refused";
   });
   document.addEventListener("bird:stop", () => stop()); // the panel's « Arrêter »
-  // « Ouvrir dans le tableur » on a table of an answer (modules.js tableBar, a pasted table's data card): its rows, as
-  // a CSV (tablekit.js workbookFile), join the conversation's documents in context (never the composer's tray: the
-  // person attached nothing) and open in the workbook grid. The same table opened twice is the same file.
+  // Attach the table CSV as context without changing the draft.
   document.addEventListener("bird:table-workbook", (e) => {
     const d = e.detail && typeof e.detail === "object" ? e.detail : {};
     if (typeof d.name !== "string" || typeof d.content !== "string" || !d.content.trim()) return;
@@ -6835,9 +6818,8 @@ async function init() {
     import("./workbook.js").then((m) => m.openViewer(att.name, { lang: state.prefs.lang === "en" ? "en" : "fr" }));
   });
   state.convs = store.json("bird.convs", []).filter((c) => c && c.id);
-  // a reload for a newer version (update.js) reopens this tab's own conversation, even a new chat: « bird.current » is
-  // shared by every tab and only follows conversations with turns
-  const reopen = reloadedOn();
+  // Standalone tabs may reopen their own conversation after an update.
+  const reopen = accountHistory ? null : reloadedOn();
   const current = reopen === null ? store.get("bird.current") : reopen;
   state.conv = (current && loadConv(current)) || newConv();
   restoreKept(state.conv);
@@ -6866,11 +6848,11 @@ async function init() {
   projects().catch(() => null); // « Projets »: their section and chip come now (asked again at the next send if this failed)
   knowledge().catch(() => null); // « Bases de connaissances »: the « # » of the message box and the attached bases' chips
   await loadHealth();
+  if (state.health?.accounts) loadAccount();
   healthSeenDone();
   renderChat();
   localStrip();
-  // the page served by Bird local, opened without its code: ask for it once; the hosted page in Bird local mode:
-  // what the local Bird says about itself (model, measured energy), for the header and the footprint
+  // Only a paired local server receives a pairing code.
   if (
     state.health?.bird_local &&
     !state.health.bird_local.paired &&
@@ -6904,9 +6886,8 @@ async function init() {
   const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));
   // on Save-Data or 2G, nothing ahead of need: the first touch, key or focus still loads the engine (lazy.thrifty)
   if (!lazy.thrifty()) idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
-  resendAfterReload();
-  // /?partage=<id>: « Reprendre dans Bird » from a shared page (share.js)
-  // (its own dialog says what Bird is: the welcome waits for a later visit, never on top of it)
+  if (!accountHistory) resendAfterReload();
+  // A shared link takes precedence over the welcome.
   const sharedIn = /[?&]partage=/.test(location.search);
   if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
@@ -6942,7 +6923,7 @@ function sawVersion(ver, now = false) {
       upd = m;
       m.setUpdateHooks({
         snapshot: () => ({
-          busy: !!state.busy || unsaved.size > 0,
+          busy: !!state.busy || unsaved.size > 0 || (accountHistory && (wsp.waiting() || !!state.convs.length)),
           editing: !!state.editing,
           dialog: !!document.querySelector("dialog[open]"),
           view: state.view,
@@ -6955,6 +6936,7 @@ function sawVersion(ver, now = false) {
             Number(!!state.conv?.repo && !state.conv.turns.length),
         }),
         beforeReload: () => {
+          if (accountHistory) return;
           if (state.conv && !state.editing) setDraft(state.conv, input().value);
           try {
             const id = state.conv?.turns.length ? state.conv.id : "";
@@ -7098,8 +7080,7 @@ function canvasRef(c) {
   };
   if (c.kind === "code" && c.hints && typeof c.hints === "object") {
     out.kind = "code";
-    // every hint the chips read (code.hints): dropping one made them offer what the page already has (live
-    // 04/12/2026: « Un peu d'interaction » before « Changer l'image du haut » under a page with photographs)
+    // Keep all hints needed to replay the suggestion.
     out.hints = Object.fromEntries(
       ["web", "dark", "mobile", "js", "a11y", "motion", "images", "gallery"].map((k) => [k, c.hints[k] === true]),
     );

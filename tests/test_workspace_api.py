@@ -5,6 +5,7 @@ and that nothing readable ever reaches the « database »."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -74,6 +75,22 @@ def test_signed_out_flag_off_no_key_and_no_consent():
         cfg.ring = None  # no BIRD_DATA_KEY: off, whatever the flag
         assert c.get("/api/workspace/changes").json()["detail"]["code"] == "sync_off"
         assert app.state.workspace.deploy() == {"sync": False, "memory": False}
+
+
+def test_workspace_rejects_an_old_tabs_reads_and_writes_after_a_cookie_change():
+    app, _, who = make()
+    with TestClient(app) as c:
+        c.headers["X-Bird-Workspace"] = hashlib.sha256(b"bird-owner|ana@example.org").hexdigest()[:16]
+        assert c.post("/api/workspace/consent", json={"sync": True}).status_code == 200
+        assert put(c).status_code == 200
+        who[0] = Who(OTHER, "bea@example.org")
+        assert c.get("/api/workspace/changes").status_code == 412
+        assert c.post("/api/workspace/consent", json={"sync": True}).status_code == 412
+        assert put(c).status_code == 412
+        assert c.delete("/api/workspace/convs/c1").status_code == 412
+        del c.headers["X-Bird-Workspace"]
+        assert c.post("/api/workspace/consent", json={"sync": True}).status_code == 200
+        assert c.get("/api/workspace/changes").json()["items"] == []
 
 
 def test_cross_origin_is_refused():

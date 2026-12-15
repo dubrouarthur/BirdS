@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hashlib
 import json
 import re
 import time
@@ -339,6 +340,14 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
     def gate(request: Request, kind: str, what: str = "sync"):
         same_origin(request)
         member = accounts_mod.require_user(request)
+        # An old tab can still have account A's drafts after another tab
+        # changed the cookie to account B. Authentication still comes solely
+        # from the cookie. This is a precondition, never a credential.
+        expected = request.headers.get("x-bird-workspace")
+        if expected is not None:
+            tag = hashlib.sha256(("bird-owner|" + member.email.strip().lower()).encode()).hexdigest()[:16]
+            if expected != tag:
+                raise fail(412, "account_changed")
         sync_ok, mem_ok = cfg.offered(member)
         if what == "sync" and not sync_ok:
             raise fail(404, "sync_off")

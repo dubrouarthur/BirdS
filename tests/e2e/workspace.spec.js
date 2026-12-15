@@ -15,8 +15,8 @@
 //   4. Memory: « Mettre à jour maintenant », notes shown, edit, pause, delete, a sensitive note and an order refused
 //      (under the field, aria-invalid); turning it off asks first (« Annuler », « Mettre en pause plutôt »,
 //      « Désactiver et effacer » with « Annuler » in the toast, then for real: the server hears it 8 s later).
-//   5. « Effacer mes conversations synchronisées » in A: B says the sync is off and keeps its copies.
-//   6. Sign out of B with « Retirer… » ticked: its synced conversations leave localStorage.
+//   5. « Effacer mes conversations synchronisées » in A: B confirms sync is off and no account chat survives a reload.
+//   6. Sign out without a device-copy option. The next person cannot see the account's chats.
 //   7. « Plus tard pour les deux » on a third account: no PUT ever leaves the page.
 //   8. « Non » to the memory, « Garder sur cet appareil » at step 2: that conversation, continued, is never sent.
 // Then screenshots of the sheet, « Personnalisation » and « Données » at 360 and 1440 px, light and dark: look at
@@ -68,10 +68,19 @@ async function device(browser, opts = {}, seed = null) {
       localStorage.setItem("bird.prefs", JSON.stringify({ lang: l, welcomed: true }));
       if (s) for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
     },
-    [lang, seed],
+    [lang, seed === OLD ? null : seed],
   );
   await page.goto(URL);
   await page.waitForSelector("#composer-input");
+  if (seed === OLD) {
+    // An active guest tab, never an unowned disk cache, is eligible for adoption.
+    await page.waitForSelector("body.ready");
+    await page.evaluate(async rows => {
+      const {state, store} = await import(new URL("core.js", document.querySelector('script[src*="/app.js"]').src));
+      for (const [key, value] of Object.entries(rows)) store.set(key, value);
+      state.convs = store.json("bird.convs", []);
+    }, seed);
+  }
   return { context, page, seen, mobile: !!options.isMobile };
 }
 
@@ -119,8 +128,10 @@ async function say(page, text) {
 
 const titles = (page) =>
   page.evaluate(() => [...document.querySelectorAll("#conv-list .conv-title")].map((x) => x.textContent));
-const index = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("bird.convs") || "[]"));
-const pending = (page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("bird.sync") || "{}").pending || {}).length);
+const index = page => page.evaluate(async () =>
+  (await import(new URL("core.js", document.querySelector('script[src*="/app.js"]').src))).state.convs);
+const pending = page => page.evaluate(async () =>
+  (await import(new URL("workspace.js", document.querySelector('script[src*="/app.js"]').src))).waiting());
 async function settled(page, ms = 9000) {
   const t0 = Date.now();
   await sleep(2300);
@@ -243,11 +254,7 @@ async function twoDevices(browser) {
   console.log("\n[3] deleted on A: gone on B");
   await pullNow(A.page);
   const before = (await titles(A.page)).length;
-  await A.page.evaluate(() => {
-    const id = JSON.parse(localStorage.getItem("bird.convs")).find((e) => /tableau|fournisseurs/i.test(e.title || ""))?.id;
-    window.__del = id;
-  });
-  const delId = await A.page.evaluate(() => window.__del);
+  const delId = (await index(A.page)).find(e => /tableau|fournisseurs/i.test(e.title || ""))?.id;
   const row = A.page.locator(`[data-conv="${delId}"]`);
   await row.hover();
   await row.locator(".conv-more").click();
@@ -343,24 +350,22 @@ async function memory(A) {
 }
 
 async function wipeAndSignOut(A, B) {
-  console.log("\n[5] « Effacer mes conversations synchronisées » on A: B stops, keeps its copies");
+  console.log("\n[5] « Effacer mes conversations synchronisées » on A: B stops without restoring private copies");
   await settings(A, "#ws-sync");
   await A.page.click('[data-act="ws-wipe"]');
   await A.page.click("#ws-wipe-go");
   await A.page.waitForFunction(() => document.getElementById("ws-sync")?.innerText.includes("désactivée") || !document.getElementById("sync-on")?.checked);
   check(!(await A.page.locator("#sync-on").isChecked()), "A: sync off");
-  // the copies B holds: an index entry whose body was never fetched (a conversation never opened on B) is the
-  // server's, and goes with the wipe; how many there are depends on when B last pulled
-  const kept = await B.page.evaluate(() => JSON.parse(localStorage.getItem("bird.convs") || "[]").filter((e) => e.own && localStorage.getItem(`bird.conv.${e.id}`)).length);
+  const kept = (await index(B.page)).filter(e => e.own && !e.remote).length;
   await B.page.reload();
   await B.page.waitForSelector("#composer-input");
   await sleep(2500);
   const idxB = await index(B.page);
-  check(idxB.length >= kept && idxB.every((e) => !e.own), `B: its copies stay, as this device's own (${kept} → ${JSON.stringify(idxB.map((e) => [e.id, e.own || ""]))})`);
+  check(kept > 0 && !idxB.length && !(await titles(B.page)).length, "B: no history restored after a wipe and reload");
   await settings(B, "#ws-sync");
   check(/désactivée/.test(await B.page.locator("#ws-sync").innerText()), "B: « La synchronisation est désactivée »");
 
-  console.log("\n[6] sign out with « Retirer… » ticked");
+  console.log("\n[6] sign out without keeping any account copy");
   const C = await device(browser_, {}, null);
   await signIn(C, "ana@example.org");
   await sleep(1200);
@@ -376,10 +381,8 @@ async function wipeAndSignOut(A, B) {
   await navTo(C.page, "#nav-account");
   await C.page.waitForSelector("#account-panel[open]");
   await C.page.click('[data-act="logout"]');
-  await C.page.waitForSelector("#ws-out[open]");
-  check(await C.page.locator("#ws-out-remove").isChecked(), "« Retirer mes conversations synchronisées » is ticked by default");
-  await shot(C.page, "workspace-signout-desk-light.png", "#ws-out");
-  await C.page.click('[data-act="ws-out-go"]');
+  await C.page.waitForSelector("#composer-input");
+  check(!(await C.page.locator("#ws-out-remove").count()), "no option to leave account chats on the device");
   await sleep(800);
   const left = await C.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("bird.conv.")).length);
   check(left === 0 && !(await index(C.page)).some((e) => e.own), "C: the synced conversations left this device");
@@ -477,6 +480,70 @@ async function screenshots(browser) {
   }
 }
 
+async function accountIsolation(browser) {
+  console.log("\n[9] two devices, two tabs, sign-out and another account");
+  const A = await device(browser, {}, {"bird.current":"old", "bird.convs":JSON.stringify([{id:"old", own:"another", title:"Old private chat"}]),
+    "bird.conv.old": JSON.stringify({id:"old", turns:[{role:"user", content:"Old private chat"}]})});
+  const page = A.page;
+  const marker = "Cobalt 7319";
+  check(await page.locator("html[data-account-history]").count(), "account-only history from first paint");
+  check(!(await page.locator("body").innerText()).includes("Old private chat"), "no previous owner's chat before sign-in");
+  await signIn(A, "cobalt@example.org");
+  await page.click('[data-act="ws-sync-yes"]', { timeout: 8000 });
+  await sleep(450);
+  await page.click('[data-act="ws-memory-no"]');
+  await page.waitForSelector("#ws-consent[open]", {state:"hidden", timeout: 8000});
+  await say(page, marker);
+  await page.waitForFunction(() => !document.querySelector("#conversation.is-busy"), null, {timeout: 15000});
+  await settled(page);
+  check(A.seen.puts > 0, "completed conversation synced to account A");
+  await page.fill("#composer-input", "brouillon 18931");
+  await sleep(600);
+  const disk = await page.evaluate(() => JSON.stringify([localStorage,sessionStorage]));
+  const files = await page.evaluate(async () => {
+    const keep = await import(new URL("keep.js", document.querySelector('script[src*="/app.js"]').src));
+    await keep.keep("cobalt", "generated", "example.txt", {content:"Cobalt 7319"});
+    const found = (await keep.load("cobalt")).get("generated/example.txt")?.content;
+    return [found, (await indexedDB.databases()).map(db => db.name)];
+  });
+  check(files[0] === marker && !files[1].includes("bird-files"), "chat files available without an IndexedDB copy");
+  check(!disk.includes(marker) && !disk.includes("brouillon 18931"), "no chat body, title or draft in browser storage");
+  const B = await device(browser);
+  await signIn(B, "cobalt@example.org");
+  const open = async p => {
+    await p.locator("#conv-list .conv-open").filter({hasText:marker}).first().click({timeout:10000});
+    await p.locator("#conversation").getByText(marker, {exact:true}).first().waitFor({timeout:8000});
+  };
+  await open(B.page);
+  check(!(await B.page.inputValue("#composer-input")), "unsent draft never sent to the other device");
+  await say(B.page, "Quartz 688");
+  await settled(B.page);
+  await pullNow(page);
+  check((await page.locator("#conversation").innerText()).includes("Quartz 688"), "second device's reply reached the open chat");
+  const tab = await A.context.newPage();
+  await tab.goto(URL);
+  await open(tab);
+  await navTo(page, "#nav-account");
+  page.on("dialog", dialog => dialog.accept());
+  await page.click('[data-act="logout"]');
+  await sleep(1600);
+  for (const p of [page,tab]) {
+    await p.waitForSelector("#composer-input", {timeout:10000});
+    check(!(await p.locator("body").innerText()).includes(marker) && !(await p.inputValue("#composer-input")),
+      "sign-out clears active conversation, sidebar and draft in each tab");
+  }
+  await page.reload();
+  await signIn(A, "jade@example.org");
+  await sleep(900);
+  check(!(await page.locator("body").innerText()).includes(marker) && !(await titles(page)).length, "account B cannot see account A's chats");
+  await B.page.reload();
+  await open(B.page);
+  check((await B.page.locator("#conversation").innerText()).includes("Quartz 688"), "sign-out preserved account A's cloud history");
+  check(!A.seen.errors.length && !B.seen.errors.length, "no script errors " + JSON.stringify([...A.seen.errors,...B.seen.errors].slice(0,3)));
+  await A.context.close();
+  await B.context.close();
+}
+
 let browser_ = null;
 (async () => {
   let server = null;
@@ -486,6 +553,7 @@ let browser_ = null;
   }
   const browser = (browser_ = await chromium.launch({ executablePath: process.env.CHROME || undefined }));
   try {
+    await accountIsolation(browser);
     const { A, B } = await twoDevices(browser);
     await memory(A);
     await wipeAndSignOut(A, B);

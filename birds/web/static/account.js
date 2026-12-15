@@ -1,3 +1,4 @@
+import { accountHistory, clearHistory } from "./chat-memory.js";
 // Sign-in, quota prompts and the account panel. Auth stays on Bird’s own server.
 
 import { $, activeMode, announce, button, h, icon, state, t, toast } from "./core.js";
@@ -73,6 +74,7 @@ export function initAccount(next) {
 }
 
 function keepDraft() {
+  if (accountHistory) return;
   try {
     const text = hooks.typed?.() || "";
     if (text) sessionStorage.setItem(DRAFT, text);
@@ -83,6 +85,7 @@ function keepDraft() {
 }
 
 function takeDraft() {
+  if (accountHistory) return "";
   try {
     const text = sessionStorage.getItem(DRAFT) || "";
     sessionStorage.removeItem(DRAFT);
@@ -137,6 +140,48 @@ async function call(path, body) {
 }
 
 // Clear account-specific data when the signed-in person changes.
+// Every window shares the auth cookie, while each window has its own chat
+// state. A boundary change invalidates open files, drafts and active turns.
+let invalid = false, channel;
+const pulse = "bird.account.changed";
+function notifyTabs(kind) {
+  if (!accountHistory) return;
+  if (channel) channel.postMessage(kind);
+  else try {
+    localStorage.setItem(pulse, kind);
+    localStorage.removeItem(pulse);
+  } catch {}
+}
+
+function expire() {
+  if (invalid || !accountHistory) return;
+  invalid = true;
+  loading = null;
+  document.documentElement.hidden = true;
+  hooks.afterSignOut?.(true);
+  clearHistory();
+  location.replace(location.pathname);
+}
+function changed(kind) {
+  if (kind === "out") expire();
+  else if (kind === "in") loadAccount(true);
+}
+if (accountHistory) {
+  try {
+    channel = new BroadcastChannel(pulse);
+    channel.onmessage = event => changed(event.data);
+  } catch {}
+  window.addEventListener("storage", e => e.key === pulse && changed(e.newValue));
+  document.addEventListener("bird:expired", expire);
+  window.addEventListener("pagehide", e => {
+    if (e.persisted && acc.account) document.documentElement.hidden = true;
+  });
+  window.addEventListener("pageshow", e => {
+    if (e.persisted && acc.account) location.reload();
+  });
+  window.addEventListener("focus", () => { if (acc.account && !loading && !invalid) loadAccount(true); });
+}
+
 let toldEmail;
 function personChanged() {
   const email = acc.account?.email || null;
@@ -156,7 +201,9 @@ export function loadAccount(force = false) {
     loading = null;
     if (!ok) return;
     const wasMember = !!acc.account;
-    acc = accountState(data);
+    const next = accountState(data);
+    if (accountHistory && wasMember && next.account?.email !== acc.account.email) return expire();
+    acc = next;
     accQuota = data?.quota || null;
     personChanged();
     if (acc.account && data?.quota) setQuota(data.quota);
@@ -204,6 +251,7 @@ async function checkCode() {
 }
 
 function completeLogin(data, office = resumeOffice) {
+  notifyTabs("in");
   acc = accountState({ enabled: true, account: data?.account, offer: acc.offer });
   accQuota = data?.quota || null;
   personChanged();
@@ -732,6 +780,11 @@ async function leaveAccount() {
     actions.before(h("p", { id: "acct-signout-error", class: "acct-error", role: "alert", text }));
     return;
   }
+  if (accountHistory) {
+    notifyTabs("out");
+    forgetStudio();
+    return expire();
+  }
   hooks.afterSignOut?.(out.remove);
   acc = { ...acc, account: null };
   personChanged();
@@ -748,6 +801,11 @@ async function leaveAccount() {
 async function deleteAccount() {
   const { ok, status, data } = await call("/api/auth/delete", { confirm: true });
   if (!ok) return toast(t(authError(status, data?.detail?.code)), "error");
+  if (accountHistory) {
+    notifyTabs("out");
+    forgetStudio();
+    return expire();
+  }
   hooks.afterSignOut?.(false); // the server copies are gone; this device keeps its own
   acc = { ...acc, account: null };
   personChanged();

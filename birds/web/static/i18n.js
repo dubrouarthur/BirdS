@@ -86,7 +86,7 @@ export const STRINGS = {
     "set.danger.reset": "Tout réinitialiser",
     "set.danger.reset.p": "Efface les conversations, les réglages et l'empreinte gardés dans ce navigateur.",
     "set.danger.reset.btn": "Réinitialiser…",
-    "set.account.anon": "Vous utilisez Bird sans compte : vos conversations restent dans ce navigateur.",
+    "set.account.anon": "Sans compte, vos conversations disparaissent à la fermeture de cet onglet.",
     "set.account.none": "Ce serveur ne propose pas de compte : vos conversations restent dans ce navigateur.",
     "set.account.manage": "Gérer le compte",
     "set.account.signin": "Se connecter",
@@ -789,7 +789,7 @@ export const STRINGS = {
       "Cette instance demande un code d'accès pour utiliser le modèle.",
     "set.data": "Données",
     "set.data.lead":
-      "Vos conversations restent sur cet appareil, dans ce navigateur. Sans synchronisation, rien n'est gardé sur nos serveurs. Vider les données du site les efface : exportez-les pour les garder.",
+      "Connectez-vous et activez la synchronisation pour retrouver vos conversations sur vos appareils. Sinon, exportez-les avant de fermer cet onglet.",
     "set.data.clear": "Effacer toutes les conversations",
     "set.data.export": "Exporter mes conversations (.json)",
     "set.data.exported": "Conversations exportées.",
@@ -824,7 +824,7 @@ export const STRINGS = {
     "about.built.p": "Bird est conçu et spécialisé par Bird Models, en France, pour le travail de bureau. Cette interface n'utilise aucune police distante, aucun traceur, aucun service tiers.",
     "about.data": "Où vont vos données",
     "about.data.browser":
-      "Restent dans ce navigateur : vos conversations, vos réglages, votre jeton d'accès éventuel, votre historique d'empreinte et vos avis (pouces).",
+      "Ce navigateur conserve vos réglages, votre jeton d'accès éventuel, votre historique d'empreinte et vos avis (pouces).",
     "about.data.server":
       "Partent vers le serveur du modèle, à chaque message : la conversation en cours et les documents que vous joignez. Ce serveur ne garde pas vos conversations.",
     "about.data.web":
@@ -1712,7 +1712,7 @@ export const STRINGS = {
     "set.danger.reset": "Reset everything",
     "set.danger.reset.p": "Erases the conversations, settings and footprint kept in this browser.",
     "set.danger.reset.btn": "Reset…",
-    "set.account.anon": "You are using Bird without an account: your conversations stay in this browser.",
+    "set.account.anon": "Without an account, chats disappear when you close this tab.",
     "set.account.none": "This server offers no accounts: your conversations stay in this browser.",
     "set.account.manage": "Manage the account",
     "set.account.signin": "Sign in",
@@ -2411,7 +2411,7 @@ export const STRINGS = {
       "This instance asks for an access code to use the model.",
     "set.data": "Data",
     "set.data.lead":
-      "Your conversations stay on this device, in this browser. Without sync, nothing is kept on our servers. Clearing the site's data deletes them: export them to keep them.",
+      "Sign in and enable sync to access your chats across devices. Otherwise, export them before closing this tab.",
     "set.data.clear": "Clear all conversations",
     "set.data.export": "Export my conversations (.json)",
     "set.data.exported": "Conversations exported.",
@@ -2446,7 +2446,7 @@ export const STRINGS = {
     "about.built.p": "Bird is designed and specialised by Bird Models, in France, for office work. This interface uses no remote font, no tracker, no third-party service.",
     "about.data": "Where your data goes",
     "about.data.browser":
-      "Stays in this browser: your conversations, your settings, your access token if any, your footprint history and your feedback (thumbs).",
+      "This browser keeps your settings, your access token if any, your footprint history and your feedback (thumbs).",
     "about.data.server":
       "Goes to the model server, with every message: the current conversation and the documents you attach. This server does not keep your conversations.",
     "about.data.web":

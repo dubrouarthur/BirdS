@@ -1,5 +1,5 @@
-// Browser-only IndexedDB cache for large attachments and thumbnails. Evict oldest
-// first by size and age. If storage is unavailable, the composer requests the file.
+import { accountHistory, sessionFiles } from "./chat-memory.js";
+// Hosted chats use RAM. Standalone history and project files use IndexedDB.
 import { familyOf, officeFamily } from "./workbook-family.js";
 
 export const KEEP_BYTES = 40_000_000;
@@ -53,22 +53,24 @@ function run(mode, fn) {
   );
 }
 
-/** The blob behind a thumbnail's object URL (made here or restored), so it can be kept. */
 export const blobs = new Map();
 
 const sizeOf = (v) => (typeof v === "string" ? v.length : v?.size || 0);
 
-/** Keep one file of conversation `conv`: {name, content, encoding, size}, or an image thumbnail {name, blob}. */
 export async function keep(conv, kind, name, value) {
   const rec = { key: `${conv}/${kind}/${name}`, conv, kind, name, value, bytes: sizeOf(value.content ?? value.blob), at: Date.now() };
   if (rec.bytes > KEEP_BYTES / 4) return false; // one file never takes the room of the others
+  if (accountHistory && !isProjectRow(rec)) {
+    sessionFiles.set(rec.key, rec);
+    for (const key of planPrune([...sessionFiles.values()])) sessionFiles.delete(key);
+    return sessionFiles.has(rec.key);
+  }
   const ok = await run("readwrite", (s) => s.put(rec));
   if (ok) prune();
   return !!ok;
 }
 
-// Two revisions can share a filename and even the same turn. Store an opaque local
-// reference with the file, never an index that would move when a revision is added.
+// Stable identity across revisions with identical names.
 export function generatedKey(turn, file) {
   if (!turn?.id || turn.shared || !file?.name) return "";
   const name = `${turn.id}:${file.name}`;
@@ -88,8 +90,7 @@ export function deckSlug(title) {
     .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "presentation";
 }
 
-// Only load the ZIP comparison for possible reissues within a turn. Keep keys off
-// the wire and out of saved history, and invalidate them on any edit or rename.
+// Compare possible reissues lazily. Never persist comparison keys.
 const indexed = new WeakMap();
 function deckKey(f) {
   const hit = indexed.get(f);
@@ -192,8 +193,7 @@ export function uniqueFiles(files) {
   return result;
 }
 
-// Only on localStorage pressure. The caller passes a storage snapshot. The editor,
-// downloads, versions and text survive even when the optional image cache is full.
+// Compact a copy only, never the open file.
 const previews = new WeakMap();
 export function compactPreviews(body) {
   let changed = false;
@@ -267,8 +267,15 @@ export function includeRevisions(found) {
   for (const [t,files] of found) t.files = [...files,...(t.files || [])];
 }
 
-/** Every record of a conversation, by kind/name (their last use is refreshed). */
 export async function load(conv) {
+  if (accountHistory && !isProjectRow({conv})) {
+    const out = new Map();
+    for (const r of sessionFiles.values()) if (r.conv === conv) {
+      r.at = Date.now();
+      out.set(`${r.kind}/${r.name}`, r.value);
+    }
+    return out;
+  }
   // Refresh within the same transaction so a concurrent delete cannot be undone.
   const rows = await run("readwrite", (s) => {
     const req = s.index("conv").getAll(conv);
@@ -283,39 +290,40 @@ export async function load(conv) {
 }
 
 export function drop(conv) {
+  if (accountHistory && !isProjectRow({conv})) {
+    for (const r of sessionFiles.values()) if (r.conv === conv) sessionFiles.delete(r.key);
+    return Promise.resolve(true);
+  }
   return run("readwrite", (s) => {
     const req = s.index("conv").getAllKeys(conv);
     req.onsuccess = () => req.result.forEach((k) => s.delete(k));
   });
 }
 
-/** One record (a project's file taken away). */
 export function remove(conv, kind, name) {
+  if (accountHistory && !isProjectRow({conv})) return Promise.resolve(sessionFiles.delete(`${conv}/${kind}/${name}`));
   return run("readwrite", (s) => s.delete(`${conv}/${kind}/${name}`));
 }
 
-/** « Projets » keep their files under « project:<id> »: the person added them on purpose, for every conversation
- * of the project, so neither « Effacer les conversations » nor the pruning below takes them (projects.js bounds
- * them: a few files per project, each within an attachment's limits). */
+// Project files have their own lifetime.
 export const isProjectRow = (r) => String(r?.conv || "").startsWith("project:");
 
-/** Every conversation's files (the projects' stay). */
 export async function dropAll() {
+  if (accountHistory) { sessionFiles.clear(); return; }
   const rows = await run("readonly", (s) => s.getAll());
   if (!Array.isArray(rows)) return run("readwrite", (s) => s.clear());
   const gone = rows.filter((r) => !isProjectRow(r)).map((r) => r.key);
   return run("readwrite", (s) => gone.forEach((k) => s.delete(k)));
 }
 
-/** Older than KEEP_DAYS, then the oldest until the total fits KEEP_BYTES. */
 export async function prune(now = Date.now()) {
+  if (accountHistory) return;
   const rows = await run("readonly", (s) => s.getAll());
   if (!Array.isArray(rows)) return;
   const gone = planPrune(rows, now);
   if (gone.length) await run("readwrite", (s) => gone.forEach((k) => s.delete(k)));
 }
 
-/** Pure: the keys to delete. */
 export function planPrune(rows, now = Date.now(), limit = KEEP_BYTES, days = KEEP_DAYS) {
   rows = rows.filter((r) => !isProjectRow(r));
   const old = now - days * 86_400_000;

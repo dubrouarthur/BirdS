@@ -3138,7 +3138,11 @@ def create_app(
         # versioned URLs + modulepreload (birds.web.assets); the first frame already in the page's language (an
         # English visitor never sees the French shell switch over: chat audit 4, CLS)
         lang = assets.page_lang(request.headers.get("accept-language"))
-        return HTMLResponse(assets.index_html(lang=lang), headers={"Vary": "Accept-Language"})
+        html = assets.index_html(lang=lang)
+        if accounts.enabled:
+            # This must precede theme.js, even before /api/health or /api/auth/me.
+            html = html.replace("<html ", "<html data-account-history ", 1)
+        return HTMLResponse(html, headers={"Vary": "Accept-Language"})
 
     # Vercel serves this one versioned asset directly from public/, outside the function.
     # Serve exactly the same file with byte-range support in local checkouts.

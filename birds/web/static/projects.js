@@ -23,7 +23,7 @@ const OPEN_KEY = "bird.projects.open";
 const KEEP = (id) => `project:${id}`;
 
 const owner = () => state.wsOwner || "";
-const mine = (p) => !!p && !(p.own && owner() && p.own !== owner());
+const mine = (p) => !!p && (!p.own || p.own === owner());
 export const liveProjects = () => D.live(list, owner());
 export const projectById = (id) => {
   const p = D.find(list, id);
@@ -810,7 +810,7 @@ async function api(path, method = "GET", body) {
     const r = await fetch(path, {
       method,
       cache: "no-store",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers: { ...wsp.ownerHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     let data = null;

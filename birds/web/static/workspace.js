@@ -1,3 +1,4 @@
+import { accountHistory } from "./chat-memory.js";
 // Account sync and memory. Consent, storage and privacy boundaries in docs/SYNC.md.
 
 import { skillText } from "./studio-data.js";
@@ -11,8 +12,8 @@ import { WORKSPACE_STRINGS } from "./workspace-i18n.js";
 for (const [lang, strings] of Object.entries(WORKSPACE_STRINGS)) Object.assign(STRINGS[lang], strings);
 
 const KEY = "bird.sync";
-const POLL_MS = 60_000;
-const DEBOUNCE_MS = 2000;
+const POLL_MS = 30_000;
+const DEBOUNCE_MS = 350;
 let hooks = {};
 export const setWorkspaceHooks = (value) => (hooks = value || {});
 // Projects listen for pulls, sign-out and unlinks.
@@ -76,14 +77,16 @@ function saveState() {
   if (ws.st) store.set(KEY, JSON.stringify(ws.st));
 }
 
+export const ownerHeaders = () => ws.owner ? { "X-Bird-Workspace": ws.owner } : {};
 async function api(path, { method = "GET", body, signal, keepalive = false } = {}) {
+  const expected = ws.owner;
   let r;
   try {
     r = await fetch(path, {
       method,
       cache: "no-store",
       keepalive, signal,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers: { ...ownerHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -94,6 +97,11 @@ async function api(path, { method = "GET", body, signal, keepalive = false } = {
     data = r.status === 204 ? null : await r.json();
   } catch {
     /* empty */
+  }
+  if (expected !== ws.owner) return { ok: false, status: 0, data: null };
+  if (expected && (r.status === 401 || r.status === 412)) {
+    document.dispatchEvent(new Event("bird:expired"));
+    return { ok: false, status: 0, data: null };
   }
   return { ok: r.ok, status: r.status, data };
 }
@@ -128,10 +136,38 @@ export async function initWorkspace(account, info) {
   if (info.sync?.on) {
     ws.stopped = false;
     await firstPull();
+    if (accountHistory && owner === ws.owner && syncOn()) retireCache(owner);
   }
   if (info.memory?.on) maybeRefreshMemory();
   if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown })) openConsent();
   watch();
+}
+
+// Drop only old, acknowledged cache entries of this authenticated account.
+// A legacy draft, unsent edit or local-only history may be its only copy.
+function retireCache(owner) {
+  try {
+    const sync = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (sync?.owner !== owner || !sync.pending || sync.epoch !== ws.st.epoch) return;
+    const old = JSON.parse(localStorage.getItem("bird.convs") || "[]");
+    const keep = old.filter(e => {
+      if (!e?.id || e.own !== owner || !e.rev || e.device || sync.pending[e.id] ||
+          localStorage.getItem("bird.draft." + e.id)) return true;
+      // Never discard content that the server hasn't acknowledged.
+      const remote = state.convs.find(r => r.id === e.id && r.own === owner);
+      if (!remote || remote.rev !== e.rev || remote.updated !== e.updated) return true;
+      localStorage.removeItem("bird.conv." + e.id);
+      if (localStorage.getItem("bird.current") === e.id) localStorage.removeItem("bird.current");
+      return false;
+    });
+    if (keep.length !== old.length) {
+      if (keep.length) localStorage.setItem("bird.convs", JSON.stringify(keep));
+      else {
+        localStorage.removeItem("bird.convs");
+        localStorage.removeItem(KEY);
+      }
+    }
+  } catch { /* An older cache may be corrupt or storage disabled. */ }
 }
 
 function deviceId() {
@@ -154,31 +190,18 @@ function keepHere() {
   for (const fn of keepListeners) fn({ owner: ws.owner });
 }
 
-// {go, remove}. Remove is checked by default on shared devices.
-export function signingOut() {
-  if (!ws.account || !ws.owner || !(state.convs.some(e => e.own === ws.owner)
-    || [...adoptProviders].some(p => p.owned?.(ws.owner)) || (syncOn() && state.prefs.custom?.on)))
-    return Promise.resolve({ go: true, remove: false });
-  return new Promise((resolve) => {
-    let answer = { go: false, remove: false };
-    const box = h("input", { type: "checkbox", id: "ws-out-remove", checked: true });
-    const dlg = h(
-      "dialog",
-      { class: "modal ws-dialog", id: "ws-out", "aria-labelledby": "ws-out-title" },
-      h("h2", { id: "ws-out-title", class: "ws-title", text: t("ws.out.title") }),
-      h("label", { class: "check ws-check" }, box, h("span", null, h("span", { class: "check-title", text: t("ws.out.remove") }), h("span", { class: "hint", text: t("ws.out.remove.hint") }))),
-      h(
-        "div",
-        { class: "ws-actions" },
-        button("btn-outline", "", t("ws.cancel"), () => dlg.close()),
-        button("btn-primary", "", t("ws.out.go"), () => ((answer = { go: true, remove: box.checked }), dlg.close()), { "data-act": "ws-out-go" }),
-      ),
-    ); // prettier-ignore
-    dlg.addEventListener("close", () => (dlg.remove(), resolve(answer)));
-    document.body.append(dlg);
-    dlg.showModal();
-    box.focus();
-  });
+// Sign-out always clears the tab, never the server. Drain a just-finished
+// turn before the cookie disappears. Never claim a failed save succeeded.
+export const waiting = () => !!Object.keys(ws.st?.pending || {}).length;
+export async function signingOut() {
+  if (syncOn() && waiting()) {
+    const end = Date.now() + 4000;
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    while (ws.pushing && Date.now() < end) await pause(50);
+    if (waiting() && !ws.pushing) await Promise.race([push(), pause(Math.max(0, end - Date.now()))]);
+  }
+  const risk = waiting() || hooks.runningIds?.().length || state.convs.some(e => !e.rev || e.device);
+  return { go: !risk || window.confirm(t("ws.out.unsaved")), remove: true };
 }
 
 export function signedOut(remove) {
@@ -192,6 +215,7 @@ export function signedOut(remove) {
     if (state.conv && !state.convs.some((e) => e.id === state.conv.id) && state.conv.turns?.length) hooks.openConv?.(null);
     hooks.saveIndex?.();
   }
+  clearTimeout(ws.prefsTimer);
   for (const timer of ws.timers.values()) clearTimeout(timer);
   ws.timers.clear();
   Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false, deviceCustom: null });
@@ -264,8 +288,10 @@ function applyChanges(items) {
 
 // Cache a remote conversation on first open.
 export async function fetchBody(id) {
+  if (!syncOn() || !state.convs.some(e => e.id === id && e.own === ws.owner)) return null;
   const { ok, data } = await api(`/api/workspace/convs/${encodeURIComponent(id)}`);
-  if (!ok || !data?.conv) return null;
+  if (!ok || !data?.conv || !syncOn() || !state.convs.some(e => e.id === id && e.own === ws.owner)
+      || ws.st.pending[id] === "put") return null;
   const conv = { ...data.conv, id };
   if (!store.set(`bird.conv.${id}`, JSON.stringify(conv))) {
     evictOne(id);
@@ -311,7 +337,7 @@ export function touch(conv) {
     store.set("bird.convs", JSON.stringify(state.convs));
     return;
   }
-  if (!eligibleEntry(entry, conv) || ws.quotaFull) return;
+  if (!eligibleEntry(entry, conv)) return;
   entry.own = ws.owner;
   queue(conv.id, "put");
 }
@@ -331,14 +357,22 @@ export function flagged(id) {
   if (ws.st.pending[id] !== "put") queue(id, "flags");
 }
 
+const mutations = new Map();
 function queue(id, op) {
   if (!ws.st) return;
+  mutations.set(id, (mutations.get(id) || 0) + 1);
   if (op === null) delete ws.st.pending[id];
   else if (!(op === "flags" && ws.st.pending[id] === "put")) ws.st.pending[id] = op;
   saveState();
   clearTimeout(ws.timers.get("push"));
   ws.timers.set("push", setTimeout(push, DEBOUNCE_MS));
   paintSync();
+}
+
+export function flushSaved() {
+  if (!waiting() || !syncOn()) return;
+  clearTimeout(ws.timers.get("push"));
+  void push();
 }
 
 async function push() {
@@ -351,6 +385,7 @@ async function push() {
     // two at a time
     for (let i = 0; i < ids.length; i += 2) {
       const results = await Promise.all(ids.slice(i, i + 2).map(sendOne));
+      if (!ws.st) return;
       if (results.includes("retry")) {
         ws.failures++;
         ws.retryAt = Date.now() + D.backoff(ws.failures);
@@ -361,9 +396,10 @@ async function push() {
     }
     ws.failures = 0;
     if (ids.length) refreshInfo(); // the space used, after what was sent
-    if (running.size && Object.keys(ws.st.pending).some((id) => running.has(id))) schedule(5000); // after the answer
+
   } finally {
     ws.pushing = false;
+    if (syncOn() && waiting() && !ws.quotaFull && !ws.failures) schedule(1000);
     saveState();
     paintSync();
   }
@@ -399,11 +435,14 @@ async function sendOne(id) {
 
 async function putConv(entry, conv, base, depth) {
   const id = entry.id;
+  const version = mutations.get(id);
   const body = { base_rev: base, updated: entry.updated || Date.now(), meta: D.metaOf(entry, conv), conv: D.slimForSync(hooks.slim(conv)) };
-  const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}`, { method: "PUT", body });
+  const keepalive = document.hidden && JSON.stringify(body).length < 15000;
+  const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}`, { method: "PUT", body, keepalive });
   if (r.ok) {
     setEntry(id, { rev: r.data.rev, own: ws.owner, remote: false });
-    delete ws.st.pending[id];
+    if (mutations.get(id) === version) delete ws.st.pending[id];
+    else schedule(0);
     ws.quotaFull = false;
     return "ok";
   }
@@ -418,6 +457,7 @@ async function putConv(entry, conv, base, depth) {
   }
   if (r.status === 409 && depth < 2) return resolveConflict(entry, conv, r.data?.detail || {}, depth);
   if (r.status === 0 || r.status >= 429) return "retry";
+  setEntry(id, { device: true });
   delete ws.st.pending[id];
   return "ok";
 }
@@ -822,6 +862,7 @@ async function answer(kind, value) {
     const st = readState();
     ws.st = st && st.owner === ws.owner ? { ...st, epoch: info.epoch } : { owner: ws.owner, epoch: info.epoch, cursor: 0, pending: {}, last: 0, device: deviceId() };
     ws.stopped = false;
+    hooks.renderSidebar?.();
     saveState();
     watch();
     firstPull();
@@ -903,7 +944,7 @@ function paintSync(el = $("ws-sync")) {
     h("p", { class: "hint", text: t("ws.sync.lead") }),
     h("label", { class: "check ws-switch" }, sw, h("span", { class: "check-title", text: t("ws.sync.switch") })),
   ];
-  if (ws.stopped) parts.push(h("p", { class: "ws-status", role: "status", text: t(info.sync.partial ? "ws.wipe.partial" : "ws.sync.stopped") }));
+  if (ws.stopped || (!on && info.sync.decided)) parts.push(h("p", { class: "ws-status", role: "status", text: t(info.sync.partial ? "ws.wipe.partial" : "ws.sync.stopped") }));
   if (on) {
     if (studioLocal()) parts.push(button("btn-outline btn-small", "", t("ws.step2.import"), () => {
       const lib = studioLocal();
@@ -1012,7 +1053,7 @@ function stopSync(data, note) {
 async function exportAll() {
   let r;
   try {
-    r = await fetch("/api/workspace/export", { cache: "no-store" });
+    r = await fetch("/api/workspace/export", { cache: "no-store", headers: ownerHeaders() });
   } catch {
     r = null;
   }
