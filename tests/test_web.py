@@ -918,7 +918,13 @@ def test_static_payload_budget():
     footprint = {STATIC_DIR / name for name in ("footprint-panel.js", "footprint-i18n.js")}
     assert sum(p.stat().st_size for p in footprint) <= 57_000
     assert 'import("./footprint-panel.js")' in (STATIC_DIR / "footprint.js").read_text()
-    optional = cloud | center | repositories | footprint | canvas | {labels, consent, memory_editor}
+    marks_sso = STATIC_DIR / "account-marks.js"
+    assert marks_sso.stat().st_size <= 2_100
+    upgrade = {STATIC_DIR / name for name in ("upgrade.js", "upgrade.css")}
+    assert sum(p.stat().st_size for p in upgrade) <= 16_000
+    account = (STATIC_DIR / "account.js").read_text()
+    assert 'import("./account-marks.js")' in account and 'import("./upgrade.js")' in account
+    optional = cloud | center | repositories | footprint | canvas | upgrade | {labels, consent, memory_editor, marks_sso}
     names = {p.name for p in optional}
     for entry in ("app.js", *assets.ENGINE, "session-panel.js", "env-settings.js"):
         assert names.isdisjoint(assets.static_graph(entry)), entry

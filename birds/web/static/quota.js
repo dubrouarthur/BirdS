@@ -175,6 +175,7 @@ function card(q, scope) {
     h(
       "div",
       { class: "notice-actions" },
+      scope !== "address" && extras.upgradeButton?.("btn btn-outline btn-small"),
       (agent &&
         button(
           "btn-primary btn-small",
@@ -218,7 +219,7 @@ export function renderQuota() {
   }
   if (box) {
     const show = !!scope && !walled && state.view === "chat";
-    const sig = show ? [scope, state.prefs.lang, q.resetAt, !!handlers.localOffered?.()].join("|") : ""; // prettier-ignore
+    const sig = show ? [scope, state.prefs.lang, q.resetAt, !!handlers.localOffered?.(), !!extras.member?.(), q.plan?.id].join("|") : ""; // prettier-ignore
     const appear = show && box.hidden;
     if (box.dataset.sig !== sig) {
       box.dataset.sig = sig;

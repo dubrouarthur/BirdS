@@ -1,0 +1,85 @@
+/* Model settings. Provider selection, pricing and energy use the same catalogue. */
+.model-nav, .model-preview, .model-route-picker {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:var(--sp-2);
+}
+.model-nav {
+  margin-bottom:var(--sp-3);
+}
+.model-nav .btn:last-child { margin-inline-start:auto }
+.model-nav .btn, .model-preview .btn { min-block-size:44px; white-space:normal }
+.model-provider, #model-profiles, #model-systems, .model-energy, .agent-card { scroll-margin-block-start:6rem }
+.model-provider { gap:var(--sp-3) }
+.model-route-picker { font-size:var(--fs-s); font-weight:600; color:var(--ink-2) }
+.model-route-picker select { flex:1; font-weight:500; color:var(--ink) }
+.model-preview {
+  grid-column:1/-1;
+  background:var(--surface-2);
+  padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--radius-s);
+  color:var(--muted);
+  font-size:var(--fs-s);
+  gap:var(--sp-2) var(--sp-4);
+}
+.model-preview:empty { display:none }
+.model-preview-state { color:var(--ink); font-weight:650 }
+.model-preview .btn { margin-inline-start:auto; color:var(--accent) }
+.model-rate-warning { color:var(--warn-ink); flex-basis:100% }
+.model-provider .model-line { margin:0 }
+.model-provider .model-tariff { gap:var(--sp-3); padding:var(--sp-4); background:var(--surface); border:1px solid var(--line) }
+.model-provider .model-tariff:has(.badge) { border-color:var(--eco); background:color-mix(in srgb,var(--eco-soft) 26%,var(--surface)) }
+.model-provider .model-tariff .badge { color:var(--eco); background:var(--eco-soft) }
+.model-provider .model-tariff .btn { justify-self:start }
+.model-tariffs th { font-weight:550 }
+.model-tariffs tbody td { font-variant-numeric:tabular-nums }
+.model-others { margin-block:var(--sp-4) }
+.model-others h2 { font-size:var(--fs-l); margin:0 }
+.model-others .model-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); gap:var(--sp-3); margin-top:var(--sp-3) }
+.model-card { overflow-wrap:anywhere }
+.model-energy { grid-template-columns:minmax(0,1fr); align-items:start; gap:var(--sp-3) }
+.model-energy-top {
+  display:grid;
+  min-inline-size:0;
+  align-items:center;
+  gap:var(--sp-2);
+}
+.model-energy-top label { font-size:var(--fs-s); color:var(--muted) }
+.model-energy-top select { inline-size:100%; min-width:0; max-width:100%; min-block-size:44px; text-overflow:ellipsis }
+.model-energy-form { min-inline-size:0 }
+.model-energy-form summary, .agent-settings summary {
+  cursor:pointer;
+  min-block-size:44px;
+  padding:var(--sp-3);
+  border-radius:var(--radius-s);
+  font-size:var(--fs-s);
+  color:var(--ink);
+  font-weight:650;
+  background:var(--surface-2);
+}
+.agent-settings[open] summary { margin-block-end:var(--sp-3) }
+.agent-card:focus { outline:2px solid var(--accent); outline-offset:3px }
+.agent-card, .agent-settings, .agent-card .agent-state, .agent-card .agent-chip { min-inline-size:0; overflow-wrap:anywhere }
+.agent-card .agent-chip { max-inline-size:100%; white-space:normal }
+.model-energy[hidden], .model-nav [hidden] { display:none }
+@media (min-width:760px) {
+  .model-energy-top { grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto; gap:var(--sp-1) var(--sp-3) }
+  .model-energy-top h2 { grid-area:1/1/3/2 }
+  .model-energy-top label { grid-area:1/2 }
+  .model-energy-top select { grid-area:2/2 }
+  .model-energy-top .btn { grid-area:2/3 }
+}
+@media (max-width:759px) {
+  .model-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--sp-1) }
+  .model-nav .btn { padding:var(--sp-1); text-align:center; font-size:var(--fs-s) }
+  .model-nav .btn:last-child { margin:0 }
+  .model-provider .model-route-picker { flex:1 1 100%; min-inline-size:0 }
+  .model-preview .btn { margin-inline-start:0; padding-inline:0 }
+  .model-provider .model-tariff { padding:var(--sp-3) }
+  .model-provider .model-tariff .btn { justify-self:stretch }
+  .agent-card .agent-opts { grid-template-columns: minmax(0,1fr) }
+}
+@media (max-width:420px) {
+  .model-route-picker select { flex-basis:100% }
+}

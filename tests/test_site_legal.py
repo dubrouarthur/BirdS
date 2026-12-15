@@ -151,8 +151,8 @@ def test_legal_pages_keep_the_house_rules(name):
     body = words(html)
     assert "—" not in body, "no em dash in the text"  # the <title> keeps the site's « Page — Bird Models »
     assert CONTACT in body and "Bird Models, Paris, France" in body
-    assert ("2 décembre 2026" if "en/" not in name else "2 December 2026") in body
-    assert 'datetime="2026-12-02"' in html
+    assert ("15 décembre 2026" if "en/" not in name else "15 December 2026") in body
+    assert 'datetime="2026-12-15"' in html
     # every anchor of the table of contents leads to a section of the page
     for anchor in re.findall(r'<ul class="toc">.*?</ul>', html, re.S)[0] and re.findall(
         r'href="#([^"]+)"', re.findall(r'<ul class="toc">.*?</ul>', html, re.S)[0]
@@ -173,6 +173,41 @@ def test_legal_pages_keep_the_house_rules(name):
 
 def privacy(lang: str) -> str:
     return words(text(LEGAL[lang]["privacy"]))
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_account_history_default_is_clear_before_sign_in_and_distinct_from_memory(lang):
+    fr = lang == "fr"
+    default = "activé par défaut" if fr else "on by default"
+    deferred = "Plus tard" if fr else "Not now"
+    location = "Réglages › Données › Synchronisation" if fr else "Settings › Data › Sync"
+    for page in LEGAL[lang].values():
+        content = words(text(page))
+        for phrase in (default, deferred, location, "visiteur" if fr else "Guest chats"):
+            assert phrase in content, (page, phrase)
+    notice = privacy(lang)
+    for phrase in (
+        "ne sont pas importées" if fr else "are not imported",
+        "mémoire de Bird reste facultative" if fr else "memory is separate and optional",
+        "en réactivant l’historique" if fr else "turn history back on",
+        "synchronisation étendue repose sur votre consentement" if fr else "Extended sync relies on your consent",
+        "exportez les éléments" if fr else "export unsaved work",
+    ):
+        assert phrase in notice, phrase
+    assert ("historique synchronisé avec votre accord" if fr else "History synced with your consent") not in notice
+    login = (STATIC / "account-i18n.js").read_text(encoding="utf-8")
+    assert re.search(r'"account\.benefit\.sync": "[^"]*' + default, login)
+
+
+def test_public_pages_do_not_promise_browser_only_history():
+    obsolete = re.compile(
+        r"(?:conversations|elles) (?:restent|sont conservées) dans (?:votre|le) navigateur|"
+        r"(?:conversations|they) (?:stay|are kept) in (?:your|the user’s) browser",
+        re.I,
+    )
+    for page in PAGES:
+        assert not obsolete.search(page.read_text(encoding="utf-8")), page
+    assert not obsolete.search(text("COPY.md"))
 
 
 def test_retention_periods_match_the_code():
@@ -227,11 +262,16 @@ def test_what_is_stored_and_what_is_not_matches_the_code():
 
     fr, en = privacy("fr"), privacy("en")
     doc = accounts.__doc__ or ""
-    # accounts.py: « What is stored: the email, a profile row and one counter row per day of use. No IP address,
-    # no conversation. Deleting the account deletes all three. »
+    # Usage rows and account history are distinct. History is kept in the user's
+    # workspace, with its own retention controls and deletion on account removal.
     assert "No IP address, no conversation" in doc
-    assert "Ni adresse IP, ni conversation dans les données de votre compte" in fr
-    assert "No IP address and no conversation in your account data" in en
+    assert "relevés de consommation ne contiennent ni votre adresse IP ni vos conversations" in fr
+    assert "usage records exclude your IP address and conversations" in en
+    assert "Ni adresse IP, ni conversation dans les données de votre compte" not in fr
+    assert "No IP address and no conversation in your account data" not in en
+    workspace = (ROOT / "deploy/supabase/migrations/0008_workspace.sql").read_text(encoding="utf-8")
+    history = workspace.split("create table if not exists bird.ws_convs (", 1)[1].split(");", 1)[0]
+    assert "references auth.users (id) on delete cascade" in history
     # the deletion: bird_forget erases every per-person table, and the account's rows cascade
     forget = (ROOT / "deploy/supabase/migrations/0006_api_beta_keys_wallet.sql").read_text(encoding="utf-8")
     for table in ("api_keys", "wallets", "wallet_ledger", "api_beta_requests", "usage_daily", "local_installs",

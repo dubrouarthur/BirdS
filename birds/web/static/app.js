@@ -51,7 +51,7 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
-import { accountEmail, initAccount, loadAccount, openPanel as openAccountPanel, profile, signOutNow } from "./account.js";
+import { accountEmail, initAccount, loadAccount, openPanel as openAccountPanel, profile, signOutNow, upgradeAction, upgradeButton } from "./account.js";
 // docs/WAKING.md
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -2401,6 +2401,7 @@ function updateComposer() {
   why.className = shown ? "send-why" : "sr-only";
   why.replaceChildren(
     reason || blocked ? h("span", { text: blocked || t(reason, { name: lostDoc?.name || "" }) }) : "",
+    blocked && !monthlyLimit() ? upgradeButton() : "",
     reason === "composer.send.pending"
       ? h("button", {
           class: "link",
@@ -3187,6 +3188,7 @@ function syncStatusLine(ms = modelState()) {
   if (offerMissing() || monthlyLimit()) {
     line.className = "model-status";
     line.replaceChildren(h("span", { text: t(offerMissing() ? "md.unavailable" : "md.limit") }),
+      monthlyLimit() && !offerMissing() ? upgradeButton() : "",
       h("button", { class: "link", type: "button", "data-check-model": "", disabled: checkingModel,
         text: t(checkingModel ? "status.checking" : "status.check"), onclick: offerMissing() ? recheckModel : checkBalance }));
     return;
@@ -4635,7 +4637,8 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         turn.status = "error";
         turn.error = { code:detail.code, message:t("md.limit"), continuing };
         setBalance({owner, value:detail.cloud_usage});
-        if (owner === accountEmail() && !monthlyLimit()) toast(turn.error.message, "info");
+        if (owner === accountEmail() && !monthlyLimit())
+          toast(turn.error.message, "info", { ms: 8000, action: upgradeAction() });
         return;
       }
       const quotaHit = response.status === 429 && detail?.code === "quota_reached";
@@ -4985,7 +4988,7 @@ function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
     else toast(turn.error.message, "info", { ms: 9000 });
   }
   if (turn.error.code === "plan_restricted" && !planHold(images.length || docs.length))
-    toast(turn.error.message, "error", { ms: 8000 });
+    toast(turn.error.message, "error", { ms: 8000, action: upgradeAction() });
   return true;
 }
 
@@ -6636,6 +6639,7 @@ async function init() {
     onChange: (turn) => (updateTurn(turn), saveConv()),
     onOpenFootprint: () => showView("footprint"),
     onOpenSettings: () => showView("settings"),
+    upgradeButton,
     onLocalOff: () => {
       state.prefs.mode = "";
       savePrefs();

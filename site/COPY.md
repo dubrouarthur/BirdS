@@ -247,7 +247,7 @@ Partir d'une base ouverte, c'est éviter de refaire un entraînement complet. C'
 
 - Le mode « Réflexion » est coupé par défaut, parce qu'il coûte plus.
 - Le serveur se met en veille quand personne ne l'utilise.
-- Vos conversations restent dans votre navigateur.
+- Vous pouvez désactiver ou effacer votre historique de compte.
 
 ### Qui nous sommes
 
@@ -276,7 +276,7 @@ Nos chiffres, comment on les obtient, et ce qu'ils ne disent pas.
 
 Cette estimation part des tokens lus et écrits. *[Retiré le 2 décembre 2026 : estimations d'énergie et d'eau par requête et comparaisons chiffrées, jugées pas assez fiables. Voir README.md, « Règles éditoriales ».]*
 
-**Où ça tourne.** Le modèle est servi depuis AWS, région us-east-1. Conçu en France, oui ; hébergé en France, non. Vos conversations, elles, restent dans votre navigateur.
+**Où ça tourne.** Le modèle est servi depuis AWS, région us-east-1. Conçu en France, oui ; hébergé en France, non. Vous pouvez désactiver ou effacer votre historique de compte.
 
 ### Nos chiffres
 
@@ -544,7 +544,7 @@ Starting from an open base means not repeating a full training run. It also mean
 
 - Reasoning mode is off by default, because it costs more.
 - The server goes to sleep when nobody is using it.
-- Your conversations stay in your browser.
+- You can turn off or erase your account history.
 
 ### Who we are
 
@@ -573,7 +573,7 @@ Our numbers, how we get them, and what they don't say.
 
 That estimate starts from the tokens read and written. *[Removed on 2 December 2026: per-request energy and water estimates and numeric comparisons, judged not reliable enough. See README.md, « Règles éditoriales ».]*
 
-**Where it runs.** The model is served from AWS, us-east-1 region. Designed in France, yes; hosted in France, no. Your conversations stay in your browser.
+**Where it runs.** The model is served from AWS, us-east-1 region. Designed in France, yes; hosted in France, no. You can turn off or erase your account history.
 
 ### Our numbers
 
@@ -636,7 +636,7 @@ Textes en ligne (accueil FR/EN, juste après le héros ; repris sur Sobriété /
 - Un avantage pour votre entreprise — « Sobre, et efficace. » (EN « Frugal, and effective. » ; **déplacé : sur
   Sobriété / Frugality seulement depuis novembre 2026, retiré de l’accueil**, où « Installez Bird où vous voulez »
   vient après le héros) : Coût (entraînement pour un coût bien inférieur), Vitesse (répond vite), Conçu en France (EN « Designed in France » ; données sous votre contrôle ; ne pas écrire « souveraineté », lu comme une promesse d’hébergement), Mesurable (énergie estimée par réponse, total des conversations).
-- Nos engagements — « Ce à quoi nous nous engageons. » (EN « What we commit to. »), uniquement des engagements déjà vrais et déjà formulés sur le site : Rester petit · Afficher l’empreinte · Publier nos chiffres · Garder vos données sous contrôle (conversations dans le navigateur) · Vous laisser décider (Bird n’envoie jamais vos mails à votre place) · Montrer ses sources. Le 100&#8239;% renouvelable reste un objectif 2030, dans « Nos objectifs » seulement. Typo : FR « 100&#8239;% », EN « 100% ».
+- Nos engagements — « Ce à quoi nous nous engageons. » (EN « What we commit to. »), uniquement des engagements déjà vrais et déjà formulés sur le site : Rester petit · Afficher l’empreinte · Publier nos chiffres · Garder vos données sous contrôle (historique du compte désactivable et effaçable) · Vous laisser décider (Bird n’envoie jamais vos mails à votre place) · Montrer ses sources. Le 100&#8239;% renouvelable reste un objectif 2030, dans « Nos objectifs » seulement. Typo : FR « 100&#8239;% », EN « 100% ».
 - Navigation : « RSE & sobriété » / « CSR & frugality ».
 
 ## Accueil · Décembre 2026
@@ -667,7 +667,15 @@ Le client Python en ligne de commande se connecte à vLLM, Ollama ou à un serve
 
 ### Tarifs BirdCloud
 
-Prix indicatifs TTC par compte en France. Aucun paiement ici.
+Le chat, les documents et le code partagent un seul solde mensuel de crédits. Si votre forfait inclut les images, elles utilisent ce même solde.
+
+Prix indicatifs par compte, TTC en France. Souscription en ligne à venir.
+
+Souscrire · À venir
+
+Les souscriptions en ligne ne sont pas encore ouvertes. Votre forfait reste inchangé et aucun paiement n’a été effectué.
+
+Retour aux offres
 
 Nous adaptons Bird35B ou Bird 4B à votre vocabulaire et à vos documents par fine-tuning sur vos exemples.
 
@@ -701,7 +709,15 @@ The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible 
 
 ### BirdCloud pricing
 
-Indicative prices per account include French VAT. No payment is taken here.
+Chat, documents and code share one monthly credit balance. Image tools use the same balance when included in your plan.
+
+Indicative prices per account including French VAT. Online subscriptions coming soon.
+
+Subscribe · Coming soon
+
+Online subscriptions aren’t open yet. Your plan stays the same and you haven’t been charged.
+
+Back to plans
 
 We can fine-tune Bird35B or Bird 4B on examples from your team so it learns your terminology and document structure.
 
@@ -735,7 +751,7 @@ Une IA utile n’a pas besoin d’être démesurée. Elle doit être à la taill
 digne de confiance.
 
 - **Petit, exprès.** Bird S 4B compte 4 milliards de paramètres, entraînés pour le travail réel. Moins de calcul à chaque mot. → Notre démarche
-- **Conçu en France.** Par une équipe française. Vos conversations restent dans votre navigateur, et Bird n’agit jamais à votre place. → Vos données
+- **Conçu en France.** Par une équipe française. Vous pouvez désactiver ou effacer votre historique de compte, et Bird n’agit jamais à votre place. → Vos données
 - **Sûr par conception.** Le harnais vérifie ce que le modèle affirme. Une page lue reste une donnée, jamais un ordre. → Sécurité
 - **Mesuré avant d’être promis.** Chaque changement de prompt, de routage ou de modèle est mesuré avant et après, sur un jeu fixe. → Recherche
 
@@ -752,7 +768,7 @@ from 13 to 9 sections; these texts live on Approach, Frugality and Research. Kep
 Useful AI does not need to be oversized. It should fit the task, run where it is needed, and earn trust.
 
 - **Small, on purpose.** Bird S 4B has 4 billion parameters, trained for real work. Less compute for every word. → Our approach
-- **Designed in France.** By a team in France. Your conversations stay in your browser, and Bird never acts in your place. → Your data
+- **Designed in France.** By a team in France. You can turn off or erase your account history, and Bird never acts in your place. → Your data
 - **Safe by design.** The harness checks what the model claims. A page it reads stays data, never an order. → Safety
 - **Measured before promised.** Every change of prompt, routing or model is measured before and after, on a fixed set. → Research
 

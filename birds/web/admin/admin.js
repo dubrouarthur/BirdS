@@ -600,7 +600,7 @@ function openSections() {
     text:"×", onclick:() => dlg.close() });
   const fold = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const allowed = visibleTabs();
-  let selected;
+  let selected, email;
   function show() {
     const query = fold(input.value.trim()).split(/\s+/);
     results.replaceChildren();
@@ -621,6 +621,12 @@ function openSections() {
       if (links.length) results.append(h("div", { class:"section-group" }, [
         h("h3", { text:group }), ...links,
       ]));
+    }
+    // Keep typed addresses local until Enter or click. Never put them into the route.
+    const address = input.value.trim();
+    if (/^[^\s@]+@[^\s@]+$/.test(address) && address.length <= 254) {
+      results.append(h("button", {type:"button",class:"section-item",id:"section-email",
+        text:t("nav.email") + " · " + address, onclick:() => { email = address; dlg.close(); }}));
     }
     if (!results.childElementCount) results.append(h("p", {class:"muted", role:"status", text:t("nav.none")}));
     results.scrollTop = 0;
@@ -643,7 +649,10 @@ function openSections() {
   });
   dlg.addEventListener("close", () => {
     dlg.remove();
-    if (selected && state.session?.signed_in && selected !== state.tab) selectTab(selected, true);
+    if (email && state.session?.signed_in) {
+      state.lists.users = {page:1, q:email};
+      selectTab("users", true);
+    } else if (selected && state.session?.signed_in && selected !== state.tab) selectTab(selected, true);
     else if (back?.isConnected) back.focus({preventScroll:true});
   });
   dlg.append(h("div", {class:"section-head"}, [
@@ -662,7 +671,8 @@ function tabBadgeView(id) {
 }
 
 function tabsView() {
-  const TABS = visibleTabs();
+  const allowed = visibleTabs();
+  const TABS = Object.values(sections).flat().filter(id => allowed.includes(id));
   const list = h("div", { class: "tabs", role: "tablist", "aria-label": t("title") });
   for (const id of TABS) {
     const selected = state.tab === id;
@@ -810,6 +820,18 @@ function monthlyCredits(c, detail = false, planId) {
   ]);
 }
 
+async function openAccess(user, back) {
+  if (back.hasAttribute("aria-busy")) return;
+  back.setAttribute("aria-busy", "true");
+  const module = await import("./account-access.js").catch(() => null);
+  back.removeAttribute("aria-busy");
+  if (!back.isConnected || state.leaving || !state.session?.signed_in || document.querySelector("dialog[open]")) return;
+  if (!module) return failed({ status:0 });
+  module.openAccess(user, { h, call, toast, failed, askConfirm, back, lang:state.lang,
+    credits:"credits" in user && monthlyCredits(user.credits, true, user.plan_id),
+    plan:document.getElementById("sub-user-" + user.id) });
+}
+
 function usersView(list, catalogue) {
   const monthly = catalogue?.tracked || list.rows?.some(row => "credits" in row);
   const usageCol = monthly ? "col.credits" : "col.today";
@@ -842,13 +864,21 @@ function usersView(list, catalogue) {
       }), "cell-desk"),
       td("col.beta", beta),
       ...(list.api ? [td("col.api", api, "cell-desk")] : []),
-      td("col.actions", h("button", { class: "btn btn-danger-quiet", type: "button", text: t("delete"), "aria-label": t("delete.aria", { email: u.email }), onclick: () => askDelete(u) })),
+      td("col.actions", h("div", { class:"account-actions" }, [
+        !legacy && h("button", { class:"btn btn-small access-open", type:"button", text:t("access.open"),
+          "aria-label":t("access.label", {email:u.email}), "aria-haspopup":"dialog", onclick:e => openAccess(u, e.currentTarget) }),
+        h("button", { class: "btn btn-danger-quiet", type: "button", text: t("delete"), "aria-label": t("delete.aria", { email: u.email }), onclick: () => askDelete(u) }),
+      ])),
     ]);
   });
   const cols = ["col.email", "col.created", "col.tier", "col.last", usageCol, "col.beta", ...(list.api ? ["col.api"] : []), "col.actions"];
   const q = state.lists.users.q;
   return [
-    h("div", { class: "row-tools" }, [searchBox("users", "search.users"),
+    h("div", { class:"account-head" }, [
+      h("div", {}, [h("h2", {text:t(legacy ? "tab.users" : "access.title")}, [
+        h("span", {class:"account-total", "aria-live":"polite", text:count(list.total)})]),
+        !legacy && h("p", {class:"muted",text:t("access.hint")})]),
+      searchBox("users", "search.users"),
       h("button", { id: "manage-plans", type: "button", class: "btn btn-outline", text: t("plans.manage"),
         onclick: () => selectTab("subscriptions", true) })]),
     !legacy && !catalogue && h("p", { class: "muted", role: "status", text: t("plans.unavailable") }),
@@ -1410,7 +1440,60 @@ function setModel(data, row, on) {
   });
 }
 
-function providerChoice(rows, prices) {
+const modelText = (fr, en) => state.lang === "en" ? en : fr;
+
+function modelJump(label, id) {
+  return h("button", { type:"button", class:"btn btn-quiet", "aria-controls":id, text:label, onclick:() => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    if (target.tagName === "DETAILS") target.open = true;
+    const focus = target.querySelector("summary, select:not(:disabled), button:not(:disabled)") || target;
+    focus.focus({ preventScroll:true });
+    target.scrollIntoView({ block:"start" });
+  } });
+}
+
+// Reuse the catalogue's versioned energy component. Each model keeps its own unsaved inputs,
+// and no energy request is made just to open the models tab.
+function modelEnergy(catalogue, rows) {
+  const editors = new Map();
+  const section = h("section", { class:"model-box model-energy", id:"model-energy", hidden:true,
+    "aria-labelledby":"model-energy-title" });
+  const select = h("select", { id:"energy-model" });
+  const slot = h("div", { class:"model-energy-form" });
+  const rates = h("button", { type:"button", class:"btn btn-outline",
+    text:modelText("Tarifs du modèle", "Model rates"), "aria-haspopup":"dialog",
+    onclick:() => selectTab("subscriptions", true, "rate:" + select.value) });
+  const show = () => {
+    const id = select.value;
+    if (!id) return;
+    const open = slot.firstElementChild?.open;
+    if (!editors.has(id)) editors.set(id, catalogue.energyEditor(id, "calibration-" + id + "-"));
+    const editor = editors.get(id);
+    slot.replaceChildren(editor);
+    if (open) editor.open = true;
+  };
+  select.onchange = show;
+  section.append(h("div", { class:"model-energy-top" }, [
+    h("h2", { id:"model-energy-title", text:modelText("Estimation énergétique", "Energy estimates") }),
+    h("label", { for:"energy-model", text:modelText("Modèle et fournisseur", "Model and provider") }),
+    select, rates,
+  ]), slot);
+  function populate(book) {
+    if (!catalogue?.energyEditor || !book?.models?.length) return;
+    const preferred = select.value || (rows.some(m => m.id === providers35 && m.enabled) ? "bird-factory" : "bird35");
+    select.replaceChildren(...book.models.map(m => h("option", { value:m.id,
+      text:m.id === "bird35" ? "Bird35B · Inference Endpoint" : m.id === "bird-factory" ? "Bird35B · Hugging Face" :
+        [m.label || m.id, m.provider === "hf" ? "Hugging Face" : m.provider === "ovh" ? "OVHcloud" : ""].filter(Boolean).join(" · ") })));
+    if (book.models.some(m => m.id === preferred)) select.value = preferred;
+    show();
+    section.hidden = false;
+  }
+  return { section, populate };
+}
+
+function providerChoice(data, prices, systems) {
+  const rows = data.models || [];
   const endpoint = rows.find(m => m.id === endpoint35);
   const external = rows.find(m => m.id === providers35);
   if (!endpoint && !external) return null;
@@ -1433,8 +1516,26 @@ function providerChoice(rows, prices) {
     pause.disabled = false;
     select.onchange();
   };
+  const preview = h("div", { class:"model-preview", "aria-live":"polite" });
   select.onchange = () => {
-    apply.disabled = !select.value || select.value === current || select.selectedOptions[0].disabled;
+    const target = select.value === "hf" ? external : select.value === "endpoint" ? endpoint : null;
+    apply.disabled = !target?.configured || select.value === current;
+    preview.replaceChildren();
+    if (!target) return;
+    const configured = systems?.models?.find(m => m.id === target.id);
+    const tokens = configured?.state?.context_tokens;
+    const system = configured?.systems?.find(s => s.id === configured.state?.system);
+    const selected = select.value === current;
+    const label = !target.configured || (selected && target.reason === "down") ? t(modelStateKey(target)) :
+      selected ? modelText("Fournisseur actif", "Active provider") : modelText("Sélection à appliquer", "Pending selection");
+    preview.append(h("span", { class:"model-preview-state", text:label + " · " + select.selectedOptions[0].textContent }));
+    if (Number.isSafeInteger(tokens) && tokens > 0) preview.append(h("span", {
+      text:tokens.toLocaleString(modelText("fr-FR","en-GB")) + modelText(" jetons de contexte", " context tokens") }));
+    if (system) preview.append(h("span", { text:pick(system.label, state.lang) }));
+    if (configured) preview.append(modelJump(modelText("Capacités", "Capabilities"), "cap-" + target.id));
+    if (["missing", "disabled"].includes(data.provider_pricing?.[target.id])) {
+      preview.append(h("span", { class:"model-rate-warning", text:t("models.route.noRate") }));
+    }
   };
   async function change(on) {
     if (changingModel || (on && apply.disabled)) return;
@@ -1460,7 +1561,11 @@ function providerChoice(rows, prices) {
       h("span", { class:"badge badge-soft", text:t(mixed ? "models.route.mixed" :
         active.length ? modelStateKey(active[0]) : "models.state.off") }),
     ]),
-    h("div", { class:"model-route-actions" }, [select, apply, pause]),
+    h("div", { class:"model-route-actions" }, [
+      h("div", { class:"model-route-picker" }, [h("label", { for:select.id, text:modelText("Fournisseur", "Provider") }), select]),
+      apply, pause,
+    ]),
+    preview,
     h("p", { class:"muted model-line", id:"provider-help", text:t(mixed ? "models.route.resolve" : "models.route.help") +
       (others.length ? " " + t("models.route.others", { names:others.join(", ") }) : "") }),
     prices,
@@ -1470,18 +1575,26 @@ function providerChoice(rows, prices) {
 // --- the agent system of each model (POST /api/admin/agent-systems {model, system | null})
 
 async function setAgentSystem(row, system) {
-  const r = await call("/api/admin/agent-systems", { method: "POST", body: { model: row.id, system } });
+  const block = document.getElementById("model-systems");
+  if (!block || block.hasAttribute("aria-busy")) return;
+  block.setAttribute("aria-busy", "true");
+  for (const field of block.querySelectorAll("input,button")) field.disabled = true;
+  const r = await call("/api/admin/agent-systems", { method:"POST", body:{ model:row.id, system } });
+  if (!block.isConnected) return;
+  const saved = r.data?.models?.find(m => m.id === row.id);
   if (!r.ok) {
     if (r.code === "incompatible") toast(t("agents.err.incompatible"), "error");
     else failed(r);
-    return loadPanel({ keepFocus: `agent-${row.id}-${row.state?.system}` });
+  } else if (!r.data?.ok || !saved || saved.chosen !== system || r.data.reachable === false) {
+    toast(t("models.unconfirmed"), "error");
+  } else {
+    const name = pick((row.systems || []).find(x => x.id === system)?.label, state.lang);
+    toast(system ? t("agents.done", { name:modelName(row), system:name }) : t("agents.done.reset", { name:modelName(row) }));
   }
-  const name = pick((row.systems || []).find((x) => x.id === system)?.label, state.lang);
-  toast(system ? t("agents.done", { name: modelName(row), system: name }) : t("agents.done.reset", { name: modelName(row) }));
-  loadPanel({ keepFocus: system ? `agent-${row.id}-${system}` : `agent-reset-${row.id}` });
+  if (state.tab === "models" && block.isConnected) loadPanel({ keepFocus:"agent-settings-" + row.id });
 }
 
-function agentCard(row) {
+function agentCard(row, reachable, keepFocus) {
   const group = `agent-${row.id}`;
   const current = row.state?.system;
   const options = (row.systems || []).map((sys) => {
@@ -1493,7 +1606,7 @@ function agentCard(row) {
       name: group,
       value: sys.id,
       checked: sys.id === current,
-      disabled: !sys.allowed,
+      disabled: !reachable || !sys.allowed,
       "aria-describedby": about,
       onchange: () => setAgentSystem(row, sys.id),
     });
@@ -1517,36 +1630,42 @@ function agentCard(row) {
   const src = agentSourceLine(row);
   const forced = row.state?.forced || [];
   const skipped = (row.state?.skipped || []).filter((x) => x.source === "env");
-  return h("li", { class: "agent-card" }, [
+  const selected = (row.systems || []).find(sys => sys.id === current);
+  const title = pick(selected?.label, state.lang);
+  const id = "agent-settings-" + row.id;
+  return h("li", { class:"agent-card", id:"cap-" + row.id, tabindex:"-1" }, [
     h("div", { class: "model-top" }, [
       h("strong", { class: "model-name", text: modelName(row) }),
       row.configured ? null : h("span", { class: "badge agent-badge-off", text: t("agents.notconf") }),
     ]),
-    h("fieldset", { class: "agent-opts" }, [h("legend", { class: "sr-only", text: t("agents.legend", { name: modelName(row) }) }), ...options]),
-    h("p", { class: "agent-src" }, [
-      h("span", { class: "muted", text: t(src.key, src.vars) }),
-      row.chosen
-        ? h("button", { id: `agent-reset-${row.id}`, class: "btn btn-quiet btn-small", type: "button", text: t("agents.reset"), onclick: () => setAgentSystem(row, null) })
-        : null,
+    options.length > 0 && h("details", { class:"agent-settings", open:keepFocus === id }, [
+      h("summary", { id, text:[modelText("Mode de travail", "Working mode"), title].filter(Boolean).join(" · ") }),
+      h("fieldset", { class:"agent-opts" }, [h("legend", { class:"sr-only", text:t("agents.legend", { name:modelName(row) }) }), ...options]),
+      h("p", { class:"agent-src" }, [
+        h("span", { class:"muted", text:t(src.key, src.vars) }),
+        row.chosen && h("button", { id:`agent-reset-${row.id}`, class:"btn btn-quiet btn-small", type:"button",
+          disabled:!reachable, text:t("agents.reset"), onclick:() => setAgentSystem(row, null) }),
+      ]),
     ]),
     skipped.length ? h("p", { class: "note", text: t("agents.env.skipped", { name: row.env?.name || "" }) }) : null,
     h("div", { class: "agent-state" }, [
       h("span", { class: "agent-state-title", text: t("agents.state") }),
       h("ul", { class: "agent-chips", "aria-label": t("agents.state.aria", { name: modelName(row) }) },
-        agentStateItems(row, state.lang).map((it) => h("li", { class: `agent-chip${it.info ? " is-info" : it.off ? " is-off" : ""}`, text: t(it.key, it.vars) }))),
+        agentStateItems(row, state.lang).filter(it => it.key !== "agents.ctx.profile" || it.vars.n).map((it) => h("li", { class: `agent-chip${it.info ? " is-info" : it.off ? " is-off" : ""}`, text: t(it.key, it.vars) }))),
     ]),
     forced.length ? h("p", { class: "note", text: t("agents.forced", { names: forced.join(", ") }) }) : null,
   ]);
 }
 
-function agentSystemsSection(data) {
+function agentSystemsSection(data, keepFocus) {
   const rows = data.models || [];
-  return h("section", { class: "block agent-block", "aria-labelledby": "agents-title" }, [
+  if (!rows.length) return null;
+  return h("section", { id:"model-systems", class:"block agent-block", "aria-labelledby":"agents-title", tabindex:"-1" }, [
     h("h2", { id: "agents-title", text: t("agents.title") }),
     h("p", { class: "muted svc-intro", text: t("agents.intro", { s: data.check_s || 30 }) }),
     data.shared ? null : h("p", { class: "note", text: t("agents.noshared") }),
     data.shared && data.reachable === false ? h("p", { class: "note", role: "status", text: t("agents.unreachable") }) : null,
-    h("ul", { class: "model-list" }, rows.map(agentCard)),
+    h("ul", { class:"model-list" }, rows.map(row => agentCard(row, data.reachable !== false, keepFocus))),
     h("p", { class: "muted cache-foot", text: t("agents.foot") }),
   ]);
 }
@@ -1607,10 +1726,13 @@ function modelsView(data) {
     ]);
   });
   return [
-    h("p", { class: "muted svc-intro", text: t("models.intro", { s: data.check_s || 30 }) }),
     ...notes,
-    h("ul", { class: "model-list", "aria-label": t("tab.models") }, cards),
-    h("p", { class: "muted cache-foot", text: t("models.foot") }),
+    cards.length > 0 && h("section", { id:"other-models", class:"model-others", "aria-labelledby":"other-heading" }, [
+      h("h2", { id:"other-heading", text:modelText("Autres modèles hébergés", "Other hosted models") }),
+      h("p", { class:"muted model-line", text:t("models.intro", { s:data.check_s || 30 }) }),
+      h("ul", { class:"model-list" }, cards),
+    ]),
+    !data.shared && h("p", { class:"muted cache-foot", text:t("models.foot") }),
   ];
 }
 
@@ -2065,10 +2187,25 @@ async function loadPanel({ keepFocus, manageModels } = {}) {
     const pricing = h("button", { id:"manage-cloud-models", type:"button", class:"btn btn-outline", "aria-haspopup":"dialog",
       text:t("models.manage"), onclick: () => selectTab("subscriptions", true, true) });
     const rates = h("div", { id:"provider-prices" });
-    parts = [providerChoice(r.data.models || [], rates),
-      profiles.catalogue?.profiles(pricing, rates, r.data) || pricing, ...modelsView(r.data)];
+    const energy = modelEnergy(profiles.catalogue, r.data.models || []);
+    const jumpEnergy = modelJump(modelText("Énergie", "Energy"), "model-energy");
+    jumpEnergy.hidden = true;
+    const onProfiles = book => {
+      energy.populate(book);
+      jumpEnergy.hidden = energy.section.hidden;
+    };
+    const custom = profiles.catalogue?.profiles(pricing, rates, { ...r.data, onProfiles });
+    const systems = g.ok && agentSystemsSection(g.data, keepFocus);
+    const nav = h("nav", { class:"model-nav", "aria-label":t("tab.models") }, [
+      custom && modelJump(modelText("Modèles externes", "External models"), "model-profiles"),
+      jumpEnergy, systems && modelJump(modelText("Capacités et agent", "Capabilities and agent"), "model-systems"),
+      h("button", { type:"button", class:"btn btn-outline", text:modelText("Voir les offres", "View plans"),
+        onclick:() => selectTab("subscriptions", true) }),
+    ]);
+    parts = [nav, providerChoice(r.data, rates, g.data), custom || pricing, ...modelsView(r.data), energy.section,
+      systems, !g.ok && h("p", { class:"note", role:"status", text:modelText(
+        "Les capacités de l’agent sont indisponibles pour le moment.", "Agent capabilities are currently unavailable.") })];
     if (quality) parts.push(quality.qualityView(h, state.lang));
-    if (g.ok) parts.push(agentSystemsSection(g.data));
   } else if (tab === "images") {
     const [images, profiles] = await Promise.all([call("/api/admin/images"), loadCatalogue(panel, seq, true)]);
     if (seq !== loadSeq) return;
@@ -2163,7 +2300,7 @@ function render(manageModels = false) {
   );
   if (["academy", "subscriptions", "models", "images"].includes(state.tab))
     document.getElementById("tab-" + state.tab)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  loadPanel({ manageModels: manageModels === true });
+  loadPanel({ manageModels });
 }
 
 async function boot() {

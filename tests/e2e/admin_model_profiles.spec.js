@@ -152,18 +152,18 @@ async function check(browser, lang, width) {
   stored = {...stored,published:true,version:stored.version+1};
   await page.reload();
   await press("#edit-bird35");
-  await press(".sub-energy summary");
+  await press(".sub-dialog .sub-energy summary");
   await el("#energy-in").fill("0,025");
-  await press(".sub-energy .btn-outline");
+  await press(".sub-dialog .sub-energy .btn-outline");
   assert.equal(energy, null);
   await el("#energy-out").fill("0.78");
   await el("#energy-out").press("Enter");
-  await el(".sub-energy [role=status]").filter({hasText:/enregistrée|saved/}).waitFor();
+  await el(".sub-dialog .sub-energy [role=status]").filter({hasText:/enregistrée|saved/}).waitFor();
   assert.deepEqual(energy,{model_id:"bird35",revision:1,wh_per_1k_in:0.025,wh_per_1k_out:0.78});
   assert.equal(writes.length,3);
-  await el(".sub-energy").evaluate(el=>el.scrollIntoView({block:"center"}));
+  await el(".sub-dialog .sub-energy").evaluate(el=>el.scrollIntoView({block:"center"}));
   await shot("energy");
-  await press(".sub-energy summary");
+  await press(".sub-dialog .sub-energy summary");
   await press(".sub-cloud-model:visible .sub-cloud-calc summary");
   await press("#cloud-model-0-apply");
   // A 40% gross margin uses the supplier cost and credit price before VAT.

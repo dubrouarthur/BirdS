@@ -139,6 +139,41 @@ async function check(browser, lang, width, colorScheme) {
 
   await page.goto("http://127.0.0.1/admin#subscriptions");
   for (const id of ids) await el(".sub-card #sub-models-" + id + ":enabled").waitFor();
+  await el("#quick-plan").selectOption("pro");
+  await el("#quick-model").selectOption("bird35");
+  await el(".sub-pricing-choices").evaluate(e => e.scrollIntoView({block:"center"}));
+  assert.match(await el(".sub-pricing-facts").innerText(),/10[,.]8/);
+  assert.match(await el(".sub-quick-table").innerText(),/0[,.]36/);
+  await shot("pricing");
+  await hit("#quick-credits");
+  assert.match(await form.innerText(), /contrats en cours|existing contracts/i);
+  await hit("#cloud-monthly-allowance-target-quick");
+  assert.equal((await el("#cloud-monthly-credits").inputValue()).replace(",","."), "8.95");
+  await cancel();
+  await hit("#quick-public");
+  assert.ok(await el("#cloud-pro-price").evaluate(e => document.activeElement === e));
+  assert.equal(await form.locator(".sub-cloud-plans fieldset:visible").count(), 1);
+  assert.equal(await form.locator(".sub-cloud-model:visible").count(), 0);
+  await cancel();
+  await el("#quick-model").selectOption(oss);
+  await hit("#quick-rate");
+  assert.ok(await el("#cloud-model-2-output_micros").isVisible());
+  assert.equal(await form.locator(".sub-external:visible, .sub-cloud-access:visible").count(), 0);
+  await cancel();
+  await el("#quick-model").selectOption("bird35");
+  await hit("#quick-rate");
+  assert.equal(await el(".sub-cloud-model:visible").count(),1);
+  await hit("#cloud-model-0-target-quick");
+  assert.equal((await el("#cloud-model-0-output_micros").inputValue()).replace(",","."), "0.6");
+  assert.equal((await el("#cloud-model-0-input_micros").inputValue()).replace(",","."), "0.1");
+  await shot("pricing-rate");
+  await cancel();
+  await hit("#sub-vm-pro");
+  assert.ok(await el("#sub-sandbox").isVisible());
+  assert.equal(await el("#sub-sandbox-limit option").count(), 11);
+  await cancel();
+  assert.deepEqual(budgets, []);
+  assert.deepEqual(writes, []);
   await el("#sub-models-pro").evaluate(e => e.scrollIntoView({block:"center"}));
   assert.match(await el(".sub-root").innerText(), phone ? /solde avant chaque demande|balance before each request/
     : /indicatif pour Bird35B|indicative for Bird35B/);
@@ -295,6 +330,26 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(/texte seul|text only/i.test(await el(premium+" summary").innerText()), phone);
   assert.doesNotMatch(await el(".sub-card .sub-margin[data-plan=free]").textContent(), warning);
   assert.doesNotMatch(await el(premium).innerText(),/Texte et images|Text and images/);
+  // Exactly one tariff changes. Reopen the already published price book and
+  // edit only one public plan, keeping the model and all permissions intact.
+  await el("#quick-model").selectOption(oss);
+  await hit("#quick-rate");
+  await el("#cloud-model-2-output_micros").fill("0.60");
+  const targetedRate = structuredClone(stored);
+  targetedRate.models[2].output_micros = 600000;
+  await hit("#sub-save");
+  await hit(confirm + " .btn-primary");
+  await form.waitFor({state:"detached"});
+  assert.deepEqual(budgets.at(-1), targetedRate);
+  await el("#quick-plan").selectOption("essential");
+  await hit("#quick-public");
+  await el("#cloud-essential-price").fill("1.20");
+  const targetedPlan = structuredClone(stored);
+  targetedPlan.plans[1].price_cents = 120;
+  await hit("#sub-save");
+  await hit(confirm + " .btn-primary");
+  await form.waitFor({state:"detached"});
+  assert.deepEqual(budgets.at(-1), targetedPlan);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK subscription model choices", lang, width, colorScheme);

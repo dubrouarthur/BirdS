@@ -56,7 +56,13 @@ def published():
     try:
         yield saved["pricing"]
     finally:
-        sql("delete from bird.cloud_prices where version=:version;", version=saved["pricing"]["version"])
+        # On a fresh database the fixture can be the first ever publication.
+        # Release only the baselines it created, atomically with its own book.
+        baseline = ""
+        if sql("select to_regclass('bird.initial_subscription_terms') is not null;") == "t":
+            baseline = "delete from bird.initial_subscription_terms where version=:version;"
+        sql("begin;" + baseline + "delete from bird.cloud_prices where version=:version; commit;",
+            version=saved["pricing"]["version"])
 
 
 @pytest.fixture

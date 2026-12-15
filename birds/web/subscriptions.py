@@ -276,9 +276,10 @@ class Catalogue:
 
 
 def register(app, accounts, *, settings, gate, rpc, uid_of, api_error, audit):
-    from . import cloud_pricing
+    from . import account_access, cloud_pricing
 
     catalogue = app.state.subscriptions = Catalogue(app, accounts, rpc, api_error, settings)
+    account_access.register(app, accounts, catalogue, gate=gate, uid_of=uid_of, audit=audit)
     tracking = settings.monthly_tracking or settings.cloud_metering
 
     @app.get("/api/admin/subscriptions", include_in_schema=False)

@@ -1,0 +1,193 @@
+import json
+
+import httpx
+import pytest
+
+from scripts.bird_qa_login import ProbeError, qa_session
+
+
+def test_rejects_non_test_address_before_start():
+    with pytest.raises(ProbeError, match="dedicated"):
+        with qa_session("member@example.org", lambda: pytest.fail()):
+            pytest.fail()
+
+
+@pytest.mark.parametrize("case", ["ok", "expired", "format", "redirect", "mismatch", "insecure", "cross",
+                                 "crash", "uncleared", "wrong_path", "unreadable", "timeout", "missing_account"])
+def test_account_probe(case):
+    history = []
+    address = "probe+bird-qa@example.org"
+    account = {"email": address}
+    closed = False
+
+    def serve(r):
+        nonlocal closed
+        assert r.url.host == "www.askbird.io"
+        op = r.url.path.split("/")[-1]
+        history.append(op)
+        if op == "start":
+            if case == "redirect":
+                return httpx.Response(307, headers={"location": "https://example.org/"})
+            if case == "timeout":
+                raise httpx.ReadTimeout("confidential")
+            if case == "unreadable":
+                return httpx.Response(200, content=b"broken")
+            return httpx.Response(200, json={"ok": True})
+        if op == "verify":
+            assert json.loads(r.content)["email"] == address
+            if case == "expired":
+                return httpx.Response(400, json={"detail": "confidential"})
+            cookie = "bird_s=example; HttpOnly; Path=" + ("/" if case == "wrong_path" else "/api")
+            if case != "insecure":
+                cookie += "; Secure"
+            return httpx.Response(200, json={"account": account}, headers={"Set-Cookie": cookie})
+        if op == "me":
+            if closed and case == "missing_account":
+                return httpx.Response(200, json={})
+            current = None if closed else ({} if case == "mismatch" else account)
+            return httpx.Response(200, json={"account": current})
+        assert op == "logout"
+        closed = True
+        headers = {} if case == "uncleared" else {"Set-Cookie": "bird_s=; Max-Age=0; Path=/api"}
+        return httpx.Response(200, json={"ok": True}, headers=headers)
+
+    def invoke():
+        with qa_session(address, lambda: "x" if case == "format" else "123456",
+                        transport=httpx.MockTransport(serve)) as client:
+            if case == "cross":
+                client.get("https://example.org/api/chat")
+            if case == "crash":
+                raise ArithmeticError
+    if case == "ok":
+        invoke()
+        assert history == ["start", "verify", "me", "logout", "me"]
+    else:
+        with pytest.raises(ArithmeticError if case == "crash" else ProbeError) as err:
+            invoke()
+        assert not any(secret in str(err.value) for secret in (address, "123456", "confidential"))
+    assert history.count("start") == 1
+    assert closed == (case not in {"format", "redirect", "expired", "unreadable", "timeout"})
+
+
+def test_real_account_routes_two_independent_sessions_history_and_revocation():
+    from fastapi.testclient import TestClient
+
+    from birds.web.workspace import crypto
+    from birds.web.workspace.store import MemoryWorkspace
+    from scripts.bird_qa_login import ORIGIN
+    from tests.test_accounts import make
+    from tests.test_workspace_api import KEY, put
+
+    app, _ = make()
+    cfg = app.state.workspace
+    cfg.enabled, cfg.sync_mode, cfg.account_history = True, "1", True
+    cfg.ring, cfg.store = crypto.Keyring.parse(KEY), MemoryWorkspace()
+    with TestClient(app, base_url=ORIGIN) as api:
+        def serve(req):
+            api.cookies.clear()
+            return api.send(req, follow_redirects=False)
+
+        def session(which="one"):
+            return qa_session(f"test+bird-qa-{which}@example.org", lambda: "123456",
+                              transport=httpx.MockTransport(serve))
+
+        with session() as writer:
+            me = writer.get("/api/auth/me").json()
+            assert me["workspace"]["sync"]["history"]
+            assert not me["workspace"]["sync"]["on"] and not me["workspace"]["memory"]["on"]
+            assert put(writer).status_code == 200
+            with session() as reader:
+                assert reader.get("/api/workspace/convs/c1").json()["conv"]["title"] == "Plan"
+            assert writer.get("/api/workspace/convs/c1").status_code == 200
+        with session("two") as other:
+            assert other.get("/api/workspace/convs/c1").status_code == 404
+        with session() as returned:
+            assert returned.get("/api/workspace/convs/c1").json()["conv"]["turns"][1]["role"] == "assistant"
+
+
+def _trial(address, lifetime=900):
+    import hashlib
+    import time
+    return f"{int(time.time()) + lifetime}:{hashlib.sha256(address.encode()).hexdigest()}"
+
+
+@pytest.mark.parametrize("reason", ["unset", "expired", "too_long", "not_test", "admin", "disabled", "other",
+                                    "no_origin", "http", "cross"])
+def test_sso_trial_does_not_change_signin_for_visitors_or_admins(reason):
+    from fastapi.testclient import TestClient
+
+    from tests.test_sso import BASE, EMAIL, make
+
+    target = EMAIL if reason == "not_test" else "test+bird-qa@example.org"
+    env = _trial(target, {"expired": -1, "too_long": 90_000}.get(reason, 300))
+    opts = {"admin_emails": (target.upper(),)} if reason == "admin" else {}
+    if reason == "disabled":
+        opts["auth_email"] = False
+    app, fake = make(qa_email_window="" if reason == "unset" else env, **opts)
+    with TestClient(app, base_url="http://bird.test" if reason == "http" else BASE) as c:
+        assert c.get("/api/health").json()["auth"] == {"email": False, "sso": ["google", "azure"]}
+        headers = {} if reason == "no_origin" else {"Origin": "https://example.org" if reason == "cross" else BASE}
+        body = {"email": EMAIL if reason == "other" else target}
+        for op in ("start", "verify"):
+            if op == "verify":
+                body["code"] = "b" * 56
+            assert c.post("/api/auth/" + op, json=body, headers=headers).status_code in (403, 404)
+        assert not fake.calls
+
+
+@pytest.mark.parametrize("case", ["ok", "other_user", "unconfirmed", "expired", "numeric", "bad", "valid_code", "during", "changed"])
+def test_login_requires_auth_service_confirmation_for_the_configured_mailbox_only(case):
+    from fake_supabase import FakeSupabase
+    from fastapi.testclient import TestClient
+
+    from tests.test_sso import BASE, EMAIL, make
+
+    address = "test+bird-qa@example.org"
+    link = "b" * 56
+
+    class TestAuth(FakeSupabase):
+        used = False
+
+        def handle(self, request):
+            if request.url.path == "/auth/v1/verify":
+                body = json.loads(request.content)
+                expected = ({"email": address, "token": "123456", "type": "email"} if case == "valid_code"
+                            else {"token_hash": link, "type": "email"})
+                if self.used or body != expected:
+                    return httpx.Response(403, json={"error_code": "otp_expired"})
+                self.used = True
+                uid = self.add_user(EMAIL) if case == "other_user" else self.user_id(address)
+                session = self.session_for(uid)
+                if case != "unconfirmed":
+                    session["user"]["email_confirmed_at"] = "2026-01-03T00:00:00Z"
+                    self.users[uid].update(email_confirmed_at=session["user"]["email_confirmed_at"])
+                if case == "during":
+                    app.state.sso.mail_trial = (0, *app.state.sso.mail_trial[1:])
+                if case == "changed":
+                    self.users[uid]["email"] = EMAIL
+                return httpx.Response(200, json=session)
+            return super().handle(request)
+
+    app, fake = make(TestAuth(), qa_email_window=_trial(address))
+    with TestClient(app, base_url=BASE, headers={"Origin": BASE}) as c:
+        assert c.post("/api/auth/start", json={"email": address}).status_code == 200
+        if case == "expired":
+            app.state.sso.mail_trial = (0, *app.state.sso.mail_trial[1:])
+        body = {"email": address, "code": {"bad": "z"*56, "numeric": "000000", "valid_code": "123456"}.get(case, link)}
+        reply = c.post("/api/auth/verify", json=body)
+        if case in {"ok", "valid_code"}:
+            assert reply.status_code == 200 and reply.json()["account"]["email"] == address
+            import time
+            value = c.cookies["bird_s"]
+            now = time.time()
+            account = app.state.accounts
+            assert account.unseal(value, now)["trial"] is True
+            assert 0 < account.unseal(value, now)["exp"] - now <= 900
+            assert account.resolve(value, now + 1000) == (None, "")
+            assert c.get("/api/auth/me").json()["account"]["email"] == address
+            assert c.get("/api/admin/users").status_code in (401, 404)
+            assert c.post("/api/auth/logout", json={}).status_code == 200
+            assert c.post("/api/auth/verify", json=body).status_code == 400
+        else:
+            assert reply.status_code in (400, 404)
+        assert "bird_s" not in c.cookies and not fake.access

@@ -2192,3 +2192,86 @@ code {
   .brand { gap:4px }
   .top-actions .btn { padding-inline: 5px }
 }
+
+/* Match the order and three groups in the keyboard section picker. */
+#tab-contact, #tab-models { margin-inline-start:6px; position:relative }
+#section-email { overflow-wrap:anywhere; text-align:start; white-space:normal }
+#tab-contact::before, #tab-models::before {
+  content:""; position:absolute; inset-inline-start:-4px; block-size:16px; border-inline-start:1px solid var(--line-strong)
+}
+.account-head, .account-actions, .access-plan, .account-sheet > header, .account-sheet footer {
+  display:flex; align-items:center; gap:12px; justify-content:space-between
+}
+.account-head, .account-sheet footer, .access-plan { flex-wrap:wrap }
+.account-head > div:first-child { flex:1 1 270px }
+.account-head .search { flex:1 1 230px }
+.account-head h2 { font-size:var(--fs-l) }
+.account-head p { font-size:var(--fs-s); margin-top:4px; max-inline-size:52ch }
+.account-total { margin-inline-start:10px; font:500 var(--fs-s) var(--sans); color:var(--muted); font-variant-numeric:tabular-nums }
+.account-actions { gap:4px; justify-content:start }
+.account-actions .btn { padding-inline:9px; font-size:var(--fs-xs); min-height:36px }
+.account-actions .access-open { color:var(--accent); background:var(--accent-soft); font-weight:650 }
+.access-open:hover { text-decoration:underline }
+.account-actions .btn-danger-quiet:not(:hover,:focus-visible) { color:var(--muted) }
+.dialog.account-sheet {
+  --pad:24px;
+  inline-size:min(720px,calc(100vw - 24px)); max-inline-size:none; max-block-size:94dvh;
+  overflow:hidden; padding:0;
+}
+.account-sheet[open], .account-sheet form {
+  display:flex; flex-direction:column; gap:0; min-height:0;
+}
+.account-sheet > header, .account-sheet footer, .access-status { padding:16px var(--pad) }
+.account-sheet > header { border-bottom:1px solid var(--line) }
+.account-sheet > header .btn { margin-inline-end:-10px }
+.account-sheet h2 { font-size:var(--fs-l); margin-bottom:4px }
+.account-sheet footer { border-top:1px solid var(--line); gap:8px }
+.account-sheet footer span { margin-right:auto; font-size:var(--fs-xs); color:var(--muted) }
+.account-sheet footer :is(.error,.access-note) { width:100% }
+.account-sheet footer .error button, .access-status button { margin-left:6px }
+.access-fields {
+  min-inline-size:0; min-height:0; padding:0 var(--pad);
+  overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; scrollbar-width:thin;
+}
+.access-fields fieldset { margin:0; padding:0; border:0; min-inline-size:0 }
+.access-plan { padding-block:14px; font-size:var(--fs-s); color:var(--eco) }
+.access-fields section, .access-fields .credit-summary { padding-block:18px; border-top:1px solid var(--line) }
+.access-fields h3 { margin:0 0 10px; font:650 var(--fs-m) var(--display); letter-spacing:-.02em }
+.access-grid, .access-models { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.access-grid + .access-grid { margin-top:12px }
+.access-field { display:grid; gap:5px; font-size:var(--fs-s); font-weight:500; color:var(--ink-2) }
+.access-field input, .access-field select { min-height:40px; width:100%; font-size:var(--fs-s); font-weight:400 }
+.access-field input::placeholder { color:var(--muted); opacity:1 }
+.access-field.customised :is(select,input) { border-color:var(--accent); background:var(--accent-soft) }
+.access-field:has(:disabled) { opacity:.64 }
+.account-sheet .access-note { font-size:var(--fs-xs); color:var(--muted); margin-top:8px }
+.access-models, .access-custom { margin-top:8px }
+.access-models { gap:4px }
+.access-custom, .access-models label {
+  display:flex; align-items:center; gap:10px; font-size:var(--fs-s);
+  overflow-wrap:anywhere; min-block-size:38px; cursor:pointer;
+}
+.access-custom { font-weight:600 }
+.access-models label { border-radius:var(--radius-s); background:var(--surface-2); padding:4px 10px }
+.access-models label:has(:disabled) { cursor:default; color:var(--muted) }
+.access-models input, .access-custom input { inline-size:18px; block-size:18px; min-height:0; flex:none; margin:0; padding:0; accent-color:var(--accent) }
+@media (max-width:720px) {
+  .account-head .search { max-inline-size:none }
+  .dialog.account-sheet { --pad:16px; width:100%; height:100dvh; max-height:100dvh; border:0; border-radius:0 }
+  .account-sheet form { flex:1 }
+  .access-fields { flex:1 }
+  .account-sheet footer { padding-block:10px max(10px,env(safe-area-inset-bottom)) }
+  .account-sheet footer span { width:100% }
+  .account-sheet footer .btn { flex:1; padding-inline:6px; min-height:44px }
+  .access-field input, .access-field select { min-height:44px; font-size:var(--fs-m) }
+}
+@media (max-width:520px) {
+  .access-grid, .access-models { grid-template-columns:minmax(0,1fr) }
+  .access-models label { min-height:44px }
+  .account-head { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px }
+  .account-head > div:first-child { grid-column:1/-1 }
+  .account-head h2 { font-size:var(--fs-m) }
+  .account-head p { font-size:var(--fs-xs) }
+  .account-head .search { grid-column:1/-1; grid-row:2 }
+  .account-head #manage-plans { grid-column:1/-1 }
+}

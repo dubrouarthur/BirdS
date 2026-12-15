@@ -47,6 +47,9 @@
   const amount = cents => (cents % 100 ? decimal : whole).format(cents / 100);
   const list = panel.querySelector("[data-models]");
   const planPicker = document.getElementById("cloud-plan");
+  const notice = document.getElementById("cloud-subscribe");
+  notice.querySelector("button").onclick = () => notice.close();
+  notice.onclick = event => { if (event.target === notice) notice.close(); };
   const imageLabel = panel.querySelector("[data-image-model]");
   const imageIncluded = panel.querySelector("[data-image-included]");
   const imageExcluded = panel.querySelector("[data-image-excluded]");
@@ -182,6 +185,16 @@
       option.textContent = name + " · " + total(plan) + period(plan);
       option.selected = plan.id === selected;
       planPicker.append(option);
+      // This preview never changes the selected plan, calls an account endpoint or submits a payment.
+      const subscribe = card.querySelector("button.cloud-action");
+      if (subscribe) {
+        subscribe.setAttribute("aria-label", subscribe.textContent + " · " + name);
+        subscribe.onclick = () => {
+          notice.querySelector("#cloud-choice").textContent = option.textContent;
+          subscribe.focus({preventScroll: true});
+          notice.showModal();
+        };
+      }
       const access = card.querySelector(".cloud-access");
       const size = models.filter(model => included(model, plan.id)).length;
       const unit = en ? (size === 1 ? " model" : " models") : (size > 1 ? " modèles" : " modèle");
@@ -205,6 +218,7 @@
   }
 
   async function load() {
+    if (notice.open) notice.close(); // Discard the previous quote when restoring a cached page.
     const stop = new AbortController();
     const timeout = setTimeout(() => stop.abort(), 5000);
     root.setAttribute("aria-busy", "true");

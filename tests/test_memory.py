@@ -385,6 +385,8 @@ def test_saved_notes_reach_the_prompt_of_a_new_conversation_on_the_server_path()
     conversation. Proof on the real chat route (mode « server », signed in, not temporary): the notes reach the turn and
     the system prompt, the form ones under « à appliquer » (not « seulement s'ils servent »); a temporary chat and
     « Pas cette fois » get none."""
+    from types import SimpleNamespace
+
     from fastapi.testclient import TestClient
 
     from birds.web.backends import prepare_turn, usage_event
@@ -392,6 +394,7 @@ def test_saved_notes_reach_the_prompt_of_a_new_conversation_on_the_server_path()
     from birds.web.settings import Settings
     from birds.web.workspace import crypto
     from birds.web.workspace.store import MemoryWorkspace
+    from tests.test_account_plan_quota import Plans
 
     seen = []
 
@@ -414,6 +417,12 @@ def test_saved_notes_reach_the_prompt_of_a_new_conversation_on_the_server_path()
 
     app.state.account_of = lambda request: Who()
     app.state.accounts.enabled = True
+    # A signed-in turn needs a verified plan receipt even when memory and the
+    # model are scripted. Exercise normal admission instead of bypassing it.
+    plans = Plans()
+    plans.plan.update(id="free", name="Free", tier="free", price_cents=0)
+    plans.users[Who.id] = {"id": Who.id, "email": Who.email}
+    app.state.accounts.auth = SimpleNamespace(rpc=lambda name, args: plans.rpc(name, args).json())
     ask = {"messages": [{"role": "user", "content": "Compare CDD et CDI."}], "lang": "fr"}
     with TestClient(app) as c:
         c.post("/api/workspace/consent", json={"memory": True})
@@ -430,5 +439,5 @@ def test_saved_notes_reach_the_prompt_of_a_new_conversation_on_the_server_path()
         assert form.startswith("> - Tutoiement\n> - Comparaisons sous forme de tableau\nRepères")
         assert "> - Juriste en droit social" in system.split("Repères (seulement s'ils servent la demande) :")[1]
         for extra in ({"temp": True}, {"nopers": True}):
-            c.post("/api/chat", json={**ask, **extra}, headers={"x-bird-mode": "server"})
+            assert c.post("/api/chat", json={**ask, **extra}, headers={"x-bird-mode": "server"}).status_code == 200
             assert not (seen[-1] or {}).get("notes")

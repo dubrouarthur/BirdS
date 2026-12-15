@@ -2331,6 +2331,8 @@ function renderError(turn, isLast) {
     h(
       "div",
       { class: "notice-actions" },
+      isLast && hosted && ["plan_restricted", "monthly_limit_reached"].includes(code) &&
+        handlers.upgradeButton?.("btn btn-outline btn-small"),
       down && notifyWay,
       demoWay &&
         button(down ? "btn-outline btn-small" : "btn-primary btn-small", "spark", t("error.trydemo"), () => handlers.onTryDemo?.(turn), {

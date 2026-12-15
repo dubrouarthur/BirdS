@@ -55,7 +55,8 @@ ASSETS = {
     "admin.js": "text/javascript", "admin-i18n.js": "text/javascript", "admin.css": "text/css",
     "programs.js": "text/javascript", "programs.css": "text/css",
     "subscriptions.js": "text/javascript", "subscriptions.css": "text/css",
-    "cloud-margin.js": "text/javascript",
+    "cloud-margin.js": "text/javascript", "models.css": "text/css",
+    "account-access.js": "text/javascript",
     "quality.js": "text/javascript",
 }
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

@@ -549,3 +549,124 @@ label.sub-model-option { cursor: pointer }
   height: 20px;
   accent-color: var(--accent);
 }
+
+/* Account allowances and model debits have different units, separate actions and one save flow. */
+.sub-pricing-choices {
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+  min-width: 0;
+  gap: var(--sp-3);
+  margin-block: 8px 4px;
+}
+.sub-pricing-choices > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  align-items: start;
+  min-width: 0;
+  gap: var(--sp-3);
+  padding: clamp(12px, 1.7vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.sub-pricing-choices .field { font-weight: 600; min-width: 0 }
+.sub-pricing-choices select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  font-size: 1rem;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+.sub-pricing-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+  gap: 12px 20px;
+}
+.sub-pricing-facts dt, .sub-quick-table thead th {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-weight: 500;
+}
+.sub-pricing-facts dd {
+  margin: 0;
+  font: 650 var(--fs-l)/1.4 var(--display);
+  letter-spacing: -.025em;
+}
+.sub-quick-table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-s);
+}
+.sub-quick-table :is(th,td) {
+  padding: 6px 2px;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sub-quick-table [scope=row] { text-align: start; font-weight: 500 }
+.sub-quick-table [scope=col]:first-child { width: 18% }
+.sub-quick-table [scope=col]:nth-child(2) { width: 31% }
+.sub-quick-table td { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums }
+.sub-quick-table td:nth-child(3) { font-weight: 650 }
+.sub-quick-actions, .sub-pricing-shortcut, .sub-machine-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.sub-quick-actions .btn, .sub-pricing-shortcut .btn, .sub-machine-link .btn {
+  min-height: 40px;
+  padding-inline: 12px;
+  white-space: normal;
+}
+.sub-pricing-shortcut { margin-top: 12px }
+.sub-pricing-shortcut .btn {
+  background: var(--accent-soft);
+  border: 1px solid transparent;
+  color: var(--accent);
+}
+.sub-pricing-shortcut .btn:hover { border-color: currentColor }
+.sub-pricing-shortcut .sub-note { flex: 1 1 120px }
+.sub-pricing-shortcut .sub-note:empty { display: none }
+.sub-machine-link { justify-content: space-between }
+.sub-machine-link .btn { padding-inline: 0; color: var(--accent) }
+.sub-machines {
+  padding: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  align-items: start;
+}
+.sub-machines legend { font-weight: 600; padding: 0 4px; font-size: var(--fs-s) }
+.sub-machines .field:has(+ [hidden]) { grid-column: 1 / -1 }
+.sub-machines .field { min-width: 0 }
+.sub-machines select { font-size: 1rem; text-overflow: ellipsis }
+.dialog.sub-dialog:has(.sub-cloud-editor) { inline-size: min(660px, calc(100vw - 24px)) }
+.sub-cloud-model > .sub-rate-main {
+  border-radius: var(--radius);
+  padding: 12px;
+  background: var(--surface-2);
+  margin-bottom: 4px;
+}
+.sub-dialog .sub-rate-pair .field { align-content: start; min-width: 0 }
+.sub-dialog .sub-rate-pair .field { grid-template-rows: subgrid; grid-row: span 3; row-gap: 5px }
+.sub-rate-main .field input, .sub-rate-pair .field input { font-size: 16px; width: 100%; min-width: 0 }
+.sub-rate-main .field:nth-child(even) input { font-weight: 600 }
+.sub-dialog .sub-unit-rates { margin-block: 6px 14px; font-size: var(--fs-xs) }
+@media (max-width: 560px) {
+  .sub-pricing-choices > section { padding: 10px; gap: 9px }
+  .sub-quick-actions { gap: 6px }
+  .sub-quick-actions .btn { flex: 1; min-height: 44px; padding-inline: 4px; font-size: var(--fs-s) }
+  .sub-cloud-model > .sub-rate-main { padding: 8px }
+  .sub-rate-main .field, .sub-rate-pair .field { font-size: var(--fs-xs) }
+  .sub-rate-main .field input, .sub-rate-pair .field input { padding-inline: 6px }
+  .sub-quick-table { font-size: var(--fs-xs) }
+  .sub-machines { grid-template-columns: minmax(0, 1fr) }
+}

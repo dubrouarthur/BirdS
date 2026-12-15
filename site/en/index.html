@@ -223,7 +223,7 @@
   <div class="wrap">
     <div class="cloud" id="pricing" data-cloud>
       <h2 class="h2" id="where-h">BirdCloud pricing</h2>
-      <p class="section-sub">One plan for chat, documents, code and images. Track your monthly usage in BirdCloud.</p>
+      <p class="section-sub">Chat, documents and code share one monthly credit balance. Image tools use the same balance when included in your plan.</p>
       <p data-on-request>Pricing on request. <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=BirdCloud">Request pricing <span aria-hidden="true">→</span></a></p>
       <div data-prices hidden>
         <div class="cloud-compare" hidden>
@@ -242,6 +242,7 @@
             <p data-estimate hidden></p>
             <p data-workspace hidden></p>
             <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
+            <a class="cloud-action" href="https://www.askbird.io/" rel="noopener" data-try>Open chat</a>
           </li>
           <li data-plan="essential">
             <h3>Essential</h3>
@@ -250,6 +251,7 @@
             <p data-estimate hidden></p>
             <p data-workspace hidden></p>
             <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
+            <button type="button" class="cloud-action" aria-haspopup="dialog" aria-controls="cloud-subscribe">Subscribe</button>
           </li>
           <li data-plan="plus">
             <h3>Plus</h3>
@@ -258,6 +260,7 @@
             <p data-estimate hidden></p>
             <p data-workspace hidden></p>
             <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
+            <button type="button" class="cloud-action" aria-haspopup="dialog" aria-controls="cloud-subscribe">Subscribe</button>
           </li>
           <li data-plan="pro">
             <h3>Premium</h3>
@@ -266,6 +269,7 @@
             <p data-estimate hidden></p>
             <p data-workspace hidden></p>
             <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
+            <button type="button" class="cloud-action" aria-haspopup="dialog" aria-controls="cloud-subscribe">Subscribe</button>
           </li>
           <li data-plan="max">
             <h3>Max</h3>
@@ -274,11 +278,20 @@
             <p data-estimate hidden></p>
             <p data-workspace hidden></p>
             <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
+            <button type="button" class="cloud-action" aria-haspopup="dialog" aria-controls="cloud-subscribe">Subscribe</button>
           </li>
         </ul>
+        <dialog id="cloud-subscribe" aria-labelledby="cloud-soon" aria-describedby="cloud-choice cloud-availability">
+          <div>
+            <p id="cloud-choice"></p>
+            <h3 id="cloud-soon">Coming soon</h3>
+            <p id="cloud-availability">Online subscriptions aren’t open yet. Your plan stays the same and you haven’t been charged.</p>
+            <button type="button" class="cloud-action">Back to plans</button>
+          </div>
+        </dialog>
         <div class="cloud-foot">
           <div>
-            <p class="cloud-note">Indicative prices per account including French VAT. No payment is taken here.</p>
+            <p class="cloud-note">Indicative prices per account including French VAT. Online subscriptions coming soon.</p>
             <p class="cloud-note" data-basis hidden aria-live="polite"></p>
           </div>
           <details class="cloud-method" hidden>
@@ -461,7 +474,7 @@
       </div>
     </div>
     <div class="footer-bar">
-      <div class="weight"><p class="weight-fig"><span class="weight-lead">This page weighs</span> <strong class="weight-num">975&nbsp;KB</strong></p><p class="weight-note">On desktop, images included, 21 requests. No trackers, no external fonts, no cookies.</p></div>
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">This page weighs</span> <strong class="weight-num">998&nbsp;KB</strong></p><p class="weight-note">On desktop, images included, 21 requests. No trackers, no external fonts, no cookies.</p></div>
       <div class="prefs" role="group" aria-label="Preferences"><p class="langs"><span class="visually-hidden">Language: </span><a href="/" hreflang="fr" lang="fr">FR</a><span aria-hidden="true"> / </span><a href="/en/" hreflang="en" lang="en" aria-current="true">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Dark theme</span></button></div>
     </div>
   </div>

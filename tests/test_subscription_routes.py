@@ -83,8 +83,12 @@ def test_separate_admin_session_origin_and_read_permissions(env):
 def test_initial_profiles_and_independent_admin_creation(env, capsys):
     c, db, uid = env
     signed(c)
-    for asset in ("subscriptions.js", "subscriptions.css"):
-        assert c.get("/admin/assets/" + asset).status_code == 200
+    for asset in ("subscriptions.js", "subscriptions.css", "models.css", "account-access.js"):
+        response = c.get("/admin/assets/" + asset)
+        assert response.status_code == 200 and response.content
+        expected = "text/javascript" if asset.endswith(".js") else "text/css"
+        assert response.headers["content-type"].startswith(expected)
+        assert "no-store" in response.headers["cache-control"]
     result = c.get(PATH).json()
     assert not result["suggestions"] and len(result["daily"]) == 30
     assert [(p["name"], p["price_cents"]) for p in result["plans"]] == [

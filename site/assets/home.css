@@ -358,8 +358,9 @@ html:has(.brand-film[open]) { overflow:hidden; }
   align-items:center;
   gap:.38rem;
   width:100%;
+  min-height:44px;
   margin-top:auto;
-  padding:.9rem 0 0;
+  padding:.5rem 0;
   border:0;
   border-top:1px solid var(--line);
   color:var(--accent);
@@ -380,7 +381,40 @@ html:has(.brand-film[open]) { overflow:hidden; }
 }
 [data-selected] .cloud-access::before { transform:rotate(45deg); }
 .cloud-access::after { content:""; position:absolute; inset:0; border-radius:var(--radius); }
-.cloud-plans li:focus-within { outline:2px solid #4683c6; outline-offset:3px; }
+.cloud-action {
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  padding:.5rem .85rem;
+  border:1px solid var(--line);
+  border-radius:.8rem;
+  color:var(--ink);
+  background:var(--haze);
+  cursor:pointer;
+  font:600 .94rem/1.3 var(--sans);
+  text-decoration:none;
+}
+.cloud-action:hover { border-color:currentColor; }
+[data-selected] .cloud-action { color:#113f36; background:white; }
+.cloud-action:focus-visible, .cloud-access:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+html:has(#cloud-subscribe[open]) { overflow:hidden; }
+#cloud-subscribe {
+  margin:auto;
+  padding:0;
+  width:min(24rem,100% - 2rem);
+  border:1px solid var(--line);
+  border-radius:1.35rem;
+  background:var(--surface);
+  color:var(--ink-2);
+  box-shadow:0 12px 64px #0e222a40;
+}
+#cloud-subscribe::backdrop { background:#09101b66; }
+#cloud-subscribe > div { padding:clamp(1.25rem,4vw,2rem); }
+#cloud-choice { color:var(--accent); font-weight:600; }
+#cloud-soon { margin:.4rem 0 .65rem; font-size:2rem; }
+#cloud-subscribe .cloud-action { width:100%; margin-top:1.35rem; background:var(--accent); color:var(--surface); }
 .cloud h3 {
   margin:0;
   font:650 1.2rem/1.35 var(--display);
@@ -444,8 +478,9 @@ html:has(.brand-film[open]) { overflow:hidden; }
   .cloud-price strong { font-size:1.26rem; }
   .cloud [data-schedule] { grid-area:2 / 2; text-align:right; font-size:.76rem; margin-bottom:0; }
   .cloud [data-estimate] { grid-area:2 / 1; }
-  .cloud [data-workspace] { grid-area:3 / 1; margin:0; }
-  .cloud-access { grid-area:3 / 2; justify-content:flex-end; padding:0; border:none; font-size:.8rem; line-height:1.5; }
+  .cloud [data-workspace] { grid-area:3 / 1 / 4 / -1; margin:0 0 .45rem; }
+  .cloud-access { grid-area:4 / 1; justify-content:flex-start; padding:0; border:none; font-size:.84rem; }
+  .cloud-plans .cloud-action { grid-area:4 / 2; justify-self:end; padding-inline:1rem; font-size:.86rem; }
 }
 .p-home .rse { background:url("img/grain.svg"),#09264f; --ink-2:#c0d7ea; --line-strong:#ffffff40; }
 .p-home .rse .home-fold { margin-top:2rem; }

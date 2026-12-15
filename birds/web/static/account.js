@@ -25,7 +25,6 @@ import {
   walls,
   wallShown,
 } from "./account-data.js";
-import { providerMark } from "./account-marks.js";
 import { ACCOUNT_STRINGS } from "./account-i18n.js";
 import { refreshQuota, renderQuota, setQuota, setQuotaExtras } from "./quota.js";
 import { resetWhen } from "./quota-data.js";
@@ -68,7 +67,7 @@ const avatar = (cls) => h("span", { class: `acct-avatar ${cls || ""}`.trim(), "a
 /** Wired once by app.js. */
 export function initAccount(next) {
   hooks = next || {};
-  setQuotaExtras({ member: signedIn, render, line, nudge });
+  setQuotaExtras({ member: signedIn, render, line, nudge, upgradeButton });
   back = signInReturn(location.search, location.pathname, location.hash);
   if (back) history.replaceState(history.state, "", back.url); // a reload never replays the message
 }
@@ -385,7 +384,8 @@ function ssoButtons(where, providers) {
     { class: "acct-sso", role: "group", "aria-label": t("account.panel.title.anon") },
     providers.map((p) => {
       const glyph = h("span", { class: "acct-sso-glyph" });
-      glyph.append(providerMark(p));
+      // The slot already reserves the logo's space. Sign-in works without its optional artwork.
+      import("./account-marks.js").then(m => glyph.append(m.providerMark(p))).catch(() => {});
       const label = h("span", { class: "acct-sso-label", text: t(`account.sso.${p}`) });
       return h("a", {
         class: "acct-sso-btn",
@@ -420,11 +420,15 @@ function signInBlock(where) {
   return out;
 }
 
+const historyOffered = () => accountHistory && !!state.health?.workspace?.sync;
+
 /** The sign-in slot of a card in the conversation (an image card asking for an account, docs/IMAGES.md): the same
  *  provider buttons and emailed code as the wall and the panel, then the legal line; null when signed in. */
 export function signInSlot(where = "card") {
   if (signedIn()) return null;
-  return h("div", { class: "acct-inline" }, h("div", { class: "acct-slot", "data-where": where }, signInBlock(where)), legalLine());
+  return h("div", { class: "acct-inline" },
+    historyOffered() && h("p", { class: "acct-fine", text: t("account.benefit.sync") }),
+    h("div", { class: "acct-slot", "data-where": where }, signInBlock(where)), legalLine());
 }
 
 /** Repaint every form on the page (the card, the panel) from the flow; focus stays where it was. */
@@ -473,7 +477,7 @@ function benefitList(extra = "") {
   return h(
     "ul",
     { class: `acct-benefits ${extra}`.trim() },
-    benefits(acc.offer, { sync: !!state.health?.workspace?.sync }).map((b) => h("li", {}, icon("check"), h("span", { text: t(b.key, { n: b.n }) }))),
+    benefits(acc.offer, { sync: historyOffered() }).map((b) => h("li", {}, icon("check"), h("span", { text: t(b.key, { n: b.n }) }))),
   );
 }
 
@@ -507,7 +511,8 @@ function wallCard(scope) {
       class: `acct-lead${short && scope !== "address" ? " acct-wide" : ""}`,
       text: scope === "address" ? t(`account.wall.lead.address${sso}`) : t(`account.wall.lead${sso}`, { n: limit }),
     }),
-    short && h("p", { class: "acct-short", text: t(short.key, { n: short.n, m: short.m }) }),
+    short && h("p", { class: "acct-short", text: t(short.key, { n: short.n, m: short.m }) +
+      (historyOffered() ? " " + t("account.benefit.sync") : "") }),
     short ? benefitList("acct-wide") : benefitList(),
     h("div", { class: "acct-slot", "data-where": "wall" }, signInBlock("wall")),
     h(
@@ -609,6 +614,23 @@ export const signOutNow = () => signOut();
 
 let meter;
 const monthly = () => state.health?.monthly_tracking || state.health?.cloud_usage;
+const currentPlan = () => state.quota?.plan?.id || accQuota?.plan?.id;
+
+// Only account-linked, hosted plans have a public comparison. No checkout or upgrade API.
+export function upgradeAction() {
+  const owner = accountEmail();
+  if (!owner || !monthly() || state.health.bird_local) return;
+  const en = state.prefs.lang === "en";
+  const label = currentPlan() === "max" ? (en ? "View plans" : "Voir les offres") : (en ? "Upgrade" : "Mettre à niveau");
+  return { label, run: () => import("./upgrade.js").then(m => {
+    if (owner === accountEmail() && monthly()) return m.show(owner, accountEmail, currentPlan());
+  }).catch(() => toast(t("ws.err"), "error")) };
+}
+export function upgradeButton(cls = "link") {
+  const action = upgradeAction();
+  return action ? h("button", { class: cls, type: "button", "data-act": "upgrade",
+    "aria-haspopup": "dialog", text: action.label, onclick: action.run }) : "";
+}
 const planName = (p = accQuota?.plan) => {
   const en = state.prefs.lang === "en";
   if (monthly() && p?.id === "free" && p.name === "Free") return en ? "Discovery" : "Découverte";
@@ -871,6 +893,7 @@ function paintPanel() {
             .flatMap((part, i) => [i ? " · " : "", h("span", { class: "acct-nowrap", text: part })]))),  // prettier-ignore
       ),
       usage(),
+      upgradeButton("btn btn-primary"),
       h(
         "div",
         { class: "acct-actions" },

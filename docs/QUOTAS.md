@@ -492,8 +492,11 @@ gratuit lui en donne dix fois plus. `BIRD_ANON_DAILY_MESSAGES` reste réglable.
 | Connecté                                | toast « Bienvenue ! Votre message est parti. » : le message gardé part aussitôt ; la carte disparaît                                                                           |
 | Barre latérale                          | « Créer un compte », ou l'adresse connectée ; le panneau montre l'adresse, le palier, l'usage du jour (barres), la remise à zéro, « Se déconnecter », « Supprimer mon compte » |
 
-Avantages affichés : ceux que le serveur annonce (`/api/auth/me` → `offer`, tirés des plafonds du palier `free`) et
-« Vos conversations restent sur cet appareil » (elles sont dans le navigateur) ; aucune synchronisation n'est promise.
+La carte affiche les plafonds du palier `free` annoncés par le serveur (`/api/auth/me` → `offer`).
+Sur le service hébergé avec synchronisation disponible, elle indique aussi avant la connexion
+que l’historique de compte est activé par défaut. Les choix enregistrés sont conservés.
+Les conversations commencées en visiteur ne sont pas importées. Quand la synchronisation
+est indisponible, la carte indique que les conversations sont limitées à l’onglet. Voir [SYNC.md](SYNC.md).
 La carte garde « Ou revenez à minuit » et « Passer sur Bird local · bêta ». Bird local, le mode sécurisé, la démo et le
 point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
 

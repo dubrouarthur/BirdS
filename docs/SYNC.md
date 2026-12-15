@@ -1,11 +1,12 @@
 # Espace de travail synchronisé et mémoire (« Personnalisation »)
 
-Sur le service hébergé avec comptes, la personne choisit après connexion si elle souhaite conserver
-ses nouvelles conversations sur son compte. Ce choix vaut pour les appareils suivants. Un compte
-qui a déjà activé la synchronisation conserve son historique sans nouvelle demande. Un refus
-ou un choix « Plus tard » ne déclenche aucun enregistrement. Les conversations temporaires et
-celles réservées à l’onglet restent exclues. Une conversation commencée avant la connexion
-nécessite un choix d’import distinct.
+Sur le chat hébergé avec comptes et synchronisation disponible, l’historique est activé
+par défaut pour les nouvelles conversations commencées après connexion. Le serveur
+respecte tout choix déjà enregistré, y compris un refus ou « Plus tard ». Un compte peut
+désactiver l’historique dans **Réglages → Données → Synchronisation** et le réactiver
+sur ses appareils. Les conversations commencées en visiteur, temporaires, réservées à
+l’onglet, locales ou en mode sécurisé restent exclues. Une connexion ou une réactivation
+ne reprend pas les conversations de l’onglet restées hors de l’historique.
 
 La synchronisation étendue (`sync.on`, projets, réglages, agents) et la mémoire personnalisée
 restent deux options distinctes. Les quotas, le chiffrement, les contrôles de révision et le
@@ -23,9 +24,9 @@ cloisonnement par compte s’appliquent également à l’historique seul.
 | `birds/harness/personal.py` | Troisième champ du bloc personnel : « Ce que Bird retient de la personne » (cité, nettoyé) |
 | `deploy/supabase/migrations/0008_workspace.sql` | Tables, `public.bird_workspace(op, uid, args)`, `bird_forget` étendu |
 | `deploy/supabase/migrations/0009_workspace_memory_prune.sql` | Un repère modifié ou supprimé par la personne ne survit dans aucun instantané |
-| `deploy/supabase/migrations/20261215085500_account_history.sql` | RPC `bird_workspace_account` pour l’accord distinct sur l’historique de compte |
+| `deploy/supabase/migrations/20261215085500_account_history.sql` | RPC `bird_workspace_account` pour les choix relatifs à l’historique de compte |
 | `static/sync-data.js` | Logique pure : `eligible`, `slimForSync`, `resolve`, `mergeIndex`, `evictable`, `excerptFrom`… |
-| `static/workspace.js`, `static/workspace-consent.js` | Moteur de synchronisation, choix après connexion, panneaux « Synchronisation » et « Mémoire » |
+| `static/workspace.js`, `static/workspace-consent.js` | Moteur de synchronisation, avis après connexion, panneaux « Synchronisation » et « Mémoire » |
 | `static/chat-memory.js`, `static/keep.js`, `static/account.js` | Historique et pièces jointes de l’onglet, déconnexion et changement de compte |
 | `static/workspace-i18n.js`, `static/workspace.css` | Textes FR/EN, styles (clair/sombre, 360 px et bureau) |
 | `scripts/rekey_workspace.py` | Rotation de la clé |
@@ -47,33 +48,35 @@ cloisonnement par compte s’appliquent également à l’historique seul.
 | Projets (nom, icône, couleur, consignes, fichiers texte, appartenance des conversations dans la `meta` scellée) | Avec la synchronisation étendue, chiffrés, table `bird.ws_projects` (`0013_projects.sql`, `docs/PROJECTS.md`). Leurs PDF et fichiers bureautiques restent sur l’appareil. |
 | Agents du Studio enregistrés sur cet appareil | Copie facultative vers le compte avec les compétences liées. Les connecteurs, sources, brouillons et anciennes versions restent sur l’appareil. |
 
-## Consentement
+## Historique de compte et options de synchronisation
 
-`/api/auth/me` expose les choix du compte dans `workspace`. `sync.available` indique si le service
-est proposé. `sync.history_offer` vrai indique qu’un choix sur l’historique seul est possible.
-Le navigateur attend l’accord confirmé avant d’envoyer une conversation à l’historique.
-Sans cet accord, les routes de synchronisation refusent la lecture et l’écriture des conversations
-(`403 no_consent`).
+Le navigateur lit `workspace` dans `/api/auth/me` ou `GET /api/workspace` avant tout envoi.
+`sync.available` signale la disponibilité pour ce compte. La valeur de `sync.decided`
+décrit l’existence d’un choix explicite. Elle ne suffit pas à déduire le mode actif.
 
 | État confirmé par le serveur | Accès |
 |---|---|
-| `sync.history` vrai | Historique seul, après `POST /api/workspace/consent` avec `{"history":true}`. Les routes des projets et des réglages restent fermées. |
-| `sync.on` vrai | Synchronisation étendue, historique compris. Un accord antérieur suffit. |
-| Aucun des deux | Aucune synchronisation de conversations, y compris si la personne a seulement activé la mémoire. |
+| `sync.history` vrai | Historique seul, par défaut ou après un choix explicite. Les routes des projets et des réglages restent fermées. |
+| `sync.on` vrai | Synchronisation étendue, historique compris, sur choix explicite. |
+| Aucun des deux | Pas de synchronisation des conversations. Les routes de lecture et d’écriture refusent les demandes (`403 no_consent` si le service est disponible). |
 
-La feuille `#ws-consent` apparaît après connexion si `ask` indique une option à proposer.
-La première conversation commencée après connexion peut déjà être en cours. Elle rejoint alors
-l’historique après confirmation de l’accord. Pour un choix d’historique reporté avec « Plus tard »,
-un rappel est possible après 14 jours. La mémoire a son propre choix. Sa désactivation efface
-ses repères. Après une erreur, la personne peut réessayer.
+Le serveur applique le défaut à la lecture, sans enregistrer un consentement au nom de la
+personne. La RPC `bird_workspace_account` doit confirmer l’absence de choix antérieur.
+Le serveur conserve les refus et les reports. Si la réponse ne contient pas les champs
+requis ou si le serveur ne peut pas confirmer l’état du compte, le navigateur ne doit
+pas en déduire une autorisation d’envoi. Les comptes sans historique par défaut sur
+d’autres déploiements gardent leur flux de choix distinct.
 
-La RPC `bird_workspace_account` lit le dernier choix explicite de la version 2 du consentement
-`sync` uniquement si `sync_on` vaut `null`. Un choix explicite sur la synchronisation étendue,
-y compris sa désactivation, prévaut sur un ancien accord limité à l’historique.
-Quand `sync.history_available` est vrai, la personne peut réactiver le seul historique depuis les réglages.
-Après un refus explicite de la synchronisation étendue, la page reprend la valeur `sync.history_after`
-fournie par le serveur avec sa nouvelle demande. Une ancienne fenêtre dont le choix est périmé
-ne peut pas annuler un refus plus récent.
+Lorsque `sync.history_available` est vrai, un compte peut réactiver l’historique seul
+avec `POST /api/workspace/consent` et `{"history":true}`. Après un refus de la synchronisation
+étendue, le navigateur reprend aussi la valeur `sync.history_after` fournie par le serveur.
+Une ancienne fenêtre dont le choix est périmé ne peut pas annuler un refus plus récent.
+
+Désactiver l’historique bloque la consultation sur le serveur et les nouveaux enregistrements.
+La personne peut garder les copies chiffrées pour les retrouver après réactivation, ou
+demander leur effacement. La mémoire personnalisée reste facultative et indépendante.
+Sa désactivation efface ses repères. L’historique seul n’active ni la recherche personnelle
+dans les anciens échanges, ni la copie des réglages, projets ou agents.
 
 Avec la synchronisation étendue, les agents enregistrés dans ce navigateur ont leur propre choix.
 S’il y a aussi des conversations ou des projets, l’option Studio est décochée au départ.
@@ -180,14 +183,14 @@ rechargement de leur onglet.
 ## API
 
 Toutes les routes : même origine, `accounts.require_user`, `404 {code: "sync_off" | "memory_off"}` si le drapeau ou
-la clé manque, `403 {code: "no_consent"}` sans consentement ; limites par personne : 120 lectures/min, 60
+la clé manque, `403 {code: "no_consent"}` si l’option requise est inactive. Limites par personne de 120 lectures/min et 60
 écritures/min, 3 exports/h, 8 mises à jour de mémoire/h. Les quotas (free : 500 conversations, 50 Mo ; pro : 5 000,
 500 Mo ; `BIRD_SYNC_QUOTA_FREE` / `_PRO` « n,octets ») sont tenus dans la base, pierres tombales exclues.
 
 | Route | Rôle |
 |---|---|
 | `GET /api/workspace` | État (`public_state`) |
-| `POST /api/workspace/consent` | `{sync?, memory?: true \| false \| "later", footprint?, v}` |
+| `POST /api/workspace/consent` | `{history?, history_after?, sync?, memory?, footprint?, v}`. Ne pas combiner `history` avec `sync` ou `footprint`. |
 | `GET /api/workspace/changes?since&limit` | Index chiffré → méta déchiffrées, `cursor`, `more`, `epoch`, `reset?` |
 | `GET/PUT/DELETE /api/workspace/convs/{id}` | Corps ; `PUT {base_rev, updated, meta, conv}` (4 Mo par requête, 3 Mo de JSON) |
 | `PATCH /api/workspace/convs/{id}/flags` | `{pin?, arch?, title?, at}` |
@@ -215,18 +218,20 @@ par un tour porte aussi les identifiants et types des notes (sélection sous bud
 
 La migration `20261215085500_account_history.sql` doit précéder la version qui appelle
 `bird_workspace_account` pour lire l’état et enregistrer les choix. Sans cette RPC, le service
-ne peut pas confirmer le consentement, y compris pour un compte déjà synchronisé.
+ne peut pas confirmer les choix du compte, y compris pour un compte déjà synchronisé.
 
 Pour une première installation, appliquer les migrations avec les options à 0, générer
 `BIRD_DATA_KEY` et la configurer sur Vercel. Vérifier le mode `owner` au moins 3 jours
 (deux appareils réels, conseillers et journaux) et publier les pages légales avec leur date.
+Lors d’un changement du mode par défaut, publier l’information dans l’application
+avant sa prise d’effet, conformément à la section 11 des conditions d’utilisation.
 Activer `BIRD_SYNC=1`, puis `BIRD_MEMORY=1` après la mesure de l’effet sur les réponses.
 Avec `BIRD_SYNC=0`, les routes de synchronisation renvoient `404 sync_off`. Les données du compte
 restent intactes et le service avec comptes garde les nouvelles conversations uniquement dans l’onglet.
 
 ## Tests
 
-- `tests/test_account_history_store.py` vérifie la séparation des accords et leur portée par compte.
+- `tests/test_account_history_store.py` vérifie les choix et leur portée par compte.
 - `tests/test_workspace_crypto.py`, `tests/test_workspace_api.py`, `tests/test_memory.py`, `tests/test_personal.py`
   (bloc `remember`).
 - `tests/js/sync.test.mjs` (éligibilité, `resolve`, `mergeIndex`, éviction, consentement, parité des textes),

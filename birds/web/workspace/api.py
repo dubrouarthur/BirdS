@@ -1,9 +1,9 @@
 """The synced workspace and the memory (``/api/workspace/...``, docs/SYNC.md), mounted by ``server.create_app``.
 
-Every route: same origin, a signed-in person (``accounts.require_user``), the feature on for them (BIRD_SYNC /
-BIRD_MEMORY: "1", or "owner" for BIRD_ADMIN_EMAILS), BIRD_DATA_KEY present, and their consent. Nothing is ever sent
-by the page before the person said yes (the consent sheet), and nothing here logs a title, a message, a setting or
-a note: the bodies are sealed by ``crypto`` before they reach the database and opened only to be handed back.
+Every route requires the same origin, a signed-in person (``accounts.require_user``), a data key and the feature
+enabled for them (BIRD_SYNC / BIRD_MEMORY). Hosted account history is on by default unless declined or deferred.
+Full sync and memory each require a separate choice. Bodies are sealed by ``crypto`` before reaching the database.
+Nothing here logs a title, a message, a setting or a note.
 
 Kill switch: BIRD_SYNC=0 makes every sync route answer ``404 {"code": "sync_off"}`` (the pages fall back to this
 browser only); the data stays as it is, nothing is erased.
@@ -290,23 +290,27 @@ def _iso_age_days(value, now: float) -> float | None:
 
 
 def _account_history(cfg: WorkspaceConfig, st: dict) -> bool:
-    # Explicit, one-time permission for history only. An existing refusal,
-    # including a later withdrawal of full sync, always takes precedence.
-    return (cfg.account_history and "sync_on" in st and st["sync_on"] is None
-            and st.get("history_on") is True)
-
+    # Apply the default at read time. Never manufacture a consent record. Missing
+    # RPC fields cannot stand in for null (no prior choice) or override a refusal.
+    if not cfg.account_history or st.get("sync_on", False) is not None:
+        return False
+    if st.get("history_on", False) is not None:
+        return st.get("history_on") is True
+    asked = st.get("ws_asked")
+    return type(asked) is int and asked == 0 and st.get("sync_decided", False) is None
 
 
 def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = None) -> dict:
     """The ``workspace`` object of /api/auth/me and GET /api/workspace."""
     now = time.time() if now is None else now
     sync_ok, mem_ok = cfg.offered(member)
-    sync_on = bool(st.get("sync_on")) and sync_ok
-    mem_on = bool(st.get("memory_on")) and mem_ok
+    sync_on = st.get("sync_on") is True and sync_ok
+    mem_on = st.get("memory_on") is True and mem_ok
     history = sync_ok and _account_history(cfg, st)
     decided = st.get("sync_on") is not None or (cfg.account_history and st.get("history_on") is not None)
-    offer_history = sync_ok and cfg.account_history and not decided
-    undecided = (sync_ok and not decided) or (mem_ok and st.get("memory_on") is None)
+    # Hosted accounts manage optional settings and memory in Settings. Keep the
+    # original consent and reminder flow on deployments without account history.
+    undecided = not cfg.account_history and ((sync_ok and not decided) or (mem_ok and st.get("memory_on") is None))
     asked = int(st.get("ws_asked") or 0)
     later_age = _iso_age_days(st.get("ws_later_at"), now)
     ask = bool(undecided) and (asked == 0 or (asked == 1 and later_age is not None and later_age >= ASK_AGAIN_DAYS))
@@ -318,7 +322,6 @@ def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = Non
                  **({"history_available": True} if cfg.account_history and sync_ok else {}),
                  **({"history_after": st["sync_decided"]} if cfg.account_history and sync_ok
                     and st.get("sync_on") is False and st.get("sync_decided") else {}),
-                 **({"history_offer": True} if offer_history else {}),
                  **({"history": True} if history else {}), "footprint": bool(st.get("footprint_sync"))},
         "memory": {"available": mem_ok, "on": mem_on, "paused": bool(st.get("memory_paused")),
                    "decided": st.get("memory_on") is not None, "last_run": last,
@@ -381,10 +384,10 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
     async def consented(member, what: str) -> dict:
         st = await call("state", member.id, {})
-        if what in ("sync", "history") and not st.get("sync_on"):
+        if what in ("sync", "history") and st.get("sync_on") is not True:
             if what != "history" or not _account_history(cfg, st):
                 raise fail(403, "no_consent")
-        if what == "memory" and not st.get("memory_on"):
+        if what == "memory" and st.get("memory_on") is not True:
             raise fail(403, "no_consent")
         return st
 

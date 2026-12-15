@@ -209,8 +209,9 @@ class SupabaseAuth:
             raise AuthError("unavailable")
         return data
 
-    def verify(self, email: str, code: str) -> dict:
-        r = self._call("POST", "/auth/v1/verify", body={"type": "email", "email": email, "token": code})
+    def verify(self, email: str, code: str, *, link=False) -> dict:
+        proof = {"token_hash": code} if link else {"email": email, "token": code}
+        r = self._call("POST", "/auth/v1/verify", body={"type": "email", **proof})
         if r.status_code == 429:
             raise self._fail(r, "busy")
         if 400 <= r.status_code < 500:
@@ -266,7 +267,20 @@ class SupabaseAuth:
         return r.status_code in (200, 204, 404)
 
     def rpc(self, name: str, args: dict, timeout: float = USAGE_TIMEOUT_S) -> Any:
+        # Keep access rules, entitlement and the debit in a single transaction. Record,
+        # aggregate and catalogue operations retain their original restricted SQL contracts.
+        if name == "bird_plan_usage":
+            name, args = "bird_account_access", {"op": "usage", "p": args}
+        elif (name, args.get("op")) in (("bird_cloud_usage", "offer"), ("bird_subscriptions", "history")):
+            name = "bird_account_access"
         r = self._call("POST", f"/rest/v1/rpc/{name}", body=args, admin=True, timeout=timeout)
+        if r.status_code == 404 and name == "bird_account_access" and args["op"] == "usage":
+            # Never mistake a missing rights RPC for an installation predating subscriptions.
+            # Only a second 404 on a read-only legacy probe allows that compatibility path.
+            probe = self._call("POST", "/rest/v1/rpc/bird_plan_usage", body={**args["p"], "dm": 0, "da": 0},
+                               admin=True, timeout=timeout)
+            if probe.status_code != 404:
+                raise AuthError("unavailable")
         if r.status_code != 200:
             raise AuthError("unavailable", status=r.status_code)
         return self._json(r)
@@ -348,6 +362,10 @@ class Accounts:
             "verify_mail": Window(8, 600),
         }
 
+    @staticmethod
+    def trial_allowed(email: str) -> bool:
+        return False
+
     def dev_local(self, request: Request) -> bool:
         """Opt-in, direct loopback requests only. No reverse proxy, forwarded host or public domain."""
         local = ("127.0.0.1", "::1")
@@ -376,10 +394,13 @@ class Accounts:
         parts = [f"{COOKIE}={value}", "HttpOnly", "SameSite=Lax", "Path=/api", f"Max-Age={age}"]
         return "; ".join(parts + (["Secure"] if secure else []))
 
-    def seal(self, member: Member, session: dict, now: float) -> str:
+    def seal(self, member: Member, session: dict, now: float, *, trial_until: int | None = None) -> str:
         payload = {"k": "session", "v": VERSION, "uid": member.id, "em": member.email, "tier": member.tier,
                    "nm": member.name, "pv": member.provider,
                    "at": session["access_token"], "rt": session["refresh_token"]}  # fmt: skip
+        if trial_until is not None:
+            payload["trial"] = True
+            return tokens.sign(payload, self.key, trial_until - now, now)
         return tokens.sign(payload, self.key, SESSION_TTL, now)
 
     def unseal(self, value: str | None, now: float) -> dict | None:
@@ -456,6 +477,18 @@ class Accounts:
         trusted = Member(p["uid"], p["em"], p["tier"] if p.get("tier") in TIERS else "free", clean_name(p.get("nm")),
                          p.get("pv") if p.get("pv") in PROVIDERS else "")  # fmt: skip
         at, rt, new = p["at"], p["rt"], None
+        if p.get("trial"):
+            # Never refresh or reseal this short session. Recheck the rollout
+            # switch on each request, even on a different worker.
+            if not self.trial_allowed(p["em"]) or now >= p["exp"]:
+                return None, ""
+            try:
+                current = self._checked_member(at, trusted)
+            except AuthError:
+                return None, ""
+            if not current or current.id != trusted.id or current.email != trusted.email:
+                return None, ""
+            return current, None
         try:
             if int(jwt_claims(at).get("exp") or 0) - REFRESH_MARGIN_S <= now:
                 session = self.auth.refresh(rt)
@@ -669,7 +702,7 @@ class StartBody(BaseModel):
 
 class VerifyBody(BaseModel):
     email: str = Field(max_length=EMAIL_MAX + 10)
-    code: str = Field(max_length=20)
+    code: str = Field(max_length=64, repr=False)
 
 
 class DevPasswordBody(StartBody):
@@ -684,6 +717,7 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
     """/api/auth/start, /verify, /me, /logout, /delete, and the middleware that sets a refreshed session cookie.
     ``usage_of(request, member)``: the member's quota object for the page (or None), from the server."""
     w = acc.windows
+    acc.trial_allowed = app.state.sso.trial_mailbox
 
     def secure(request: Request) -> bool:
         return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
@@ -728,9 +762,18 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
             raise api_error(404, "accounts_off", "accounts are not enabled on this deployment")
         same_origin(request)
 
+    def mail_trial(request, email):
+        sso = app.state.sso
+        if sso.email:
+            return False
+        if not (sso.trial_mailbox(email) and secure(request) and request.headers.get("origin", "").startswith("https://")):
+            raise api_error(404, "email_off", "sign-in by email code is not offered on this deployment")
+        return True
+
     @app.post("/api/auth/start")
     def auth_start(body: StartBody, request: Request) -> dict:
         guard(request)
+        mail_trial(request, clean_email(body.email))
         if not w["start_ip"].allow(quota_mod.network(client_ip(request))):  # an IPv6 /64 is one network
             raise refuse(429, "busy", {"Retry-After": "60"})
         email = clean_email(body.email)
@@ -752,6 +795,10 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
     def auth_verify(body: VerifyBody, request: Request) -> dict:
         guard(request)
         email, code = clean_email(body.email), clean_code(body.code)
+        trial = mail_trial(request, email)
+        link = trial and bool(re.fullmatch(r"[0-9a-f]{56}", body.code))
+        if link:
+            code = body.code
         if not w["verify_ip"].allow(quota_mod.network(client_ip(request))) or (
             email and not w["verify_mail"].allow(_digest("code|" + email))
         ):
@@ -759,14 +806,37 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
         if email is None or code is None:
             raise refuse(400, "invalid_code")
         try:
-            session = acc.auth.verify(email, code)
+            session = acc.auth.verify(email, code, link=True) if link else acc.auth.verify(email, code)
+            if trial:
+                # A token_hash is bound to the identity returned by Auth, not
+                # the untrusted email in the request. Fail before any profile read.
+                user = session["user"]
+                try:
+                    current = acc.auth.user(session["access_token"])
+                    if not (current and current.get("id") == user.get("id") and
+                            current.get("email") == user.get("email") == email and
+                            current.get("email_confirmed_at") and user.get("email_confirmed_at") and
+                            acc.trial_allowed(email)):
+                        raise AuthError("invalid_code")
+                except AuthError:
+                    acc.auth.logout(session["access_token"])
+                    raise
             found, sealed = acc.sign_in(session, time.time(), via="email")
+            if trial:
+                now = time.time()
+                deadline = min(app.state.sso.mail_trial[0], int(now) + 1200,
+                               int(jwt_claims(session["access_token"]).get("exp") or 0))
+                if not acc.trial_allowed(found.email) or deadline <= now:
+                    acc.forget_token(session["access_token"])
+                    acc.auth.logout(session["access_token"])
+                    raise AuthError("invalid_code")
+                sealed = acc.seal(found, session, now, trial_until=deadline)
         except AuthError as e:
             print(json.dumps({"event": "auth", "step": "verify", "error": e.code, "status": e.status,
                               "reason": e.reason}), flush=True)  # fmt: skip
             status = {"invalid_code": 400, "busy": 429}.get(e.code, 503)
             raise refuse(status, e.code) from None
-        pending(request, sealed)
+        pending(request, sealed, max_age=int(deadline - now) if trial else None)
         request.state.bird_member = found
         return {"account": found.public(), "quota": usage_of(request, found)}
 

@@ -38,6 +38,11 @@ class PlanModels(StrictRecord):
         return models
 
 
+def includes_plan(plan_id, min_plan, plan_ids):
+    """Match both the exact plan lists and the earlier minimum-tier catalogue."""
+    return plan_id in _RANK and (plan_id in plan_ids if plan_ids else _RANK[min_plan] <= _RANK[plan_id])
+
+
 class ModelRate(StrictRecord):
     id: ModelID
     min_plan: PlanID = "free"
@@ -92,7 +97,7 @@ class ModelRate(StrictRecord):
         return v
 
     def available_to(self, plan_id: PlanID) -> bool:
-        return self.enabled and (plan_id in self.plan_ids if self.plan_ids else _RANK[self.min_plan] <= _RANK[plan_id])
+        return self.enabled and includes_plan(plan_id, self.min_plan, self.plan_ids)
 
 
 class Bundle(StrictRecord):
@@ -518,8 +523,14 @@ def account_offer(rpc, uid):
                 or not isinstance(raw["month"], str) or len(raw["month"]) != 7
                 or type(raw.get("incomplete", False)) is not bool):
             return None
+        # A member override replaces only optional routes. A disabled model or a missing
+        # paid allowance stays unavailable, and every request still uses the published rates.
+        selected = None
+        if "allowed_models" in raw:
+            selected = set(PlanModels(version=price.version, models=raw["allowed_models"]).models)
         rates = {m.id: m.model_dump(exclude_none=True) for m in price.models
-                 if m.available_to(plan_id)}
+                 if (m.available_to(plan_id) if selected is None or m.id in _BASE_ROUTES
+                     else m.enabled and m.id in selected)}
         return {"uid": uid, "plan_id": plan_id, "version": price.version, "month": raw["month"],
                 "remaining_micros": left, "included_micros": included, "rates": rates,
                 "incomplete": raw.get("incomplete", False)}

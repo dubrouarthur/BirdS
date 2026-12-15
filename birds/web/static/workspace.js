@@ -57,12 +57,13 @@ prefsListeners.add(() => prefsChanged());
 const syncOn = () => !!(ws.info?.sync?.on && ws.owner && !onLocalOrigin() && !ws.stopped);
 export const syncing = () => syncOn();
 // Account history does not opt a person into syncing preferences, projects or guest chats.
-const historyOnly = info => accountHistory && info?.sync?.history === true && !info.sync.on;
-const historyOffer = info => accountHistory && info?.sync?.history_offer === true && !info.sync.on;
+const historyOnly = info => accountHistory && info?.sync?.available && info.sync.history === true && !info.sync.on;
+const hasHistory = info => accountHistory && info?.sync?.history_available === true;
 export const historyOn = () => syncOn() || !!(historyOnly(ws.info) && ws.owner && !onLocalOrigin() && !ws.stopped);
 export const historyOff = () => !!(accountHistory && ws.owner && ws.info?.sync?.available && !historyOn() && !onLocalOrigin());
-const guestIds = new Set();
-let firstAccountChat;
+// Keep guest chats separate from signed-in chats started while history was
+// off. Neither is backfilled. Only the latter may be used for optional memory.
+const guestIds = new Set(), unsyncedIds = new Set();
 export const owner = () => (ws.account ? ws.owner : "");
 // Personalization can be enabled globally or per account. Recall requires sync.
 export const perso = () => ({
@@ -113,11 +114,9 @@ async function api(path, { method = "GET", body, signal, keepalive = false } = {
 // start, sign-in, sign-out
 
 export async function initWorkspace(account, info) {
-  if (ws.account?.email !== account?.email) {
-    firstAccountChat = null;
-    resetConsent();
-  }
-  if (accountHistory && !ws.account && account)
+  const first = ws.account?.email !== account?.email;
+  if (first) resetConsent();
+  if (accountHistory && first && account)
     for (const entry of state.convs) if (!entry.own) guestIds.add(entry.id);
   ws.account = account || null;
   ws.info = account ? info || null : null;
@@ -140,17 +139,21 @@ export async function initWorkspace(account, info) {
     ws.stopped = !info.sync?.on && !historyOnly(info);
   }
   ws.st = st;
+  if (info.sync?.on || historyOnly(info)) ws.stopped = false;
   saveState();
   hooks.renderSidebar?.();
   watch();
-  if (info.sync?.on || historyOnly(info)) {
-    ws.stopped = false;
-    if (historyOnly(info)) acceptFirstChat();
+  // The account API determines the default. Do not manufacture a consent
+  // record, upload preferences, or import any chat started before sign-in.
+  if (first && historyOnly(info) && info.sync.decided === false && !info.quota?.convs)
+    toast(t("ws.history.default"), "info", { ms: 10000,
+      action: { label: t("ws.sync.title"), run: () => $("history-settings")?.click() } });
+  if (historyOn()) {
     await firstPull();
     if (accountHistory && owner === ws.owner && historyOn()) retireCache(owner);
   }
   if (info.memory?.on) maybeRefreshMemory();
-  if (D.consentDue(info, { busy: state.busy && !historyOffer(info), shown: ws.sheetShown }) && questionsLeft()) openConsent();
+  if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown }) && questionsLeft()) openConsent();
 }
 
 // Drop only old, acknowledged cache entries of this authenticated account.
@@ -229,7 +232,7 @@ export function signedOut(remove) {
   for (const timer of ws.timers.values()) clearTimeout(timer);
   ws.timers.clear();
   guestIds.clear();
-  firstAccountChat = null;
+  unsyncedIds.clear();
   mutations.clear();
   waitForReply.clear();
   Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false, deviceCustom: null });
@@ -347,7 +350,7 @@ export function evictOne(except = null) {
 // push
 
 function eligibleEntry(entry, conv) {
-  if (!syncOn() && guestIds.has(entry.id)) return false;
+  if ((!syncOn() || hasHistory(ws.info)) && (guestIds.has(entry.id) || unsyncedIds.has(entry.id))) return false;
   return D.eligible(conv, entry, { on: historyOn(), owner: ws.owner, localOrigin: onLocalOrigin() });
 }
 
@@ -370,29 +373,15 @@ export function touch(conv) {
     store.set("bird.convs", JSON.stringify(state.convs));
     return;
   }
-  if (!entry.own && guestIds.has(conv.id)) return;
+  if (!entry.own && (guestIds.has(conv.id) || unsyncedIds.has(conv.id))) return;
   if (!historyOn()) {
-    // The question kept in the composer can start while consent is being
-    // requested. Only that first signed-in chat is covered by this choice.
-    if (historyOffer(ws.info) && ws.sheetShown && !ws.answers.history && !entry.own &&
-        D.eligible(conv, entry, { on: true, owner: ws.owner, localOrigin: onLocalOrigin() })) firstAccountChat ||= conv.id;
-    if (accountHistory && ws.owner && !entry.own) guestIds.add(conv.id);
+    // A previous refusal also covers this chat if history is enabled later.
+    if (accountHistory && ws.owner && !entry.own) unsyncedIds.add(conv.id);
     return;
   }
   if (!eligibleEntry(entry, conv)) return;
   entry.own = ws.owner;
   queue(conv.id, "put");
-}
-
-function acceptFirstChat() {
-  const id = firstAccountChat;
-  firstAccountChat = null;
-  if (!id || !historyOn()) return;
-  const conv = hooks.loadConv?.(id);
-  if (!conv) return;
-  guestIds.delete(id);
-  touch(conv);
-  flushSaved();
 }
 
 // Propagate a tombstone after the undo window.
@@ -715,9 +704,6 @@ async function changedInPeer(kind) {
     const account = ws.account;
     const { ok, data } = await api("/api/workspace");
     if (!ok || account !== ws.account || !data?.sync) return;
-    // Settings belong to the account, but a pending question in this tab
-    // was not the conversation shown when the other tab asked for consent.
-    firstAccountChat = null;
     if (data.sync.decided && $("ws-consent")?.open && !ws.adopt) {
       resetConsent();
       ws.sheetShown = true;
@@ -771,7 +757,7 @@ export async function openConsent({ step = 1 } = {}) {
     const { makeSheet } = await import("./workspace-consent.js");
     if (owner !== ws.owner || !ws.account) return;
     consentSheet ??= makeSheet({
-      ws, adoptProviders, syncOn, adopt, api, resetConsent, adoptPending, historyOnly, historyOffer,
+      ws, adoptProviders, syncOn, adopt, api, resetConsent, adoptPending,
       firstOpen, answer, questionsLeft, laterBoth,
     });
     consentSheet.openConsent({ step });
@@ -785,13 +771,12 @@ export async function openConsent({ step = 1 } = {}) {
 
 function firstOpen() {
   const info = ws.info || {};
-  if (historyOffer(info) && !ws.answers.history) return "history";
   if (!historyOnly(info) && info.sync?.available && !info.sync?.decided && !ws.answers.sync) return "sync";
   return "memory";
 }
 
 function questionsLeft() {
-  if (historyOffer(ws.info) && !ws.answers.history) return true;
+  if (hasHistory(ws.info)) return false; // Optional memory and full sync live in Settings.
   return ws.changing || (historyOnly(ws.info) ? ["memory"] : ["sync", "memory"])
     .some(k => ws.info?.[k]?.available && !ws.info[k].decided && !ws.answers[k]);
 }
@@ -834,9 +819,8 @@ async function answer(kind, value) {
       ws.stopped = false;
       if (ws.st) ws.st.epoch = info.epoch;
       saveState();
-      acceptFirstChat();
       firstPull();
-    } else firstAccountChat = null;
+    }
     hooks.renderSidebar?.();
   }
   if (value === true && kind === "sync") {
@@ -875,12 +859,7 @@ function laterBoth() {
   if (ws.adopt) adopt(false);
   const body = { v: 1 };
   const info = ws.info || {};
-  if (historyOffer(info)) {
-    firstAccountChat = null;
-    ws.answers.history = "later";
-    api("/api/workspace/consent", { method: "POST", body: { sync: "later", v: 1 } });
-    return;
-  }
+  if (hasHistory(info)) return;
   if (!historyOnly(info) && info.sync?.available && !info.sync?.decided && !ws.answers?.sync) body.sync = "later";
   if (info.memory?.available && !info.memory?.decided && !ws.answers?.memory) body.memory = "later";
   if (body.sync || body.memory) api("/api/workspace/consent", { method: "POST", body });
@@ -934,7 +913,17 @@ function paintSync(el = $("ws-sync")) {
   if (shown === "unavailable") return el.replaceChildren(title, h("p", { class: "hint ws-off-line", text: t("ws.sync.unavailable") }));
   const on = historyOn();
   const history = historyOnly(info) && on;
-  const offer = !on && accountHistory && (info.sync.history_available || historyOffer(info));
+  const offer = !on && hasHistory(info);
+  const confirmWipe = () => {
+    offStep = "wipe";
+    paintSync();
+    $("ws-wipe-cancel")?.focus();
+  };
+  const cancel = () => {
+    offStep = null;
+    paintSync();
+    $("sync-on")?.focus();
+  };
   const sw = h("input", {
     type: "checkbox",
     id: "sync-on",
@@ -950,7 +939,7 @@ function paintSync(el = $("ws-sync")) {
         e.target.checked = true; // the inline choice decides
         offStep = "ask";
         paintSync();
-        $("ws-off-wipe")?.focus();
+        $("ws-off-keep")?.focus();
       }
     },
   });
@@ -1007,10 +996,10 @@ function paintSync(el = $("ws-sync")) {
           "div",
           { class: "ws-inline", role: "group", "aria-labelledby": "ws-off-q" },
           h("p", { id: "ws-off-q", class: "ws-inline-q", text: t("ws.sync.off.ask") }),
-          button("btn-primary", "", t("ws.sync.off.wipe"), wipe, { id: "ws-off-wipe" }),
-          button("btn-outline", "", t("ws.sync.off.keep"), turnOff),
+          button("btn-primary", "", t("ws.sync.off.keep"), turnOff, { id: "ws-off-keep" }),
+          button("btn-outline btn-danger", "", t("ws.sync.off.wipe"), confirmWipe, { id: "ws-off-wipe" }),
           h("p", { class: "hint ws-inline-hint", text: t("ws.sync.off.keep.hint") }),
-          button("btn-quiet btn-small", "", t("ws.cancel"), () => ((offStep = null), paintSync())),
+          button("btn-quiet btn-small", "", t("ws.cancel"), cancel),
         ),
       ); // prettier-ignore
   }
@@ -1020,7 +1009,7 @@ function paintSync(el = $("ws-sync")) {
       { class: "data-row ws-data-row" },
       button("btn-outline", "download", t("ws.export"), exportAll, { "data-act": "ws-export" }),
       info.quota?.convs || on
-        ? button("btn-outline btn-danger", "trash", t("ws.wipe"), () => ((offStep = "wipe"), paintSync(), $("ws-wipe-go")?.focus()), { "data-act": "ws-wipe" })
+        ? button("btn-outline btn-danger", "trash", t("ws.wipe"), confirmWipe, { "data-act": "ws-wipe" })
         : null,
     ),
   ); // prettier-ignore
@@ -1031,7 +1020,7 @@ function paintSync(el = $("ws-sync")) {
         { class: "ws-inline", role: "group", "aria-labelledby": "ws-wipe-q" },
         h("p", { id: "ws-wipe-q", class: "ws-inline-q", text: t("ws.wipe.ask") }),
         button("btn-danger-solid", "", t("ws.wipe.go"), wipe, { id: "ws-wipe-go" }),
-        button("btn-outline", "", t("ws.cancel"), () => ((offStep = null), paintSync())),
+        button("btn-outline", "", t("ws.cancel"), cancel, { id: "ws-wipe-cancel" }),
       ),
     ); // prettier-ignore
   el.replaceChildren(...parts.filter(Boolean));
@@ -1046,7 +1035,8 @@ async function wipe() {
     return toast(t("ws.wipe.unknown"), "error", { key: "wipe" });
   const partial = !Array.isArray(incomplete) || incomplete.length > 0;
   const note = t(partial ? "ws.wipe.partial" : "ws.wipe.done");
-  stopSync({ epoch, sync: { ...ws.info.sync, on: false, history: false, partial }, quota: { ...ws.info.quota, bytes: 0, convs: 0 } }, note);
+  stopSync({ epoch, sync: { ...ws.info.sync, on: false, history: false, decided: true, partial }, quota: { ...ws.info.quota, bytes: 0, convs: 0 } }, note);
+  if (hasHistory(ws.info) && !partial) await refreshInfo(); // New history_after for a later explicit opt-in.
   toast(note, partial ? "error" : "ok", { key: "wipe" });
 }
 
@@ -1116,11 +1106,13 @@ export function memoryPanel() {
   return el;
 }
 
+const memoryEligible = e => !e.device && (e.own === ws.owner || (!e.own && (!accountHistory || unsyncedIds.has(e.id))));
+
 function newMessagesSince(iso) {
   const since = iso ? Date.parse(iso) : 0;
   let n = 0;
   for (const e of state.convs) {
-    if ((e.updated || 0) <= since || e.device) continue;
+    if ((e.updated || 0) <= since || !memoryEligible(e)) continue;
     const conv = hooks.loadConv?.(e.id);
     if (conv && !D.deviceOnly(conv)) n += (conv.turns || []).filter((x) => x.role === "user").length;
     if (n >= D.MEMORY_MIN_NEW) break;
@@ -1140,7 +1132,7 @@ async function refreshMemory(manual) {
   const mem = ws.info?.memory || {};
   const since = manual ? 0 : mem.last_run ? Date.parse(mem.last_run) : 0;
   const convs = state.convs
-    .filter((e) => !e.device && (!e.own || e.own === ws.owner))
+    .filter(memoryEligible)
     .slice(0, 40)
     .map((e) => ({ ...(hooks.loadConv?.(e.id) || {}), updated: e.updated }));
   const excerpt = D.excerptFrom(convs, since, { owner: ws.owner });

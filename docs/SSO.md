@@ -201,3 +201,32 @@ La connexion exige une requête locale directe de même origine, sans en-tête d
 limités par compte et par réseau. Une fois la recette terminée, fermer la session, supprimer le compte
 jetable dans le projet de test et relancer sans ces deux variables. Les tests de non-régression figurent
 dans `tests/test_dev_password.py`.
+
+## Test ponctuel de l’historique sur un déploiement Google
+
+Pour une boîte de test dédiée portant le suffixe `+bird-qa`, le déploiement
+peut ouvrir temporairement la vérification Supabase Auth par e-mail.
+`BIRD_QA_EMAIL_WINDOW` contient l’échéance Unix en secondes, le caractère
+`:` puis le SHA-256 hexadécimal de l’adresse complète en minuscules sans
+espaces aux extrémités. Utiliser un réglage serveur sensible et une durée
+inférieure à 24 heures. Aucune adresse dans le dépôt ou les journaux.
+Ce réglage est facultatif. Il reste inactif si le fournisseur SSO est absent,
+si `BIRD_AUTH_EMAIL` est précisé, si la fenêtre a expiré ou si l’adresse
+correspond à un administrateur. Les boutons publics restent identiques.
+
+Le script interactif `.venv/bin/python -I scripts/bird_qa_login.py`
+effectue un essai sur www.askbird.io avec une boîte dédiée autorisée.
+Chaque connexion demande un code éphémère remis à cette boîte par Supabase
+ou la valeur du paramètre `token` du lien de vérification de ce même projet.
+N’envoyez jamais la preuve dans un chat, dans une URL Bird ou en argument
+du processus. Un lien est à usage unique. Ne le suivez pas en parallèle.
+Ne lancez pas cet essai depuis une CI ni contre la boîte d’un client.
+
+Les routes existantes contrôlent toujours l’origine et les limites.
+Supabase doit renvoyer une adresse confirmée et l’identité relue avec le
+jeton doit correspondre. Bird signe alors une session de 20 minutes au
+plus, bornée par les deux expirations. Aucun renouvellement automatique.
+La désactivation du réglage sur le déploiement suivant clôt aussi ces
+sessions. Les rôles, les modèles et les quotas restent ceux du compte.
+Le client ferme la session en sortie et vérifie que Bird ne présente plus
+le compte. Il ne sauvegarde ni identifiants ni cookie sur disque.

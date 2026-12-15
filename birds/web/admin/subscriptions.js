@@ -180,6 +180,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   const nameOf = p => p.id === "anon" ? msg("Non connecté", "Signed out") : p.name;
   const cancel = msg("Annuler", "Cancel");
   const save = msg("Enregistrer", "Save");
+  const contractTerms = msg("Les prix et crédits des forfaits payants changent pour les nouvelles souscriptions. Les contrats en cours conservent leurs conditions.",
+    "Price and credit changes on paid plans apply to new subscriptions. Existing contracts keep their terms.");
   const noCharge = msg("Tarifs indicatifs. Aucun paiement ne sera déclenché.", "Prices are indicative. No payment will be taken.");
   const errors = {
     missing_provider_rate: msg("Ajoutez ou réactivez le tarif du fournisseur sélectionné dans Modèles → Bird35B avant de publier.",
@@ -315,7 +317,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const capacity = select("sub-sandbox-limit", String(initial.sandbox_limit ?? ""), [
       ["", defaultLabel], ...Array.from({ length:10 }, (_, i) => [String(i+1), String(i+1)]),
     ]);
-    const capacityField = label(msg("Sandbox simultanées par compte", "Concurrent sandboxes per account"), capacity);
+    const capacityField = label(msg("Machines simultanées par compte", "Concurrent machines per account"), capacity);
     const eligible = () => !anon && paidAccount({ id:id.value, price_cents:priceCents(euro.value) });
     const syncWorkspace = event => {
       if (event?.target === sandbox) mode = sandbox.value;
@@ -331,7 +333,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         : msg("Les projets utilisent l’atelier partagé, sans machine dédiée.",
           "Projects use the shared workspace without a dedicated machine.");
     };
-    form.append(label(msg("Atelier de code (sandbox)", "Code workspace (sandbox)"), sandbox), hint, capacityField);
+    form.append(h("fieldset", { class:"sub-machines sub-fields" }, [
+      h("legend", { text:msg("Machines privées", "Private machines") }),
+      label(msg("Environnement", "Environment"), sandbox), capacityField, hint,
+    ]));
     form.addEventListener("input", syncWorkspace);
     syncWorkspace();
     section.append(label(maxLevel, level), note(msg("Le chat peut utiliser ce niveau et tous les niveaux inférieurs.",
@@ -414,7 +419,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         label(msg("Nom", "Name"), name), label(msg("Identifiant", "ID"), id),
         label(msg("Niveau d’accès", "Access tier"), tier), label(msg("État", "Status"), mode),
       ]),
-      label(msg("Prix du compte par mois (€)", "Monthly account price (€)"), euro), note(noCharge));
+      label(msg("Prix mensuel du compte (€ TTC)", "Monthly account price (€ incl. VAT)"), euro), note(contractTerms), note(noCharge));
     const tracked = existing && hasAllowance(seed);
     if (tracked) {
       form.append(h("div", { class:"sub-plan-budget" }, [h("strong", { text:allowance(seed) }),
@@ -461,7 +466,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         const impact = live && !anon ? count(seed.members) + msg(" sur cette offre. ", " on this plan. ") : "";
         if (!await askConfirm({ primary: true, title: msg("Appliquer ces changements ?", "Apply these changes?"),
           body: impact + (tracked ? allowance(seed) + msg(" · inchangés. ", " · unchanged. ") : "") +
-            summary(body) + " · " + status[body.status] + ". " + accessSummary(body) + ". " + noCharge, ok: save })) return;
+            summary(body) + " · " + status[body.status] + ". " + accessSummary(body) + ". " + (live && !anon ? contractTerms + " " : "") + noCharge, ok: save })) return;
       }
       if (!current() || !dlg.open) return;
       saving(true);
@@ -589,7 +594,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (!next || submit.disabled || !current()) return;
       if (!await askConfirm({ primary: true, title: msg("Changer l’offre de ce compte ?", "Change this account’s plan?"),
         body: user.email + " · " + plan.name + " → " + (tracked ? next.name + " · " + monthlyTerms(next) : summary(next))
-          + ". " + accessSummary(next, tracked) + ". " + noCharge, ok: submit.textContent })) return;
+          + ". " + accessSummary(next, tracked) + ". " +
+          msg("Les accès personnalisés seront réinitialisés selon la nouvelle offre. ", "Custom access will reset to the new plan’s defaults. ") + noCharge, ok: submit.textContent })) return;
       if (!current() || !dlg.open) return dlg.close();
       saving(true);
       const result = await call(path + "/subscription", { method: "POST", body: { plan_id: next.id, previous: plan.id } });
@@ -883,6 +889,96 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     ]);
   }
 
+  // Per-model coefficients have their own revision. Editing them cannot republish prices.
+  function energyEditor(id, prefix = "energy-") {
+    const endpoint = "/api/admin/birdcloud/energy";
+    const field = key => h("input", {id:prefix+key, type:"text", inputmode:"decimal",
+      autocomplete:"off", disabled:true, placeholder:msg("Automatique", "Automatic")});
+    const input = field("in"), output = field("out");
+    const status = h("p", {class:"sub-note", role:"status"});
+    const hint = note("");
+    const commit = button(msg("Enregistrer l’estimation", "Save estimate"), save, "btn-outline", {disabled:true});
+    const reload = button(msg("Actualiser", "Refresh"), load, "btn-quiet", {hidden:true});
+    const box = h("details", { class:"sub-cloud-cache sub-energy" }, [
+      h("summary", {text:msg("Énergie par jeton", "Energy per token")}),
+      note(msg("Wh pour 1 000 jetons. Les entrées en cache sont exclues. Videz les deux champs pour rétablir le calcul automatique.",
+        "Wh per 1,000 tokens. Cached input is excluded. Clear both fields to restore automatic estimates.")),
+      hint,
+      h("div", {class:"sub-fields sub-rate-pair"}, [
+        label(msg("Entrée · Wh / 1 000", "Input · Wh / 1,000"), input),
+        label(msg("Sortie · Wh / 1 000", "Output · Wh / 1,000"), output)
+      ]), status, commit, reload
+    ]);
+    let revision = null, pending = false;
+    function busy(v) {
+      pending = v;
+      input.readOnly = output.readOnly = v;
+      commit.disabled = v || revision === null;
+      reload.disabled = v;
+    }
+    function apply(row) {
+      revision = row?.revision ?? 0;
+      for (const [key,el] of [["in",input],["out",output]]) {
+        el.disabled = false;
+        const n = row?.["wh_per_1k_"+key];
+        el.value = n == null ? "" : String(n).replace(".",msg(",","."));
+      }
+    }
+    async function load() {
+      if (pending) return;
+      busy(true);
+      status.textContent = msg("Chargement…","Loading…");
+      const r = await call(endpoint);
+      if (r.ok && r.data?.ok && Array.isArray(r.data.profiles)) {
+        apply(r.data.profiles.find(p=>p.model_id===id));
+        const s = r.data.scenario;
+        if (s && birdRouteName(id)) {
+          const rates = [s.wh_per_1k_in,s.wh_per_1k_out].map(n=>String(n).replace(".",msg(",",".")));
+          hint.textContent = msg("Sans calibration, Bird simule une A100 en France. Entrée ", "Without a calibration, Bird assumes an A100 in France. Input ") +
+            rates[0] + msg(" Wh, sortie ", " Wh, output ") + rates[1] + msg(" Wh pour 1 000 jetons.", " Wh per 1,000 tokens.");
+        }
+        status.textContent = msg("Ce réglage est indépendant des crédits et des tarifs.", "This setting is independent of credits and pricing.");
+        reload.hidden = true;
+      } else {
+        status.textContent = msg("Estimation indisponible.", "Estimate unavailable.");
+        reload.hidden = false;
+      }
+      busy(false);
+    }
+    async function save() {
+      if (pending || revision === null) return;
+      const vals = [input, output].map(el=>scaledPrice(el.value,6));
+      const reset = vals.every(v=>v===null);
+      const bad = vals.findIndex(v=>!positiveInt(v,10000*1e6));
+      if (!reset && bad !== -1) {
+        status.textContent = msg("Renseignez deux valeurs positives jusqu’à 10 000, avec six décimales maximum.",
+          "Enter two positive values up to 10,000 with at most six decimal places.");
+        [input,output][bad].focus();
+        return;
+      }
+      busy(true);
+      const body = {model_id:id, revision, wh_per_1k_in:reset ? null : vals[0]/1e6, wh_per_1k_out:reset ? null : vals[1]/1e6};
+      const r = await call(endpoint, {method:"POST",body});
+      const row = r.data?.profile;
+      if (r.ok && r.data.ok && row?.revision===revision+1 && row.model_id===id &&
+          row.wh_per_1k_in===body.wh_per_1k_in && row.wh_per_1k_out===body.wh_per_1k_out) {
+        apply(row);
+        status.textContent = msg("Estimation enregistrée. Les tarifs restent inchangés.", "Estimate saved. Prices are unchanged.");
+        reload.hidden = true;
+      } else {
+        status.textContent = r.status===409 ? msg("Estimation modifiée ailleurs. Actualisez pour relire les valeurs.", "Updated elsewhere. Refresh to review the saved values.")
+          : msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here.");
+        reload.hidden = false;
+      }
+      busy(false);
+    }
+    box.addEventListener("toggle",()=>{ if (box.open && revision===null) load(); });
+    for (const el of [input,output]) el.addEventListener("keydown",ev=>{
+      if (ev.key==="Enter") {ev.preventDefault();save();}
+    });
+    return box;
+  }
+
   function cloudPricing(manageModels, pricingLink, birdPrices, configuration) {
     const title = pricingLink ? msg("Modèles externes", "External models") : msg("Tarifs BirdCloud", "BirdCloud prices");
     const card = h("section", { class: pricingLink ? "model-box model-profiles" : "sub-cloud",
@@ -1062,6 +1158,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
 
     function renderProfiles(p, focus) {
       renderBirdPrices(p, !focus);
+      configuration?.onProfiles?.(p);
       const add = button(msg("Ajouter un modèle", "Add a model"), e => openPricing(p, e.currentTarget, "new"),
         "btn-primary", { id:"model-add", disabled:p.models.length >= 32, "aria-haspopup":"dialog" });
       const profiles = p.models.filter(m => m.id.startsWith("ext-"));
@@ -1090,6 +1187,66 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (focus) (birdPrices?.querySelector("#edit-" + focus) || card.querySelector("#edit-" + focus) || add).focus();
     }
 
+    // Two common changes, each scoped to one item. Keep both choices while a
+    // save refreshes the versioned price book, never beyond the current view.
+    let pickedModel, pickedPlan;
+    function quickEditors(book, estimate) {
+      const tiles = h("div", { class:"sub-pricing-choices" });
+      const field = (name, value) => h("div", {}, [h("dt", { text:name }), h("dd", { text:value })]);
+      const firstPlan = book.plans.find(row => row.price_cents && data.plans.some(p => p.id === row.id));
+      pickedPlan = pickedPlan || firstPlan?.id || book.plans[0].id;
+      const plan = select("quick-plan", pickedPlan, book.plans.map(row => [row.id, planLabel(row.id)]));
+      const allowance = h("dl", { class:"sub-pricing-facts", "aria-live":"polite" });
+      const adjust = button(msg("Ajuster les crédits", "Edit credits"), e => {
+        const bundle = book.plans.find(p => p.id === plan.value);
+        const account = data.plans.find(p => p.id === plan.value);
+        if (bundle && account) editCredits(book, account, bundle, e.currentTarget);
+      }, "btn-outline", { id:"quick-credits", "aria-haspopup":"dialog" });
+      const publicPrice = button(msg("Prix public", "Public price"), e =>
+        openPricing(book, e.currentTarget, null, plan.value), "btn-outline",
+        { id:"quick-public", "aria-haspopup":"dialog" });
+      function showPlan() {
+        pickedPlan = plan.value;
+        const row = estimate.breakdown[pickedPlan];
+        adjust.hidden = !monthly || !book.published || !data.plans.some(p => p.id === pickedPlan);
+        allowance.replaceChildren(field(msg("Prix TTC", "Incl. VAT"), cash(row.gross)),
+          field(msg("Prix HT", "Excl. VAT"), cash(row.net)), field(msg("Crédits", "Credits"), num(row.credits)),
+          field(msg("Marge", "Margin"), row.allowanceMargin === null ? "—" : percent(row.allowanceMargin)));
+      }
+      plan.onchange = showPlan;
+      showPlan();
+      tiles.append(h("section", {}, [
+        label(msg("Forfait · par mois", "Plan · per month"), plan), allowance,
+        h("div", { class:"sub-quick-actions" }, [adjust, publicPrice]),
+      ]));
+
+      const choices = book.models.map(m => [m.id, rateName(m) + (m.enabled ? "" : msg(" · masqué", " · hidden"))]);
+      const model = select("quick-model", pickedModel, choices);
+      const table = h("div", { "aria-live":"polite" });
+      const rate = button(msg("Modifier ce tarif", "Edit this rate"), e =>
+        openPricing(book, e.currentTarget, model.value), "btn-outline", { id:"quick-rate", "aria-haspopup":"dialog" });
+      function showModel() {
+        pickedModel = model.value;
+        const row = book.models.find(m => m.id === pickedModel);
+        const head = h("tr", {}, ["",msg("Achat HT", "Cost excl. VAT"),msg("Crédits", "Credits"),msg("Marge", "Margin")]
+          .map(text => h("th", { scope:"col", text })));
+        const entries = [[msg("Entrée", "Input"), "input_micros"], [msg("Sortie", "Output"), "output_micros"],
+          ["Cache", "cached_input_micros"]].filter(([,key]) => row[key]).map(([title,key]) => {
+          const cost = row["cost_" + key], debit = row[key];
+          return h("tr", {}, [h("th", { scope:"row", text:title }), h("td", { text:euro(cost / 1e6) }),
+            h("td", { text:creditNumber(debit) }), h("td", { text:percent(unitEconomics(cost, debit).grossMargin) })]);
+        });
+        table.replaceChildren(h("table", { class:"sub-quick-table", "aria-label":rateName(row) },
+          [h("thead", {}, head), h("tbody", {}, entries)]));
+      }
+      model.onchange = showModel;
+      showModel();
+      tiles.append(h("section", {}, [label(msg("Modèle · par million de jetons", "Model · per million tokens"), model),
+        table, h("div", { class:"sub-quick-actions" }, [rate,
+          button(msg("Tarifs des images", "Image rates"), () => selectTab("images",true), "btn-quiet")])]));
+      return tiles;
+    }
+
     function render(p, focus) {
       if (pricingLink) return renderProfiles(p, focus);
       const estimate = simulate(p);
@@ -1101,7 +1258,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         budgetSlots.get(plan.id)?.append(detail.section);
       }
       const listed = new Set(p.models.filter(m => m.enabled).map(m => birdRouteName(m.id) ? "bird35" : m.id)).size;
-      const edit = button(msg("Modifier les tarifs", "Edit prices"), () => openPricing(p, edit), "btn-outline",
+      const edit = button(msg("Grille complète", "Full price list"), () => openPricing(p, edit), "btn-outline",
         { id: "cloud-edit", "aria-haspopup": "dialog" });
       card.replaceChildren(h("div", {}, [
         h("div", { class: "sub-cloud-heading" }, [heading, h("span", { class: "sub-status " + (p.published ? "active" : "draft"),
@@ -1111,8 +1268,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         note(msg("Chaque compte dispose d’une enveloppe mensuelle commune aux modèles et aux images. Chaque modèle a son tarif.",
           "Models and images share one monthly allowance per account. Each model has its own rate.")),
         p.published && policyLabel && note(policyLabel),
-      ]), edit, comparison(p), ...simulation(p));
-      if (focus) edit.focus();
+      ]), edit, quickEditors(p, estimate), comparison(p), ...simulation(p));
+      if (focus) (card.querySelector("#" + (focus === "quick-public" ? focus :
+        focus === true ? "cloud-edit" : "quick-rate")) || edit).focus();
     }
 
     async function load(retry) {
@@ -1126,10 +1284,29 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         configured = r.data.configured_models;
         render(r.data.pricing, retry);
         if (manageModels) {
+          const command = manageModels;
           manageModels = false;
-          const edit = card.querySelector("#cloud-edit");
-          edit.scrollIntoView({ block:"center" });
-          edit.click();
+          if (typeof command === "string") {
+            const [action, key] = command.split(":");
+            if (action === "plan") {
+              const account = data.plans.find(plan => plan.id === key);
+              const link = account && document.getElementById("sub-edit-" + account.id);
+              if (link) edit(link, account);
+              return;
+            }
+            const aliases = new Map([["bird-35b", "bird35"], ["bird-35b-fast", "bird35"], ["bird-35b-factory", "bird-factory"]]);
+            const id = aliases.get(key) || key;
+            if (action === "rate" && r.data.pricing.models.some(m => m.id === id)) {
+              const model = card.querySelector("#quick-model");
+              model.value = id;
+              model.dispatchEvent(new Event("change"));
+              openPricing(r.data.pricing, card.querySelector("#quick-rate"), id);
+            }
+            return;
+          }
+          const link = card.querySelector("#cloud-edit");
+          link.scrollIntoView({ block:"center" });
+          openPricing(r.data.pricing, link);
         }
         return;
       }
@@ -1142,6 +1319,24 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const decimal = value => String(value).replace(".", msg(",", "."));
     const amount = (id, value) => h("input", { id: "cloud-" + id, inputmode: "decimal", autocomplete: "off",
       value: decimal(value), required: true });
+
+    // Shortcuts fill the form only. Saving still follows the normal confirmation path.
+    function quickMargin(target, apply, caption) {
+      const feedback = h("span", { class:"sub-note", role:"status" });
+      const action = button(caption, () => {
+        target.value = String(targetPercent);
+        target.dispatchEvent(new Event("input", { bubbles:true }));
+        if (apply.disabled) {
+          feedback.textContent = apply.closest("details").querySelector("[role=status]").textContent;
+          return;
+        }
+        apply.click();
+        feedback.textContent = msg("Suggestion appliquée. À enregistrer.", "Suggestion applied. Save to confirm.");
+        target.form?.addEventListener("input", () => { feedback.textContent = ""; }, { once:true });
+        action.focus({preventScroll:true});
+      }, "btn-outline", { id:target.id + "-quick" });
+      return h("div", { class:"sub-pricing-shortcut" }, [action, feedback]);
+    }
 
     // The suggestion never changes a price until explicitly applied.
     function rateCalculator(prefix, fields) {
@@ -1162,7 +1357,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         if (!apply.disabled) apply.focus();
       });
       const section = h("details", { class: "sub-cloud-calc" }, [
-        h("summary", { text: msg("Calculer les crédits à débiter", "Calculate credits to charge") }),
+        h("summary", { text: msg("Calculer avec une autre marge", "Calculate with another margin") }),
         label(msg("Marge brute souhaitée (%)", "Target gross margin (%)"), target),
         summary, result, apply,
       ]);
@@ -1196,7 +1391,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         result.textContent = Object.entries(rates).map(([k, rate]) => prices[k] + " " + credits(rate)).join(" · ") +
           (apply.disabled ? msg(". Prix déjà saisis.", ". Prices already entered.") : "");
       }
-      return { section, update };
+      const quick = quickMargin(target, apply, msg("Prix à 40 %", "Rates at 40%"));
+      return { section, update, quick };
     }
 
     function modelFields(seed) {
@@ -1212,9 +1408,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }, "btn-outline", { id: "cloud-add" });
       const section = h("section", { class: "sub-cloud-editor" }, [
         h("h3", { text: msg("Coûts et crédits par million de jetons", "Costs and credits per million tokens") }),
-        note(msg("À gauche, ce que Bird paie au fournisseur. À droite, les crédits facturés au client.",
-          "Left, what Bird pays the provider. Right, the credits charged to the customer.")),
-        note(referenceNote),
+        note(msg("Achat = coût fournisseur HT. Vente = crédits débités au client. 1 crédit vaut 1 € HT.",
+          "Cost is the supplier price before VAT. Sales use customer credits. 1 credit is €1 before VAT.")),
         add, list,
       ]);
       function append(initial) {
@@ -1311,13 +1506,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             label(msg("Identifiant", "ID"), fields.id), label(msg("Nom public", "Display name"), fields.label),
           ]),
           route, access,
-          h("div", { class:"sub-fields" }, [
+          h("div", { class:"sub-fields sub-rate-pair sub-rate-main" }, [
             label(costLabel + msg(" · entrée", " · input"), fields.cost_input_micros),
             label(saleLabel + msg(" · entrée", " · input"), fields.input_micros),
             label(costLabel + msg(" · sortie", " · output"), fields.cost_output_micros),
             label(saleLabel + msg(" · sortie", " · output"), fields.output_micros),
           ]),
-          cache, calculator.section,
+          cache, calculator.quick, calculator.section,
           h("div", { class: "sub-cloud-example" }, [msg("1 M en entrée hors cache et 250 000 en sortie", "1M uncached input and 250,000 output"), example]), economics,
           h("label", { class: "sub-cloud-toggle" }, [fields.enabled, msg("Inclure dans la grille", "Include in the price list")]),
         ]);
@@ -1359,7 +1554,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           for (const [k,hint] of rows[i].netRates) {
             const unit = unitEconomics(m["cost_"+k],m[k]);
             hint.hidden = !unit;
-            if (unit) hint.textContent = creditNumber(unit.net) + msg(" € HT · ", " € excl. VAT · ") + percent(unit.grossMargin);
+            if (unit) hint.textContent = creditNumber(unit.net) + msg(" € HT · marge ", " € excl. VAT · margin ") + percent(unit.grossMargin);
           }
           const cost = m.cost_input_micros + m.cost_output_micros / 4;
           const debit = m.input_micros + m.output_micros / 4;
@@ -1542,7 +1737,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       target.addEventListener("input", update);
       units.addEventListener("input", update);
       update();
-      return { section, update };
+      return { section, update, target, apply };
     }
 
     function planFields(seed) {
@@ -1628,14 +1823,14 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           "Enter 0.01 to 100,000 credits with up to two decimals.");
         return { body, n };
       }
-      form.append(note([count(plan.members), msg("Prix public", "Public price") + " " + price(bundle.price_cents)].join(" · ")),
+      form.append(note(msg("Prix public", "Public price") + " " + price(bundle.price_cents)),
         label(msg("Crédits Bird par compte et par mois", "Bird credits per account per month"), units),
-        note(msg("Ce montant s’applique chaque mois à tous les comptes de l’offre.",
-          "This monthly allowance applies to every account on the plan.")),
+        note(contractTerms),
         detail.section, creditRates(seed, plan), margins, error, actions);
       if (bundle.price_cents) {
         const calc = allowanceCalculator("monthly", () => bundle.price_cents, units);
-        detail.section.before(calc.section);
+        const action = quickMargin(calc.target, calc.apply, msg("Crédits à 40 %", "Credits at 40%"));
+        detail.section.before(action, calc.section);
       }
       units.addEventListener("input", () => { error.hidden = true; quote(); });
       quote();
@@ -1645,7 +1840,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         const { body, n } = quote();
         if (submit.disabled || !await askConfirm({
           primary:true, ok:save, title:msg("Ajuster les crédits de ", "Edit credits for ") + nameOf(plan) + " ?",
-          body:num(bundle.credit_cents / 100) + " → " + allowance({credit_cents:n}) + " · " + count(plan.members) + ". " +
+          body:num(bundle.credit_cents / 100) + " → " + allowance({credit_cents:n}) + ". " + contractTerms + " " +
             msg("Le prix, les accès et les autres offres restent inchangés. Aucun paiement.", "Prices, access and other plans stay unchanged. No payment."),
         }) || !current() || !dlg.open) return;
         saving(true);
@@ -1673,120 +1868,62 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       units.select();
     }
 
-    // Per-model coefficients have their own revision. Editing them cannot republish prices.
-    function energyEditor(id) {
-      const endpoint = "/api/admin/birdcloud/energy";
-      const field = key => h("input", {id:"energy-"+key, type:"text", inputmode:"decimal",
-        autocomplete:"off", disabled:true, placeholder:msg("Automatique", "Automatic")});
-      const input = field("in"), output = field("out");
-      const status = h("p", {class:"sub-note", role:"status"});
-      const hint = note("");
-      const commit = button(msg("Enregistrer l’estimation", "Save estimate"), save, "btn-outline", {disabled:true});
-      const reload = button(msg("Actualiser", "Refresh"), load, "btn-quiet", {hidden:true});
-      const box = h("details", { class:"sub-cloud-cache sub-energy" }, [
-        h("summary", {text:msg("Énergie par jeton", "Energy per token")}),
-        note(msg("Wh pour 1 000 jetons. Les entrées en cache sont exclues. Videz les deux champs pour rétablir le calcul automatique.",
-          "Wh per 1,000 tokens. Cached input is excluded. Clear both fields to restore automatic estimates.")),
-        hint,
-        h("div", {class:"sub-fields sub-rate-pair"}, [
-          label(msg("Entrée · Wh / 1 000", "Input · Wh / 1,000"), input),
-          label(msg("Sortie · Wh / 1 000", "Output · Wh / 1,000"), output)
-        ]), status, commit, reload
-      ]);
-      let revision = null, pending = false;
-      function busy(v) {
-        pending = v;
-        input.readOnly = output.readOnly = v;
-        commit.disabled = v || revision === null;
-        reload.disabled = v;
-      }
-      function apply(row) {
-        revision = row?.revision ?? 0;
-        for (const [key,el] of [["in",input],["out",output]]) {
-          el.disabled = false;
-          const n = row?.["wh_per_1k_"+key];
-          el.value = n == null ? "" : String(n).replace(".",msg(",","."));
-        }
-      }
-      async function load() {
-        if (pending) return;
-        busy(true);
-        status.textContent = msg("Chargement…","Loading…");
-        const r = await call(endpoint);
-        if (r.ok && r.data?.ok && Array.isArray(r.data.profiles)) {
-          apply(r.data.profiles.find(p=>p.model_id===id));
-          const s = r.data.scenario;
-          if (s && birdRouteName(id)) {
-            const rates = [s.wh_per_1k_in,s.wh_per_1k_out].map(n=>String(n).replace(".",msg(",",".")));
-            hint.textContent = msg("Sans calibration, Bird simule une A100 en France. Entrée ", "Without a calibration, Bird assumes an A100 in France. Input ") +
-              rates[0] + msg(" Wh, sortie ", " Wh, output ") + rates[1] + msg(" Wh pour 1 000 jetons.", " Wh per 1,000 tokens.");
-          }
-          status.textContent = msg("Ce réglage est indépendant des crédits et des tarifs.", "This setting is independent of credits and pricing.");
-          reload.hidden = true;
-        } else {
-          status.textContent = msg("Estimation indisponible.", "Estimate unavailable.");
-          reload.hidden = false;
-        }
-        busy(false);
-      }
-      async function save() {
-        if (pending || revision === null) return;
-        const vals = [input, output].map(el=>scaledPrice(el.value,6));
-        const reset = vals.every(v=>v===null);
-        const bad = vals.findIndex(v=>!positiveInt(v,10000*1e6));
-        if (!reset && bad !== -1) {
-          status.textContent = msg("Renseignez deux valeurs positives jusqu’à 10 000, avec six décimales maximum.",
-            "Enter two positive values up to 10,000 with at most six decimal places.");
-          [input,output][bad].focus();
-          return;
-        }
-        busy(true);
-        const body = {model_id:id, revision, wh_per_1k_in:reset ? null : vals[0]/1e6, wh_per_1k_out:reset ? null : vals[1]/1e6};
-        const r = await call(endpoint, {method:"POST",body});
-        const row = r.data?.profile;
-        if (r.ok && r.data.ok && row?.revision===revision+1 && row.model_id===id &&
-            row.wh_per_1k_in===body.wh_per_1k_in && row.wh_per_1k_out===body.wh_per_1k_out) {
-          apply(row);
-          status.textContent = msg("Estimation enregistrée. Les tarifs restent inchangés.", "Estimate saved. Prices are unchanged.");
-          reload.hidden = true;
-        } else {
-          status.textContent = r.status===409 ? msg("Estimation modifiée ailleurs. Actualisez pour relire les valeurs.", "Updated elsewhere. Refresh to review the saved values.")
-            : msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here.");
-          reload.hidden = false;
-        }
-        busy(false);
-      }
-      box.addEventListener("toggle",()=>{ if (box.open && revision===null) load(); });
-      for (const el of [input,output]) el.addEventListener("keydown",ev=>{
-        if (ev.key==="Enter") {ev.preventDefault();save();}
-      });
-      return box;
-    }
-
-    function openPricing(seed, back, profileId) {
+    function openPricing(seed, back, profileId, focusPlan) {
       const bird = birdRouteName(profileId);
-      const caption = bird || (!profileId ? title : profileId === "new" ? msg("Ajouter un modèle", "Add a model")
+      const rateOnly = back.id === "quick-rate";
+      const focused = rateOnly || !!focusPlan;
+      const profileName = rateOnly ? rateName(seed.models.find(row => row.id === profileId)) : bird;
+      const caption = profileName || (focusPlan ? planLabel(focusPlan) : !profileId ? title : profileId === "new" ? msg("Ajouter un modèle", "Add a model")
         : msg("Modifier le modèle", "Edit model"));
       const { dlg, form, error, submit, actions, reject, showError, saving } = modal(caption, back);
       const models = modelFields(seed);
       const profile = profileId && models.selectProfile(profileId);
-      if (profile && seed.models.some(m=>m.id===profileId)) profile.cache.after(energyEditor(profileId));
+      if (rateOnly) {
+        // Routing, permissions and energy each have a separate editor.
+        for (const element of profile.panel.querySelectorAll(":scope > :is(.sub-fields:not(.sub-rate-main), .sub-external, fieldset, label)")) element.hidden = true;
+      } else if (profile && seed.models.some(m=>m.id===profileId)) profile.cache.after(energyEditor(profileId));
       const topup = amount("topup", seed.topup_cents / 100);
       const publish = h("input", { type: "checkbox", id: "cloud-publish", checked: seed.published });
       const plans = planFields(seed);
       const review = h("div", { class: "sub-cloud-review", hidden: true });
-      const scope = bird ? msg("Ces tarifs ne changent ni le fournisseur sélectionné ni les forfaits.",
+      const scope = focusPlan ? contractTerms + " " + noCharge : profileName ? msg("Ces tarifs ne changent ni le fournisseur sélectionné ni les forfaits.",
         "These rates do not change the selected provider or plans.") : msg("Publier la grille met à jour les accès par forfait. Aucun paiement ne sera déclenché.",
-        "Publishing updates model access by plan. No payment will be taken.");
+        "Publishing updates model access by plan. No payment will be taken.") + (profile ? "" : " " + contractTerms);
       const topupField = label(msg("Recharge minimum (€ TTC)", "Minimum top-up (EUR incl. VAT)"), topup);
       const publishField = h("label", { class:"sub-cloud-toggle" },
         [publish, msg("Afficher tous ces tarifs sur la page À propos", "Show all these prices on the About page")]);
       const sharedFields = [topupField, plans.section, publishField];
       if (profile) sharedFields.forEach(field => { field.hidden = true; });
+      if (focusPlan) {
+        models.section.hidden = topupField.hidden = publishField.hidden = true;
+        let skip = false;
+        for (const element of plans.section.children) {
+          if (element.matches("fieldset")) skip = !element.querySelector("#cloud-" + focusPlan + "-credits");
+          if (skip) element.hidden = true;
+        }
+      }
       form.append(models.section, topupField, plans.section, publishField,
-        note(profile && !seed.published ? msg("Brouillon. Publiez depuis Tarifs et marges pour ouvrir les accès.",
+        note((profile || focused) && !seed.published ? msg("Brouillon. Publiez depuis Tarifs et marges pour ouvrir les accès.",
           "Draft. Publish in Pricing and margins to grant access.") : scope), review, error, actions);
       function readPricing() {
+        // A shortcut can only change its own visible values. Preserve every
+        // other rate, access list and route exactly as read from this version.
+        if (rateOnly) {
+          const values = models.values();
+          return { ...seed, models:seed.models.map((row, i) => {
+            if (row.id !== profileId) return row;
+            const updated = { ...row };
+            for (const key of modelRates) {
+              if (key in values[i]) updated[key] = values[i][key];
+              else delete updated[key];
+            }
+            return updated;
+          }) };
+        }
+        if (focusPlan) {
+          const entries = plans.values();
+          return { ...seed, plans:seed.plans.map((row, i) => row.id === focusPlan ? entries[i] : row) };
+        }
         return { published: publish.checked, models: models.values(),
           topup_cents: priceCents(topup.value), plans: plans.values() };
       }
@@ -1845,12 +1982,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         if (plans.invalid(body.plans, showError)) return;
         const estimate = cloudMargin(body);
         if (!estimate) return showError(errors.invalid);
-        const confirmTitle = bird && body.published ? msg("Publier ces tarifs ?", "Publish these rates?")
+        const confirmTitle = focusPlan && body.published ? msg("Publier cette offre ?", "Publish this plan?")
+          : profileName && body.published ? msg("Publier ces tarifs ?", "Publish these rates?")
           : body.published ? msg("Publier les forfaits et tarifs sur la page À propos ?", "Publish plans and prices on the About page?")
           : baseline.published ? msg("Retirer tous ces tarifs de la page À propos ?", "Remove all these prices from the About page?")
           : msg("Remplacer le brouillon ?", "Replace the draft?");
-        const selected = bird && body.models.find(m => m.id === profileId);
-        const description = selected ? [bird, msg("1 M de jetons", "1M tokens"),
+        const selected = profileName && body.models.find(m => m.id === profileId);
+        const description = focusPlan ? plans.summary(body.plans.filter(p => p.id === focusPlan)) : selected ? [profileName, msg("1 M de jetons", "1M tokens"),
           msg("Entrée", "Input") + " · " + rateSummary(selected.cost_input_micros, selected.input_micros),
           msg("Sortie", "Output") + " · " + rateSummary(selected.cost_output_micros, selected.output_micros),
           selected.cached_input_micros && "Cache · " + rateSummary(selected.cost_cached_input_micros, selected.cached_input_micros),
@@ -1865,7 +2003,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         const r = await call(cloudPath, { method: "POST", body });
         saving(false);
         if (!current() || !dlg.open) return dlg.close();
-        if (r.status === 409 && bird) {
+        if (r.status === 409 && (bird || focused)) {
           submit.disabled = true;
           showError(changedRates);
           return;
@@ -1885,18 +2023,23 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         }
         dlg.close();
         imageRates = r.data.image_rates;
-        render(p, profile ? profile.fields.id.value.trim() : true);
+        render(p, profile ? profile.fields.id.value.trim() : focusPlan ? "quick-public" : true);
         toast(profile && !bird ? msg("Modèle enregistré.", "Model saved.") : msg("Tarifs BirdCloud enregistrés.", "BirdCloud prices saved."));
       };
       dlg.showModal();
-      if (profile) (bird ? profile.fields.cost_input_micros : profile.saved ? profile.fields.label : profile.fields.id).focus();
+      if (focusPlan) {
+        plans.section.open = true;
+        const control = form.querySelector("#cloud-" + focusPlan + (focusPlan === "free" ? "-credits" : "-price"));
+        control?.focus();
+        control?.scrollIntoView({ block:"center" });
+      } else if (profile) (profileName ? profile.fields.cost_input_micros : profile.saved ? profile.fields.label : profile.fields.id).focus();
     }
     load(false);
     return card;
   }
 
   function dashboard(manageModels = false) {
-    const title = msg("Abonnements", "Subscriptions");
+    const title = msg("Offres et tarification", "Plans and pricing");
     const dashboard = h("section", { class: "sub-root", "aria-label": title });
     const newPlan = button(msg("Créer une offre", "Create plan"), e => edit(e.currentTarget), "btn-primary", { id: "sub-create" });
     const members = button(msg("Voir les comptes", "View accounts"), () => selectTab("users", true), "btn-outline", { id: "sub-accounts" });
@@ -1905,7 +2048,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dashboard.append(h("header", { class: "sub-header" }, [h("h2", { text: title }), members, newPlan]),
       tracked ? dailyDetails(msg("Activité quotidienne", "Daily activity"), history) : history, cloudPricing(manageModels), h("div", {}, [
         h("h3", { text: tracked ? msg("Offres et crédits mensuels", "Plans and monthly credits") : msg("Offres et limites quotidiennes", "Plans and daily limits") }),
-        note(noCharge),
+        note(contractTerms + " " + noCharge),
       ]));
     for (const p of data.plans) {
       modelSlots.set(p.id, h("div", { class:"sub-plan-models" }));
@@ -1918,7 +2061,12 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       h("div", { class: "sub-row" }, [h("h4", { text: nameOf(p) }), h("span", { class: "sub-status " + p.status, text: status[p.status] })]),
       h("p", { class: "sub-price", text: price(p.price_cents) }),
       budgetSlots.get(p.id),
-      h("p", { class:"sub-note sub-workspace", text:workspace(p) }),
+      h("div", { class:"sub-machine-link" }, [h("p", { class:"sub-note sub-workspace", text:workspace(p) }),
+        paidAccount(p) && button(msg("Configurer", "Configure"), e => {
+          edit(e.currentTarget, p);
+          document.getElementById("sub-sandbox")?.focus();
+        }, "btn-quiet", { id:"sub-vm-" + p.id, "aria-label":msg("Configurer les machines de ", "Configure machines for ") + nameOf(p) }),
+      ]),
       modelSlots.get(p.id),
       h("div", { class: "sub-row" }, [note(p.id === "anon" ? msg("Sans compte", "No account needed") : count(p.members)),
         button(msg("Modifier", "Edit"), e => edit(e.currentTarget, p), "btn-outline", {
@@ -1928,6 +2076,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dashboard.append(h("div", { class: "sub-cards" }, cards));
     return dashboard;
   }
-  return { dashboard, account, tracked: monthly, imagePrices,
+  return { dashboard, account, tracked: monthly, imagePrices, energyEditor,
     profiles: (link, prices, configuration) => cloudPricing(false, link, prices, configuration) };
 }

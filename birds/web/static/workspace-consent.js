@@ -5,7 +5,7 @@ import { load as loadStudio } from "./studio-lib.js";
 import { legalLinks } from "./account-data.js";
 
 export function makeSheet({
-  ws, adoptProviders, syncOn, adopt, api, resetConsent, adoptPending, historyOnly, historyOffer,
+  ws, adoptProviders, syncOn, adopt, api, resetConsent, adoptPending,
   firstOpen, answer, questionsLeft, laterBoth,
 }) {
   // Copy only the agents shown at consent and their linked skills. Never include
@@ -129,7 +129,6 @@ export function makeSheet({
     if (!dlg) return;
     if (step === 2 && adoptPending()) return adoptionCard(dlg);
     const info = ws.info || {};
-    const history = historyOffer(info) || !!ws.answers.history;
     const extra = (kind) =>
       kind === "memory"
         ? [
@@ -155,7 +154,7 @@ export function makeSheet({
                 "div",
                 { class: "ws-chosen-row" },
                 h("p", { class: `ws-chosen ws-chosen-${chosen}`, role: "status" }, icon(chosen === "yes" ? "check" : "minus"), h("span", { text: t(`ws.chosen.${chosen}`) })),
-                kind !== "history" && h("button", { class: "link ws-change", type: "button", text: t("ws.change"), "aria-label": t("ws.change.aria", { q: t(q) }), "data-act": `ws-${kind}-change`, onclick: () => ((ws.changing = kind), paintConsent(1), $("ws-consent")?.querySelector(`[data-act="ws-${kind}-yes"]`)?.focus()) }),
+                h("button", { class: "link ws-change", type: "button", text: t("ws.change"), "aria-label": t("ws.change.aria", { q: t(q) }), "data-act": `ws-${kind}-change`, onclick: () => ((ws.changing = kind), paintConsent(1), $("ws-consent")?.querySelector(`[data-act="ws-${kind}-yes"]`)?.focus()) }),
               )
             : h(
                 "div",
@@ -174,9 +173,8 @@ export function makeSheet({
         { class: "ws-card" },
         h("div", { class: "ws-grip", "aria-hidden": "true" }),
         h("div", { class: "ws-head" }, h("h2", { id: "ws-consent-title", class: "ws-title", text: t("ws.title") }), button("btn-quiet btn-icon ws-x", "cross", t("ws.close"), () => (laterBoth(), dlg.close()))),
-        h("p", { class: "ws-lead", text: t(historyOnly(info) ? "ws.history.lead" : history ? "ws.history.choose" : "ws.lead") }),
-        row("history", "ws.history.q", "ws.history.body", history),
-        row("sync", "ws.sync.q", "ws.sync.body", !history && !historyOnly(info) && info.sync?.available && (!info.sync?.decided || ws.answers.sync)),
+        h("p", { class: "ws-lead", text: t("ws.lead") }),
+        row("sync", "ws.sync.q", "ws.sync.body", info.sync?.available && (!info.sync?.decided || ws.answers.sync)),
         row("memory", "ws.mem.q", "ws.mem.body", info.memory?.available && (!info.memory?.decided || ws.answers.memory)),
         h(
           "div",
@@ -187,7 +185,7 @@ export function makeSheet({
                 "div",
                 { class: "ws-later" },
                 button("btn-outline", "", t("ws.later.both"), () => (laterBoth(), dlg.close()), { "data-act": "ws-later-both", "aria-describedby": "ws-again" }),
-                h("p", { id: "ws-again", class: "ws-again", text: t(history || historyOnly(info) ? "ws.history.memory" : "ws.again") }),
+                h("p", { id: "ws-again", class: "ws-again", text: t("ws.again") }),
               )
             : button("btn-primary", "", t("ws.done"), () => dlg.close(), { "data-act": "ws-done" }),
         ),

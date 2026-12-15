@@ -96,6 +96,7 @@
   display: inline-flex;
   flex: none;
 }
+.acct-sso-glyph,
 .acct-sso-logo {
   inline-size: 20px;
   block-size: 20px;

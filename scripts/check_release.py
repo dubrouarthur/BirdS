@@ -61,6 +61,8 @@ def check(output):
          "tests/test_workspace_api.py", "tests/test_account_history_store.py", "tests/test_code_library.py",
          "tests/test_compaction_activity.py", "tests/test_model_failover.py", "tests/test_gpt_oss.py",
          "tests/test_pagecheck_resilience.py", "tests/test_workshop_lease_recovery.py", "tests/test_runner_browser_guard.py",
+         "tests/test_accounts.py", "tests/test_sso.py", "tests/test_bird_qa_login.py", "tests/test_account_access.py", "tests/test_subscription_terms.py",
+         "tests/test_subscription_quote.py", "tests/test_subscription_routes.py",
          "tests/test_project_startup.py", "tests/test_account_vm.py", "tests/test_credit_catalogue_preview.py",
          "tests/test_credit_pricing.py", "tests/test_agent_reasoning_resume.py", "tests/test_code_project_reservations.py",
          "tests/test_native_cover_metrics.py", "tests/test_live_turns.py", "tests/test_atelier_resume.py",

@@ -24,6 +24,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -33,7 +34,7 @@ from fastapi.responses import RedirectResponse
 
 from . import quota as quota_mod
 from . import tokens
-from .accounts import AuthError, Window
+from .accounts import AuthError, Window, clean_email
 
 PROVIDERS = ("google", "azure", "apple")  # Supabase's names; « azure » is Microsoft (Entra ID, personal accounts)
 COOKIE = "bird_sso"
@@ -113,12 +114,28 @@ class SSO:
         self.providers = wanted if accounts.enabled else ()
         email = getattr(s, "auth_email", None)
         self.email = accounts.enabled and (bool(email) if email is not None else not self.providers)
+        # Optional, short-lived pilot of the same Supabase email flow. This
+        # only selects a mailbox. It is not proof of possession or a grant.
+        self.mail_trial = None
+        if self.providers and email is None:
+            match = re.fullmatch(r"([0-9]{10}):([a-f0-9]{64})", getattr(s, "qa_email_window", ""))
+            if match and 0 < int(match[1]) - time.time() <= 86400:
+                admins = frozenset(clean_email(a) for a in getattr(s, "admin_emails", ()))
+                self.mail_trial = (int(match[1]), match[2], admins)
         self.key = hmac.new(s.signing_secret, b"bird-sso-v1", hashlib.sha256).digest()
         self.windows = {"start": Window(10, 60), "callback": Window(10, 60)}
 
     @property
     def enabled(self) -> bool:
         return bool(self.providers)
+
+    def trial_mailbox(self, email: str | None) -> bool:
+        if not self.mail_trial or not email or not re.fullmatch(r"[a-z0-9._-]+[+]bird-qa(-[a-z0-9]+)?@[a-z0-9.-]+", email):
+            return False
+        deadline, digest, admins = self.mail_trial
+        return time.time() < deadline and email not in admins and hmac.compare_digest(
+            hashlib.sha256(email.encode()).hexdigest(), digest
+        )
 
     def public(self) -> dict:
         """For /api/health: how a person signs in here (the page draws only these)."""
@@ -175,7 +192,7 @@ def register(app, sso: SSO, *, client_ip, api_error) -> None:
     def log(step: str, outcome: str, provider: str | None = None) -> None:
         print(json.dumps({"event": "auth", "step": step, "provider": provider, "outcome": outcome}), flush=True)
 
-    if acc.enabled and not sso.email:
+    if acc.enabled and not sso.email and not sso.mail_trial:
 
         @app.post("/api/auth/start")
         @app.post("/api/auth/verify")

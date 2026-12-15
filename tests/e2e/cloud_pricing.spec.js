@@ -163,6 +163,40 @@ async function check(browser, lang, width, colorScheme) {
   assert.match(await picker.locator("option:checked").innerText(), en ? /€4 \/ month/ : /4\s*€ \/ mois/);
   assert.doesNotMatch(await panel.innerText(), /0[,.]36|per million|million de jetons/i);
   assert.equal(await panel.locator("[data-rates] li").count(), 0);
+  const notice = panel.locator("#cloud-subscribe");
+  const subscribe = en ? "Subscribe" : "Souscrire";
+  assert.equal(await panel.getByRole("button", {name: new RegExp("^" + subscribe)}).count(), 4);
+  assert.equal(await panel.locator('[data-plan="free"] a.cloud-action').getAttribute("href"), "/");
+  const requests = [];
+  const watch = r => { if (new URL(r.url()).pathname.startsWith("/api/")) requests.push(r.method() + " " + r.url()); };
+  page.on("request", watch);
+  for (const [i, plan] of pricing.plans.entries()) {
+    if (plan.price_cents === 0) continue;
+    const card = panel.locator('[data-plan="' + plan.id + '"]');
+    const name = await card.locator("h3").innerText();
+    const button = card.getByRole("button", {name: subscribe + " · " + name, exact: true});
+    assert.ok((await button.boundingBox()).height >= 44);
+    if (mobile) await button.tap();
+    else if (i === 1) await button.click();
+    else await button.press(i === 2 ? "Space" : "Enter");
+    await notice.waitFor();
+    assert.equal(await notice.locator("h3").innerText(), en ? "Coming soon" : "À venir");
+    assert.equal(await notice.locator("#cloud-choice").innerText(),
+      name + " · " + prices[i] + (plan.months === 12 ? (en ? " / year" : " / an") : (en ? " / month" : " / mois")));
+    assert.match(await notice.innerText(), en ? /plan stays the same.*haven’t been charged/ : /forfait reste inchangé.*aucun paiement/);
+    assert.ok(await notice.locator("button").evaluate(el => el === document.activeElement));
+    assert.deepEqual(await checkWidth(), [], tag + " " + name);
+    if (shots && i === 3 && [360,1280].includes(width))
+      await page.screenshot({path: path.join(shots, "subscribe-" + tag + ".png")});
+    if (mobile || i % 2) await open(notice.locator("button"));
+    else await page.keyboard.press("Escape");
+    await notice.waitFor({state: "hidden"});
+    assert.ok(await button.evaluate(el => el === document.activeElement));
+    assert.equal(await picker.inputValue(), "plus");
+    assert.equal(new URL(page.url()).hash, anchor);
+  }
+  page.off("request", watch);
+  assert.deepEqual(requests, [], "checking availability must not contact an API");
   const task = panel.locator("#cloud-task");
   const basis = panel.locator("[data-basis]");
   const method = panel.locator(".cloud-method");
@@ -209,7 +243,7 @@ async function check(browser, lang, width, colorScheme) {
   }
   for (const [plan, limit] of [["free",1],["essential",1],["plus",2],["pro",3],["max",3]]) {
     if (plan === "free" || plan === "max") {
-      const button = panel.locator('[data-plan="' + plan + '"] button');
+      const button = panel.locator('[data-plan="' + plan + '"] .cloud-access');
       if (mobile) await button.tap();
       else { await button.focus(); await page.keyboard.press("Enter"); }
       assert.equal(await picker.evaluate(el => document.activeElement === el), true);
@@ -233,7 +267,7 @@ async function check(browser, lang, width, colorScheme) {
       assert.equal(await card.locator("[data-workspace]").innerText(), capacity + (en ? " private workspaces" : " ateliers privés"));
     } else assert.match(await workspace.innerText(), en ? /shared workspace/ : /atelier partagé/);
     if (plan === "essential") assert.match(await picker.locator("option:checked").innerText(), en ? /€12 \/ year/ : /12\s*€ \/ an/);
-    assert.equal(await card.locator("button").innerText(), (en ? "View " : "Voir ") + limit +
+    assert.equal(await card.locator(".cloud-access").innerText(), (en ? "View " : "Voir ") + limit +
       (en ? " model" : " modèle") + (limit > 1 ? "s" : ""));
     assert.equal(await modelList.filter({hasText: "Bird35B"}).count(), 1);
     assert.equal(await panel.locator("[data-selected]").getAttribute("data-plan"), plan);

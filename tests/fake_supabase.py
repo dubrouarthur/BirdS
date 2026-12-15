@@ -193,8 +193,21 @@ class FakeSupabase:
         if path.startswith("/rest/v1/rpc/"):
             if key != SECRET:
                 return httpx.Response(401, json={"message": "permission denied"})
+            if path.endswith("/bird_account_access"):
+                return self.account_access(body)
             return self.rpc(path.rsplit("/", 1)[1], body)
+
         return httpx.Response(404, json={"msg": "not found"})
+
+    def account_access(self, body):
+        """By default no exception has been stored. Preserve the plan fixture for each operation."""
+        if body["op"] == "usage":
+            return self.rpc("bird_plan_usage", body["p"])
+        if body["op"] == "offer":
+            return self.rpc("bird_cloud_usage", body)
+        if body["op"] == "history":
+            return self.rpc("bird_subscriptions", body)
+        return self.rpc("bird_account_access", body)
 
     def rpc(self, name: str, a: dict) -> httpx.Response:
         if name == "bird_member":

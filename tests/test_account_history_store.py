@@ -59,6 +59,20 @@ def decisions(call, uid):
     return [r["value"] for r in rows if r["kind"] == "sync" and r["version"] == 2]
 
 
+def test_account_default_uses_existing_state_without_inventing_a_decision(workspace):
+    pytest.importorskip("fastapi")
+    from birds.web.workspace.api import WorkspaceConfig, _account_history
+
+    call, a, b = workspace
+    cfg = WorkspaceConfig(ring=None, store=None, account_history=True)
+    assert _account_history(cfg, call("state", a, {})) and not decisions(call, a)
+    assert _account_history(cfg, call("consent", a, {"memory": "later", "later": False}))
+    assert not _account_history(cfg, call("consent", b, {"sync": "later", "later": True}))
+    assert not _account_history(cfg, call("consent", a, {"history": "no"}))
+    assert not _account_history(cfg, call("state", a, {}))
+    assert decisions(call, a) == ["no"] and not decisions(call, b)
+
+
 def test_first_choice_is_explicit_idempotent_and_isolated(workspace):
     call, a, b = workspace
     st = call("state", a, {})

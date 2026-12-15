@@ -24,8 +24,8 @@ async function test(browser) {
   const errors = [], forbidden = [], docs = new Map(), resumed = [];
   const user = "alpha@example.test";
   let email = user, rev = 0, failedQuota = false;
-  const info = { epoch: 0, sync: { available: true, history: true, on: false, decided: true },
-    memory: { available: false }, ask: true, quota: { convs: 0, max_convs: 100 } };
+  const info = { epoch: 0, sync: { available: true, history_available: true, history: true, on: false, decided: false },
+    memory: { available: true, on: false, decided: false }, ask: false, quota: { convs: 0, max_convs: 100 } };
   context.on("page", page => page.on("pageerror", e => errors.push(e.message)));
   await context.addInitScript(() => {
     if (window !== window.top || location.origin !== "https://bird.test") return;
@@ -199,26 +199,33 @@ async function localServer(browser) {
     await a.click("#account-panel .acct-go");
     await a.fill("#acct-code-panel", "123456");
     await a.locator("#conversation").getByText(/bien reçu/).first().waitFor();
-    await b.locator('[data-act="ws-history-yes"]').waitFor();
-    assert.match(await a.locator("#ws-q-history").innerText(), /Sauvegarder mes conversations sur ce compte/);
-    await shot(a.locator("#ws-consent"), "history-consent-fr");
-    assert.match(await a.locator("#ws-again").innerText(), /mémoire ne change pas la sauvegarde/);
-    assert.equal(await a.locator('[data-act="ws-sync-yes"]').count(), 0);
-    assert.deepEqual(sent, []);
+    const notice = a.locator(".toast").filter({ hasText: "Bird enregistre désormais" });
+    await notice.waitFor();
+    assert.equal(await notice.locator(".toast-action").count(), 1);
     assert.deepEqual(choices, []);
-    await a.locator('[data-act="ws-history-yes"]').press("Enter");
-    await a.locator(".ws-chosen-yes").waitFor();
-    assert.deepEqual(choices, [{ history: true, v: 1 }]);
-    await a.locator('[data-act="ws-memory-no"]').click();
-    await a.locator("#ws-consent[open]").waitFor({ state: "hidden" });
-    await a.locator("#conversation").getByText(/bien reçu/).first().waitFor();
-    await b.locator("#ws-consent[open]").waitFor({ state: "hidden" });
+    const initial = await b.request.get(url + "/api/workspace", { headers: { Origin: url } });
+    assert.ok(initial.ok());
+    const profile = await initial.json();
+    assert.ok(profile.sync.history && !profile.sync.on && !profile.sync.decided);
+    assert.ok(!profile.memory.on && !profile.memory.decided && !profile.ask);
+    for (const page of [a, b]) assert.equal(await page.locator("#ws-consent[open]").count(), 0);
     await b.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().click();
     await b.locator("#conversation").getByText(/bien reçu/).first().waitFor();
     await b.locator("#history-settings").filter({ hasText: "Historique enregistré" }).waitFor();
     await shot(b.locator("#conv-list"), "history-sidebar-fr");
     assert.ok(sent.length && !sent.some(text => text.includes("Question avant connexion")));
+    assert.ok(sent.every(text => JSON.parse(text).conv?.turns?.length));
+    assert.deepEqual(choices, []);
     assert.equal(await b.locator("#conv-list .conv-open").count(), 1);
+    // Memory has its own setting. Even explicitly enabled it must not read
+    // guest turns from this tab or enable sync of projects and settings.
+    await a.click("#history-settings");
+    await settingsSection(a, "#settings-memory");
+    await a.click("#mem-on");
+    const extraction = a.waitForRequest(r => r.url().endsWith("/api/workspace/memory/refresh"));
+    await a.click('[data-act="mem-now"]');
+    assert.deepEqual((await extraction).postDataJSON().excerpt.map(item => item.t), ["Premier dossier Platine"]);
+    assert.deepEqual(choices, [{ memory:true, v:1 }]);
     // Drop the reader just after a real POST has returned its headers.
     // The local API still generates and retains the actual SSE frames.
     const calls = [];
@@ -289,6 +296,7 @@ async function localServer(browser) {
     await peer.goto(url);
     await peer.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().waitFor();
     await b.locator("#sync-on").press("Space");
+    assert.ok(await b.locator("#ws-off-keep").evaluate(el => el === document.activeElement));
     await b.locator("#ws-sync button").filter({ hasText: "Désactiver seulement" }).click();
     await b.locator("#sync-on:not(:checked)").waitFor({ state: "attached" });
     await peer.locator("#history-settings").filter({ hasText: "Activer la sauvegarde" }).waitFor();
@@ -321,7 +329,7 @@ async function localServer(browser) {
     }
     assert.ok(!sent.some(text => text.includes("Question avant connexion")));
     assert.deepEqual(errors, []);
-    console.log("Account server: guest isolation, sign-in with draft, opt-out, restore and re-login in two open tabs OK");
+    console.log("Account server: default history only, guest isolation, sign-in with draft, opt-out, restore and re-login in two tabs OK");
     for (const later of [false, true]) {
       const phone = await browser.newPage({ locale: "en-GB", viewport: { width: 360, height: 780 },
         isMobile: true, hasTouch: true, colorScheme: "dark" });
@@ -336,30 +344,35 @@ async function localServer(browser) {
           localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang: "en", theme: "dark" }));
       });
       await phone.goto(url);
-      await phone.fill("#composer-input", "Private draft");
       await navTo(phone, "#nav-account");
       await phone.fill("#acct-email-panel", (later ? "later" : "no") + "@example.test");
       await phone.tap("#account-panel .acct-go");
       await phone.fill("#acct-code-panel", "123456");
-      await phone.locator('[data-act="ws-history-no"]').waitFor();
+      const notice = phone.locator(".toast").filter({ hasText: "Bird now saves" });
+      await notice.waitFor();
+      assert.equal(await phone.locator("#ws-consent[open]").count(), 0);
       assert.deepEqual(decisions, []);
-      if (later) {
-        const reply = phone.waitForResponse(r => r.url().endsWith("/api/workspace/consent"));
-        await phone.tap('[data-act="ws-later-both"]');
-        assert.ok((await reply).ok());
-        assert.deepEqual(decisions, [{ sync: "later", v: 1 }]);
-      } else {
-        await shot(phone.locator("#ws-consent"), "history-consent-mobile-en");
-        await phone.tap('[data-act="ws-history-no"]');
-        await phone.locator(".ws-chosen-no").waitFor();
-        await phone.tap('[data-act="ws-memory-no"]');
-        await phone.locator("#ws-consent[open]").waitFor({ state: "hidden" });
-        assert.deepEqual(decisions, [{ history: false, v: 1 }, { memory: false, v: 1 }]);
-      }
-      await phone.reload();
+      await shot(notice, "history-notice-mobile-en");
+      await notice.locator(".toast-action").tap();
+      await phone.locator("#ws-sync-extra").waitFor();
+      assert.ok(await phone.isChecked("#sync-on"));
+      // Reproduce a decision recorded by an earlier release of the account UI.
+      const prior = later ? { sync: "later", v: 1 } : { history: false, v: 1 };
+      const previous = await phone.evaluate(async body => {
+        const { ownerHeaders } = await import(new URL("workspace.js", document.querySelector('script[src*="/app.js"]').src));
+        const response = await fetch("/api/workspace/consent", { method:"POST",
+          headers: { ...ownerHeaders(), "Content-Type":"application/json" }, body: JSON.stringify(body) });
+        return response.json();
+      }, prior);
+      assert.ok(previous.sync && !previous.sync.on && !previous.sync.history);
+      assert.deepEqual(decisions, [prior]);
+      await phone.goto(url);
       await phone.locator("#history-settings").waitFor({ state: "attached" });
       assert.equal(await phone.locator("#ws-consent[open]").count(), 0);
       assert.deepEqual(transfers, []);
+      await phone.fill("#composer-input", "Private draft");
+      await phone.tap("#btn-send");
+      await phone.locator("#conversation").getByText(/bien reçu/).first().waitFor();
       if (!await phone.locator("#history-settings").isVisible()) await phone.tap("#btn-menu");
       if (!later) await shot(phone.locator("#history-settings"), "history-setting-mobile-en");
       await phone.tap("#history-settings");
@@ -369,6 +382,27 @@ async function localServer(browser) {
       await phone.locator("#ws-sync-extra").waitFor();
       assert.deepEqual(decisions.at(-1), { history: true, v: 1 });
       assert.deepEqual(transfers, []);
+      await phone.reload();
+      await phone.locator("body.ready").waitFor();
+      assert.equal(await phone.locator("#conv-list .conv-open").count(), 0);
+      assert.deepEqual(transfers, []);
+      assert.deepEqual(decisions, [prior, { history: true, v: 1 }]);
+      if (!later) {
+        await settingsSection(phone, "#ws-sync");
+        await phone.tap("#sync-on");
+        await phone.tap("#ws-off-wipe");
+        await phone.locator("#ws-wipe-go").waitFor();
+        assert.ok(await phone.isChecked("#sync-on"));
+        assert.ok(await phone.locator("#ws-wipe-cancel").evaluate(el => el === document.activeElement));
+        const receipt = phone.waitForResponse(r => r.url().endsWith("/api/workspace") && r.request().method() === "GET");
+        await phone.tap("#ws-wipe-go");
+        const cleared = await (await receipt).json();
+        assert.ok(cleared.sync.history_after && !cleared.sync.history && !cleared.sync.on);
+        await phone.tap("#sync-on");
+        await phone.locator("#ws-sync-extra").waitFor();
+        assert.deepEqual(decisions.at(-1), { history: true, history_after: cleared.sync.history_after, v: 1 });
+        assert.deepEqual(transfers, []);
+      }
       await phone.close();
     }
     console.log("Mobile: explicit history refusal and deferral, no chat or preference upload OK");

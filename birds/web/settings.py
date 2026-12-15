@@ -313,6 +313,7 @@ class Settings:
     # BIRD_SSO_PROVIDERS ("google,azure"); the emailed code (it needs a custom SMTP) stays offered unless
     # BIRD_AUTH_EMAIL=0, and is off by default once a provider is set (BIRD_AUTH_EMAIL=1 keeps both)
     sso_providers: tuple[str, ...] = ()
+    qa_email_window: str = field(default="", repr=False)  # temporary test mailbox, see docs/SSO.md
     auth_email: bool | None = None  # None: on without a provider, off with one
     dev_password_email: str = ""  # local test account only, never provided by a client
     # Bird local in closed beta (birds/web/local_beta.py): "invite" on the hosted deployment by default (by
@@ -600,6 +601,7 @@ class Settings:
             accounts=_flag(get("BIRD_ACCOUNTS"), default=True),
             sso_providers=tuple(dict.fromkeys(p.strip().lower() for p in (get("BIRD_SSO_PROVIDERS") or "").split(",")
                                               if p.strip().lower() in ("google", "azure", "apple"))),  # fmt: skip
+            qa_email_window=(get("BIRD_QA_EMAIL_WINDOW") or "").strip(),
             auth_email=_flag(get("BIRD_AUTH_EMAIL"), True) if (get("BIRD_AUTH_EMAIL") or "").strip() else None,
             dev_password_email=(get("BIRD_DEV_PASSWORD_EMAIL") or "").strip().lower()
             if get("BIRD_DEV_MODE") == "1" and not any(get(k) for k in (
