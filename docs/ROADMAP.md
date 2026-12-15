@@ -1,5 +1,13 @@
 # Feuille de route
 
+## Suivi du 15 décembre 2026
+
+Le [bilan de production et le détail des parcours](AUDIT-2026-12-15.md) suivent les vérifications du chat, des VM, des documents et des KPI. Le site public a été vérifié sur la révision `1252202d`, version `256993941f4a`. Les ajouts suivants concernent l’installation SQL, les tests et le bilan. Aucune modification de la base de production.
+
+- **Bureautique** — Vérifier sur un compte de test une création d’image suivie de son insertion dans une présentation, puis une révision de la seule diapositive ciblée. Vérifier la couverture demandée en comparant le résultat à la galerie.
+- **Exécution** — Contrôler la version du pilote Chromium des VM existantes. Vérifier la conservation du projet au-delà de la fenêtre d’historique et la reprise d’une vérification visuelle interrompue.
+- **Entreprises** — Après la revue des écarts par objectif, évaluer une comparaison entre deux périodes avec rapprochement des lignes et contrôle des unités.
+
 ## Suivi du 12 décembre 2026
 
 Le [tableau des chantiers](measures/feuille-de-route-bird-2026-12-12.md) suit les travaux sur le chat, les documents, les Ateliers, les connecteurs et l’Academy. Les prochaines étapes du [gestionnaire d’environnement](atelier-environnement-projet.md) portent sur les autorisations Web et le coffre de secrets. Les [contrôles d’interface](../scripts/check_chat_ux.py) réunissent les parcours critiques sur ordinateur et mobile.
