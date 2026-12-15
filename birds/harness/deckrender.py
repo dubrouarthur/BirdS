@@ -104,7 +104,8 @@ def _shapes(data: bytes) -> list[list[dict]]:
                     # Axis labels can be General even when the series is scaled or in a currency.
                     formats = sh.chart._chartSpace.xpath(".//c:numFmt | .//c:numCache/c:formatCode")
                     box["plain_units"] = bool(formats) and all(
-                        re.fullmatch(r"General|(?:#,##)?0(?:\.0+)?", fmt.get("formatCode") or fmt.text or "")
+                        re.fullmatch(r'General|(?:#,##)?0(?:\.0+)?(?: "(?:unités|units)")?',
+                                     fmt.get("formatCode") or fmt.text or "")
                         for fmt in formats)
                 except Exception:  # noqa: BLE001 - unsupported charts do not invalidate the other shape checks
                     pass
@@ -417,14 +418,53 @@ def _quarterly_pairs(points):
     return values
 
 
-def _sales_issue(slide: dict, shapes: list[dict]) -> str:
-    """Only direct quarterly sales comparisons. A cumulative, conditional or qualified claim is ambiguous."""
-    messages = [b.get("text") or "" for b in slide.get("boxes") or [] if b.get("role") == "message"]
-    points = next((b["points"] for b in shapes if b.get("points")), [])
-    if len(messages) != 1 or not points:
+_SALES_TOTALS = re.compile(
+    r"(?:ventes (?:cumulées|totales)|(?:total|cumulative) sales)(?: *: *| )"
+    r"(?P<sales>[0-9]{1,12}(?:[.,][0-9]{1,2})?)(?P<unit> unités| units|) "
+    r"(?:contre |versus |vs\.? |against )(?:(?:un |l')?objectif(?: cumulé)?(?: de)?|"
+    r"(?:(?:a|the) )?target(?: of)?) "
+    r"(?P<target>[0-9]{1,12}(?:[.,][0-9]{1,2})?)(?P=unit) "
+    r"\((?P<attainment>(?:taux d'atteinte|target attainment) *: *)?"
+    r"(?P<rate>[+−-]?[0-9]{1,6}(?:[.,][0-9]{1,2})? *%)(?P<of> de l'objectif| of (?:the )?target)?\)")
+
+
+def _cumulative_issue(text, periods):
+    """Signed variance and target attainment use the same baseline but differ by 100 points."""
+    claim = _SALES_TOTALS.fullmatch(text)
+    if (not claim or not 2 <= len(periods) <= 4 or len({p[0] for p in periods}) != 1
+            or any(len(pair) != 2 or min(pair.values()) < 0 for pair in periods.values())):
         return ""
-    values = _quarterly_pairs(points)
+    # Both stated amounts must exactly match all native points, not just rounded totals.
+    sales = Decimal(claim["sales"].replace(",", "."))
+    target = Decimal(claim["target"].replace(",", "."))
+    if (target <= 0 or sales != sum(Decimal(str(p["sales"])) for p in periods.values())
+            or target != sum(Decimal(str(p["target"])) for p in periods.values())):
+        return ""
+    attainment = bool(claim["attainment"] or claim["of"])
+    signed = claim["rate"][0] in "+−-"
+    if (attainment and signed) or (not attainment and not signed):
+        return ""  # An unsigned percentage alone could be a share, a margin or a different comparison.
+    shown, tolerance, _ = _kpi_amount(claim["rate"])
+    numerator = sales if attainment else sales - target
+    if abs(shown * target - 100 * numerator) <= tolerance * target:
+        return ""
+    expected = 100 * numerator / target
+    calculation = (f"target attainment is {sales} / {target} = {expected:.2f}%" if attainment else
+                   f"the gap vs target is ({sales} - {target}) / {target} = {expected:+.2f}%")
+    return (f"the chart's totals show {calculation}. Correct only this percentage in message= and any "
+            "repetition in notes=. Keep the series, totals and units unchanged.")
+
+
+def _sales_issue(slide: dict, shapes: list[dict]) -> str:
+    """Only direct quarterly comparisons or an explicit comparison of both verified totals."""
+    messages = [b.get("text") or "" for b in slide.get("boxes") or [] if b.get("role") == "message"]
+    charts = [b for b in shapes if b.get("points")]
+    if len(messages) != 1 or len(charts) != 1:
+        return ""
+    values = _quarterly_pairs(charts[0]["points"])
     text = " ".join(messages[0].casefold().replace("’", "'").split()).removesuffix(".")
+    if charts[0].get("plain_units") and (issue := _cumulative_issue(text, values)):
+        return issue
     subject = re.match(r"(?:(?:les )?ventes(?: sont)?|sales(?: are| were)?) ", text)
     if not subject:
         return ""

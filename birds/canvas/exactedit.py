@@ -50,9 +50,10 @@ class EditError(ValueError):
     """An edit that cannot be applied: the message is meant for the model (what failed, where, what to do).
     ``near``: on a miss, the line ranges (0-based, end excluded) of the file closest to `old`."""
 
-    def __init__(self, message: str, near: list[tuple[int, int]] | None = None):
+    def __init__(self, message: str, near: list[tuple[int, int]] | None = None, *, missing: int | None = None):
         super().__init__(message)
         self.near = near or []
+        self.missing = missing  # 1-based edit whose old text is absent, never an ambiguous match
 
 
 @dataclass
@@ -254,11 +255,11 @@ def _find(text: str, lines: list[str], old: str, idx: int, replace_all: bool, li
     near = _nearest(lines, old)
     if not near:
         raise EditError(f"edit {idx}: `old` is not in the file, and nothing in it is close. Read the file again "
-                        "(project_read) and quote its lines exactly.")  # fmt: skip
+                        "(project_read) and quote its lines exactly.", missing=idx)  # fmt: skip
     shown = "\n...\n".join(f"lines {a + 1}-{b}:\n{numbered(lines, a, b)}" for a, b in near)
     raise EditError(f"edit {idx}: `old` is not in the file. The nearest lines are:\n{shown}\nQuote the lines exactly "
                     "as they are (without the line numbers), then call project_edit again. The file has not "
-                    "changed: do not read it again.", near)  # fmt: skip
+                    "changed: do not read it again.", near, missing=idx)  # fmt: skip
 
 
 def _done(text: str, lines: list[str], new: str, idx: int, err: EditError) -> EditError:
@@ -330,7 +331,7 @@ def apply(text: str, edits: list[dict]) -> Result:
         try:
             found = _find(text, lines, old, n, bool(e.get("replace_all")), at_line)
         except EditError as err:
-            if new.strip() and new in text and "not in the file" in str(err):
+            if new.strip() and new in text and err.missing is not None:
                 raise _done(text, lines, new, n, err) from None
             raise
         total += len(found)

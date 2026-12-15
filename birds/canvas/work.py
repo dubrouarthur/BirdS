@@ -1512,6 +1512,29 @@ class Loop:
                     messages[at]["content"] = SUPERSEDED.format(path=path)
             mem["reads"] = kept
 
+        def redundant_read(args: dict, head) -> str:
+            """After an edit targeted the wrong file, skip only rows still visible verbatim.
+
+            Requested ranges alone cannot prove coverage: project_read pages long files, and
+            compaction may have replaced or shortened any of their earlier results.
+            """
+            miss = self.live.get("misplaced_edit")
+            if not head or not miss or miss[:2] != (head, args.get("path")):
+                return ""
+            from . import exactedit
+
+            _, path, lines, hint = miss
+            first = _int(args.get("from_line")) or 1
+            last = min(len(lines), _int(args.get("to_line")) or len(lines))
+            if first > last:
+                return ""
+            quote = "\n" + exactedit.numbered(lines, first - 1, last) + "\n"
+            for at, read, *_ in reversed(mem["reads"]):
+                if read == path and 0 <= at < len(messages) and messages[at].get("role") == "tool":
+                    if quote in messages[at]["content"] + "\n":
+                        return "Not read again. Those exact lines are still visible. " + hint
+            return ""
+
         def pause(step, why: str):
             run.stop_reason = why
             if box is not None:  # what the person sent meanwhile is read at the next segment's first step
@@ -1668,6 +1691,7 @@ class Loop:
             return {id(c): r for (c, _, _), r in zip(batch, got, strict=True)}
 
         pre: dict = {}
+        self.live.pop("misplaced_edit", None)
         self.live.pop("verified_page", None)  # a successful browser receipt never crosses a segment
         # A check_page tool can report that it reused an inconclusive check. Keep its original evidence, not
         # six copies of the report. Like the tool's own cache, this marker never crosses a segment boundary.
@@ -1694,6 +1718,7 @@ class Loop:
                     mem["idle"], mem["nudged"], mem["gates"], mem["todo_told"] = 0, False, 0, False
                     mem["conts"], mem["partial"] = 0, ""
                     mem["steer_at"] = len(run.steps)
+                    self.live.pop("misplaced_edit", None)
                     mem.pop("resume_effects", None)
                     mem.pop("resuming_empty", None)
                     if mem.get("asset_recovery"):
@@ -1968,6 +1993,13 @@ class Loop:
                         "use the previous result. Continue with the remaining work.")})
                     continue
                 head = self.head() if callable(self.head) else None
+                if name == "project_read" and tool.origin == "project" and self.live.get("misplaced_edit"):
+                    checked, error = extras.validate(tool, args)
+                    if not error and (hint := redundant_read(checked, head)):
+                        queue.pop(0)
+                        pre.pop(id(c), None)
+                        messages.append({"role": "tool", "content": guard.wrap_untrusted(guard.defang(guard.redact(hint)), lang)})
+                        continue
                 key = _call_key(name, args)
                 if (name == "check_page" and repeated_call == (key, head) and not c.get("gate")
                         and self.project.get("last_page") is unproven_page):
@@ -2075,7 +2107,8 @@ class Loop:
                              and not step.error and "made" in self.project and len(self.project["made"]) == made_n)
                 if cached_edit and step.error == prior_error:
                     step.info["reused"] = True
-                    result += "\n" + _REWRITE
+                    if not self.live.get("misplaced_edit"):
+                        result += "\n" + _REWRITE
                 if unchanged:
                     result += "\nNo change was saved. Check the existing behavior or correct the proposed replacement."
                 if c.get("gate"):

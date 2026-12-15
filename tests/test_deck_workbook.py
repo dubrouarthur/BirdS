@@ -446,3 +446,60 @@ d.save()'''
     result = tmp_path / ctx.files[-1]
     assert deckcode.embedded(result.read_bytes())[1]["defects"] == []
     assert any(s.has_text_frame and s.text == "36,84 %" for s in Presentation(result).slides[2].shapes)
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("Ventes cumulées : 380 contre un objectif de 370 (+10,81 %).", "(380 - 370) / 370 = +2.70%"),
+    ("Total sales: 380 vs. target 370 (−2.70%).", "(380 - 370) / 370 = +2.70%"),
+    ("Ventes totales : 380 contre l’objectif de 370 (2,70 % de l’objectif).", "380 / 370 = 102.70%"),
+    ("Cumulative sales: 380 units against a target of 370 units (target attainment: 103.15%).",
+     "380 / 370 = 102.70%"),
+])
+def test_cumulative_variance_and_attainment_check_real_chart_message(tmp_path, message, expected):
+    deck = birddeck.Deck("Ventes", folder=str(tmp_path))
+    deck.cover()
+    deck.chart("Ventes et objectif", "column", ["T1", "T2", "T3"],
+               {"Objectif": [100, 130, 140], "Ventes": [105, 125, 150]}, message=message, unit="unités")
+    deck.save()
+    raw = (tmp_path / "out.pptx").read_bytes()
+    manifest = json.loads((tmp_path / "deck.json").read_text())
+    next(b for b in manifest["slides"][1]["boxes"] if b["role"] == "message")["text"] = "stale"
+    issue, = deckrender.check(raw, manifest, [], attached=True, suggestions=[])
+    assert expected in issue and "slide 2" in issue and "message=" in issue and "notes=" in issue
+    assert not deckrender.check(raw, manifest, [], "Traduis cette présentation.", attached=True, suggestions=[])
+    assert not deckrender.check(raw, manifest, [], previous=manifest, suggestions=[])
+
+
+@pytest.mark.parametrize("message", [
+    "Ventes cumulées : 380 contre un objectif de 370 (+2,70 %).",
+    "Ventes cumulées : 380 contre un objectif de 370 (+2,7 %).",
+    "Ventes cumulées : 380 contre un objectif de 370 (+3 %).",
+    "Ventes cumulées : 380 contre un objectif de 370 (102,7 % de l’objectif).",
+    "Cumulative sales: 380 versus the target of 370 (103% of target).",
+    "Total sales 380 vs target 370 (10.81%).",
+    "Total sales: 380 vs target 370 (+10.81% year over year).",
+    "Cumulative sales: 380 vs target 370 (+10.81% of target).",
+    "Total sales: 380 vs target 375 (+10.81%).",
+    "Total sales: 385 vs target 370 (+10.81%).",
+    "Total sales: 380 vs target 370 units (+10.81%).",
+    "Total sales: 380 vs target 370 (+10.81 pp).",
+    "If total sales: 380 vs target 370 (+10.81%).",
+])
+def test_no_variance_warning_for_rounding_or_ambiguous_baseline(message):
+    pairs = {"q1": {"sales": 180, "target": 200}, "q2": {"sales": 200, "target": 170}}
+    assert not deckrender._cumulative_issue(message.casefold().replace("’", "'").removesuffix("."), pairs)
+
+
+def test_native_variance_requires_complete_series_consistent_units_and_positive_denominator():
+    slide = {"boxes": [{"role": "message", "text": "Total sales: 90 vs target 100 (+10%)."}]}
+    points = [(("Sales", "Q1"), 40), (("Sales", "Q2"), 50), (("Target", "Q1"), 100), (("Target", "Q2"), 0)]
+    chart = {"points": points, "plain_units": True}
+    assert "-10.00%" in deckrender._sales_issue(slide, [chart])
+    for charts in ([chart, chart], [{**chart, "plain_units": False}], [{**chart, "points": points[:-1]}],
+                   [{**chart, "points": [*points, points[-1]]}]):
+        assert not deckrender._sales_issue(slide, charts)
+    slide["boxes"][0]["text"] = "Total sales: 90 vs target 100 (-10%)."
+    assert not deckrender._sales_issue(slide, [chart])
+    slide["boxes"][0]["text"] = "Total sales: 90 vs target 0 (+10%)."
+    points[2] = (("Target", "Q1"), 0)
+    assert not deckrender._sales_issue(slide, [chart])

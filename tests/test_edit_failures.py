@@ -286,6 +286,103 @@ SAME = call("project_edit", **EDIT)
 FLUSH = call("project_edit", path="index.html", edits=[{"old": OLD.strip(), "new": NEW.strip()}], message=MESSAGE)
 
 
+INDEX = "<!doctype html>\n<h1>Budget</h1>\n<main>Opérations</main>\n<script src='js/storage.js'></script>\n"
+STORAGE = 'var STORAGE_KEY = "budget-entries-v1";\nvar storage = safeStorage();\n'
+STORAGE_EDIT = {"old": "var storage = safeStorage();", "new": "const storage = safeStorage();"}
+MISPLACED = {"path": "index.html", "edits": [STORAGE_EDIT], "message": "Ajuste le stockage"}
+
+
+def budget(tmp_path, files=None):
+    store = codegit_web.Store(tmp_path / "p", SECRET)
+    token, repo = store.new("Budget", {"kind": "bird"})
+    repo.commit({"index.html": INDEX.encode(), **(files or {"js/storage.js": STORAGE.encode()})}, "Crée la page")
+    return store, token, repo
+
+
+def test_wrong_file_hint_needs_a_separate_edit_and_never_redirects_a_batch(tmp_path):
+    store, token, repo = budget(tmp_path)
+    tools = tools_of(store, token)
+    tools["project_read"].run({"path": "index.html"})
+    tools["project_read"].run({"path": "js/storage.js"})
+    before = repo.ref()
+    out = edit(tools, {**MISPLACED, "edits": [{"old": "Budget", "new": "Dépenses"}, STORAGE_EDIT]})
+    assert 'edit_failed: edit 2: `old` is not in the file' in out and '"js/storage.js", line 2' in out
+    assert "separate project_edit" in out and "budget-entries" not in out
+    assert repo.ref() == before and repo.files_at() == {"index.html": INDEX.encode(), "js/storage.js": STORAGE.encode()}
+    assert edit(tools, {**MISPLACED, "path": "js/storage.js"}).startswith("Saved as version")
+    assert repo.files_at()["index.html"] == INDEX.encode()
+    assert repo.files_at()["js/storage.js"] == STORAGE.replace("var storage", "const storage").encode()
+
+
+@pytest.mark.parametrize("case", ["unread", "stale", "hidden", "private", "binary", "duplicate", "several", "approximate"])
+def test_no_wrong_file_hint_from_an_unverified_or_ambiguous_match(tmp_path, case):
+    path = {"hidden": ".config/other.js", "private": "project.key"}.get(case, "other.js")
+    data = STORAGE.encode()
+    if case == "binary":
+        data += b"\0"
+    if case == "duplicate":
+        data *= 2
+    if case == "approximate":
+        data = data.replace(b" = ", b"  =  ")
+    files = {path: data}
+    if case == "several":
+        files["second.js"] = data
+    store, token, repo = budget(tmp_path, files)
+    tools = tools_of(store, token)
+    tools["project_read"].run({"path": "index.html"})
+    if case != "unread":
+        for name in files:
+            tools["project_read"].run({"path": name})
+    if case == "stale":
+        repo.commit({**repo.files_at(), path: data + b"// changed\n"}, "Nouvelle version")
+    head = repo.ref()
+    out = edit(tools, MISPLACED)
+    assert "edit_failed" in out and "exact match" not in out and path not in out and repo.ref() == head
+
+
+def test_wrong_file_rereads_only_skip_the_lines_still_shown_and_allow_a_correction(tmp_path):
+    store, token, repo = budget(tmp_path)
+    miss = call("project_edit", **MISPLACED)
+    start = call("project_read", path="index.html", from_line=1, to_line=2)
+    subset = call("project_read", path="index.html", from_line=2, to_line=2)
+    fresh = call("project_read", path="index.html", from_line=2, to_line=3)
+    fixed = call("project_edit", path="index.html", message="Ajoute le sélecteur",
+                 edits=[{"old": "<main>", "new": "<select id='category'></select><main>"}])
+    loop, msgs, _ = loop_for(store, token, [start, call("project_read", path="js/storage.js"), miss,
+                                            subset, fresh, subset + "\n" + fixed, READ, "Fait."], tmp_path)
+    run = loop.run(msgs)
+    got = results(run)
+    assert "js/storage.js" in got[2] and "Not read again" in got[3] and "Not read again" in got[5]
+    assert len(got) == 8 and "Saved as version" in got[6] and "category" in got[7]
+    reads = [s.arguments for s in run.steps if s.tool == "project_read"]
+    assert [a.get("to_line") for a in reads] == [2, None, 3, None]
+    assert repo.files_at()["js/storage.js"] == STORAGE.encode() and len(repo.log()) == 2
+
+
+@pytest.mark.parametrize("reason", ["clipped", "compacted", "changed"])
+def test_a_wrong_file_hint_does_not_hide_unseen_lines_or_another_revision(tmp_path, monkeypatch, reason):
+    store, token, repo = budget(tmp_path)
+    if reason == "clipped":
+        monkeypatch.setattr(codegit_tools, "READ_LINES", 2)
+    want = call("project_read", path="index.html", from_line=3, to_line=3)
+    loop, msgs, llm = loop_for(store, token, [READ, call("project_read", path="js/storage.js"),
+                                            call("project_edit", **MISPLACED), want, "Fait."], tmp_path)
+    generate = llm.generate
+
+    def before_next(*args, **kwargs):
+        if len(llm.seen) == 3:
+            if reason == "compacted":
+                next(m for m in msgs if m["role"] == "tool")["content"] = workmod.CLEARED
+            if reason == "changed":
+                repo.commit({**repo.files_at(), "index.html": INDEX.replace("Opérations", "Dépenses").encode()}, "Titre")
+        return generate(*args, **kwargs)
+
+    llm.generate = before_next
+    run = loop.run(msgs)
+    assert ("Dépenses" if reason == "changed" else "Opérations") in results(run)[3]
+    assert sum(s.tool == "project_read" for s in run.steps) == 3
+
+
 def test_production_sequence_the_second_same_refusal_says_reading_again_changes_nothing(tmp_path):
     # what production logged at 20:45:58 - 20:46:06: edit refused, file read, the same edit, the edit flush left
     store, token = project(tmp_path, page(TWICE))

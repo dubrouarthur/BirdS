@@ -576,7 +576,8 @@ def read_page(r, args: dict, seen: dict | None = None) -> str:
     if data is None:
         raise gitrepo.GitError("not_found", path)
     if seen is not None:
-        seen[path] = blob_of(r, path) or ""
+        # A concurrent edit can move HEAD between files_at() and a second lookup.
+        seen[path] = gitrepo.object_sha("blob", data)
     if gitrepo.is_binary(data):
         return f"{path} is a binary file ({len(data)} bytes): not shown."
     lines = data.decode("utf-8", "replace").split("\n")
@@ -665,6 +666,31 @@ def background_offer(cfg) -> dict | None:
     return runner.background_offered(cfg)
 
 
+def _edit_location(files, blobs, seen, path: str, old: str) -> tuple[str, int] | None:
+    """One exact occurrence among previously read, still-current public text files. A hint only."""
+    from . import canvas_work
+
+    if not isinstance(old, str) or len(old.strip()) < 8 or not canvas_work._show_file(path):
+        return None
+    candidate = None
+    needle = old.encode("utf-8")
+    for other, (mode, data) in files.items():
+        if (other == path or mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC)
+                or seen.get(other) != blobs[other] or not canvas_work._show_file(other) or gitrepo.is_binary(data)):
+            continue
+        at = data.find(needle)
+        if at < 0:
+            continue
+        if candidate or data.find(needle, at + 1) >= 0 or not re.fullmatch(r"[\w./-]+", other):
+            return None
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        candidate = other, data.count(b"\n", 0, at) + 1
+    return candidate
+
+
 def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None, live: dict | None = None,
                state: dict | None = None, environment_owner: str = "") -> list[ExtraTool]:
     """The project's tools for one work-loop turn. ``live``: {"on_output": callable | None}, set by the loop around a
@@ -692,6 +718,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     server = base[0].info.get("server", "Projet")
     last: dict = {}  # what the latest call did, for its card (ExtraTool.after)
     blobs: dict = {}  # {path: blob} of the head a change is being applied to (``commit``), for ``must_read``
+    edit_head = None
     bg_offer = background_offer(cfg)  # the runner's background tasks ({max_s, per_session, join}), or None
 
     def project_command(command):
@@ -783,9 +810,10 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         """``mutate(files)`` applied to the head's files under the project's lock, then committed: (sha, or None when
         nothing changed; the changes; a note when the head moved under the model). ``wrote``: the paths whose new
         text is the model's own (they count as read at their new version)."""
+        nonlocal edit_head
         r = repo()
         with store.lock(token):
-            head = r.ref()
+            edit_head = head = r.ref()
             note = moved_note(r, head)
             tree = r.read_tree(r.commit_of(head).tree) if head else {}
             blobs.clear()
@@ -837,6 +865,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     def run_edit(args: dict) -> str:
         from birds.canvas import exactedit
 
+        live.pop("misplaced_edit", None)
         path = gitrepo.clean_path(args.get("path"))
         edits = args.get("edits")
         if not edits and ("search" in args or "replace" in args):  # the older shape, still read
@@ -858,6 +887,15 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             try:
                 got["res"] = exactedit.apply(before, edits)
             except exactedit.EditError as e:
+                if e.missing and (where := _edit_location(files, blobs, seen, path, edits[e.missing - 1]["old"])):
+                    other, line = where
+                    hint = (f'edit {e.missing}: `old` is not in the file. One exact match in the files already read: '
+                            f'"{other}", line {line}. No change was saved. If intended, send a separate project_edit '
+                            f'with "path": "{other}" for that edit only. Otherwise correct the quote in the original file.')
+                    # Restrict the read guard to a small, unchanged file. Never carry its text in a checkpoint.
+                    if len(before) <= READ_CHARS:
+                        live["misplaced_edit"] = (edit_head, path, before.removesuffix("\n").split("\n"), hint)
+                    raise gitrepo.GitError("edit_failed", hint) from None
                 raise gitrepo.GitError("edit_failed", str(e)) from None
             if why := incomplete_html(path, got["res"].text):
                 raise gitrepo.GitError("incomplete_html", why)
