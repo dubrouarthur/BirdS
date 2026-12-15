@@ -117,6 +117,40 @@ def test_invalid_matrix_is_refused_without_returning_a_file(client, bad):  # noq
     assert "data" not in result.json()
 
 
+def test_generated_quarterly_chart_keeps_its_literal_unit_and_data_table(tmp_path):
+    from birds.canvas.birddeck import Deck
+
+    deck = Deck("Pilotage", folder=str(tmp_path))
+    deck.cover()
+    deck.chart("Ventes", "column", ["T1", "T2", "T3", "T4"],
+               {"Réalisé": [42, 59, 51, 76], "Objectif": [45, 50, 55, 60]}, unit="k€")
+    deck.save(sources_slide=False)
+    raw = (tmp_path / "out.pptx").read_bytes()
+    chart = _chart(raw)
+    assert chart["chartEditable"] and chart["chart"]["unit"] == "k€"
+    values = [[43, 59, 50, 76], [46, 50, 54, 60]]
+    out, _ = process(raw, [{"id": chart["id"], "chartValues": values}])
+    actual = _chart(out)
+    assert actual["chartEditable"] and actual["chart"]["unit"] == "k€"
+    assert [series["values"] for series in actual["chart"]["series"]] == values
+    _assert_only(raw, out, CHART, BOOK)
+    sheet = load_workbook(io.BytesIO(_parts(out)[BOOK])).active
+    assert sheet["B2"].number_format == '#,##0 "k€"'
+    assert list(sheet.values)[1:] == list(zip(["T1", "T2", "T3", "T4"], *values, strict=True))
+    assert ET.fromstring(_parts(out)[CHART]).find(".//{*}dTable") is not None
+
+
+@pytest.mark.parametrize("fmt", ['0.0%', '0 "%"', '0, "k€"', '0 "[m]"', '0 "kg"'])
+def test_scaled_or_inconsistent_unit_is_read_only(fmt):
+    parts = _parts(_make(second=(20, 30)))
+    xml = ET.fromstring(parts[CHART])
+    first, second = xml.findall(".//{*}numCache/{*}formatCode")
+    first.text = '0 "k€"'
+    second.text = fmt
+    parts[CHART] = ET.tostring(xml)
+    assert not _chart(_package(parts)).get("chartEditable")
+
+
 def test_max_bound_and_non_empty_pie():
     for source, bad in [(_make((-1, -2), maximum_scale=0), [1, -2]),
                         (_make(kind=XL_CHART_TYPE.PIE), [0, 0])]:

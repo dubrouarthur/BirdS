@@ -43,11 +43,16 @@ if not raw:
     for title in [cover, second, original]:
         slide = doc.slides.add_slide(doc.slide_layouts[6])
         text(slide, title, .6, .5, 10.8, .9, 30)
+    goals = CategoryChartData(number_format='#,##0 "k€"')
+    goals.categories = ["T1", "T2", "T3", "T4"]
+    goals.add_series("Réalisé", [42, 59, 51, 76])
+    goals.add_series("Objectif", [45, 50, 55, 60])
+    doc.slides[0].shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *map(Inches, (.6, 1.7, 10.8, 4.4)), goals)
     kpi = CategoryChartData()
     kpi.categories = regions
     kpi.add_series("Total", amounts)
     doc.slides[1].shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *map(Inches, (.6, 1.7, 10.8, 4.4)), kpi)
-    data = CategoryChartData()
+    data = CategoryChartData(number_format='0.0 "m"')
     data.categories = labels
     data.add_series(series, values)
     slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *map(Inches, (.6, 1.7, 6.6, 4.4)), data)
@@ -69,9 +74,10 @@ else:
     with ZipFile(io.BytesIO(raw)) as archive:
         books = [n for n in archive.namelist() if n.startswith("ppt/embeddings/") and n.endswith(".xlsx")]
         sheets = [list(load_workbook(io.BytesIO(archive.read(book)), data_only=True).active.values) for book in books]
-        assert len(sheets) == 2
+        assert len(sheets) == 3
         assert [(None, series), *zip(labels, values)] in sheets
         assert [(None, "Total"), *zip(regions, amounts)] in sheets
+        assert [(None, "Réalisé", "Objectif"), ("T1", 42, 45), ("T2", 59, 50), ("T3", 51, 55), ("T4", 76, 60)] in sheets
 `;
   return execFileSync(path.resolve(__dirname, "../../.venv/bin/python"),
     ["-IB", "-c", script, cover, original, revised, caption, JSON.stringify(expectedValues)],
@@ -120,6 +126,20 @@ async function check(browser, width, data) {
   }
   try {
     assert.equal(source.blocks.filter(b => b.page === 3 && b.label === "chart" && b.chart).length, 1);
+    if (mobile) {
+      await chart.tap();
+      await act(panel.locator(".ne-values"));
+      const grid = page.locator("dialog.nv-grid[open]");
+      await grid.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      assert.deepEqual(await grid.locator("thead th").allTextContents(),
+        ["Catégorie", "Réalisé (k€)", "Objectif (k€)"]);
+      assert.ok(await grid.locator(".nv-scroll").evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+        "both data columns must fit at phone width");
+      await act(grid.locator('button[type="button"]'));
+      await grid.waitFor({state:"hidden"});
+      assert.equal(writes.length, 0);
+    }
     await inspect(original);
     await shot("before");
     if (mobile) await chart.tap();
@@ -165,6 +185,9 @@ async function check(browser, width, data) {
     } else await chart.dblclick();
     const grid=page.locator("dialog.nv-grid[open]");
     const cell=grid.locator("input").nth(1);
+    await grid.waitFor();
+    assert.match(await grid.getAttribute("aria-label"),/ · m$/);
+    assert.match(await cell.getAttribute("aria-label"),/Hauteur \(m\)$/);
     const paste=(field,text)=>field.evaluate((el,text)=>{
       const clipboardData=new DataTransfer();
       clipboardData.setData("text/plain",text);

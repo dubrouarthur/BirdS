@@ -28,16 +28,19 @@ export function pastedRange(text,rows,cols,fr,min,max) {
 export async function editValues(block, L, apply, trigger) {
   await sheet("native-values.css");
   if (!trigger.isConnected) return;
-  const {series,labels,kind}=block.chart;
+  const {series,labels,kind,unit}=block.chart;
   const fr=L(true,false);
-  const title=L("Données du graphique","Chart data");
+  const title=L("Données du graphique","Chart data")+(unit?" · "+unit:"");
   const dialog=h("dialog",{class:"nv-grid","aria-label":title});
   const cancel=h("button",{type:"button",class:"btn-quiet",text:L("Annuler","Cancel"),onclick:()=>dialog.close()});
   const save=h("button",{class:"btn-primary",type:"submit",text:L("Appliquer","Apply")});
   const error=h("div",{role:"alert"});
   const format=n=>n.toLocaleString(fr?"fr":"en",{useGrouping:false,maximumSignificantDigits:15});
   const values=block.chartValues || series.map(s=>s.values);
-  const name=(s,j)=>s.name || L("Série ","Series ")+(j+1);
+  const name=(s,j)=>{
+    const label=s.name || L("Série ","Series ")+(j+1);
+    return unit && !label.endsWith("("+unit+")") ? label+" ("+unit+")" : label;
+  };
   const cells=series.map(()=>[]);
   const table=h("table",{},
     h("thead",{},h("tr",{},h("th",{scope:"col",text:L("Catégorie","Category")}),

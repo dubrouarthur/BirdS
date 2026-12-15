@@ -50,7 +50,11 @@ def _one(root, path):
     return node
 
 
-def _simple(fmt):
+def _simple(fmt, unit=None):
+    # A quoted suffix is a label, not a multiplier. Accept it only if the
+    # chart exposes the same literal unit on every series.
+    if unit and fmt.endswith(f'"{unit}"'):
+        fmt = fmt[:-(len(unit) + 2)].rstrip(" ")
     # Locale markers used by Bird's own FR/EN KPI column labels do not rescale values.
     if fmt.startswith(("[$-40C]", "[$-409]")):
         fmt = fmt[7:]
@@ -60,11 +64,14 @@ def _simple(fmt):
 def _bounds(root, spec):
     ring = spec["kind"] in {"pie", "doughnut"}
     _check(ring or spec["kind"] in {"line", "bar", "column", "area"})
-    _check(not spec.get("percent") and not spec.get("format") and not spec.get("unit"))
+    _check(not spec.get("percent") and not spec.get("format"))
+    unit = spec.get("unit")
+    if unit is not None:
+        _check(re.fullmatch(r"[^\W\d_]+|[A-Za-z]*[€$£]", unit) and len(unit) <= 16)
     for name in ("pivotSource", "pivotFmts", "extLst", "dateAx", "logBase", "dispUnits", "trendline", "errBars"):
         _check(root.find(".//" + C + name) is None)
     for node in root.iter(C + "numFmt", C + "formatCode"):
-        _check(_simple(node.get("formatCode", node.text) or ""))
+        _check(_simple(node.get("formatCode", node.text) or "", unit))
     _check(all(n.get("val") in ("0", "false") for n in root.iter(C + "showPercent")))
     bounds = {"chartMin": 0} if ring else {}
     for kind in ("min", "max"):
@@ -75,7 +82,7 @@ def _bounds(root, spec):
     return bounds
 
 
-def _worksheet(book):
+def _worksheet(book, unit=None):
     from .native_slides import _xml
 
     # A single-sheet workbook. No tables, linked parts, calculations or indirect sources.
@@ -105,7 +112,7 @@ def _worksheet(book):
         key = fmt.get("numFmtId", "")
         _check(key.isdigit() and int(key) >= 164 and key not in formats)
         formats[key] = fmt.get("formatCode", "")
-    numeric = [n.get("numFmtId") in {"0", "1", "2", "3", "4"} or _simple(formats.get(n.get("numFmtId"), ""))
+    numeric = [n.get("numFmtId") in {"0", "1", "2", "3", "4"} or _simple(formats.get(n.get("numFmtId"), ""), unit)
                for n in _one(styles, S + "cellXfs").iterfind(S + "xf")]
     shared = [_one(item, S + "t").text for item in _xml(book, "xl/sharedStrings.xml").iterfind(S + "si")]
     xml = _xml(book, SHEET)
@@ -238,7 +245,7 @@ class ChartEdits:
             spec = block["chart"]
             bounds = _bounds(root, spec)
             with zipfile.ZipFile(io.BytesIO(data)) as book:
-                xml, sheet, cells = _worksheet(book)
+                xml, sheet, cells = _worksheet(book, spec.get("unit"))
                 rows = _pairs(root, spec, sheet, cells)
                 old = [s["values"] for s in spec["series"]]
                 _check(_fits(old, spec, bounds))
