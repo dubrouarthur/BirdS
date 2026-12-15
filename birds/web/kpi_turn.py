@@ -76,7 +76,7 @@ def _source(request: ChatRequest) -> tuple[str, bytes] | None:
         return None
     source = candidates[0]
     name = source["name"]
-    if source.get("selection") or source.get("patches") or not name.lower().endswith((".csv", ".tsv", ".xlsx")):
+    if source.get("selection") or source.get("patches") or not name.lower().endswith((".csv", ".tsv", ".xlsx", ".zip")):
         return None
     if source.get("encoding") == "base64":
         try:
@@ -212,4 +212,23 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         "data": base64.b64encode(content).decode("ascii"),
         "preview": {"kind": "kpi", **preview},
     }
-    return done(_summary({**data, "value": preview["value"]}, name, lang == "en"), [file])
+    text = _summary({**data, "value": preview["value"]}, name, lang == "en")
+    files = [file]
+    if not data.get("trend") and (name.lower().endswith(".zip") or
+                                  (str(data["value"]).lower() == "total revenue" and data.get("cost"))):
+        from .sales_export import dashboard
+
+        ctx.check()
+        try:
+            book = dashboard(data, lang=lang)
+            if len(book) > ctx.max_inline_file_bytes:
+                raise ValueError("size")
+        except Exception:
+            text += ("\n\nThe workbook export failed. The presentation is available." if lang == "en"
+                     else "\n\nLe tableur n’a pas pu être exporté. La présentation est disponible.")
+        else:
+            files.append({"name": "Bird-KPI.xlsx", "mime": MIME[".xlsx"], "size": len(book),
+                          "data": base64.b64encode(book).decode("ascii"), "preview": {}})
+            text += (" The workbook includes the figures and an editable chart." if lang == "en"
+                     else " Le tableur contient les chiffres et un graphique modifiable.")
+    return done(text, files)

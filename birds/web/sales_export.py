@@ -1,0 +1,85 @@
+"""Build the sales workbook from exactly the aggregates used for the presentation."""
+from __future__ import annotations
+
+from io import BytesIO
+
+from xlsxwriter import Workbook
+
+
+def dashboard(data, *, lang):
+    def tr(fr, en):
+        return en if lang == "en" else fr
+
+    out = BytesIO()
+    with Workbook(out, {"in_memory": True, "strings_to_urls": False, "strings_to_formulas": False}) as book:
+        tab = tr("Synthèse", "Overview")
+        sheet = book.add_worksheet(tab)
+        sheet.hide_gridlines(2)
+        sheet.set_landscape()
+        sheet.fit_to_pages(1, 1)
+        sheet.freeze_panes(4, 1)
+        sheet.set_column("A:A", 40)
+        sheet.set_column("B:F", 21)
+        ink, accent = "#103E36", "#137963"
+        title = book.add_format({"font_color": "#FFFFFF", "bold": True, "font_size": 18,
+                                 "bg_color": ink, "valign": "vcenter", "indent": 1})
+        note = book.add_format({"font_color": ink, "bg_color": "#EBF5F1", "valign": "vcenter",
+                                "indent": 1, "text_wrap": True})
+        header = book.add_format({"font_color": ink, "bold": True, "text_wrap": True, "valign": "vcenter",
+                                  "bottom": 2, "bottom_color": accent})
+        text = book.add_format({"text_wrap": True, "valign": "vcenter", "font_color": ink})
+        num = book.add_format({"num_format": "#,##0.00", "valign": "vcenter"})
+        rate = book.add_format({"num_format": "0.0%", "valign": "vcenter"})
+        spent = data["total_cost"] is not None
+        target = data["total_target"] is not None
+        labels = [data["group"], data["value"]]
+        if spent:
+            labels += [data["cost"], tr("Marge brute", "Gross profit"), tr("Taux de marge", "Gross margin")]
+        if target:
+            labels.append(data["target"])
+        sheet.merge_range("A1:F1", tr("Tableau de bord", "Dashboard"), title)
+        sheet.set_row(0, 40)
+        detail = tr("lignes analysées", "rows analysed")
+        sheet.merge_range("A2:F2", f"{data['rows']} {detail}   /   {data['value']} · {data['group']}", note)
+        sheet.set_row(1, 30)
+        sheet.set_row(3, 56)
+        for i, label in enumerate(labels):
+            sheet.write_string(3, i, label, header)
+        items = data["items"]
+        end = len(items) + 4
+        for index, row in enumerate(items, 4):
+            sheet.set_row(index, 42 if len(row["label"]) > 32 else 23)
+            sheet.write_string(index, 0, row["label"], text)
+            sheet.write_number(index, 1, row["value"], num)
+            if spent:
+                n = index + 1
+                diff = row["value"] - row["cost"]
+                sheet.write_number(index, 2, row["cost"], num)
+                sheet.write_formula(index, 3, f"=B{n}-C{n}", num, diff)
+                sheet.write_formula(index, 4, f'=IF(B{n}>0,D{n}/B{n},"")', rate,
+                                    diff / row["value"] if row["value"] > 0 else "")
+            if target:
+                sheet.write_number(index, len(labels) - 1, row["target"], num)
+        sheet.write_string(end, 0, "Total", header)
+        totals = [("B", data["total"])]
+        if spent:
+            amount = data["total"] - data["total_cost"]
+            totals += [("C", data["total_cost"]), ("D", amount)]
+            n = end + 1
+            sheet.write_formula(end, 4, f'=IF(B{n}>0,D{n}/B{n},"")', rate,
+                                amount / data["total"] if data["total"] > 0 else "")
+        if target:
+            totals.append(("F" if spent else "C", data["total_target"]))
+        for column, value in totals:
+            sheet.write_formula(column + str(end + 1), f"=SUM({column}5:{column}{end})", num, value)
+        sheet.set_row(end, 26)
+        chart = book.add_chart({"type": "bar"})
+        chart.set_title({"name": [tab, 3, 1]})
+        chart.add_series({"categories": [tab, 4, 0, end - 1, 0], "values": [tab, 4, 1, end - 1, 1],
+                          "fill": {"color": accent}, "border": {"none": True}})
+        chart.set_legend({"none": True})
+        chart.set_y_axis({"reverse": True})
+        chart.set_x_axis({"num_format": "#,##0", "label_position": "low"})
+        chart.set_size({"width": 840, "height": max(300, len(items) * 28)})
+        sheet.insert_chart(end + 2, 0, chart)
+    return out.getvalue()

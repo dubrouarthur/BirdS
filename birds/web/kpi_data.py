@@ -64,7 +64,7 @@ _VALUE = {
     "ventes ht",
     "ventes ttc",
 }
-_COST = {"cout", "couts", "depense", "depenses", "charges", "cost", "costs", "expenses", "expense"}
+_COST = {"total cost", "total costs", "cout total", "couts totaux", "cout", "couts", "depense", "depenses", "charges", "cost", "costs", "expenses", "expense"}
 _TARGET = {"objectif", "objectifs", "cible", "budget", "prevu", "goal", "goals", "target", "targets"}
 _GROUP = {
     "periode",
@@ -824,6 +824,40 @@ def _visible(buckets, measures, value, warnings, tr):
     return displayed
 
 
+def _archived_table(raw: bytes, tr) -> tuple[str, bytes]:
+    """Only read one unambiguous bounded member. No extraction to disk or recursive zip handling."""
+    import stat
+
+    if not raw.startswith(b"PK\x03\x04") or raw.count(b"PK\x01\x02") > 256:
+        raise _Error(tr("Archive invalide ou trop volumineuse.", "Invalid or oversized archive."))
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        files = archive.infolist()
+        if len(files) > 256:
+            raise _Error(tr("Trop de fichiers dans le ZIP.", "Too many files in the ZIP archive."))
+        tables = []
+        for f in files:
+            parts = f.orig_filename.replace("\\", "/").split("/")
+            if (".." in parts or not parts[0] or ":" in parts[0] or "\x00" in f.orig_filename
+                    or stat.S_ISLNK(f.external_attr >> 16) or f.flag_bits & 1):
+                raise _Error(tr("Utilisez une archive simple sans mot de passe.", "Use a simple, unencrypted archive."))
+            if f.is_dir() or "__MACOSX" in parts or parts[-1].startswith((".", "~$")):
+                continue
+            if parts[-1].lower().endswith((".csv", ".tsv", ".xlsx")):
+                tables.append(f)
+        if len(tables) != 1:
+            raise _Error(tr("Joignez un ZIP contenant un seul tableau CSV, TSV ou XLSX.",
+                            "Attach a ZIP containing a single CSV, TSV or XLSX table."))
+        item = tables[0]
+        if (item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or not 0 < item.file_size <= MAX_BYTES):
+            raise _Error(tr("Le tableau doit être lisible et limité à 4 Mio.", "Use a readable table up to 4 MiB."))
+        with archive.open(item) as stream:
+            data = stream.read(MAX_BYTES + 1)
+        if not data or len(data) != item.file_size:
+            raise _Error(tr("Archive incomplète.", "Incomplete archive."))
+        return item.filename, data
+
+
 def analyze(
     filename: str,
     raw: bytes,
@@ -844,6 +878,8 @@ def analyze(
         raise _Error(tr("Choisissez un fichier non vide de 4 Mio maximum.", "Choose a non-empty file up to 4 MiB."))
     warnings = []
     try:
+        if filename.lower().endswith(".zip"):
+            filename, raw = _archived_table(raw, tr)
         if filename.lower().endswith(".xlsx"):
             sheets, sheet, source = _xlsx(raw, sheet, tr, warnings)
         elif filename.lower().endswith((".csv", ".tsv")) and not sheet:

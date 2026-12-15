@@ -57,7 +57,7 @@ PART = "/customXml/birdDeck.xml"
 # its full path, so the import path cannot find it there)
 _LOAD = ("import sys as _s, types as _t; _m = _t.ModuleType('birddeck'); _m.__file__ = 'birddeck.py'; "
          "_s.modules['birddeck'] = _m; exec(compile(open('birddeck.py', encoding='utf-8').read(), 'birddeck.py', "
-         "'exec'), _m.__dict__); ")
+         "'exec'), _m.__dict__); Deck = _m.Deck; ")
 HEAD = _LOAD + "del _s, _t, _m; "
 NS = "urn:bird:deck:1"
 ENV = "BIRD_DECK_NATIVE"  # 0: the tool is not offered (make_slides only)
