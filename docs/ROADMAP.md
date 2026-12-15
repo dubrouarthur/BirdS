@@ -2,6 +2,13 @@
 
 ## Suivi du 15 décembre 2026
 
+Le [bilan commencé à 08 h 21 UTC](AUDIT-2026-12-15-0821.md) réunit les 97 parcours Chromium par nom et distingue les scénarios locaux, la production, les conversations connectées et les reprises sur VM privée.
+
+- **Présentations** — Modifications des séries et des photos, aide à la correction des crédits photo, graphiques en miniature et accès direct au premier double-clic. La génération puis la réutilisation de l’image dans trois pages a réussi en deux tours. Les deux scripts Studio Frêne sont passés sur VM après correction. Rejouer la demande libre avec un quota de test disponible. Vérifier les dates des frises, l’absence d’année inventée et la variété de composition des pages intérieures.
+- **Éditeur** — Poursuivre la comparaison des échelles entre aperçus et rendus Office sur fichiers historiques. Mesurer l’activation clavier pendant le chargement, les graphiques combinés et les sources liées. Ne pas modifier automatiquement les crédits photographiques ou les valeurs citées dans les paragraphes.
+- **PDF** — La révision 0152bf39 est publiée. Deux brochures de huit pages ont été recomposées et relues en local. Celle du test synthétique a utilisé le modèle réel. Rejouer le parcours connecté avec une brochure synthétique balisée et le modèle réel quand le quota le permettra. Mesurer la lisibilité des blocs allongés et les refus avant traduction.
+- **Continuité** — La réouverture sur mobile, le retour en Découverte, la déconnexion des deux onglets et la reprise de la VM ont été observés. La reprise en plein flux après coupure réseau reste à démontrer avec le modèle réel.
+
 Le [bilan de 07 h 14 UTC](AUDIT-2026-12-15-0714.md) détaille les 81 parcours, les tests avant et après déploiement et les limites de la vérification.
 
 - **Agent et VM** — La révision `d4ae9daa` conserve les réponses du profil hébergé, le plan et les erreurs de page après reprise. Premium et Max exigent une VM privée pour l’exécution. Rejouer le mini-site en conversation authentifiée avec un compte de test, puis contrôler le navigateur partagé sous charge.
