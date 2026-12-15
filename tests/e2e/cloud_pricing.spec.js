@@ -11,8 +11,8 @@ const pricing = {
   image_model: "birdimage",
   models: [
     {id: "bird35", min_plan: "free", label: "Bird35B"},
-    {id: "ext-qwen35-397b", min_plan: "plus", label: "Qwen3.5 397B", plan_ids: ["plus","pro","max"]},
-    {id: "ext-oss-120b", min_plan: "pro", label: "GPT-OSS 120B", plan_ids: ["pro","max"]},
+    {id: "ext-example", min_plan: "plus", label: "Example", plan_ids: ["plus","pro","max"]},
+    {id: "ext-qwen35-397b", min_plan: "pro", label: "Qwen3.5 397B", plan_ids: ["pro","max"]},
   ],
   plans: [
     {id: "free", price_cents: 0, months: 1, workspaces: 0, examples: {reports: 7}},
@@ -276,6 +276,47 @@ async function check(browser, lang, width, colorScheme) {
     assert.deepEqual(await checkWidth(), [], tag + plan);
   }
   if (width === 360 || width === 1280) {
+    // A second tab changes rates, capacity and rights. Keep the chosen plan and comparison
+    // even if the open quote is for a different plan. No reload or account endpoint.
+    await picker.selectOption("pro");
+    await task.selectOption("images");
+    await open(panel.locator('[data-plan="essential"] button.cloud-action'));
+    await notice.waitFor();
+    const changed = pricing.plans.map(plan => plan.id === "essential" ? {...plan, price_cents: 199} :
+      plan.id === "pro" ? {...plan, price_cents: 2150, workspaces: 1, examples: {reports: 34, images: 64}} : plan);
+    const changedModels = [pricing.models[0], {...pricing.models[2], label:"Qwen3.5 397B v2"}];
+    reply = {json: {ok:true, pricing:{...pricing, plans:changed, models:changedModels}}};
+    const refresh = async () => {
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.locator('[data-cloud][aria-busy="false"]').waitFor();
+    };
+    await refresh();
+    assert.ok(await notice.isVisible());
+    assert.match(await notice.locator("#cloud-choice").innerText(), /23[,.]88/);
+    assert.ok(await notice.locator("button").evaluate(el => el === document.activeElement));
+    await open(notice.locator("button"));
+    assert.equal(await picker.inputValue(),"pro");
+    assert.equal(await task.inputValue(),"images");
+    assert.match(await picker.locator("option:checked").innerText(),/21[,.]50/);
+    assert.match(await clean('[data-plan="pro"] [data-price]'),/21[,.]50/);
+    assert.match(await clean('[data-plan="pro"] [data-estimate]'),/64/);
+    assert.match(await panel.locator("#cloud-workspace").innerText(),en ? /1 private workspace/ : /1 atelier privé/);
+    assert.match(await included.innerText(),en ? /creation only/ : /Création uniquement/);
+    assert.deepEqual(await modelList.allInnerTexts(),["Bird35B + BirdCloud","Qwen3.5 397B v2 + BirdCloud"]);
+    await picker.selectOption("plus");
+    assert.deepEqual(await modelList.allInnerTexts(),["Bird35B + BirdCloud"]);
+    await open(panel.locator('[data-plan="pro"] button.cloud-action'));
+    reply = {json:{ok:true,pricing:null}};
+    await refresh();
+    assert.ok(await notice.isHidden());
+    assert.ok(await fallback.isVisible());
+    assert.doesNotMatch(await root.innerText(),/€/);
+    reply = {json:{ok:true,pricing}};
+    await refresh();
+    assert.ok(await panel.isVisible());
+    assert.equal(await picker.inputValue(),"plus");
+    assert.deepEqual(await modelList.allInnerTexts(),models.slice(0,2));
+
     // A model open to Plus and Max only must remain absent on Pro.
     const selective = {...pricing.models[1], plan_ids:["plus", "max"]};
     const restricted = pricing.plans.map(p => {
@@ -395,7 +436,7 @@ async function check(browser, lang, width, colorScheme) {
 }
 (async () => {
   if (shots) fs.mkdirSync(shots, {recursive: true});
-  const browser = await chromium.launch({headless:true});
+  const browser = await chromium.launch({headless:true, executablePath:process.env.BROWSER_PATH || undefined});
   try {
     for (const lang of ["fr", "en"]) {
       for (const [width, theme] of [[1280,"light"], [360,"dark"], [320,"light"], [768,"light"], [1024,"dark"]]) {

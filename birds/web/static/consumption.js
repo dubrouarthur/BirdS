@@ -70,19 +70,6 @@ function chart(days) {
     readout);
 }
 
-function imageUsage(i) {
-  const name = i.enabled === true && i.label === "birdimage" ? "birdimage" : (en() ? "images" : "les images");
-  const shared = en()
-    ? `Text models and ${name} share one monthly allowance.`
-    : `Les modèles de texte et ${name} utilisent le même forfait mensuel.`;
-  const detail = !count(i.count)
-    ? en() ? "Image count unavailable." : "Nombre d’images indisponible."
-    : !i.count ? "" : en()
-      ? `${number(i.count)} image${i.count === 1 ? "" : "s"} included in this total.`
-      : `${number(i.count)} image${i.count === 1 ? "" : "s"} comprise${i.count === 1 ? "" : "s"} dans ce total.`;
-  return span("use-images acct-fine", [shared, detail].filter(Boolean).join(" "));
-}
-
 function monthly(box, section, read, live, reload) {
   const health = state.health;
   const tracking = !health.cloud_usage;
@@ -96,7 +83,11 @@ function monthly(box, section, read, live, reload) {
     const estimate = incomplete || images?.incomplete ? (en() ? "Partial estimate" : "Estimation partielle") : note;
     section.replaceChildren(meter({ label, text: percent, used: usage.percent, limit: 100, ratio: usage.percent / 100 }),
       span("acct-fine", [month, estimate].filter(Boolean).join(" · ")));
-    if (images) section.append(imageUsage(images));
+    // The percentage already includes image usage. A count next to this
+    // meter would imply that the plan includes a fixed number of images.
+    if (images) section.append(span("use-images acct-fine", en()
+      ? "Text and images share one monthly balance."
+      : "Le texte et les images utilisent le même solde mensuel."));
     else section.append(span("acct-fine", en()
       ? "Usage varies with the model and the size of each task."
       : "La consommation varie selon le modèle et la taille de chaque tâche."));

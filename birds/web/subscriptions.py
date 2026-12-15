@@ -286,12 +286,15 @@ def register(app, accounts, *, settings, gate, rpc, uid_of, api_error, audit):
     def list_plans(request: Request):
         gate(request)
         data = catalogue.call("list")
+        book = cloud_pricing.published_catalogue(rpc)
+        bundles = {p.id: p for p in book.plans} if book else {}
+        data["catalogue_version"] = book.version if book else None
+        data["catalogue_prices"] = {key: p.price_cents for key, p in bundles.items()}
         if tracking:
-            allowances = cloud_pricing.admin_allowances(rpc)
             data["monthly_policy"] = app.state.monthly_policy()
             for plan in data["plans"]:
-                if plan["id"] in allowances:
-                    plan["credit_cents"] = allowances[plan["id"]]
+                if plan["id"] in bundles:
+                    plan["credit_cents"] = bundles[plan["id"]].credit_cents
         return data
 
     @app.post("/api/admin/subscriptions", include_in_schema=False)
@@ -299,6 +302,12 @@ def register(app, accounts, *, settings, gate, rpc, uid_of, api_error, audit):
         session = gate(request, write=True)
         ok = False
         try:
+            # Give an actionable conflict before writing. The SQL trigger still
+            # enforces the published book under concurrent edits or a read outage.
+            if body.status == "active" and body.id in cloud_pricing._RANK:
+                book = cloud_pricing.published_catalogue(rpc)
+                if book and any(p.id == body.id and p.price_cents != body.price_cents for p in book.plans):
+                    raise api_error(409, "catalogue_price", "Edit this price in the published BirdCloud catalogue.")
             response = catalogue.save(body)
             ok = True
             return response

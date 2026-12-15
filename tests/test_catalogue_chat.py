@@ -220,7 +220,7 @@ def test_real_shortlist_from_admin_plan_to_chat_and_receipt(monkeypatch):
         assert offered() == []
         sign_in(c)
         for plan, expected in (("free", []), ("essential", []), ("plus", [oss["id"]]),
-                               ("pro", [oss["id"]]), ("max", [oss["id"], qwen["id"]])):
+                               ("pro", [oss["id"], qwen["id"]]), ("max", [oss["id"], qwen["id"]])):
             db.plan = plan
             assert offered() == expected
         version = settings["pricing"]["version"]

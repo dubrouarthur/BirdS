@@ -147,6 +147,32 @@ _TABLE_APP = re.compile(r"\btableau\b.{0,80}\b(?:tri(?:able)?s? par colonnes?|tr
                         r"filtrables?|sortable|recherche instantan[ée]e)", re.I)  # fmt: skip
 
 
+# Only an explicit authoring command can start a web project ahead of the general
+# agent. A website mentioned as the subject of a report, a quotation or an audit
+# must stay in the chat. A short title may precede the request ("Brand — Build …").
+_PAGE_COMMAND = re.compile(
+    rf"\s+{_FILL}{{0,5}}(?:(?:responsive|interacti(?:f|ve)|[ée]l[ée]gante?|single[- ](?:page|file)|offline) ){{0,3}}"
+    r"(?:mini[- ]?site|site (?:web|vitrine|internet|pour|sur|en html)|web ?site|landing page|web ?page|"
+    r"page (?:web|html|d['’]accueil)|html page|(?:seul |unique )?fichier html|(?:single[- ]|one )?html file)\b",
+    re.I,
+)
+_OTHER_OUTPUT = re.compile(rf"\b(?:{_DOC}|{_DECK}|classeur|workbook)\b", re.I)
+
+
+def new_web_page(words: str) -> bool:
+    w = " ".join(words.split())
+    if (_HOWTO.search(w) or _SHORT.search(w) or _ELSEWHERE.search(w) or _OTHER_FILE.search(w)
+            or _OTHER_OUTPUT.search(w)):
+        return False
+    title = re.match(r"[\w '’&-]{1,72}(?:\s+[-–—]|:)\s+", w)
+    if title and not (_LEADS.match(w) or _NOT.search(title[0]) or re.search(r"\banaly[sz]", title[0], re.I)):
+        w = w[title.end():]
+    if not w[:1].isalpha():
+        return False
+    lead = _LEADS.match(w)
+    return bool(lead and not re.search(r"\bpropose", lead[0], re.I) and _PAGE_COMMAND.match(w, lead.end()))
+
+
 def ask(words: str, attached: bool = False) -> str | None:
     """'deck' | 'doc' | 'code' | 'diagram' | None, from the user's own words. A hint, never the last word: when it
     says None the turn is an ordinary one, where the model may still call its trained make_slides / make_document

@@ -31,7 +31,7 @@ _NO_WEB = re.compile(
     r"\b(?:hors[- ]ligne|offline|uniquement en local|en local uniquement|only local files|local only|"
     r"recherche web interdite|"
     r"(?:sans|pas de|aucune?) (?:(?:jamais )?(?:utiliser|consulter|ouvrir|aller sur|faire) )?"
-    r"(?:(?:le|la|une?) )?(?:web|internet|recherche|acc[eè]s|connexion|r[ée]seau|requ[eê]tes? externes?)|"
+    r"(?:(?:le|la|une?|aucune?) )?(?:web|internet|recherche|acc[eè]s|connexion|r[ée]seau|requ[eê]tes? externes?)|"
     r"pas d['’](?:acc[eè]s|internet)|"
     r"(?:ne |n['’])(?:utilise|ouvre|cherche|recherche|consulte|va|fais|te connecte|acc[eè]de|navigue|appelle|interroge) "
     r"(?:surtout )?(?:pas|rien|jamais)|"
@@ -121,11 +121,16 @@ def instructions(tools, policy: public_web.Policy) -> str:
                    "Never send project contents, credentials or private data online.")
 
 
+def offline_request(words: str) -> bool:
+    """Keep the original network restriction even if a model rewrites the project brief."""
+    return bool(_NO_WEB.search(" ".join(words.split())))
+
+
 def unscoped_lookup(token, words):
     """Unfiltered image and subject providers cannot implement a project's exact host list."""
     from . import codegit_web
 
-    if _NO_WEB.search(words):
+    if offline_request(words):
         return False
     if not token:
         return True

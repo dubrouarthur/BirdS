@@ -80,7 +80,9 @@ async function check(browser, lang, width, colorScheme) {
     if (file === "/api/admin/session") return send({signed_in:true});
     if (file === "/api/admin/overview") return send({counts:{users:40, active_7d:18, active_today:6}});
     if (file === "/api/admin/subscriptions")
-      return send({ok:true, plans:accounts, monthly_policy:phone ? "check" : "estimate", today:{active:6, messages:12, agent:2}, daily:[]});
+      return send({ok:true, plans:accounts.map((p,i) => ({...p,...stored.plans[i]})),
+        catalogue_version:stored.version, catalogue_prices:Object.fromEntries(stored.plans.map(p=>[p.id,p.price_cents])),
+        monthly_policy:phone ? "check" : "estimate", today:{active:6, messages:12, agent:2}, daily:[]});
     if (file === pricing) return send({ok:true, pricing:stored, configured_models:[oss, qwen]});
     return reject();
   });
@@ -322,6 +324,11 @@ async function check(browser, lang, width, colorScheme) {
   // An unknown image rate is not the same as a plan with no image service.
   imageRates = phone ? null : [];
   await page.reload();
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel("bird.catalogue");
+    window.notices = [];
+    channel.onmessage = e => window.notices.push(e.data);
+  });
   await el("#sub-models-pro:enabled").waitFor();
   await hit(premium+" summary");
   assert.match(await el(premium+" [data-amount=inference] dd").innerText(),/1[.,]37/);
@@ -350,6 +357,24 @@ async function check(browser, lang, width, colorScheme) {
   await hit(confirm + " .btn-primary");
   await form.waitFor({state:"detached"});
   assert.deepEqual(budgets.at(-1), targetedPlan);
+  assert.match(await el(".sub-card:has(#sub-edit-essential) .sub-price").innerText(),/1[.,]20/);
+  assert.deepEqual(await page.evaluate(() => [...new Set(window.notices)]), ["changed"]);
+  // A concurrent publication must neither close the dialog nor drop its draft.
+  await page.reload();
+  await el("#sub-models-pro:enabled").waitFor();
+  await hit("#sub-edit-pro");
+  await el("#sub-name").fill("Équipe de Lyon");
+  stored.plans[3].price_cents = 2134;
+  stored.version++;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(200);
+  assert.equal(await el("#sub-name").inputValue(), "Équipe de Lyon");
+  await cancel();
+  await el(".sub-card:has(#sub-edit-pro) .sub-price").filter({hasText:/21[,.]34/}).waitFor();
+  await hit("#sub-edit-pro");
+  assert.equal(await el("#sub-name").inputValue(), "Premium");
+  assert.ok(await el("#sub-price").isDisabled());
+  await cancel();
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK subscription model choices", lang, width, colorScheme);

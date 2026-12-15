@@ -23,6 +23,7 @@ async function scenario(browser, lang, width, role, scope) {
     isMobile:phone, hasTouch:phone, colorScheme:phone ? "dark" : "light", locale:lang, reducedMotion:"reduce" });
   page.setDefaultTimeout(14000);
   const errors = [], writes = [], reads = [];
+  const published = structuredClone(pricing);
   let failed = false, calls = 0;
   const account = role && { name:"Camille", email:"camille@example.test", tier:role === "free" ? "free" : "pro" };
   const usage = { month:"2026-12", percent:30, version:4, simulation:true };
@@ -47,7 +48,7 @@ async function scenario(browser, lang, width, role, scope) {
     if (u.pathname === "/api/birdcloud/pricing") {
       reads.push(req.method());
       if (failed) return reply({ ok:true, pricing:{ ...pricing, plans:pricing.plans.slice(1) } });
-      return reply({ ok:true, pricing });
+      return reply({ ok:true, pricing:published });
     }
     if (u.pathname === "/api/chat") {
       calls++;
@@ -129,6 +130,22 @@ async function scenario(browser, lang, width, role, scope) {
     assert.doesNotMatch(await modal.textContent(), /private-label|987654|987655/);
     await fits();
     await shot("plus");
+    // Publish in another admin tab. Keep the selected plan, composer and contract.
+    published.models[1].label = "Orange";
+    published.plans[2].price_cents = 889;
+    await page.evaluate(() => {
+      const channel = new BroadcastChannel("bird.catalogue");
+      channel.postMessage("changed");
+      channel.close();
+    });
+    await detail.getByText(/Orange/).waitFor();
+    assert.match(await detail.innerText(), /8[,.]89/);
+    assert.equal(await modal.locator("select").inputValue(), "plus");
+    assert.equal(await modal.locator(".upgrade-list label:has(small)").getAttribute("data-offer"), role);
+    assert.equal(await input.inputValue(), token);
+    published.models[1].label = "Mandarine";
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await detail.getByText(/Mandarine/).waitFor();
     if (phone) await modal.locator("select").selectOption("pro");
     else await modal.locator('input[value="plus"]').press("ArrowDown");
     assert.doesNotMatch(await detail.innerText(), /Mandarine/);
@@ -153,7 +170,7 @@ async function scenario(browser, lang, width, role, scope) {
     await click(modal.locator(".upgrade-body button"));
     await detail.waitFor();
     await click(modal.locator(".modal-head button"));
-    assert.deepEqual(reads, ["GET", "GET", "GET"]);
+    assert.deepEqual(reads, ["GET", "GET", "GET", "GET", "GET"]);
     assert.equal(await input.inputValue(), token);
     if (!max) assert.equal(await page.locator("#attachments .att-tray .att-card").count(), 1);
     assert.equal(calls, 1);

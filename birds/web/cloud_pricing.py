@@ -339,16 +339,16 @@ def admin_balances(rpc, members: dict[str, str], *, detail=False) -> dict:
     return balances
 
 
-def admin_allowances(rpc):
+def published_catalogue(rpc) -> StoredPrice | None:
     try:
         result = rpc("bird_cloud_pricing", {"op": "public", "p": {}}, timeout=1.5)
         if result.get("ok") is True and result.get("pricing"):
             price = StoredPrice.model_validate(result["pricing"])
             if price.published:
-                return {plan.id: plan.credit_cents for plan in price.plans}
+                return price
     except Exception:  # noqa: BLE001 - the old quotas remain manageable without a published book
         pass
-    return {}
+    return None
 
 
 def image_progress(rpc, uid, offer, generation):

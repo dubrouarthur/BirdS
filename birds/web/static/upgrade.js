@@ -37,7 +37,7 @@ function offers(quote) {
   return rows;
 }
 
-function comparison(rows, current, en) {
+function comparison(rows, current, en, keep) {
   const locale = en ? "en-GB" : "fr-FR";
   const names = [en ? "Discovery" : "Découverte", en ? "Essential" : "Essentiel", "Plus", "Premium", "Max"];
   const name = p => names[ids.indexOf(p.id)];
@@ -46,7 +46,7 @@ function comparison(rows, current, en) {
   const price = p => amount(p.price * p.months);
   const period = p => p.months === 12 ? en ? " / year" : " / an" : en ? " / month" : " / mois";
   const active = en ? "Current" : "Actuel";
-  const selected = Math.min(rows.length - 1, ids.indexOf(current) + 1);
+  const selected = ids.includes(keep) ? ids.indexOf(keep) : Math.min(rows.length - 1, ids.indexOf(current) + 1);
   const detail = h("section", { class: "upgrade-detail", "aria-live": "polite", "aria-atomic": "true" });
   const fact = (glyph, ...text) => h("p", { class: "upgrade-fact" }, icon(glyph), h("span", {}, ...text));
   function render(p) {
@@ -113,20 +113,37 @@ export async function show(owner, email, current) {
     h("div", { class: "modal-head" },
       h("h2", { id: "upgrade-title", text: en ? "Compare plans" : "Comparer les offres" }), close),
     h("p", { id: "upgrade-note" }, icon("info"),
-      h("span", { text: en ? "Subscriptions are coming soon. Your plan stays the same." :
-        "Souscription à venir. Votre forfait reste inchangé." })),
+      h("span", { text: en ? "Subscriptions are coming soon. Prices for new subscriptions. Your plan stays the same." :
+        "Souscription à venir. Prix des nouvelles souscriptions. Votre forfait reste inchangé." })),
     body,
     h("div", { class: "upgrade-footer" },
       h("span", { text: en ? "Prices per account, including French VAT." : "Prix par compte, TTC en France." }),
       state.health?.site_url && h("a", { class: "link", href: en ? "/a-propos/en/#pricing" : "/a-propos/#tarifs",
         target: "_blank", rel: "noopener noreferrer", text: en ? "View all plans" : "Voir toutes les offres",
         "aria-label": en ? "View all plans (new tab)" : "Voir toutes les offres (nouvel onglet)" })));
-  const changed = () => { if (owner !== email()) dlg.close(); };
-  let request;
+  let request, shown, marked;
+  function display(rows) {
+    const active = body.contains(document.activeElement);
+    const keep = body.querySelector("select")?.value;
+    marked = current();
+    const next = comparison(rows, marked, en, keep);
+    shown = rows;
+    body.replaceChildren(next);
+    if (active) {
+      const radio = next.querySelector("input:checked");
+      (radio?.offsetWidth ? radio : next.querySelector("select")).focus({preventScroll:true});
+    }
+  }
+  const changed = () => {
+    if (owner !== email()) dlg.close();
+    else if (shown && marked !== current()) display(shown);
+  };
   async function load() {
-    const again = body.contains(document.activeElement);
-    body.replaceChildren(h("p", { role: "status", text: en ? "Loading plans…" : "Chargement des offres…" }));
-    if (again) close.focus();
+    request?.abort();
+    if (!shown) {
+      if (body.contains(document.activeElement)) close.focus();
+      body.replaceChildren(h("p", { role: "status", text: en ? "Loading plans…" : "Chargement des offres…" }));
+    }
     const controller = request = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
@@ -136,23 +153,28 @@ export async function show(owner, email, current) {
       const data = r.ok && await r.json();
       const rows = data?.ok === true && offers(data.pricing);
       if (!rows) throw Error();
-      if (dlg.open && email() === owner) body.replaceChildren(comparison(rows, current, en));
+      if (request === controller && dlg.open && email() === owner) display(rows);
     } catch {
-      if (dlg.open && email() === owner)
+      if (request === controller && dlg.open && email() === owner) {
+        shown = null;
+        if (body.contains(document.activeElement)) close.focus();
         body.replaceChildren(h("p", { role: "status", text: en ? "Plans are temporarily unavailable." :
           "Les offres sont momentanément indisponibles." }),
           button("btn-outline btn-small", "retry", en ? "Retry" : "Réessayer", load));
+      }
     } finally { clearTimeout(timer); }
   }
   dlg.addEventListener("close", () => {
     request?.abort();
     document.removeEventListener("bird:account", changed);
+    document.removeEventListener("bird:catalogue", load);
     dlg.remove();
     if (owner === email()) (opener?.isConnected && opener !== document.body ? opener :
       document.querySelector('#account-panel[open] [data-act="upgrade"]') ||
       document.querySelector('#model-status [data-act="upgrade"], #send-why [data-act="upgrade"]') || $("composer-input"))?.focus();
   }, { once: true });
   document.addEventListener("bird:account", changed);
+  document.addEventListener("bird:catalogue", load);
   document.body.append(dlg);
   dlg.showModal();
   load();

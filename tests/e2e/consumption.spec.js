@@ -81,7 +81,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   const text = await panel.innerText();
   assert.match(text, lang === "en" ? /December 2026/ : /décembre 2026/i);
   assert.match(text, /Estima/);
-  assert.match(text, free ? /varies with the model|varie selon le modèle/ : /one monthly allowance|même forfait mensuel/);
+  if (free) assert.match(text, /varies with the model|varie selon le modèle/);
   assert.equal(await panel.locator(".use-limits,.use-today,.use-details").count(), 0);
   const en = lang === "en";
   assert.equal(await panel.locator(".use-plan strong").innerText(),
@@ -98,12 +98,23 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
     await page.close();
     return;
   }
-  assert.match(await image.innerText(), /birdimage/);
-  assert.match(await image.innerText(), /\b3\b/);
-  assert.equal((text.match(/%/g) || []).length, 1);
-  assert.doesNotMatch(await image.innerText(), /%/);
+  const sharedBalance = async () => {
+    const summary = await panel.locator(".use-month").innerText();
+    assert.equal(await image.innerText(), en ? "Text and images share one monthly balance." :
+      "Le texte et les images utilisent le même solde mensuel.");
+    assert.equal((summary.match(/%/g) || []).length, 1);
+    assert.doesNotMatch(summary, /\d\s+images?\b|included in this total|dans ce total|birdimage|undefined|null/i);
+    assert.equal(await panel.getByRole("progressbar").count(), 1);
+  };
+  await sharedBalance();
   await shot("month");
   assert.equal(history, 0);
+  await close();
+  images.count = 1;
+  await open();
+  await image.waitFor();
+  await sharedBalance();
+  await shot("one");
   await close();
   mode = "error";
   await open();
@@ -118,22 +129,20 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   await activate(retry);
   await panel.locator('.use-month [aria-valuenow="100"]').waitFor();
   assert.match(await panel.innerText(), /parti/i);
-  assert.match(await image.innerText(), lang === "en" ? /unavailable/i : /indisponible/i);
-  assert.match(await image.innerText(), /birdimage/);
-  assert.doesNotMatch(await image.innerText(), /\d|%/);
+  await sharedBalance();
   await shot("missing");
   await close();
+  usage.incomplete = false;
   Object.assign(images, { enabled: false, count: 7, percent: null, incomplete: true });
   await open();
   await image.waitFor();
-  assert.match(await image.innerText(), /\b7\b/);
-  assert.doesNotMatch(await image.innerText(), /birdimage|%/);
+  assert.match(await panel.innerText(), /parti/i);
+  await sharedBalance();
   await close();
   Object.assign(images, { enabled: true, count: 0, percent: 0, incomplete: false });
   await open();
   await image.waitFor();
-  assert.doesNotMatch(await image.innerText(), /\d|%/);
-  assert.match(await image.innerText(), /birdimage/);
+  await sharedBalance();
   await shot("zero");
   await close();
   const composer = page.locator("#composer-input");

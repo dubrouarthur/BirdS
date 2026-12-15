@@ -511,15 +511,24 @@ async function putConv(entry, conv, base, depth) {
       ws.quotaFull = true;
       return "quota";
     }
-    setEntry(id, { device: true }); // too large to travel: it stays here
-    delete ws.st.pending[id];
-    return "ok";
+    // A long recovery checkpoint can exceed the limit even if the final
+    // answer fits. Give the final save its chance without looping.
+    if (accountHistory && hooks.runningIds?.().includes(id)) {
+      waitForReply.add(id);
+      return "ok";
+    }
+    return keepInTab();
   }
   if (r.status === 409 && depth < 2) return resolveConflict(entry, conv, r.data?.detail || {}, depth);
   if (r.status === 0 || r.status >= 429) return "retry";
-  setEntry(id, { device: true });
-  delete ws.st.pending[id];
-  return "ok";
+  return keepInTab();
+
+  function keepInTab() {
+    delete ws.st.pending[id];
+    setEntry(id, { device: true });
+    if (accountHistory) toast(t("ws.history.failed"), "error", { ms: 12000 });
+    return "ok";
+  }
 }
 
 // Merge prefixes. Fork divergent conversations to keep both edits.
@@ -887,13 +896,15 @@ export function syncPanel() {
 export function paintHistory(el = $("history-settings")) {
   if (!el) return;
   const on = historyOn();
+  const tab = on && keptHere(hooks.currentId?.());
   const key = !on ? historyOff() ? "ws.history.off" : "ws.tab"
+    : tab ? "ws.tab"
     : ws.quotaFull ? "ws.history.full"
     : waiting() ? !navigator.onLine ? "ws.history.offline" : ws.failures ? "ws.history.retry" : "ws.history.saving"
     : state.convs.some(e => e.own === ws.owner && e.rev) ? "ws.history.saved" : "ws.history.on";
   const label = t(key);
   if (el.textContent === label) return;
-  el.title = t(!on ? "ws.device" : ws.quotaFull ? "ws.sync.full" : waiting() ? "ws.history.wait" : "ws.sync.title");
+  el.title = t(!on || tab ? "ws.device" : ws.quotaFull ? "ws.sync.full" : waiting() ? "ws.history.wait" : "ws.sync.title");
   el.replaceChildren(icon(!on ? "monitor" : ws.quotaFull || waiting() ? "info" : "check"),
     h("span", { role: "status", text: label }));
 }

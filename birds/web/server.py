@@ -1265,9 +1265,11 @@ def create_app(
             return None
         now = app.state.quota_clock()
         if member is not None:  # counted per person in Bird's database
-            # A deliberate refresh may follow a plan change on another server. Keep the short cache
-            # for passive health checks only. Admission always uses the database's atomic result.
-            used = accounts.usage(member, policy, now, fresh=request.url.path in ("/api/auth/me", "/api/quota"))
+            # The hosted picker resolves current model rights on every health request.
+            # Do not pair them with a different worker's stale plan, VM or file grants.
+            refresh = request.url.path in ("/api/auth/me", "/api/quota") or (
+                request.url.path == "/api/health" and tracking and hosted_cache)
+            used = accounts.usage(member, policy, now, fresh=refresh)
             if used and tracking and hosted_cache:
                 used.monthly = True
             return quota_mod.public(policy, used, now) if used is not None else None

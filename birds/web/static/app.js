@@ -3136,10 +3136,11 @@ async function checkHosted() {
   return r.json();
 }
 
-// Only a confirmed catalogue outage holds the composer. Reuse the version check on tab return.
+// Only a confirmed outage holds the composer.
 async function recheckModel({ background = false, version } = {}) {
   if (checkingModel || (!background && !paused() && !offerMissing())) return;
   const previous = state.health;
+  const quota = state.quota;
   const owner = accountEmail();
   checkingModel = true;
   if (!background) syncStatusLine();
@@ -3149,12 +3150,10 @@ async function recheckModel({ background = false, version } = {}) {
     if (previous !== state.health || activeMode() !== "server" || accountEmail() !== owner) return;
     if (!health?.modes?.server || !["down", "waking", "ready", "off", "probing"].includes(health.model_state))
       throw new Error();
-    if (background && (state.busy || state.waitTurn ||
-        (!paused() && !paused(health) && !previous?.cloud_usage && !health.cloud_usage &&
-          !previous?.monthly_tracking && !health.monthly_tracking &&
-          MP?.factory(previous) === MP?.factory(health)))) return;
+    if (background && (state.busy || state.waitTurn)) return;
     if (health.model_state === "probing") return settleProbe();
     state.health = health;
+    if (quota === state.quota && "quota" in health) setQuota(health.quota);
     state.modelTrouble = null;
     if (health.model_state === "ready") {
       if (state.waitTurn && waitCheck) {
@@ -7079,9 +7078,10 @@ async function init() {
     } else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
   }
   const linked = catalog || quickFromLink() || academyFromLink();
-  if (!state.prefs.welcomed && !sharedIn && !catalog && !paused()) engine().then(() => {
-    // Let navigation take priority over a late welcome.
-    if (state.view === "chat" && !state.busy && !paused() && !document.querySelector("dialog[open]")) V.openWelcome();
+  if (!state.prefs.welcomed && !linked && !sharedIn && !paused() && !accountEmail()) engine().then(() => {
+    // A slow first visit must not cover an account, an upload or a draft.
+    if (state.view === "chat" && !state.busy && !paused() && !document.querySelector("dialog[open]") &&
+        !accountEmail() && !input().value && !state.conv.attachments?.length && !state.conv.turns.length) V.openWelcome();
   }, needEngine);
   else {
     if (!linked && document.activeElement === document.body && !window.matchMedia("(pointer: coarse)").matches)
@@ -7092,8 +7092,8 @@ async function init() {
 
 // Load update.js on a version mismatch only. Never auto-reload with unsaved work.
 const BAKED = /\/static\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] || "";
-let upd = null; // update.js, once a newer version was seen
-let versionAt = 0; // when the server's version was last asked (the tab seen again: at most once a minute)
+let upd = null;
+let versionAt = 0;
 function sawVersion(ver, now = false) {
   if (!BAKED || typeof ver !== "string" || !/^[0-9a-f]{12}$/.test(ver) || ver === BAKED) return;
   import("./update.js").then((m) => {
@@ -7119,12 +7119,10 @@ function sawVersion(ver, now = false) {
           try {
             const id = state.conv?.turns.length ? state.conv.id : "";
             sessionStorage.setItem(REOPEN, JSON.stringify({ id, at: Date.now() }));
-          } catch {
-            /* the shared « current » conversation opens */
-          }
+          } catch {}
         },
         redraw: () => booted && T && renderConversation(),
-        grew: () => booted && scrollToEnd(false), // the line made the dock taller: the end stays in view if it was
+        grew: () => booted && scrollToEnd(false),
       });
     }
     m.seen(ver, now);
@@ -7135,9 +7133,7 @@ function responseVersion(response) {
   try {
     if (new URL(response.url, location.href).origin === location.origin)
       sawVersion(response.headers.get("x-bird-version"));
-  } catch {
-    /* no version: nothing to do */
-  }
+  } catch {}
 }
 // Response headers can offer an update but never trigger a reload.
 if (BAKED && typeof window.fetch === "function") {
@@ -7148,35 +7144,39 @@ if (BAKED && typeof window.fetch === "function") {
     return response;
   };
 }
-async function checkVersion(now = true) {
-  if (!BAKED || Date.now() - versionAt < 60000) return;
+async function checkVersion(now = true, catalogue = false) {
+  if (!catalogue && (!BAKED || Date.now() - versionAt < 60000)) return;
   versionAt = Date.now();
   if (state.health && activeMode() === "server" && !state.busy && !state.waitTurn)
     return recheckModel({ background: true, version: now });
   try {
     sawVersion((await (await fetch("/api/health", { cache: "no-store" })).json()).version, now);
-  } catch {
-    /* the next time the tab is seen */
-  }
+  } catch {}
 }
-document.addEventListener("visibilitychange", () => {
+let catalogueTimer;
+function refreshCatalogue() {
+  clearTimeout(catalogueTimer);
   if (document.hidden || !booted) return;
-  if (state.stale && upd) upd.moment() || upd.offer();
-  else checkVersion();
-});
-// No reload under a focus click.
+  if (state.stale && upd) return upd.moment() || upd.offer();
+  if (activeMode() !== "server") return checkVersion();
+  if (checkingModel || state.busy || state.waitTurn) {
+    catalogueTimer = setTimeout(refreshCatalogue, 1500);
+    return;
+  }
+  checkVersion(false, true);
+  document.dispatchEvent(new Event("bird:catalogue"));
+}
+try {
+  const notice = new BroadcastChannel("bird.catalogue");
+  notice.onmessage = e => { if (e.data === "changed") refreshCatalogue(); };
+} catch {}
+document.addEventListener("visibilitychange", refreshCatalogue);
 window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
-// Recheck on bfcache restore.
-window.addEventListener("pageshow", (e) => {
-  if (!e.persisted || !booted || state.stale) return;
-  versionAt = 0;
-  checkVersion();
-});
-// Offer only on reconnect or periodic checks.
+window.addEventListener("pageshow", e => e.persisted && refreshCatalogue());
 window.addEventListener("online", () => booted && !state.stale && checkVersion(false));
 setInterval(() => booted && !document.hidden && !state.stale && checkVersion(false), 30 * 60 * 1000);
 
-/** « probing »: ask the health again every 1.5 s (20 s at most) until the server knows; then show the real state. */
+// Poll a probing model for up to 20 s.
 function settleProbe(tries = 13) {
   clearTimeout(settleProbe.timer);
   settleProbe.timer = setTimeout(async () => {

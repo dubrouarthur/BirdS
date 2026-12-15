@@ -51,11 +51,15 @@ async function check(browser, lang, width, colorScheme) {
       accountWrites.push(file);
       return route.abort();
     }
-    if (file === "/api/admin/subscriptions") return send({ ok: true, plans: [
+    if (file === "/api/admin/subscriptions") return send({ ok: true,
+      catalogue_version:stored.published ? stored.version : null,
+      catalogue_prices:stored.published ? Object.fromEntries(stored.plans.map(p => [p.id, p.price_cents])) : {},
+      plans: [
       { id:"free", tier:"free", name:"Free", price_cents:0, status:"active", version:2, members:0, messages:50, agent:10 },
       { id:"legacy", tier:"free", name:"Essential", price_cents:100, status:"active", version:1, members:0, messages:20, agent:5 },
       { id:"plus", tier:"free", name:"Plus", price_cents:500, status:"archived", version:4, members:0, messages:200, agent:20 },
-      { id:"pro", tier:"pro", name:"Business", price_cents:2500, status:"active", version:7, members:1, messages:550, agent:70,
+      { id:"pro", tier:"pro", name:"Business", price_cents:stored.published ? stored.plans[3].price_cents : 2500,
+        status:"active", version:stored.published ? 8 : 7, members:1, messages:550, agent:70,
         access:{ studio:false, max_reflexion:"faucon", images:3 } },
     ], today: { active:1, messages:1, agent:0 }, daily: [] });
     if (file !== api) return route.abort();
@@ -149,6 +153,7 @@ async function check(browser, lang, width, colorScheme) {
   await closed();
   await press("#sub-edit-pro");
   assert.equal(await el("#sub-price").inputValue(), "25");
+  assert.ok(await el("#sub-price").isEnabled());
   assert.equal(await el("#sub-messages").inputValue(), "550");
   await page.keyboard.press("Escape");
   await closed();
@@ -380,8 +385,26 @@ async function check(browser, lang, width, colorScheme) {
   assert.ok(await el("#cloud-pricing .active").isVisible());
   assert.equal(await el("#cloud-pricing .error").count(),0);
   assert.ok(await el(".sub-cloud-compare[open]").isVisible());
+  const pro = el(".sub-card:has(#sub-edit-pro) .sub-price");
+  assert.match(await pro.innerText(), /19[,.]99/);
+  await press("#sub-edit-pro");
+  assert.ok(await el("#sub-price").isDisabled());
+  await press("#sub-price-link");
+  await el("#cloud-pro-price").waitFor();
+  await page.keyboard.press("Escape");
+  await closed();
+  await press("#sub-edit-legacy");
+  assert.ok(await el("#sub-price").isEnabled());
+  await page.keyboard.press("Escape");
+  await closed();
   await press("#cloud-offer-essential");
   assert.equal(await el("#sub-price").inputValue(), lang === "fr" ? "1,29" : "1.29");
+  await el("#sub-price").fill("10");
+  await el("#sub-status").selectOption("active");
+  assert.ok(await el("#sub-price").isDisabled());
+  assert.equal(await el("#sub-price").inputValue(), lang === "fr" ? "1,29" : "1.29");
+  await el("#sub-status").selectOption("draft");
+  assert.equal(await el("#sub-price").inputValue(), "10");
   await page.keyboard.press("Escape");
   await closed();
   assert.deepEqual(accountWrites, []);

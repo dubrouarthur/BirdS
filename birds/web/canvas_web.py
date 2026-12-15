@@ -128,6 +128,24 @@ def _project_ref(raw) -> dict | None:
     return ref_in(raw)
 
 
+def new_web_project(agent, request, words: str) -> turn.Plan | None:
+    """Keep an explicit web build in the project workspace from its first write.
+
+    The general agent's write_file lives in a separate document workspace, without
+    project checks or a resumable canvas. Leave edits and team plans to their owners.
+    """
+    from birds.canvas import intents, webfiles
+
+    from . import atelier_sources, canvas_work
+
+    if (request.canvas is not None or request.agent_plan or request.agent_slice or request.agent_flow == "plan"
+            or not intents.new_web_page(words)):
+        return None
+    if canvas_work.enabled(agent.cfg) or webfiles.single_file(words) or atelier_sources.offline_request(words):
+        return turn.Plan("create", "code", turn.new_aid())
+    return None
+
+
 def plan_for(request, words: str, lang: str, enabled: bool = True, attached: bool = False, agent=None,
              history=None) -> turn.Plan | None:  # fmt: skip
     """``_plan_for`` with the conversation's own files in view: its pictures can be placed in the open deliverable

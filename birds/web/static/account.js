@@ -33,16 +33,15 @@ for (const [lang, strings] of Object.entries(ACCOUNT_STRINGS))
   Object.assign(STRINGS[lang], strings);
 
 const CODE_SIZE = 6;
-// a person, drawn here (a constant, never model output)
 const PERSON =
   '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="7.2" r="3.2"/><path d="M3.8 16.5c.9-3.2 3.3-4.8 6.2-4.8s5.3 1.6 6.2 4.8"/></svg>';
 
 let acc = { enabled: false, account: null, offer: null };
-let accQuota = null; // the member's day, from /api/auth/me (the panel)
+let accQuota = null; // /api/auth/me
 let loaded = false;
 let loading = null;
-let hooks = {}; // { typed() -> text in the box, send(), localOffered(), onUseLocal(), closeSide(), refresh() }
-// the sign-in flow, shared by the card and the panel: kept across repaints (renderQuota runs at every keystroke)
+let hooks = {};
+// Share sign-in across card and panel repaints.
 const flow = { step: "email", email: "", code: "", sentAt: 0, busy: false, error: "", note: "" };
 let panelView = "main"; // "main" | "delete"
 let resumeOffice; // signing in from the add-in must never send a draft
@@ -55,16 +54,13 @@ const online = () => !!state.health?.accounts && activeMode() === "server";
 const signedIn = () => online() && !!acc.account;
 const ways = () => signInWays(state.health);
 
-/** Signed-in address for this page. */
 export const accountEmail = () => (signedIn() ? acc.account.email : null);
 
-/** « camille.dupont<wbr>@example.org »: a narrow line breaks before « @ », never inside the domain. */
+// Break before @, never inside the domain.
 const emailNode = (email, cls) => h("span", { class: cls }, emailParts(email).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
 
-/** The two-letter disc that stands for the signed-in person (sidebar, panel). */
 const avatar = (cls) => h("span", { class: `acct-avatar ${cls || ""}`.trim(), "aria-hidden": "true", text: initials(acc.account) });
 
-/** Wired once by app.js. */
 export function initAccount(next) {
   hooks = next || {};
   setQuotaExtras({ member: signedIn, render, line, nudge, upgradeButton });
@@ -170,7 +166,7 @@ function personChanged() {
   document.dispatchEvent(new CustomEvent("bird:account", { detail: { email } }));
 }
 
-/** Who is signed in (GET /api/auth/me): once when the page knows accounts are offered, again after a change. */
+/** Signed-in account, usage and workspace. */
 export function loadAccount(force = false) {
   if (!online() || (loaded && !force)) return loading || Promise.resolve();
   loaded = true;
@@ -412,8 +408,7 @@ function signInBlock(where) {
 
 const historyOffered = () => accountHistory && !!state.health?.workspace?.sync;
 
-/** The sign-in slot of a card in the conversation (an image card asking for an account, docs/IMAGES.md): the same
- *  provider buttons and emailed code as the wall and the panel, then the legal line; null when signed in. */
+/** Inline sign-in for chat cards (docs/IMAGES.md). */
 export function signInSlot(where = "card") {
   if (signedIn()) return null;
   return h("div", { class: "acct-inline" },
@@ -421,7 +416,7 @@ export function signInSlot(where = "card") {
     h("div", { class: "acct-slot", "data-where": where }, signInBlock(where)), legalLine());
 }
 
-/** Repaint every form on the page (the card, the panel) from the flow; focus stays where it was. */
+// Restore focus after rebuilding all forms.
 function paintForms() {
   const active = document.activeElement?.id || "";
   for (const slot of document.querySelectorAll(".acct-slot"))
@@ -446,8 +441,7 @@ function focusField() {
   el?.focus({ preventScroll: where === "panel" });
 }
 
-/** « En continuant, vous acceptez les conditions d'utilisation et la politique de confidentialité de Bird », both
- * links to the « À propos » site, in a new tab (the typed message and the code flow stay here). No site: nothing. */
+// Open legal links separately to keep the draft and sign-in code here.
 function legalLine() {
   const links = legalLinks(state.health?.site_url, state.prefs.lang);
   if (!links) return null;
@@ -481,8 +475,6 @@ const when = () => {
   const w = resetWhen(state.quota?.resetAt || Date.now(), state.prefs.lang);
   return t(w.key, { time: w.time || "" });
 };
-
-// ------------------------------------------------------------------ the card in the conversation
 
 function wallCard(scope) {
   const local = !!hooks.localOffered?.();
@@ -522,16 +514,16 @@ function wallCard(scope) {
   ]; // prettier-ignore
 }
 
-/** The card into view: whole when it fits, else from its title (never its title under the header, its end cut). */
+// Show the title first when the card is taller than the viewport.
 function showWall(wall) {
   const room = innerHeight - ($("composer-input")?.closest("form")?.offsetHeight || 0) - 64;
   wall.scrollIntoView({ block: wall.offsetHeight <= room ? "nearest" : "start" });
 }
 
-/** « Aller à la fin » (↓) steps aside while the card is up: it would sit on the card's lines. */
+// Keep the jump button off the card.
 const jumpAside = (on) => document.documentElement.classList.toggle("acct-walled", on);
 
-/** Called by renderQuota (every refresh of the message box): true when the sign-up card is the one shown. */
+/** Return true when the sign-up card replaces the quota card. */
 function render(q, scope) {
   if (online() && !loaded) loadAccount();
   paintSide();
@@ -567,7 +559,7 @@ function render(q, scope) {
   return show;
 }
 
-/** The approach line for a visitor without an account: the count, and the way to more. */
+// Visitor quota warning.
 function line(left) {
   if (!online() || !walls(acc)) return null;
   const w = wallLine(left);
@@ -606,14 +598,14 @@ let meter;
 const monthly = () => state.health?.monthly_tracking || state.health?.cloud_usage;
 const currentPlan = () => state.quota?.plan?.id || accQuota?.plan?.id;
 
-// Only account-linked, hosted plans have a public comparison. No checkout or upgrade API.
+// Read-only comparison.
 export function upgradeAction() {
   const owner = accountEmail();
   if (!owner || !monthly() || state.health.bird_local) return;
   const en = state.prefs.lang === "en";
   const label = currentPlan() === "max" ? (en ? "View plans" : "Voir les offres") : (en ? "Upgrade" : "Mettre à niveau");
   return { label, run: () => import("./upgrade.js").then(m => {
-    if (owner === accountEmail() && monthly()) return m.show(owner, accountEmail, currentPlan());
+    if (owner === accountEmail() && monthly()) return m.show(owner, accountEmail, currentPlan);
   }).catch(() => toast(t("ws.err"), "error")) };
 }
 export function upgradeButton(cls = "link") {
@@ -627,6 +619,9 @@ const planName = (p = accQuota?.plan) => {
   if (monthly() && p?.id === "essential" && p.name === "Essentiel" && en) return "Essential";
   return p?.name || t(tierKey(p?.tier || acc.account?.tier));
 };
+document.addEventListener("bird:catalogue", () => {
+  if (signedIn() && !loading && !invalid && !leaving) loadAccount(true);
+});
 document.addEventListener("bird:account", () => {
   if (meter || (accountEmail() && monthly()))
     (meter ||= import("./monthly-badge.js")).then(m => m.sync(accountEmail(), planName(), openPanel))
@@ -769,7 +764,6 @@ function usage() {
   return box;
 }
 
-/** The account's Studio drafts and session copy leave this browser with the person (studio-lib.js). */
 const forgetStudio = () => import("./studio-lib.js").then((m) => m.forgetAccount()).catch(() => {});
 
 let leaving = false;

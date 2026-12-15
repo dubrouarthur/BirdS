@@ -12,7 +12,7 @@ async function run(browser,width,lang){
   const page=await browser.newPage({viewport:{width,height:phone?710:860},isMobile:phone,hasTouch:phone,
     locale:lang,colorScheme:phone?"dark":"light"});
   const errors=[], deleted=[], sent=[], assets=[];
-  let repositories=[item(1,"Café Boréal"),item(2,"Rapport trimestriel"),
+  let repositories=[{...item(1,"Café Boréal"),source:{kind:"github",full_name:"demo/boreal"}},item(2,"Rapport trimestriel"),
     item(3,"Bilan du programme de transformation "+ "é".repeat(35)),{name:null,project:null,code:"403ca9f244",ref:"legacy",bytes:11000,updated:1740000000000}];
   let conflict=true, pending=false, denial=false;
   const st=r=>({...r,files:[{path:"index.html",size:21,kind:"file"}],log:[],branches:["main"],head:"a".repeat(40)});
@@ -56,7 +56,7 @@ async function run(browser,width,lang){
       deleted.push(data);
       if(conflict){conflict=false;return ok({detail:{message:"PRIVATE_ERROR"}},409);}
       repositories=repositories.filter(row=>row.ref!==data.ref);
-      return ok({ok:true});
+      return ok({ok:true,archive_removed:data.ref!=="legacy"});
     }
     if(op==="export"||op==="export_by_ref") return r.fulfill({contentType:data.format==="zip"?"application/zip":"application/x-git-bundle",
       headers:{"Content-Disposition":'attachment; filename="Boreal.'+data.format+'"'},body:"fixture"});
@@ -67,10 +67,13 @@ async function run(browser,width,lang){
   const locate=s=>page.locator(s);
   const press=s=>phone?locate(s).tap():locate(s).click();
   const shot=async label=>{
-    const failed=await page.evaluate(()=>[...document.querySelectorAll(".rm,.rm-body,.rm-top,.rm-actions,.rm-line")]
+    const failed=await page.evaluate(()=>[...document.querySelectorAll(".rm,.rm-check,.rm-body,.rm-top,.rm-actions,.rm-line")]
       .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className));
     assert.deepEqual(failed,[]);
-    if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,`repos-${width}-${label}.png`),animations:"disabled",caret:"hide"});
+    if(process.env.SHOTS) {
+      if(phone) await page.waitForTimeout(300); // allow Chromium's transient tap highlight to fade
+      await page.screenshot({path:path.join(process.env.SHOTS,`repos-${width}-${lang}-${label}.png`),animations:"disabled",caret:"hide"});
+    }
   };
   const chooser=async()=>{
     await press("#rp-button");
@@ -81,16 +84,32 @@ async function run(browser,width,lang){
   assert.ok(!assets.some(x=>x.includes("repo-manager")));
   await chooser();
   assert.equal(await locate(".rm-card").count(),4);
+  assert.equal(await locate(".rm-line .rm-danger").count(),4);
+  assert.equal(await page.getByRole("button",{name:(lang==="en"?"Delete":"Supprimer")+" Café Boréal",exact:true}).count(),1);
+  if(phone) {
+    assert.ok(!await locate(".rm-query input").evaluate(el=>el===document.activeElement));
+    assert.ok(await locate(".rm-danger").evaluateAll(buttons=>buttons.every(b=>b.offsetHeight>=44)));
+  }
   assert.match(await locate(".rm-progress").innerText(),/4 \/ 15/);
   assert.deepEqual(sent[0],["list",{lang,projects:[]}]);
   await shot("home");
   const search=locate(".rm-query input");
   await search.fill("403ca");
+  await press(".rm-danger");
+  const prompt=page.getByRole("alertdialog");
+  await prompt.waitFor();
+  assert.match(await prompt.innerText(),/Ancien dépôt/);
+  assert.equal(sent.at(-1)[0],"identify");
+  await page.keyboard.press("Escape");
+  await prompt.waitFor({state:"detached"});
+  assert.equal(deleted.length,0);
+  assert.equal(await search.inputValue(),"403ca");
+  assert.ok(await locate(".rm-danger").evaluate(el=>el===document.activeElement));
   await press(".rm-line .btn-outline");
   await page.getByText("Ancien dépôt",{exact:true}).waitFor();
   assert.equal(await locate(".rm-line .btn-outline").count(),0);
   await press(".rm-line .btn-icon");
-  assert.equal(await locate(".rm-actions button").count(),3);
+  assert.equal(await locate(".rm-actions button").count(),2);
   const old=page.waitForEvent("download");
   await page.getByText("ZIP",{exact:true}).click();
   await old;
@@ -111,12 +130,23 @@ async function run(browser,width,lang){
     await page.getByText(label,{exact:true}).click();
     assert.equal((await got).suggestedFilename(),"Boreal."+ext);
   }
-  await press(".rm-danger");
-  assert.equal(deleted.length,0);
-  await shot("confirm");
-  await press(".rm-actions .btn-quiet");
-  assert.equal(deleted.length,0);
   await press(more);
+  if(phone) await press(".rm-danger");
+  else await locate(".rm-danger").press("Enter");
+  await prompt.waitFor();
+  assert.equal(deleted.length,0);
+  assert.match(await prompt.innerText(),/Atlas 2031/);
+  assert.match(await prompt.innerText(),/GitHub/);
+  assert.ok(await locate(".rm-check .btn-outline").evaluate(el=>el===document.activeElement));
+  await shot("confirm");
+  const firstTap=await locate(".rm-danger").boundingBox();
+  const confirmTap=await locate(".rm-check .btn-danger-solid").boundingBox();
+  assert.ok(confirmTap.x+confirmTap.width<firstTap.x,"a second tap at the same spot must never confirm");
+  if(phone) await press(".rm-check .btn-outline");
+  else await page.keyboard.press("Enter");
+  await prompt.waitFor({state:"detached"});
+  assert.equal(deleted.length,0);
+  assert.equal(await search.inputValue(),"atlas");
   await press(".rm-danger");
   await press(".rm-actions .btn-danger-solid");
   await locate(".rm-live.error").waitFor();
@@ -124,10 +154,13 @@ async function run(browser,width,lang){
   assert.doesNotMatch(await locate(".rm").innerText(),/PRIVATE_ERROR|Previous tenant/);
   await press(".rm-head .btn:first-of-type");
   await locate(".rm-live.error").waitFor({state:"detached"});
-  await press(more);
   await press(".rm-danger");
+  const reads=sent.filter(([op])=>op==="list").length;
   await press(".rm-actions .btn-danger-solid");
   await locate(".rm-empty").waitFor();
+  assert.match(await locate(".rm-live").innerText(),/Dépôt supprimé|Repository deleted/);
+  assert.match(await locate(".rm-progress").innerText(),/3 \/ 15/);
+  assert.equal(sent.filter(([op])=>op==="list").length,reads);
   assert.deepEqual(deleted,[0,1].map(()=>({lang,ref:"revision-1",confirm:true})));
   await search.fill("rap");
   await press(".rm-line .btn-outline");
@@ -140,6 +173,18 @@ async function run(browser,width,lang){
   await page.goto(origin+"/#reglages-environnement");
   await press("#cl-repos");
   await locate(".rm-card").first().waitFor();
+  await search.fill("bilan");
+  await press(".rm-danger");
+  await shot("long");
+  await press(".rm-check .btn-outline");
+  await prompt.waitFor({state:"detached"});
+  await search.fill("403ca");
+  await press(".rm-danger");
+  await press(".rm-check .btn-danger-solid");
+  await locate(".rm-live.error").waitFor();
+  assert.match(await locate(".rm-live").innerText(),/archive/i);
+  assert.equal(await locate(".rm-card").count(),0);
+  assert.deepEqual(deleted.at(-1),{lang,ref:"legacy",confirm:true});
   await search.fill("rap");
   await press(".rm-line .btn-outline");
   await locate(".ec-dialog").waitFor();
@@ -216,10 +261,15 @@ async function local(browser){
     await page.click('#canvas [data-k="close"]');
     await page.click("#rp-button");
     await page.click('[data-act="rp-manage"]');
-    await page.click(".rm-line .btn-icon");
     await page.click(".rm-danger");
-    await page.click(".rm-actions .btn-danger-solid");
+    await page.getByRole("alertdialog").getByRole("button",{name:"Annuler"}).click();
+    assert.equal(await page.locator(".rm-card").count(),1);
+    await page.click(".rm-danger");
+    await page.getByRole("alertdialog").getByRole("button",{name:"Supprimer"}).click();
     await page.locator(".rm-empty").waitFor();
+    const list=await page.request.post(url+"/api/code/project/list",{data:{},headers:{Origin:url}});
+    assert.equal(list.status(),200);
+    assert.deepEqual((await list.json()).projects,[]);
     await page.keyboard.press("Escape");
     await page.click("#rp-button");
     assert.doesNotMatch(await page.innerText("#rp-menu"),/Atelier ouvert/);
@@ -234,7 +284,7 @@ async function local(browser){
   const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined});
   try {
     await local(browser);
-    for(const [width,lang] of [[1280,"fr"],[320,"en"]]) await run(browser,width,lang);
+    for(const [width,lang] of [[1280,"fr"],[320,"en"],[360,"fr"],[1280,"en"]]) await run(browser,width,lang);
   }
   finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

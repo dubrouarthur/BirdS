@@ -189,8 +189,11 @@
       const subscribe = card.querySelector("button.cloud-action");
       if (subscribe) {
         subscribe.setAttribute("aria-label", subscribe.textContent + " · " + name);
+        const choice = notice.querySelector("#cloud-choice");
+        if (notice.open && notice.dataset.planId === plan.id) choice.textContent = option.textContent;
         subscribe.onclick = () => {
-          notice.querySelector("#cloud-choice").textContent = option.textContent;
+          notice.dataset.planId = plan.id;
+          choice.textContent = option.textContent;
           subscribe.focus({preventScroll: true});
           notice.showModal();
         };
@@ -217,27 +220,70 @@
     markSection();
   }
 
-  async function load() {
-    if (notice.open) notice.close(); // Discard the previous quote when restoring a cached page.
-    const stop = new AbortController();
-    const timeout = setTimeout(() => stop.abort(), 5000);
-    root.setAttribute("aria-busy", "true");
+  // The public quote can change independently of the pricing version (for example
+  // image availability or private workspaces). Refresh the entire quote together.
+  let current, rendered, checkedAt = 0;
+  function withdraw() {
+    rendered = undefined;
+    if (notice.open) notice.close();
     panel.hidden = true;
     fallback.hidden = false;
+  }
+  async function load() {
+    if (current || document.hidden) return;
+    const stop = current = new AbortController();
+    const timeout = setTimeout(() => stop.abort(), 5000);
+    root.setAttribute("aria-busy", "true");
+    checkedAt = Date.now();
     try {
       const response = await fetch("/api/birdcloud/pricing", {
         cache: "no-store", credentials: "omit", mode: "same-origin", redirect: "error", signal: stop.signal
       });
-      if (!response.ok) return;
-      const data = await response.json();
-      if (data?.ok === true && valid(data.pricing)) show(data.pricing);
+      const data = response.ok && await response.json();
+      if (current !== stop) return;
+      if (data?.ok !== true || !valid(data.pricing)) return withdraw();
+      // Leave keyboard focus, the native picker and live regions untouched on unchanged polls.
+      const quote = JSON.stringify(data.pricing);
+      if (quote !== rendered) {
+        show(data.pricing);
+        rendered = quote;
+      }
     } catch {
-      // The standalone site has no pricing service. Keep the same fallback as without JS.
+      if (current === stop) withdraw();
     } finally {
       clearTimeout(timeout);
-      root.setAttribute("aria-busy", "false");
+      if (current === stop) {
+        current = undefined;
+        root.setAttribute("aria-busy", "false");
+      }
     }
   }
+
+  function cancel() {
+    current?.abort();
+    current = undefined;
+    root.setAttribute("aria-busy", "false");
+  }
+  function inView() {
+    const rect = root.getBoundingClientRect();
+    return notice.open || (rect.bottom > 0 && rect.top < innerHeight);
+  }
+  // Returning from another tab or window should not require refreshing the page.
+  document.addEventListener("visibilitychange", () => document.hidden ? cancel() : load());
+  window.addEventListener("focus", load);
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    cancel();
+    withdraw();
+    load();
+  });
+  // Recheck long-running comparisons only while visible, including after scrolling back.
+  const interval = 60000;
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting) && Date.now() - checkedAt >= interval) load();
+    }).observe(root);
+  }
+  setInterval(() => { if (!document.hidden && inView()) load(); }, interval);
   load();
-  window.addEventListener("pageshow", event => { if (event.persisted) load(); });
 }());

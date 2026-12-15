@@ -172,8 +172,8 @@ NEW_PROJECT = {
     "fr": (
         "# Nouveau projet\n"
         "Utilise tes outils dans le dépôt git neuf.\n"
-        "- Exemple court ou fichier unique demandé : index.html autonome.\n"
-        "- Site ou jeu interactif, même sur une page : relie index.html, style.css et script.js "
+        "- Exemple court ou fichier unique demandé : index.html autonome, CSS et scripts intégrés.\n"
+        "- Sinon, site ou jeu interactif, même sur une page : relie index.html, style.css et script.js "
         "par des chemins relatifs. Sépare données, calculs et actions.\n"
         "- Une application (un état qui dure, plusieurs fonctions) ou un site de plusieurs pages : un vrai projet "
         "découpé par responsabilité. index.html (la structure) ; css/ ; js/, un fichier par rôle (données et "
@@ -214,8 +214,8 @@ NEW_PROJECT = {
     "en": (
         "# New project\n"
         "Use your tools in the new git repository.\n"
-        "- A short example or an explicit single-file request: one self-contained index.html.\n"
-        "- A site or interactive game, even with one view: index.html, style.css and script.js linked with relative "
+        "- A short example or an explicit single-file request: one self-contained index.html with inline CSS and JS.\n"
+        "- Otherwise, a site or interactive game, even with one view: index.html, style.css and script.js linked with relative "
         "paths. Separate data, calculations and button actions.\n"
         "- An application (a state that lasts, several features) or a site of several pages: a real project split "
         "by responsibility. index.html (the structure); css/; js/, one file per role (data and saving, logic, "

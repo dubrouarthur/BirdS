@@ -4744,6 +4744,12 @@ class HarnessBackend:
                             request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
                         if af and cplan is not None and cplan.mode == "create":
                             cplan = None  # a new deliverable beside the open one: the model's create_in_canvas
+                        # A clear request for a new website already specifies the tool. Enter the project loop
+                        # with the original constraints before a general chat tool can write an unrelated file.
+                        web_project = None
+                        if agent._canvas_ok and not (joined or edit_image or picture_brief or cplan):
+                            web_project = canvas_web.new_web_project(agent, request, words)
+                            cplan = web_project
                         edit_turn = cplan is not None and cplan.mode in ("patch", "direct", "reopen")
                         # « fais-en une présentation » about a file of an earlier turn, or « transforme ce qu'on vient
                         # de dire en document »: one generation that reads the history and the files, never the
@@ -4766,6 +4772,10 @@ class HarnessBackend:
                             office_run = office_turn.attempt(agent, request, ctx, words, rl)
                         if office_run is not None:
                             run = office_run  # no second writer, even after a timeout or partial file
+                        elif web_project is not None:
+                            run = _canvas_with_plan(
+                                ctx, lambda: canvas_web.run_canvas(agent, web_project, request, ctx, **canvas_kw),
+                                rl, offset=offset)
                         elif cplan is not None and (
                             cplan.mode != "create"
                             or (bool(back) and request.agent != "on")
@@ -4857,6 +4867,12 @@ class HarnessBackend:
                                 compact_usage += [u for u in run.usage if isinstance(u, dict)]  # counted in the meter
                                 brief = str(ask.get("request") or "").strip() or words
                                 cp = canvas_turn.Plan("create", str(ask.get("kind") or "doc"), canvas_turn.new_aid())
+                                if cp.kind == "code":
+                                    from . import atelier_sources
+
+                                    # A model's paraphrase cannot grant the project network access.
+                                    if atelier_sources.offline_request(words):
+                                        brief = words
                                 # Canvas step indices restart at zero. Reserve the preceding chat slots once,
                                 # without replaying the agent's steps, sources or usage in the second run.
                                 offset += started[0]

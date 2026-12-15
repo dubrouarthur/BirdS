@@ -56,6 +56,7 @@ def check(output):
          "tests/test_bird_benchmark.py", "tests/test_web.py::test_static_payload_budget",
          "tests/test_check_runtime_delivery.py", "tests/test_factory_transport.py", "tests/test_provider_canvas.py",
          "tests/test_chat_page_continuation.py", "tests/test_chat_private_runner.py", "tests/test_canvas_handoff_plan.py",
+         "tests/test_web_build_route.py", "tests/test_catalogue_propagation.py", "tests/test_catalogue_chat.py",
          "tests/test_session_workspace_status.py", "tests/test_pagecheck.py", "tests/test_work_page_failures.py",
          "tests/test_project_recovery.py", "tests/test_work_context_pressure.py", "tests/test_agent_call_compaction.py",
          "tests/test_workspace_api.py", "tests/test_account_history_store.py", "tests/test_code_library.py",

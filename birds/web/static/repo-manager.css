@@ -20,7 +20,7 @@
 .rm-body {overflow:auto;overscroll-behavior:contain;padding:0 20px 8px;min-height:0}
 .rm-card {padding:12px 0}
 .rm-card + .rm-card {border-top:1px solid var(--line)}
-.rm-card p,.rm-title,.rm-actions {overflow-wrap:anywhere;line-height:1.45}
+.rm-card,.rm-actions,.rm-check {overflow-wrap:anywhere;line-height:1.45}
 .rm-card b {font-weight:600;min-width:0}
 .rm-title .icon {flex:none;color:var(--muted)}
 .rm-line>div {flex:1;min-width:0}
@@ -32,16 +32,20 @@
 .rm-actions p,.rm-actions input {flex-basis:100%}
 .rm-actions .btn:last-child {margin-inline-start:auto}
 .rm .btn.rm-danger {color:var(--danger-ink)}
+.modal.rm-check {padding:20px;font-size:1rem}
+.rm-check p {margin-top:14px}
+.rm-check .rm-actions {margin-top:20px;gap:10px}
 .rm-active {color:var(--link)}
 .rm-live:not(:empty) {padding:10px 18px;background:var(--surface-2)}
 .rm-live.error {color:var(--danger-ink)}
 .rm-empty {padding:26px 8px;text-align:center;color:var(--ink-2)}
 @media(max-width:540px){
   .rm-body,.rm-top {padding-inline:14px}
-  .rm-line {flex-wrap:wrap}
+  .rm-line {flex-wrap:wrap;gap:4px}
   .rm-line>div {flex:1 0 100%;min-width:0}
   .rm-line .btn-outline {flex:1}
   .rm .btn {min-height:44px;min-width:44px}
+  .rm-line .btn,.rm-check .btn {padding-inline:7px}
   .rm-actions {gap:4px}
   .rm-title {font-size:1rem}
   .rm .rm-line {margin-bottom:3px}

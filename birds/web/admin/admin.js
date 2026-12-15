@@ -272,6 +272,7 @@ function h(tag, attrs = {}, children = []) {
 // Authenticated requests renew the session cookie. Finish them before the
 // sign-out response clears it, including writes already sent by this tab.
 const inflight = new Set();
+let catalogueChannel;
 function call(path, options) {
   if (state.leaving) return Promise.resolve({ ok:false, status:0 });
   const task = request(path, options);
@@ -292,6 +293,11 @@ async function request(path, { method = "GET", body, signal } = {}) {
       data = await r.json();
     } catch {
       /* no body */
+    }
+    if (method === "POST" && r.ok && data?.ok &&
+        /^\/api\/admin\/(subscriptions|models|birdcloud\/(pricing|plans\/[^/]+\/models)|images\/[^/]+\/rates|users\/[^/]+\/(access|tier|subscription))$/.test(path)) {
+      // Other tabs always re-read their own permissions. Never send account data or prices.
+      try { catalogueChannel?.postMessage("changed"); } catch {}
     }
     return { ok: r.ok, status: r.status, data, code: data?.detail?.code };
   } catch {
@@ -2115,6 +2121,52 @@ async function refreshOverview() {
 }
 
 let loadSeq = 0;
+function watchCatalogue() {
+  let pending = false, timer;
+  const edited = new WeakSet();
+  document.addEventListener("input", e => {
+    const panel = e.target.closest?.("#panel");
+    if (panel?.firstElementChild && e.target.type !== "search") edited.add(panel.firstElementChild);
+  });
+  async function check() {
+    const panel = document.getElementById("panel");
+    if (document.hidden || !pending || !panel || state.leaving || !state.session?.signed_in ||
+        !["users", "subscriptions", "models", "images"].includes(state.tab)) return;
+    if (document.querySelector("dialog[open]")) return;
+    if (panel.hasAttribute("aria-busy")) {
+      timer = setTimeout(check, 500);
+      return;
+    }
+    pending = false;
+    const active = panel.contains(document.activeElement) ? document.activeElement : null;
+    if (active?.matches("input,select,textarea") || edited.has(panel.firstElementChild)) {
+      // Never discard an inline simulation, unsaved model setting, or search caret.
+      if (!panel.querySelector("#catalogue-refresh")) panel.append(h("button", {
+        id: "catalogue-refresh", type:"button", class:"btn btn-outline",
+        text:state.lang === "en" ? "Refresh and discard unsaved changes" : "Actualiser et abandonner les modifications en cours",
+        onclick:() => loadPanel(),
+      }));
+      return;
+    }
+    panel.inert = true;
+    try { await loadPanel(); }
+    finally { panel.inert = false; }
+    if (active?.id && panel.isConnected && document.activeElement === document.body)
+      document.getElementById(active.id)?.focus({preventScroll:true});
+  }
+  const signal = () => {
+    pending = true;
+    clearTimeout(timer);
+    timer = setTimeout(check, 120);
+  };
+  try {
+    catalogueChannel = new BroadcastChannel("bird.catalogue");
+    catalogueChannel.onmessage = event => { if (event.data === "changed") signal(); };
+  } catch {}
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) signal(); });
+  window.addEventListener("pageshow", e => { if (e.persisted) signal(); });
+  document.addEventListener("close", () => { if (pending) signal(); }, true);
+}
 async function loadCatalogue(panel, seq, profilesOnly = false) {
   const [module, response] = await Promise.all([import("./subscriptions.js").catch(() => null),
     profilesOnly ? null : call("/api/admin/subscriptions")]);
@@ -2337,5 +2389,6 @@ if (typeof document !== "undefined" && document.getElementById("main")) {
   });
   wireDeleteDialog();
   wirePurgeDialog();
+  watchCatalogue();
   boot();
 }

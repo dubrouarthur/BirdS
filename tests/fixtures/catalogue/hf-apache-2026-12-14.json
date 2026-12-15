@@ -24,8 +24,9 @@
     "id": "ext-qwen35-397b",
     "label": "Qwen3.5 397B",
     "enabled": true,
-    "min_plan": "max",
+    "min_plan": "pro",
     "plan_ids": [
+      "pro",
       "max"
     ],
     "provider": "hf",

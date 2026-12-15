@@ -170,7 +170,7 @@ def test_http_adapter_cannot_override_a_pinned_connection():
 def inkling_rate():
     from pathlib import Path
 
-    return json.loads((Path(__file__).parents[1] / "deploy/catalogue/inkling-2-small.json").read_text())
+    return json.loads((Path(__file__).parent / "fixtures/catalogue/inkling-2-small.json").read_text())
 
 
 def test_inkling_price_and_capabilities_match_cloudflare():
@@ -226,7 +226,7 @@ def test_inkling_inference_pins_provider_and_accepts_only_its_declared_alias(mon
 def apache_models():
     from pathlib import Path
 
-    return json.loads((Path(__file__).parents[1] / "deploy/catalogue/hf-apache-2026-12-14.json").read_text())
+    return json.loads((Path(__file__).parent / "fixtures/catalogue/hf-apache-2026-12-14.json").read_text())
 
 
 @pytest.mark.parametrize("rate", apache_models(), ids=lambda r: r["id"])
@@ -261,7 +261,7 @@ def test_published_catalogue_matches_the_models_each_plan_can_run():
 
     book = INITIAL | {"published": True, "models": [INITIAL["models"][0], *apache_models()]}
     price = StoredPrice.model_validate(book)
-    for plan, expected in zip(price.plans, (1, 1, 2, 2, 3), strict=True):
+    for plan, expected in zip(price.plans, (1, 1, 2, 3, 3), strict=True):
         included = plan.credit_cents * 10000
         offer = {"plan_id": plan.id, "pricing": book, "month": "2026-12",
                  "included_micros": included, "remaining_micros": included}

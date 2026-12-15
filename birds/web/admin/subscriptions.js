@@ -187,6 +187,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     missing_provider_rate: msg("Ajoutez ou réactivez le tarif du fournisseur sélectionné dans Modèles → Bird35B avant de publier.",
       "Add or enable a rate for the selected provider in Models → Bird35B before publishing."),
     conflict: msg("Cette offre a changé. Actualisez les données avant de réessayer.", "This plan changed. Refresh the data before retrying."),
+    catalogue_price: msg("Le prix public a changé. Actualisez les offres avant de réessayer.",
+      "The public price changed. Refresh the plans before retrying."),
     in_use: msg("Réaffectez les comptes concernés avant de changer de niveau ou de retirer cette offre.",
       "Reassign the accounts on this plan before changing its tier or retiring it."),
     invalid: msg("Vérifiez les valeurs saisies.", "Check the values you entered."),
@@ -420,11 +422,39 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         label(msg("Niveau d’accès", "Access tier"), tier), label(msg("État", "Status"), mode),
       ]),
       label(msg("Prix mensuel du compte (€ TTC)", "Monthly account price (€ incl. VAT)"), euro), note(contractTerms), note(noCharge));
+    if (!anon) {
+      let dirty = false, draft = euro.value;
+      const link = button(msg("Modifier le prix dans BirdCloud", "Edit price in BirdCloud"), async () => {
+        const pick = document.getElementById("quick-plan");
+        if (!pick || ![...pick.options].some(o => o.value === id.value)) return showError(errors.unavailable);
+        if (dirty && !await askConfirm({ title: msg("Quitter cette offre ?", "Leave this plan?"),
+          body: msg("Les modifications non enregistrées seront perdues.", "Unsaved edits will be lost."),
+          ok: msg("Quitter", "Leave") })) return;
+        if (!current() || !dlg.open) return;
+        pick.value = id.value;
+        pick.dispatchEvent(new Event("change"));
+        dlg.close();
+        document.getElementById("quick-public")?.click();
+      }, "btn-outline", { id:"sub-price-link", "aria-haspopup":"dialog" });
+      euro.parentElement.after(link);
+      function syncPrice(event) {
+        if (event) dirty = true;
+        const published = data.catalogue_prices?.[id.value];
+        const managed = mode.value === "active" && Number.isSafeInteger(published);
+        if (!euro.disabled) draft = euro.value;
+        if (managed) euro.value = String(published / 100).replace(".", msg(",", "."));
+        else if (euro.disabled) euro.value = draft;
+        euro.disabled = managed;
+        link.hidden = !managed;
+      }
+      form.addEventListener("input", syncPrice);
+      syncPrice();
+    }
     const tracked = existing && hasAllowance(seed);
     if (tracked) {
       form.append(h("div", { class:"sub-plan-budget" }, [h("strong", { text:allowance(seed) }),
-        note(msg("Ajustez les crédits depuis la carte de l’offre. Modifier le prix du compte ne change ni les crédits ni le prix public.",
-          "Edit credits on the plan card. Changing the account price does not change the credits or public price."))]));
+        note(msg("Ajustez les crédits séparément depuis la carte de l’offre.",
+          "Edit credits separately on the plan card."))]));
     }
     if (locked && !anon) form.append(note(seed.members ? msg("Le niveau et l’état sont verrouillés tant que des comptes utilisent cette offre.",
       "The tier and status are locked while accounts use this plan.") : msg("Le niveau et l’état de cette offre sont fixes.", "This plan’s tier and status are fixed.")));
@@ -1081,8 +1111,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       });
       return h("details", { class: "sub-cloud-compare sub-cloud-offers", open: !!card.querySelector(".sub-cloud-offers[open]") }, [
         h("summary", { text: msg("Prix publics et prix des comptes", "Public and account prices") }),
-        note(msg("Vérifiez que chaque offre de la page À propos existe pour les comptes et affiche le même prix. Les crédits et les accès se règlent séparément.",
-          "Check that each plan on the About page has a matching account plan at the same price. Set credits and access separately.")),
+        note(msg("La publication synchronise les prix des offres standard actives. Les brouillons et les offres personnalisées restent indépendants.",
+          "Publishing updates prices for active standard plans. Drafts and custom plans remain independent.")),
         h("ul", {}, rows),
       ]);
     }
@@ -1245,6 +1275,24 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         table, h("div", { class:"sub-quick-actions" }, [rate,
           button(msg("Tarifs des images", "Image rates"), () => selectTab("images",true), "btn-quiet")])]));
       return tiles;
+    }
+
+    // Publishing may also increment the account plan revisions. Never merge
+    // the new revision into an older editable copy of its limits or access.
+    async function reloadPlans(p) {
+      if (pricingLink) return;
+      const r = await call("/api/admin/subscriptions");
+      if (!current()) return;
+      if (r.status === 401) return failed(r);
+      if (r.ok && r.data?.ok && Array.isArray(r.data.plans) &&
+          (r.data.catalogue_version == null || r.data.catalogue_version === p.version)) {
+        Object.assign(data, r.data);
+        card.parentElement.querySelector(".sub-cards")?.replaceWith(planCards());
+      } else {
+        const section = card.parentElement.querySelector(".sub-cards");
+        section?.replaceChildren(note(msg("Tarifs enregistrés. Offres à actualiser.", "Prices saved. Refresh the plans.")),
+          button(msg("Actualiser", "Refresh"), () => refresh("cloud-edit")));
+      }
     }
 
     function render(p, focus) {
@@ -1858,6 +1906,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         if (!r.ok) return reject(r);
         if (!r.data?.ok || !savedPricing(body, r.data.pricing))
           return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
+        saving(true);
+        await reloadPlans(r.data.pricing);
+        if (!current() || !dlg.open) return;
         dlg.close();
         imageRates = r.data.image_rates;
         render(r.data.pricing, false);
@@ -1887,8 +1938,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const plans = planFields(seed);
       const review = h("div", { class: "sub-cloud-review", hidden: true });
       const scope = focusPlan ? contractTerms + " " + noCharge : profileName ? msg("Ces tarifs ne changent ni le fournisseur sélectionné ni les forfaits.",
-        "These rates do not change the selected provider or plans.") : msg("Publier la grille met à jour les accès par forfait. Aucun paiement ne sera déclenché.",
-        "Publishing updates model access by plan. No payment will be taken.") + (profile ? "" : " " + contractTerms);
+        "These rates do not change the selected provider or plans.") : msg("La publication met à jour les prix des offres standard actives et les accès par forfait. Aucun paiement ne sera déclenché.",
+        "Publishing updates active standard plan prices and model access by plan. No payment will be taken.") + (profile ? "" : " " + contractTerms);
       const topupField = label(msg("Recharge minimum (€ TTC)", "Minimum top-up (EUR incl. VAT)"), topup);
       const publishField = h("label", { class:"sub-cloud-toggle" },
         [publish, msg("Afficher tous ces tarifs sur la page À propos", "Show all these prices on the About page")]);
@@ -2021,6 +2072,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           if (r.status === 401 || r.status === 422) return reject(r);
           return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
         }
+        saving(true);
+        await reloadPlans(p);
+        if (!current() || !dlg.open) return;
         dlg.close();
         imageRates = r.data.image_rates;
         render(p, profile ? profile.fields.id.value.trim() : focusPlan ? "quick-public" : true);
@@ -2050,6 +2104,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         h("h3", { text: tracked ? msg("Offres et crédits mensuels", "Plans and monthly credits") : msg("Offres et limites quotidiennes", "Plans and daily limits") }),
         note(contractTerms + " " + noCharge),
       ]));
+    dashboard.append(planCards());
+    return dashboard;
+  }
+
+  function planCards() {
+    modelSlots.clear();
+    budgetSlots.clear();
     for (const p of data.plans) {
       modelSlots.set(p.id, h("div", { class:"sub-plan-models" }));
       budgetSlots.set(p.id, h("div"));
@@ -2073,8 +2134,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           id: "sub-edit-" + p.id, "aria-label": msg("Modifier ", "Edit ") + nameOf(p),
         })]),
     ]));
-    dashboard.append(h("div", { class: "sub-cards" }, cards));
-    return dashboard;
+    return h("div", { class: "sub-cards" }, cards);
   }
   return { dashboard, account, tracked: monthly, imagePrices, energyEditor,
     profiles: (link, prices, configuration) => cloudPricing(false, link, prices, configuration) };

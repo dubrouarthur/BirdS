@@ -216,7 +216,9 @@ def test_automatic_browser_for_single_file_game_uses_eligible_vm(tmp_path, machi
     ("cree un mini jeu snake", False, False),
     ("Crée un mini-site sur les châteaux de la Loire", True, False),
     ("Create a mini-site about the Loire castles", True, False),
-    ("Crée un mini-site sur les châteaux de la Loire", True, True),
+    ("Je veux une carte HTML des châteaux de la Loire", True, True),
+    # Work-loop models now start an explicit website in the project directly.
+    ("Crée un mini-site sur les châteaux de la Loire", False, True),
 ])
 def test_session_without_git_reads_the_same_private_machine_as_the_game(monkeypatch, prompt, handoff, quota):
     from threading import Event
@@ -239,8 +241,8 @@ def test_session_without_git_reads_the_same_private_machine_as_the_game(monkeypa
         def generate(self, *args, **kwargs):
             if len(self.outputs) == 1:
                 during_write.append(starting.wait(2))
-            elif not self.prompts:
-                assert not starting.is_set()  # no warm-up on the initial chat request
+            elif handoff and not self.prompts:
+                assert not starting.is_set()  # no warm-up before the general chat chooses a site
             return super().generate(*args, **kwargs)
 
     outputs = [call("create_in_canvas", kind="code", request=prompt)] if handoff else []

@@ -41,7 +41,8 @@ import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, sheetChoices, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
-import { deliveryGroups } from "./keep.js";
+import { deliveryGroups, KEEP_FILE_B64 } from "./keep.js";
+import { accountHistory } from "./chat-memory.js";
 import { outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
@@ -1360,6 +1361,10 @@ function renderFiles(turn) {
         handlers.fileState?.has(file) ?
           h("p", { class: "card-note", role: "status", [file.data ? "data-local-only" : "data-restoring"]: "" },
             icon("info"), t(handlers.fileState.get(file))) :
+        accountHistory && file.data?.length > KEEP_FILE_B64 ?
+          h("p", { class:"card-note", role:"status", "data-local-only":"" }, icon("info"),
+            en ? "Download this file before leaving. It exceeds the 300 kB history limit." :
+              "Téléchargez ce fichier avant de quitter la page. Il dépasse la limite de 300 ko de l’historique.") :
         !file.data &&
           h(
             "p",

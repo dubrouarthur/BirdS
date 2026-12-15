@@ -26,7 +26,7 @@ import threading
 import time
 import unicodedata
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from fastapi import Request
@@ -468,7 +468,7 @@ class Accounts:
         self.remember(session["access_token"], member)
         return member, self.seal(member, session, now)
 
-    def resolve(self, value: str | None, now: float) -> tuple[Member | None, str | None]:
+    def resolve(self, value: str | None, now: float, *, fresh_tier=False) -> tuple[Member | None, str | None]:
         """(member, cookie value to set) for a ``bird_s`` cookie. The cookie value is "" to clear a dead session,
         a new sealed value after a refresh, None to leave it as it is."""
         if not value:
@@ -485,7 +485,7 @@ class Accounts:
             if not self.trial_allowed(p["em"]) or now >= p["exp"]:
                 return None, ""
             try:
-                current = self._checked_member(at, trusted)
+                current = self._checked_member(at, trusted, fresh_tier=fresh_tier)
             except AuthError:
                 return None, ""
             if not current or current.id != trusted.id or current.email != trusted.email:
@@ -499,7 +499,7 @@ class Accounts:
                     return None, ""  # signed out elsewhere, deleted, or the refresh token was replayed
                 at, rt = session["access_token"], session["refresh_token"]
                 new = {"access_token": at, "refresh_token": rt}
-            member = self._checked_member(at, trusted)
+            member = self._checked_member(at, trusted, fresh_tier=fresh_tier)
             if member is None:
                 return None, ""
         except AuthError:
@@ -511,7 +511,7 @@ class Accounts:
             sealed = self.seal(member, {"access_token": at, "refresh_token": rt}, now)
         return member, sealed
 
-    def _checked_member(self, at: str, trusted: Member) -> Member | None:
+    def _checked_member(self, at: str, trusted: Member, *, fresh_tier=False) -> Member | None:
         """The person behind an access token, checked with Supabase at most every CHECK_S on this instance; two
         requests of the same page at once (/api/health and /api/auth/me) make one check, not two. None: signed out
         or deleted. Raises AuthError when Supabase cannot answer."""
@@ -520,7 +520,15 @@ class Accounts:
             with self._lock:
                 hit = self._checked.get(key)
             if hit is not None and hit[0] > self._monotonic():
-                return hit[1]
+                if not fresh_tier:
+                    return hit[1]
+                # Other workers may have reassigned the account. Refresh its profile
+                # independently of plan entitlements without extending the identity check.
+                profile = replace(hit[1], tier=self._tier(hit[1].id, fresh=True))
+                with self._lock:
+                    if self._checked.get(key) is hit:
+                        self._checked[key] = (hit[0], profile)
+                return profile
             user = self.auth.user(at)
             if user is None or user.get("id") != trusted.id:
                 self.forget_token(at)
@@ -528,7 +536,7 @@ class Accounts:
                     self._tiers.pop(trusted.id, None)
                 return None
             name, provider = identity(user)
-            member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id),
+            member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id, fresh=fresh_tier),
                             name or trusted.name, trusted.provider or provider)  # fmt: skip
             self.remember(at, member)
             return member
@@ -739,7 +747,8 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
             return None
         if hasattr(request.state, "bird_member"):
             return request.state.bird_member
-        found, sealed = acc.resolve(request.cookies.get(COOKIE), time.time())
+        found, sealed = acc.resolve(request.cookies.get(COOKIE), time.time(),
+                                    fresh_tier=request.url.path == "/api/auth/me")
         if sealed == "":
             clear(request)
         elif sealed:

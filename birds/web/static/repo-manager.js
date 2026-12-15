@@ -9,7 +9,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
   const lang=state.prefs.lang==="en"?"en":"fr";
   const l=(fr,en)=>lang==="fr"?fr:en;
   const row=(cls,...parts)=>h("div",{class:"rm-"+cls},parts);
-  const title=l("Dépôts Git de Bird","Bird Git repositories");
+  const title=l("Mes dépôts Bird","My Bird repositories");
   const hint=l("Rechercher par nom ou branche","Search by name or branch");
   const search=h("input",{type:"search",placeholder:hint,"aria-label":hint,autocomplete:"off"});
   const body=row("body"), usage=row("progress");
@@ -29,8 +29,8 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
   dlg.onclose=()=>{ controller.abort(); dlg.remove(); };
   document.body.append(dlg);
   dlg.showModal();
-  if (matchMedia("(pointer:fine)").matches) search.focus();
-  let items=[], busy=false;
+  const focusTarget=matchMedia("(pointer:fine)").matches?search:refresh;
+  let items=[], busy=false, totals={}, pending;
   const entries=new Map(mine().map(r=>[r.id,r]));
   async function request(op,payload,raw=false) {
     if (!active()) throw Error();
@@ -76,21 +76,26 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
     const data=await request("list",{projects:[...entries.keys()].slice(0,100)});
     if (!Array.isArray(data.projects)) throw Error();
     items=data.projects;
-    const {count=items.length,max_count,bytes,max_bytes}=data.usage||{};
-    const used=[
-      (max_count?count+" / "+max_count:count)+" "+(count===1?l("dépôt","repository"):l("dépôts","repositories")),
-      Number.isFinite(bytes)?fmtBytes(bytes)+(max_bytes?" / "+fmtBytes(max_bytes):""):"",
-      data.pending?data.pending+l(" en préparation"," in progress"):""
-    ].filter(Boolean).join(" · ");
-    usage.replaceChildren(used);
-    if(max_bytes) usage.append(h("progress",{max:max_bytes,value:bytes,"aria-label":l("Stockage utilisé","Storage used")}));
+    totals=data.usage||{};
+    pending=data.pending;
+    showUsage();
     for(const r of items) {
       const t=fromState(r);
       if(t) entries.set(t.id,t);
     }
     draw();
     status(note);
-    return search;
+    return focusTarget;
+  }
+  function showUsage(){
+    const {count=items.length,max_count,bytes,max_bytes}=totals;
+    const used=[
+      (max_count?count+" / "+max_count:count)+" "+(count===1?l("dépôt","repository"):l("dépôts","repositories")),
+      Number.isFinite(bytes)?fmtBytes(bytes)+(max_bytes?" / "+fmtBytes(max_bytes):""):"",
+      pending?pending+l(" en préparation"," in progress"):""
+    ].filter(Boolean).join(" · ");
+    usage.replaceChildren(used);
+    if(max_bytes) usage.append(h("progress",{max:max_bytes,value:bytes,"aria-label":l("Stockage utilisé","Storage used")}));
   }
   function reload() {return run(l("Chargement…","Loading…"),()=>refreshList());}
   const normalize=s=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
@@ -104,11 +109,12 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
   search.oninput=()=>{ status(); draw(); };
   function card(r) {
     const entry=r.name && fromState(r);
-    const project=entry?.id;
+    const project=r.project;
     const name=entry?.name || r.name || l("Ancien dépôt ","Legacy repository ")+(r.code||"");
     const action=(ic,text,fn,cls="btn-quiet")=>button(cls,ic,text,fn);
     const chosen=r.project && state.conv?.repo?.id===r.project;
     const details=[
+      items.some(i=>i!==r && i.name===r.name)?r.code:null,
       r.source?.full_name, r.branch, Number.isInteger(r.files_count)?r.files_count+" "+
         (r.files_count===1?l("fichier","file"):l("fichiers","files")):"",
       Number.isFinite(r.bytes)?fmtBytes(r.bytes):"",r.updated?fmtDate(r.updated):""
@@ -128,15 +134,23 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
       status();
       return next.querySelector("button");
     };
+    const wait=()=>status(l("Attendez la fin de la réponse.","Wait for the reply to finish."),true);
+    const del=l("Supprimer","Delete");
+    const remove=button("btn-quiet rm-danger","trash",del,()=>r.name?confirmDelete(r):identify(true),
+      {"aria-label":del+" "+name,"aria-haspopup":"dialog"});
+    const identify=ask=>run(l("Identification…","Identifying…"),async()=>{
+      const found=await request("identify",{ref:r.ref});
+      if (!found?.name || !found.ref) throw Error();
+      return ask?confirmDelete(found):replace(found);
+    });
     if (!r.name) {
-      summary.append(action("",l("Identifier","Identify"),()=>run(l("Identification…","Identifying…"),
-        async()=>replace(await request("identify",{ref:r.ref}))),"btn-outline"));
+      summary.append(action("",l("Identifier","Identify"),()=>identify(false),"btn-outline"),remove);
       return box;
     }
     if (!entry) box.append(h("small",{text:l("Export disponible. Pour modifier ce dépôt, rouvrez la conversation d’origine.",
       "Export available. To edit this repository, reopen the original chat.")}));
     const withChat=()=>run(l("Ouverture…","Opening…"),async()=>{
-      if (state.busy) return status(l("Attendez la fin de la réponse.","Wait for the reply to finish."),true);
+      if (state.busy) return wait();
       const st=await request("state",{project});
       const repo=fromState(st);
       if(repo?.id!==project) throw Error();
@@ -171,12 +185,11 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
       more.setAttribute("aria-expanded","true");
       changeView(row("actions",entry && action("edit",l("Renommer","Rename"),rename),
         action("download","ZIP",()=>exportAs("zip")),
-        action("download","Git bundle",()=>exportAs("bundle")),
-        action("trash",l("Supprimer","Delete"),confirmDelete,"btn-quiet rm-danger")));
+        action("download","Git bundle",()=>exportAs("bundle"))));
       extra.scrollIntoView({block:"nearest"});
     });
     more.setAttribute("aria-expanded","false");
-    summary.append(more);
+    summary.append(more,remove);
     function collapse(){
       more.setAttribute("aria-expanded","false");
       changeView();
@@ -204,21 +217,40 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
       input.select();
       input.focus();
     }
-    function confirmDelete(){
+    function confirmDelete(repo){
+      if (chosen && state.busy) return wait();
       status();
-      const back=cancel();
-      changeView(row("actions",h("p",{text:l("Supprimer « "+name+" » et tout son historique Git dans Bird ? Cette action est définitive.",
-        "Delete “"+name+"” and its Git history in Bird? This cannot be undone.")}),back,
-        action("",l("Confirmer la suppression","Confirm deletion"),()=>run(l("Suppression…","Deleting…"),async()=>{
-          const result=await request("delete",{ref:r.ref,confirm:true});
+      const cancel=action("",l("Annuler","Cancel"),()=>ask.close(),"btn-outline");
+      cancel.autofocus=true;
+      const erase=action("",del,()=>{
+        ask.close();
+        run(l("Suppression…","Deleting…"),async()=>{
+          if (chosen && state.busy) return wait();
+          const result=await request("delete",{ref:repo.ref,confirm:true});
           if(result.ok!==true) throw Error();
+          items=items.filter(i=>i!==r);
+          if(totals.count) totals.count--;
+          if(Number.isFinite(totals.bytes)) totals.bytes=Math.max(0,totals.bytes-(r.bytes||0));
+          showUsage();
+          draw();
           if(project) { entries.delete(project); change(project,null); }
-          return refreshList(result.archive_removed===false?
+          status(result.archive_removed===false?
             l("Dépôt retiré du compte. Effacement de l’archive non confirmé.","Repository removed from the account. Archive deletion is unconfirmed."):
-            l("Dépôt supprimé.","Repository deleted."));
-        }),"btn-danger-solid")));
-      back.focus();
-      extra.scrollIntoView({block:"nearest"});
+            l("Dépôt supprimé.","Repository deleted."),result.archive_removed===false);
+          return focusTarget;
+        });
+      },"btn-danger-solid");
+      const ask=h("dialog",{class:"modal rm-check",role:"alertdialog","aria-labelledby":"rm-what","aria-describedby":"rm-why"},
+        h("h2",{id:"rm-what",text:l("Supprimer « "+repo.name+" » ?","Delete “"+repo.name+"”?")}),
+        h("div",{id:"rm-why"},row("meta",details),
+          h("p",{text:l("Les fichiers et l’historique Git seront définitivement supprimés de Bird.",
+            "Files and Git history will be permanently deleted from Bird.")}),
+          repo.source?.kind==="github" && l("Le dépôt GitHub restera intact.","The GitHub repository will be unchanged.")),
+        row("actions",erase,cancel));
+      ask.onclose=()=>{ ask.remove(); if(!busy && active()) remove.focus(); };
+      dlg.append(ask);
+      ask.showModal();
+      cancel.focus();
     }
     function exportAs(format) {
       run(l("Préparation…","Preparing…"),async()=>{

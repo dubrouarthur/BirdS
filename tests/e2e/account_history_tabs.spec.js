@@ -29,7 +29,7 @@ async function test(browser) {
   context.on("page", page => page.on("pageerror", e => errors.push(e.message)));
   await context.addInitScript(() => {
     if (window !== window.top || location.origin !== "https://bird.test") return;
-    localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang: "fr" }));
+    // A new device with an existing session has no local welcome flag.
     const original = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       if (new URL(input, location.href).pathname !== "/api/chat") return original(input, init);
@@ -37,7 +37,9 @@ async function test(browser) {
       return new Response(new ReadableStream({
         start(c) {
           window.finish = () => {
-            for (const event of [{ type: "answer", content: "Fichier Cobalt" }, { type: "final" }, { type: "done" }])
+            const files = init.body.includes("Cobalt limite")
+              ? [{name:"archive.pdf",mime:"application/pdf",size:300003,data:"YWJj".repeat(100001)}] : [];
+            for (const event of [{ type: "answer", content: "Fichier Cobalt", files }, { type: "final" }, { type: "done" }])
               c.enqueue(new TextEncoder().encode("data: " + JSON.stringify(event) + "\n\n"));
             c.close();
             delete window.finish;
@@ -81,6 +83,7 @@ async function test(browser) {
       const id = p.split("/").at(-1);
       if (req.method() === "GET") return send(docs.get(id));
       const body = req.postDataJSON();
+      if (body.meta.title.includes("Cobalt limite")) return send({ detail: { code: "too_large" } }, 413);
       if (body.base_rev !== (docs.get(id)?.rev || 0)) return send({ detail: { rev: docs.get(id)?.rev } }, 409);
       docs.set(id, { ...body, id, rev: ++rev });
       return send({ rev });
@@ -92,7 +95,9 @@ async function test(browser) {
     const page = await context.newPage();
     await page.goto(origin);
     await page.waitForFunction(async () => (await import("/static/workspace.js")).historyOn());
-    assert.equal(await page.locator("#ws-consent[open]").count(), 0);
+    await page.locator("#history-settings").waitFor({ state:"attached" });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.locator("#ws-consent[open], #welcome[open]").count(), 0);
     return page;
   }
   async function send(page, prompt) {
@@ -138,9 +143,31 @@ async function test(browser) {
     });
     assert.ok(!p.disk.includes("Cobalt") && p.active && p.extra && !p.sync);
   }
+  // An older successful save must not make a different chat look synced after a rejection.
+  await b.click("#btn-new");
+  await send(b, "Cobalt limite");
+  await b.evaluate(() => window.finish());
+  await b.locator("#history-settings").filter({hasText: "Cet onglet uniquement"}).waitFor();
+  await b.locator(".toast").filter({hasText:"ne sont pas enregistrées"}).waitFor();
+  await b.locator(".file-card [data-local-only]").filter({hasText:"300 ko"}).waitFor();
+  assert.ok(await b.locator(".file-card .card-dl").isEnabled());
+  assert.equal(docs.size, 2);
+  await row(b, "Dossier Cobalt").click();
+  await b.locator("#history-settings").filter({hasText:"Historique enregistré"}).waitFor();
+  // Leaving the rejected edit behind requires confirmation. Cancelling
+  // keeps the tab and the account open, a second attempt accepts the loss.
+  let warnings = 0;
+  b.on("dialog", async d => {
+    assert.equal(d.type(), "confirm");
+    if (++warnings === 1) await d.dismiss(); else await d.accept();
+  });
+  await b.evaluate(async () => (await import("/static/account.js")).signOutNow());
+  assert.equal(warnings, 1);
+  assert.equal(email, user);
   const navigated = Promise.all([b, c].map(page => page.waitForEvent("framenavigated", frame => frame === page.mainFrame())));
   await b.evaluate(async () => { void (await import("/static/account.js")).signOutNow(); });
   await navigated;
+  assert.equal(warnings, 2);
   for (const page of [b, c]) {
     await page.locator("#composer-input").waitFor();
     assert.ok(!(await page.locator("body").innerText()).includes("Cobalt"));

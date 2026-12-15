@@ -121,6 +121,25 @@ async function check(browser, lang, width, colorScheme, target) {
     await open(stored ? page.locator("#btn-send") : picker);
     await menu.waitFor();
     const choices = () => menu.locator(".md-opt").evaluateAll(nodes => nodes.map(el => el.dataset.model));
+    if (target === external[0] && colorScheme === "light") {
+      // Daily quota servers without monthly usage or a provider change still
+      // need to refresh a visible model menu and the current message limits.
+      latest = { ...health, cloud_usage:undefined, models:[health.models[0], oss],
+        quota:{tier:"free", reset_in:1000, messages:{limit:30,remaining:2}} };
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await menu.locator('[data-model="ext-oss-120b"]').waitFor();
+      latest = { ...latest, models:[health.models[0], qwen],
+        quota:{tier:"free", reset_in:1000, messages:{limit:30,remaining:0}} };
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await menu.locator('[data-model="ext-qwen35-397b"]').waitFor();
+      await page.locator('#quota-card[data-scope="messages"]').waitFor();
+      assert.equal(await input.inputValue(),prompt);
+      latest = {...health,quota:null};
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await menu.locator('[data-model="gpt-oss-120b"]').waitFor();
+      await page.locator("#quota-card").waitFor({state:"hidden"});
+      assert.equal(sent.length,0);
+    }
     if (plan) {
       assert.deepEqual(await choices(), [bird, oss.id, qwen.id]);
       assert.equal(await menu.locator('.md-opt[aria-checked="true"]').count(), 0);

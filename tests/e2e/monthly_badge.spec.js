@@ -58,7 +58,9 @@ async function journey(browser, width) {
       if (url.searchParams.get("summary") === "true") summaries.push(usage.percent);
       else details++;
       const owner = wrongOwner ? "different@example.test" : account.email;
-      return route.fulfill({ json: { ok: true, account: { email: owner }, usage } });
+      const images = url.searchParams.get("summary") === "true" ? {} :
+        { images: { label:"birdimage", enabled:true, count:1, percent:0.5, incomplete:false } };
+      return route.fulfill({ json: { ok: true, account: { email: owner }, usage, ...images } });
     }
     if (url.pathname === "/api/session/state") return route.fulfill({ json: {
       v: 1, environment: { etag: "e1", name: "Shared", kind: "shared", mode: "online", state: "ready" },
@@ -154,6 +156,9 @@ async function journey(browser, width) {
     await panel.locator('.use-month [aria-valuenow="' + value + '"]').waitFor();
     assert.ok(details > reads, "the account should fetch the full breakdown on demand");
     assert.doesNotMatch(await panel.innerText(), privateData);
+    assert.match(await panel.innerText(), phone ? /one monthly balance/ : /même solde mensuel/);
+    assert.doesNotMatch(await panel.innerText(), /\b1\s+image\b|included in this total|dans ce total/i);
+    assert.equal(await panel.getByRole("progressbar").count(), 1);
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
   }
