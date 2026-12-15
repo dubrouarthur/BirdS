@@ -203,3 +203,30 @@ def test_chat_preserves_the_per_area_unit_from_cells_in_slides_and_preview(clien
     slides = Presentation(BytesIO(base64.b64decode(file["data"], validate=True))).slides
     chart, = [s.chart for s in slides[0].shapes if s.has_chart]
     assert chart.series[0].name == "Loyer (€/m²)"
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_local_dashboard_restores_guest_trial_without_an_extra_title_call(valid):
+    from tests.test_quota_api import left, with_store
+
+    app, store, _ = with_store(messages=2, agent=1)
+    with TestClient(app) as c:
+        initial = left(c)
+        source = FILE if valid else {**FILE, "content": "Année;Loyer\n2017;20\n2017;26"}
+        feed = events(c.post("/api/chat", json={**_body(REQUEST, source), "agent": "on"}))
+        answer, = [e for e in feed if e["type"] == "answer"]
+        assert bool(answer["files"]) is valid
+        final, = [e for e in feed if e["type"] == "final"]
+        adjustment, = [e for e in feed if e.get("ticket")]
+        assert feed.index(adjustment) < feed.index(final) and "title_ticket" not in final
+        assert adjustment["quota"] == initial
+        assert store.data and all(value[0] == 0 for value in store.data.values())
+        ticket = {"ticket": adjustment["ticket"]}
+        assert c.post("/api/quota", json=ticket).json()["applied"]
+        assert left(c) == initial
+        assert not c.post("/api/quota", json=ticket).json()["applied"]
+        # The fake hosted backend does not report token usage. This is still a model call.
+        normal = events(c.post("/api/chat", json=_body("Analyse aussi les prévisions", FILE)))
+        assert any(e.get("content") == "ok" for e in normal)
+        assert not any(e.get("ticket") for e in normal)
+        assert left(c)["messages"]["remaining"] == 1

@@ -155,6 +155,8 @@ jamais une erreur. C'est ce qui rend un changement de clé (nouveau déploiement
    Avec l'étage 2, le serveur applique en plus l'ajustement directement dans le magasin au moment où il se produit :
    la coopération de la page n'est nécessaire que pour le cookie.
 
+Le [calcul direct de KPI](../birds/web/kpi_turn.py) garde les contrôles d’admission et la réservation initiale. Lorsque le serveur termine ce calcul sans appeler de modèle, il restitue la réservation du visiteur par le même ticket avant la fin du flux. Un diagnostic de données incompatibles suit la même règle. Le chat ne demande alors aucune génération de titre. Une demande confiée au modèle reste décomptée même si le fournisseur omet ses statistiques. La [vérification dans le navigateur](../tests/e2e/kpi_trend.spec.js) compare le solde au départ et après rechargement.
+
 Un seul mécanisme sert au remboursement et au supplément d'agent. Une page modifiée qui ne posterait pas un
 supplément gagne une mission comptée comme un message : même ordre de grandeur que vider ses cookies, accepté.
 

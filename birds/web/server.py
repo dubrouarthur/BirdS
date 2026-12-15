@@ -2958,8 +2958,12 @@ def create_app(
             def refund() -> tuple[int, int] | None:
                 """What this turn gives back: a turn that failed on the server costs nothing; a mission is counted
                 only when a team started (« on » with nothing to deliver, or a plan card to approve first)."""
-                lost = failed and not answered
-                m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
+                # The guest reservation protects admission until we know the exact route.
+                # Only a completed local table operation releases it. General agent
+                # requests keep their reservation even if the provider omits usage.
+                local_table = member is None and ctx.local_kpi_only and answered and not started
+                restore = (failed and not answered) or local_table
+                m_back, a_back = (q_m if restore else 0), (charged_a if restore or not started else 0)
                 return (m_back, a_back) if m_back or a_back else None
 
             try:

@@ -4,13 +4,15 @@
 
 Le [plan de référence des 40 actions BirdAgent et BirdCloud](BIRDCLOUD_AGENT.md#plan-daction) rassemble les preuves, l’état de chaque action et le protocole de comparaison avec Hermes Agent et les autres agents. Conserver ses numéros lors des mises à jour. Pour chaque changement, consigner le périmètre du test, le résultat et ce qui reste à éprouver.
 
-Sur **40 actions**, 18 ont un test ciblé réussi, 13 restent partielles et 9 sont à engager. Le lot hors ligne comprend 408 scénarios réussis, soit 921 variantes avec modèles simulés. Le comparatif en aveugle avec Hermes Agent reste à faire.
+Sur **40 actions**, 18 ont un test ciblé réussi, 13 restent partielles et 9 sont à engager. Le lot hors ligne comprend 409 scénarios réussis, soit 923 variantes avec modèles simulés. Le comparatif en aveugle avec Hermes Agent reste à faire.
 
 ### État des contrôles
 
 - **Production, 14 décembre au soir** · Le chat a livré un graphique interactif et un PPTX de trois diapositives en réponse à la demande sur les loyers. Dix observations fictives, aucun jeton affiché, 0,3 s côté Bird. Le navigateur a téléchargé le fichier puis rechargé le chat sans renvoi. La [fiche de contrôle](measures/fiabilite-bird-2026-12-14.md) détaille les essais en ligne et leurs limites.
+- **Nouvelle vérification en production, 15 décembre** · Le test mobile du classeur de loyers a produit trois diapositives en affichant 0,1 s et zéro jeton. Les trois pages rendues par LibreOffice correspondent aux pages de référence. Deux retouches du titre ont préservé les données et le graphique du second classeur. La saisie dans les cellules vides et les deux changements de couverture passent sur le site.
+- **Essai invité** · La [vérification de la réservation](../tests/test_kpi_turn.py) couvre le succès et les données incompatibles. Le navigateur doit retrouver le même solde après un tableau de bord calculé sans appel au modèle. L’admission doit rester disponible au départ. Les appels au modèle restent soumis à la limite des visiteurs.
 - **Tableurs et présentations** · Le nom de la feuille, la colonne et les unités des cellules aident à reconnaître un prix au m², y compris en présence d’une colonne de variation. En cas de séries incompatibles, Bird demande une correction des données. Deux tableaux de cinq lignes présentent les dix observations et mettent en évidence les écarts entre relevés, y compris au changement de page.
-- **Contrôles locaux du 15 décembre** · 79 parcours navigateur exécutés sur des serveurs de démonstration. Les [tests du chat KPI](../tests/e2e/kpi_trend.spec.js) couvrent le clavier, le tactile, le français et l’anglais. Les 117 tests KPI et les 1 576 tests JavaScript ont réussi. Ces campagnes se recoupent avec le lot hors ligne.
+- **Contrôles locaux du 15 décembre** · 79 parcours navigateur exécutés sur des serveurs de démonstration. Les [tests du chat KPI](../tests/e2e/kpi_trend.spec.js) couvrent le clavier, le tactile, le français et l’anglais. Les 119 tests KPI et les 1 576 tests JavaScript ont réussi. Ces campagnes se recoupent avec le lot hors ligne.
 - **Priorités suivantes** · Vérifier la reprise après remplacement de VM avec un abonnement réel. Éprouver les tableaux à plusieurs séries et les rapports récurrents. Comparer les présentations après deux retouches dans les applications de bureau, puis exécuter le comparatif en aveugle.
 
 ### Audit des livrables et des sessions

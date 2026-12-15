@@ -16,6 +16,8 @@ Un deuxième essai avec une VM réelle et une offre Plus simulée a fait passer 
 
 En local, [l’essai de livraison](../../scripts/check_office_delivery.py) traite maintenant un classeur dont les prix au m² sont codés par le format des cellules et accompagnés d’une colonne de pourcentages. Le test rouvre trois diapositives, retrouve dix valeurs dans la courbe et contrôle le passage entre les deux tableaux de cinq lignes. Une deuxième entrée mélange euros et euros par m² et doit être refusée. Les vérifications navigateur sur ce cas ont été rejouées en complément des 79 parcours de démonstration du chat.
 
+Le contrôle de production sur mobile a aussi montré qu’une demande locale à zéro jeton réduisait le nombre d’essais sans compte. Avant correction, l’admission réservait une unité dès l’entrée dans le chat et la conservait après livraison. La [régression](../../tests/test_kpi_turn.py) vérifie que le serveur restitue cette réservation une seule fois après le calcul local ou le diagnostic d’import. Un appel réel sans statistiques du fournisseur reste comptabilisé. Les deux tests utilisent un magasin simulé. Le navigateur a vérifié le solde après rechargement sur ordinateur et téléphone.
+
 ## Pourquoi les contrôles précédents ont laissé passer des défauts
 
 Un test de disponibilité du relais ne vérifie pas qu’un modèle peut lancer une commande. Un fichier que l’on peut rouvrir peut rester partiellement traduit. Une capture de l’accueil ne dit rien du bouton suivant. Ce sont ces écarts entre le contrôle et le résultat attendu qui ont motivé les changements ci-dessous.
@@ -87,7 +89,7 @@ Sur 13 écritures et 14 générations simulées, avec le gabarit complet, les en
 
 - [PDF](../../tests/test_pdf_translation.py). Un recadrage et une rotation à 90, 180 ou 270 degrés sont préservés pour les objets pris en charge. La copie est retenue si un élément graphique masque le texte modifié. Le chat ne modifie jamais un original signé.
 - [PowerPoint](../../tests/test_pptx_translation_tables.py). Dans LibreOffice, une traduction faisait descendre six cellules de 15,05 points. L’ajustement du seul en-tête rétablit leurs positions. Il est réservé aux cellules horizontales à paragraphe simple avec métriques connues. Un risque de débordement restant est signalé, sans supprimer la fin du texte.
-- [Régression](../../tests/data/bird_benchmark.tsv). 408 scénarios et 921 variantes ont réussi hors ligne. Les tests de VM, la relecture documentaire et le calcul des prix font l’objet de vérifications distinctes. Aucun classement comparatif ne découle de ces résultats.
+- [Régression](../../tests/data/bird_benchmark.tsv). 409 scénarios et 923 variantes ont réussi hors ligne. Les tests de VM, la relecture documentaire et le calcul des prix font l’objet de vérifications distinctes. Aucun classement comparatif ne découle de ces résultats.
 
 ### Éditeur et réglages de projet
 

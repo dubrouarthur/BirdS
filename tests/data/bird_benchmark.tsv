@@ -407,3 +407,4 @@ tableur.comparabilite	tests/test_kpi_data.py::test_amount_per_square_metre_and_a
 tableur.colonne-taux	tests/test_kpi_data.py::test_generic_annual_value_with_an_extra_percentage_is_not_summed	Reconnaître un niveau annuel accompagné de son taux de variation
 tableur.perimetre	tests/test_kpi_data.py::test_annual_location_selected_from_title_with_formatted_area_units	Identifier la série qui correspond au périmètre indiqué dans la feuille
 tableur.serie-ambigue	tests/test_kpi_data.py::test_ambiguous_levels_require_selection_and_annual_sales_keep_their_own_totals	Ne pas attribuer arbitrairement un chiffre à la mauvaise série
+tableur.essai-visiteur	tests/test_kpi_turn.py::test_local_dashboard_restores_guest_trial_without_an_extra_title_call	Restituer la réservation de l’essai invité après un calcul sans modèle

@@ -43,6 +43,12 @@ async function check(browser, mobile, lang="fr") {
   },lang);
   await page.goto(base + "/#kpi");
   await page.waitForFunction(()=>document.querySelector("#composer-input").value.includes("KPI"));
+  const remaining = () => page.evaluate(async () => {
+    const {quota} = await (await fetch("/api/health", {cache:"no-store"})).json();
+    return quota?.tier === "anon" ? quota.messages.remaining : null;
+  });
+  const before = await remaining();
+  if (before !== null) assert.ok(before > 0, "No visitor trial available");
   await page.locator("#file-input").setInputFiles({name:"evolution-des-loyers-a-paris.xlsx",
     mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer:xlsx(lang)});
   await page.locator(".att-kpi").waitFor();
@@ -87,6 +93,11 @@ assert tuple(chart.series[0].values)==(20.3,20.8,21.6,21.4,22.9,22.5,23.1,23.4,2
 `, await file.path()]);
   await page.reload();
   await plot.waitFor();
+  if (before !== null) {
+    const after = await remaining();
+    assert.equal(after, before, "A local KPI operation consumed a hosted trial");
+    console.log("Visitor balance", before, after);
+  }
   assert.equal(sent.length, 1);
   assert.deepEqual(errors, []);
   console.log("OK",lang,mobile ? "mobile":"desktop","10 years, trend, download, reload",base);

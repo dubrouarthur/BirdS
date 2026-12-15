@@ -478,6 +478,8 @@ class RunContext:
     # the conversation's pictures a document can take (birds/web/made.pictures), and what made.prepare put at hand
     pictures: list = field(default_factory=list)
     at_hand: dict = field(default_factory=dict)
+    # Internal to this turn. Never trust a client flag or a provider's missing token counts.
+    local_kpi_only: bool = field(default=False, init=False)
 
     def check(self) -> None:
         if self.cancel.is_set():
