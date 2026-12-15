@@ -128,6 +128,7 @@ def test_generated_quarterly_chart_keeps_its_literal_unit_and_data_table(tmp_pat
     raw = (tmp_path / "out.pptx").read_bytes()
     chart = _chart(raw)
     assert chart["chartEditable"] and chart["chart"]["unit"] == "k€"
+    assert chart["chart"]["dataTable"] is True
     values = [[43, 59, 50, 76], [46, 50, 54, 60]]
     out, _ = process(raw, [{"id": chart["id"], "chartValues": values}])
     actual = _chart(out)

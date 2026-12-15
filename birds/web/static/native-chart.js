@@ -65,10 +65,16 @@ export function plot(button,b,aspect,lang) {
   } else {
     const hor=kind==="bar", bars=hor||kind==="column", xy=kind==="scatter"||kind==="bubble";
     const legend=b.chart.legend || series.length>1;
-    const left=hor?153:99, right=W-32, width=right-left;
-    const rows=legend?Math.ceil(series.length/4):0;
-    const bottom=H-(hor?36:44)-rows*26, height=bottom-top;
     const n=labels.length;
+    // Keep each table column aligned with its category. For dense plots
+    // retain the legend and the accessible values instead of clipping cells.
+    const table=b.chart.dataTable && ["column","line","area"].includes(kind)
+      && !percent && !series[0].x && series.length<=3 && n<=8
+      && labels.every(a=>a.length*9+10<496/n)
+      && series.every(s=>s.values.every(v=>v==null || fmt(v).length*9+10<496/n));
+    const left=hor?153:table?112:99, right=W-32, width=right-left;
+    const rows=table?series.length:legend?Math.ceil(series.length/4):0;
+    const bottom=H-(hor?36:44)-rows*26, height=bottom-top;
     const sum=labels.map((_,i)=>series.reduce((t,s)=>t+Math.abs(s.values[i]||0),0));
     const pos=labels.map(()=>0), neg=labels.map(()=>0);
     const ranges=series.map(s=>s.values.map((raw,i)=>{
@@ -132,7 +138,7 @@ export function plot(button,b,aspect,lang) {
             const start=Math.min(a,z),len=Math.abs(z-a);
             const rect=hor?{x:start,y:p-bw/2,width:len,height:bw}:{x:p-bw/2,y:start,width:bw,height:len};
             point("rect",rect,s,i,color(s.colors?.[i]||fill,j));
-            if(!hor && !stacked && band>64 && fmt(s.values[i]).length*9<band)
+            if(!table && !hor && !stacked && band>64 && fmt(s.values[i]).length*9<band)
               text(p,z+(s.values[i]>=0?-7:17),fmt(s.values[i]),16,"middle",600);
           });
         } else {
@@ -155,7 +161,17 @@ export function plot(button,b,aspect,lang) {
         }
       });
     }
-    if(legend){
+    if(table){
+      series.forEach((s,j)=>{
+        const y=bottom+52+26*j;
+        line(6,y-18,right,y-18);
+        element(svg,"rect",{x:8,y:y-10,width:10,height:10,fill:color(s.color,j)});
+        text(24,y,trim(s.name||String(j+1),10),14,"start");
+        s.values.forEach((v,i)=>{
+          if(v!=null)text(cat(i),y,fmt(v),14).setAttribute("data-table-value",v);
+        });
+      });
+    } else if(legend){
       const cell=600/Math.min(series.length,4);
       series.forEach((s,j)=>{
         const x=28+j%4*cell, y=H-11-26*(rows-1-Math.floor(j/4));

@@ -47,7 +47,9 @@ if not raw:
     goals.categories = ["T1", "T2", "T3", "T4"]
     goals.add_series("Réalisé", [42, 59, 51, 76])
     goals.add_series("Objectif", [45, 50, 55, 60])
-    doc.slides[0].shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *map(Inches, (.6, 1.7, 10.8, 4.4)), goals)
+    from pptx.oxml.xmlchemy import OxmlElement
+    panel = doc.slides[0].shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *map(Inches, (.6, 1.7, 10.8, 4.4)), goals)
+    panel.chart._chartSpace.xpath(".//c:plotArea")[0].append(OxmlElement("c:dTable"))
     kpi = CategoryChartData()
     kpi.categories = regions
     kpi.add_series("Total", amounts)
@@ -126,6 +128,10 @@ async function check(browser, width, data) {
   }
   try {
     assert.equal(source.blocks.filter(b => b.page === 3 && b.label === "chart" && b.chart).length, 1);
+    const tableValues = chart.locator("svg text[data-table-value]");
+    await tableValues.first().waitFor();
+    assert.deepEqual(await tableValues.allTextContents(),
+      [42,59,51,76,45,50,55,60].map(v=>v+" k€"));
     if (mobile) {
       await chart.tap();
       await act(panel.locator(".ne-values"));

@@ -172,6 +172,8 @@ def chart_spec(xml, palette) -> dict | None:
             if len({_index(_attr(node, "order")) for node in nodes}) != len(nodes):
                 return None
         spec = {"kind": kind, "series": [], "legend": chart.find(C + "legend") is not None}
+        if area.find(C + "dTable") is not None:
+            spec["dataTable"] = True
         if title := _text(chart.find(f"{C}title/{C}tx")):
             spec["title"] = title
         grouping = _attr(plot, "grouping")
