@@ -228,7 +228,7 @@ function sparkline(usages, current) {
 // ------------------------------------------------------------------ hook 1: one answer (inside the receipt)
 
 /** The impact of one answer: emissions on the chosen grid, water, graphics-card time, equivalents, the conversation. */
-export function footprintAnswer(u, conv, { onOpenPage } = {}) {
+export function footprintAnswer(u, conv, { ui = {}, onOpenPage } = {}) {
   const f = F.answerFigures(u, grid());
   if (!f) return null;
   const L = lang();
@@ -251,7 +251,7 @@ export function footprintAnswer(u, conv, { onOpenPage } = {}) {
       ),
       fig(approx(F.fmtWater(f.ml, L)), t("footprint.water"), t("footprint.water.ratio")),
     ),
-    gridChooser(() => el.replaceWith(footprintAnswer(u, conv, { onOpenPage }))),
+    gridChooser(() => el.replaceWith(footprintAnswer(u, conv, { ui, onOpenPage }))),
     gridNote(),
     h(
       "div",
@@ -262,8 +262,15 @@ export function footprintAnswer(u, conv, { onOpenPage } = {}) {
       }),
       h(
         "details",
-        { class: "fp-gpu-what" },
-        h("summary", { text: t("footprint.gpu.what") }),
+        { class: "fp-gpu-what", open: ui.gpuInfo },
+        h("summary", {
+          text: t("footprint.gpu.what"),
+          "data-act": "fp-gpu",
+          // A late metering or suggestions event can rebuild the receipt before the toggle event.
+          onclick: (e) => {
+            if (!e.defaultPrevented) ui.gpuInfo = !e.currentTarget.parentElement.open;
+          },
+        }),
         h("p", { text: t("footprint.gpu.explain") }),
       ),
     ),

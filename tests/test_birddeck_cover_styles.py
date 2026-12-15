@@ -74,7 +74,7 @@ def test_only_requested_illustrations_override_a_typographic_cover():
     for layout in birddeck.COVER_LAYOUTS:
         assert layout in deckcode.GUIDE
         code = f'from birddeck import Deck\nd=Deck("Les jardins")\nd.cover(layout="{layout}")\nd.save()'
-        assert ('image="img1"' in deckcode.finish_draft(ctx, code)) == (layout in ("auto", "gallery"))
+        assert ('image="img1"' in deckcode.finish_draft(ctx, code)) == (layout in ("auto", "gallery", "right"))
     ctx.office_illustration, ctx.generated_pictures = True, ["photo"]
     assert 'image="generated"' in deckcode.finish_draft(ctx, code)
 

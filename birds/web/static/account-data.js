@@ -30,6 +30,17 @@ const SSO_NAMES = { google: "Google", azure: "Microsoft", apple: "Apple" };
 /** « Google » for a person signed in through Google, "" for the emailed code. */
 export const providerName = (account) => SSO_NAMES[account?.provider] || "";
 
+// No email fallback on the shared home screen. Only the local clock is needed.
+export function greeting(account, lang, hour, preferred) {
+  if (!account) return "";
+  const day = hour >= 5 && hour < 18;
+  const hello = lang === "en" ? !day ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon"
+    : day ? "Bonjour" : "Bonsoir";
+  const clean = s => typeof s === "string" && /^\p{L}[\p{L}\p{M}’' -]{0,21}$/u.test(s) ? s : "";
+  const name = clean(preferred) || clean(account.name?.trim().split(/\s/)[0]);
+  return name ? hello + (lang === "en" ? ", " : " ") + name : hello;
+}
+
 /** Two letters for the disc that stands for the person: from the name the provider gave (« Camille Dupont » → CD),
  *  else from the address's local part (« camille.dupont@… » → CD, « camille@… » → CA). */
 export function initials(account) {

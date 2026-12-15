@@ -277,3 +277,19 @@ test("a text file this device lacks goes without its words (the server keeps its
   const out = D.forSync(p, new Map());
   assert.equal("content" in out.project.files[0], false);
 });
+
+test("hosted projects: no adoption of guest, other account or offline-only projects, even on an id collision", () => {
+  const owner = "0123456789abcdef";
+  const guest = { id:"pAAAA1", name:"Guest", updated:1, files:[], dirty:true };
+  const privateCopy = { ...guest, id:"pAAAA2", name:"Local", own:owner, device:true };
+  const other = { ...guest, id:"pAAAA3", name:"Other", own:"abcdef9876543210" };
+  const mine = { ...guest, id:"pAAAA4", name:"Mine", own:owner };
+  const list = D.readProjects([guest, privateCopy, other, mine]);
+  assert.deepEqual(D.toSend(list, owner).map(p => p.name), ["Mine"]);
+  const items = list.slice(0,3).map(({id}) => ({ id, rev:2, updated:5, project:{name:"Server", files:[]} }));
+  assert.equal(D.mergeRemote(list, items, owner, true).changed, false);
+  assert.deepEqual(D.toSend(D.remove(list, privateCopy.id), owner).map(p => p.name), ["Mine"]);
+  const store = memStore({[D.KEY]:JSON.stringify(list)});
+  const backup = exportData(store, new Date(), new Map(), list.filter(p=>p.own===owner));
+  assert.deepEqual(backup.projects.map(p=>p.name), ["Local", "Mine"]);
+});

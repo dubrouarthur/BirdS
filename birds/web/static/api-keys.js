@@ -11,11 +11,7 @@
 import { sheet } from "./lazy.js";
 import { accountEmail, openPanel } from "./account.js";
 import { announce, button, copyText, fmtInt, h, state, t } from "./core.js";
-import { API_KEYS_STRINGS } from "./api-keys-i18n.js";
 import * as D from "./api-keys-data.js";
-import { STRINGS } from "./i18n.js";
-
-for (const [lang, strings] of Object.entries(API_KEYS_STRINGS)) Object.assign(STRINGS[lang], strings);
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const URL_STATUS = "/api/account/api";

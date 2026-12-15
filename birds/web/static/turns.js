@@ -1855,7 +1855,7 @@ function fullReceipt(turn) {
       chips.map((c) => h("span", { text: c })),
     ),
     // ---- footprint.js mount hook: the answer's emissions, water, graphics-card time and equivalents
-    footprintAnswer(u, state.conv, { onOpenPage: () => handlers.onOpenFootprint() }),
+    footprintAnswer(u, state.conv, { ui: turn.ui, onOpenPage: () => handlers.onOpenFootprint() }),
     details(
       "receipt-detail",
       turn.ui.meter ?? false,

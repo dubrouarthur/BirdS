@@ -1,6 +1,6 @@
 """Where a signed-in person's synced workspace and memory live: Bird's Supabase database (schema ``bird``, private,
 row level security on and no policy), reached only by this server through service-only RPCs.
-``bird_workspace_account`` extends ``bird_workspace`` for state and consent only.
+``bird_workspace_sync`` returns choices and guards hosted account writes under the same profile lock.
 
 The database never sees a title, a message, a setting or a memory note in clear: bodies arrive sealed
 (``crypto.seal``) as base64 and leave the same way. What stays in clear: ids, revisions, dates, counts, flags, sizes.
@@ -27,7 +27,26 @@ MAX_PROJECTS = 100  # live projects per person (the SQL function's own cap)
 TOMB_DAYS = 90
 SNAPSHOTS = 3
 MAX_MEMORY = 20
-KNOWN = ("conflict", "quota", "not_found", "bad_request", "limit_memory")
+KNOWN = ("conflict", "quota", "not_found", "bad_request", "limit_memory", "no_consent")
+HISTORY_WRITES = ("put", "flags", "delete")
+SYNC_WRITES = (*HISTORY_WRITES, "prefs_put", "proj_put", "proj_delete", "wipe")
+
+
+def account_default(st: dict) -> bool:
+    """Only confirmed, undecided profiles. A missing field is never a null decision."""
+    return (
+        st.get("sync_on", False) is None
+        and st.get("sync_decided", False) is None
+        and st.get("history_on", False) is None
+        and type(st.get("ws_asked")) is int and st["ws_asked"] >= 0
+        and st.get("sync_deferred") is False
+    )
+
+
+def footprint_enabled(st: dict, hosted: bool) -> bool:
+    # Old profiles cannot distinguish an explicit "no" from the old false default.
+    return st.get("footprint_sync") is True or (hosted and st.get("footprint_set") is False)
+
 
 
 class WorkspaceError(RuntimeError):
@@ -57,8 +76,8 @@ class SupabaseWorkspace:
         if op not in OPS:
             raise WorkspaceError("bad_request")
         fn = "bird_projects" if op.startswith("proj_") else "bird_workspace"
-        if op in ("state", "consent"):
-            fn = "bird_workspace_account"
+        if op in ("state", "consent") or (op in SYNC_WRITES and args.get("_sync_guard")):
+            fn = "bird_workspace_sync"
         r = self._http().post(
             self.url + f"/rest/v1/rpc/{fn}",
             json={"op": op, "uid": uid, "args": args},
@@ -100,7 +119,7 @@ class MemoryWorkspace:
         return self.people.setdefault(uid, {
             "profile": {"sync_on": None, "sync_decided": None, "memory_on": None, "memory_paused": False,
                         "memory_decided": None, "ws_epoch": 0, "ws_floor": 0, "ws_asked": 0, "ws_later_at": None,
-                        "footprint_sync": False},
+                        "footprint_sync": False, "footprint_set": False},
             "consents": [], "convs": {}, "projects": {}, "prefs": None, "mem": {}, "mem_state": {"rev": 0, "last_run": None,
             "runs_day": None, "runs": 0, "manual_day": None}, "snaps": {},
         })  # fmt: skip
@@ -139,16 +158,30 @@ class MemoryWorkspace:
                 raise WorkspaceError("bad_request")
             b = self._box(uid)
             p = b["profile"]
+            if op in SYNC_WRITES and op != "wipe" and args.get("_sync_guard"):
+                st = self.call("state", uid, {})
+                full = st["sync_on"] is True or account_default(st)
+                if not full and not (op in HISTORY_WRITES and st["history_on"] is True):
+                    raise WorkspaceError("no_consent")
+                if op == "prefs_put" and args.get("_with_footprint") and not footprint_enabled(st, True):
+                    raise WorkspaceError("no_consent")
             if op == "state":
+                deferred = any(c["kind"] == "sync" and c["value"] == "later" for c in b["consents"])
+                memory_only = sum(c["kind"] == "memory" and c["value"] == "later" for c in b["consents"])
                 n, size = self._usage(b)
                 cursor = max((c["rev"] for c in b["convs"].values()), default=0)
                 ms = b["mem_state"]
                 return {**copy.deepcopy(p), "history_on": self._history(b), "convs": n, "bytes": size, "cursor": cursor,
+                        "sync_deferred": deferred or p["ws_asked"] > memory_only,
                         "prefs_rev": (b["prefs"] or {}).get("rev", 0), "mem_rev": ms["rev"],
                         "last_run": ms["last_run"], "runs_day": ms["runs_day"], "manual_day": ms["manual_day"],
                         "mem_count": len(b["mem"])}  # fmt: skip
             if op == "consent":
                 now = dt.datetime.now(dt.UTC).isoformat()
+                if p["sync_on"] is None and (args.get("sync") == "no" or args.get("history") == "no"):
+                    st = self.call("state", uid, {})
+                    if account_default(st) or st["history_on"] is True:
+                        p["ws_epoch"] += 1
                 for kind in ("sync", "memory"):
                     v = args.get(kind)
                     if v not in ("yes", "no", "later"):
@@ -168,13 +201,13 @@ class MemoryWorkspace:
                     p["ws_asked"] += 1
                 if "footprint" in args:
                     p["footprint_sync"] = bool(args["footprint"])
-                # Enabling history after opting out requires a fresh, intentional
-                # action from the settings page showing that exact refusal.
-                renewed = (p["sync_on"] is False and args.get("history") == "yes"
+                    p["footprint_set"] = True
+                # Replace a full decision only from the settings showing that exact choice.
+                renewed = (p["sync_on"] is not None and args.get("history") == "yes"
                            and bool(p["sync_decided"]) and p["sync_decided"] == args.get("history_after"))
                 if renewed:
                     p["sync_on"] = None
-                if ("history" in args and p["sync_on"] is None
+                if ("history" in args and p["sync_on"] is None and (renewed or "history_after" not in args)
                         and (renewed or self._history(b) != (args["history"] == "yes"))):
                     b["consents"].append({"kind": "sync", "value": args["history"], "version": 2, "at": now})
                 return self.call("state", uid, {})

@@ -102,7 +102,7 @@ def _shapes(data: bytes) -> list[list[dict]]:
 
 
 def _ink_outside(jpeg: bytes, boxes: list[dict]) -> float:
-    """Share of the slide's pixels that differ from its background (its most frequent colour) and lie outside every
+    """Share of the slide's pixels that differ from its background (most frequent uncovered colour) and lie outside every
     shape box (+ 0.06 in); a shape that covers the whole slide (the background) does not count as a box."""
     from PIL import Image, ImageChops
 
@@ -110,10 +110,7 @@ def _ink_outside(jpeg: bytes, boxes: list[dict]) -> float:
     w, h = im.size
     small = im.resize((w // 4, h // 4))
     sw, sh = small.size
-    bg = max(small.getcolors(sw * sh) or [(1, (255, 255, 255))])[1]
     boxes = [b for b in boxes if b["w"] * b["h"] < 0.9 * SLIDE_W * SLIDE_H]
-    diff = ImageChops.difference(small, Image.new("RGB", small.size, bg)).convert("L").point(lambda v: 255 if v > 48
-                                                                                             else 0)  # fmt: skip
     mask = Image.new("L", small.size, 255)
     from PIL import ImageDraw
 
@@ -122,6 +119,14 @@ def _ink_outside(jpeg: bytes, boxes: list[dict]) -> float:
     for b in boxes:
         d.rectangle([(b["x"] - pad) / SLIDE_W * sw, (b["y"] - pad) / SLIDE_H * sh,
                      (b["x"] + b["w"] + pad) / SLIDE_W * sw, (b["y"] + b["h"] + pad) / SLIDE_H * sh], fill=0)  # fmt: skip
+    # A full-height square poster occupies 56 % of a widescreen slide. Its own
+    # dominant ink cannot establish the background against which we check spills.
+    uncovered = small.convert("RGBA")
+    uncovered.putalpha(mask)
+    colors = uncovered.getcolors(sw * sh) or []
+    _, bg = max(((n, rgba[:3]) for n, rgba in colors if rgba[3]), default=(0, (255, 255, 255)))
+    diff = ImageChops.difference(small, Image.new("RGB", small.size, bg)).convert("L").point(lambda v: 255 if v > 48
+                                                                                             else 0)  # fmt: skip
     out = ImageChops.multiply(diff, mask)
     return sum(out.histogram()[255:]) / float(sw * sh)
 
@@ -704,6 +709,14 @@ def _quarter_at_end(text, slides):
 def _exact_count(text: str, revision: bool = False) -> int | None:
     """Same slide budget for the first draft and the post-render structure check."""
     matches = list(_SIZE.finditer(text))
+    # A declared deck total followed by an outline ("then one slide on …")
+    # is still a total. Leave separate deliverables and additive requests ambiguous.
+    if (not revision and len(matches) > 1 and _quantity(matches[0]) > 1
+            and re.search(r"\b(?:pr[ée]sentation|diaporama|deck|pptx)(?: (?:pptx|modifiable|editable)){0,2} "
+                          r"(?:de |en |of |with )?$", text[:matches[0].start()])
+            and all(m["n"] in ("une", "one") and re.search(r"\b(?:puis|dont|then|including) $", text[:m.start()])
+                    and re.match(r" (?:sur|pour|about|on|for)\b", text[m.end():]) for m in matches[1:])):
+        matches = matches[:1]
     if len(matches) != 1 or _ADD.search(text):
         return None
     m = matches[0]
@@ -720,6 +733,17 @@ def _exact_count(text: str, revision: bool = False) -> int | None:
 def draft_hint(request: str) -> str:
     """Budget the slides before the first tool call. Never carry excerpts of the input into this hint."""
     text = " ".join(request.lower().split())
+    if (re.match(r"(?:merci de |please )?(?:r[ée]utilise[rz]?|reprends?|reuse)\b", text)
+            and re.search(r"\b(?:couverture|cover)\b", text)
+            and re.search(r"\b(?:illustration|image|photo|picture|artwork|poster|affiche)\b", text)):
+        count = _exact_count(text)
+        budget = f" Exactly {count} slides including this cover." if count else ""
+        placement = ', layout="right"' if re.search(r"\b(?:[àa] droite|on the right|right[- ]hand)\b", text) else ''
+        return (f'\n(Reuse the requested picture on slide 1 in make_deck. Use d.cover(image="generated"{placement}) '
+                'for the previous Bird illustration, or use its exact conversation filename as image=. '
+                'The whole picture fits without cropping. '
+                'Set the title in Deck. No d.custom, d.photo or d.label on the cover. Do not generate or search '
+                f'for a substitute.{budget} Keep sources in notes with d.save(sources_slide=False).)')
     if (re.search(r"\b(?:fais|prépare[rz]?|crée[rz]?|génère[rz]?|make|prepare|create|build)[ -]"
                   r"(?:(?:moi|me) )?(?:(?:une?|an?) )?(?:présentation|presentation|diaporama|powerpoint|deck)\b", text)
             and not asked_count(text)
@@ -833,6 +857,15 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
     return problems
 
 
+# Only a slide-format instruction, never a score, a measurement or another
+# occurrence of the very same number in the brief, can excuse a missing figure.
+_ASPECT = r"(?:16\s*[:∶/]\s*(?:9|10)|4\s*[:∶/]\s*3)(?![\d/])"
+_SLIDE_FORMAT = re.compile(
+    rf"\b(?:format|aspect ratio(?: of)?|widescreen|slides?|diapositives?|pr[ée]sentation|pptx)\s*[:=]?\s*{_ASPECT}"
+    rf"|\b{_ASPECT}\s+(?:format|aspect ratio|widescreen|slides?|diapositives?|presentation|pptx)\b", re.I
+)
+
+
 def missing_figures(request: str, manifest: dict) -> list[str]:
     """Figures of the person's request that are nowhere in the deck's text, notes included (office.missing_figures)."""
     from birds.harness.office import missing_figures as _missing
@@ -841,7 +874,7 @@ def missing_figures(request: str, manifest: dict) -> list[str]:
                + (s.get("data") or []),
                "notes": s.get("notes") or ""} for s in manifest.get("slides") or []]  # fmt: skip
     try:
-        return _missing(request, slides, str(manifest.get("title") or ""))
+        return _missing(_SLIDE_FORMAT.sub(" ", request), slides, str(manifest.get("title") or ""))
     except Exception:  # noqa: BLE001 - a reader error never blocks a deck
         return []
 

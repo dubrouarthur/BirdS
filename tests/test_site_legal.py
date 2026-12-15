@@ -178,7 +178,7 @@ def privacy(lang: str) -> str:
 @pytest.mark.parametrize("lang", ["fr", "en"])
 def test_account_history_default_is_clear_before_sign_in_and_distinct_from_memory(lang):
     fr = lang == "fr"
-    default = "activé par défaut" if fr else "on by default"
+    default = "par défaut" if fr else "by default"
     deferred = "Plus tard" if fr else "Not now"
     location = "Réglages › Données › Synchronisation" if fr else "Settings › Data › Sync"
     for page in LEGAL[lang].values():
@@ -190,11 +190,15 @@ def test_account_history_default_is_clear_before_sign_in_and_distinct_from_memor
         "ne sont pas importées" if fr else "are not imported",
         "mémoire de Bird reste facultative" if fr else "memory is separate and optional",
         "en réactivant l’historique" if fr else "turn history back on",
-        "synchronisation étendue repose sur votre consentement" if fr else "Extended sync relies on your consent",
+        "vos projets et vos réglages" if fr else "projects and settings",
+        "limiter la sauvegarde aux conversations" if fr else "save chats only",
+        "Sur les nouveaux comptes" if fr else "On new accounts",
+        "consentement pour la mémoire personnalisée" if fr else "consent for personalised memory",
         "exportez les éléments" if fr else "export unsaved work",
     ):
         assert phrase in notice, phrase
     assert ("historique synchronisé avec votre accord" if fr else "History synced with your consent") not in notice
+    assert ("synchronisation étendue repose sur votre consentement" if fr else "Extended sync relies on your consent") not in notice
     login = (STATIC / "account-i18n.js").read_text(encoding="utf-8")
     assert re.search(r'"account\.benefit\.sync": "[^"]*' + default, login)
 

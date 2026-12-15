@@ -23,7 +23,11 @@ export function plot(button,b,aspect,lang) {
     {x,y,"text-anchor":anchor,"font-size":size,"font-weight":weight},str);
   const line=(x1,y1,x2,y2,strong=false)=>element(svg,"line",{x1,y1,x2,y2,stroke:strong?"#8b9aa8":"#dfe6ed"});
   const nf=new Intl.NumberFormat(lang,{maximumSignificantDigits:5});
-  const fmt=v=>format==="percent" ? nf.format(v*100)+" %" : nf.format(v)+(unit?" "+unit:"");
+  // Axis ticks can stay compact. On a data point, five significant digits
+  // would turn 45517.5 into 45518 and even round six-digit integers.
+  const amounts=new Intl.NumberFormat(lang,{maximumFractionDigits:4});
+  const fmt=(v,axis=false)=>format==="percent" ? nf.format(v*100)+" %" :
+    (axis || Math.abs(v)<1 ? nf : amounts).format(v)+(unit?" "+unit:"");
   const parts=[button.textContent, title].filter(Boolean);
   parts[0]=lang==="fr"?"Graphique":"Chart";
   const point=(tag,attrs,s,i,fill)=>{
@@ -85,7 +89,7 @@ export function plot(button,b,aspect,lang) {
     const x0=Math.min(...xs), x1=Math.max(...xs);
     const axisX=v=>left+8+(width-16)*(x0===x1?.5:(v-x0)/(x1-x0));
     const cat=i=>series[0].x&&!xy?axisX(series[0].x[i]):(hor?top:left)+(i+.5)*gap;
-    const tickLabel=v=>percent?nf.format(v*100)+" %":fmt(v);
+    const tickLabel=v=>percent?nf.format(v*100)+" %":fmt(v,true);
     if(kind==="radar"){
       const r=height*.42,x=W/2,y=top+height/2;
       const at=(i,t)=>[x+r*t*Math.sin(i*2*Math.PI/n),y-r*t*Math.cos(i*2*Math.PI/n)];

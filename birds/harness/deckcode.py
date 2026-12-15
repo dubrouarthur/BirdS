@@ -109,6 +109,7 @@ or themes below. Optional accent="RRGGBB"
 # Other new-file themes: panoramic lagoon (teal), alpine (pine), dune (ochre), typographic linen (ivory) \
 or signal (vermilion), illustrated prism (indigo), orchid (plum) or copper (petrol).
 d.cover(kicker="", layout="auto")  # title/subtitle in Deck(). gallery: image="img1" if available, else motif. Text only: editorial (paper), poster (brand colour)
+# Always start with d.cover. For a full-height picture on the right, use d.cover(image="img1", layout="right") instead. No d.custom, d.photo, d.draw or d.label on a cover.
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
 d.bullets(title, [("Finding", "Supporting fact or example"), ("Impact", "Consequence for the audience")], message="")  # strings also work. \
 Long lists may span slides. Count rendered slides. Use literal=True for a plain list of figures.

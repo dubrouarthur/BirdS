@@ -8,6 +8,7 @@ import * as kept from "./keep.js";
 import * as D from "./projects-data.js";
 import { PROJECT_STRINGS } from "./projects-i18n.js";
 import * as wsp from "./workspace.js";
+import { accountHistory } from "./chat-memory.js";
 
 for (const [lang, strings] of Object.entries(PROJECT_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -23,8 +24,8 @@ const OPEN_KEY = "bird.projects.open";
 const KEEP = (id) => `project:${id}`;
 
 const owner = () => state.wsOwner || "";
-const mine = (p) => !!p && (!p.own || p.own === owner());
-export const liveProjects = () => D.live(list, owner());
+const mine = p => !!p && (p.own ? p.own === owner() && (!accountHistory || p.device || wsp.syncing()) : !accountHistory || !owner());
+export const liveProjects = () => D.live(list, owner()).filter(mine);
 export const projectById = (id) => {
   const p = D.find(list, id);
   return mine(p) ? p : null;
@@ -135,7 +136,7 @@ async function loadContents(p) {
 
 export async function exportTexts() {
   const out = new Map();
-  for (const p of D.live(list))
+  for (const p of liveProjects())
     if (p.files.some((f) => f.encoding === "text")) {
       const have = contents.get(p.id) || (await loadContents(p));
       for (const f of p.files) if (f.encoding === "text" && have.has(f.name)) out.set(`${p.id}/${f.name}`, have.get(f.name).content);
@@ -452,7 +453,10 @@ export function openForm(project = null, then = null) {
       err.textContent = t(got.error === "full" ? "prj.full" : "prj.form.name.missing");
       return;
     }
-    if (wsp.syncing()) got.project.own = owner();
+    if (wsp.syncing() || (accountHistory && owner())) {
+      got.project.own = owner();
+      if (!wsp.syncing()) got.project.device = true;
+    }
     if (!persist(got.list)) return;
     store.set(OPEN_KEY, "1");
     dialog.returnTo = null;
@@ -642,7 +646,7 @@ export function renderPage() {
 function whereText(p) {
   if (!wsp.syncing()) return t("prj.page.where.local");
   if (p.held) return t(`prj.page.where.${p.held === "quota" ? "quota" : "large"}`);
-  if (p.own === owner()) return t("prj.page.where.sync");
+  if (!p.device && p.own === owner()) return t("prj.page.where.sync");
   return t("prj.page.where.device");
 }
 
@@ -837,7 +841,7 @@ async function pullNow() {
   const who = owner();
   const r = await api("/api/workspace/projects");
   if (!r.ok || !Array.isArray(r.data?.items) || !wsp.syncing() || who !== owner()) return;
-  const got = D.mergeRemote(list, r.data.items, who);
+  const got = D.mergeRemote(list, r.data.items, who, accountHistory);
   // Until IndexedDB accepts each replacement, never reuse an older file with the same name.
   for (const p of got.list) if (!p.deleted && D.find(list, p.id)?.files !== p.files) {
     contents.delete(p.id);
@@ -932,7 +936,14 @@ async function push() {
   }
 }
 
-wsp.adoptProviders.add({
+wsp.beforeSignOut.add(async () => {
+  clearTimeout(sync.timer);
+  while (sync.pushing && wsp.syncing()) await new Promise(resolve => setTimeout(resolve, 50));
+  if (D.toSend(list, owner()).length) await push();
+  return !list.some(p => p.own === owner() && (p.dirty || p.held || p.device));
+});
+
+if (!accountHistory) wsp.adoptProviders.add({
   owned: who => list.some(p => p.own === who),
   ready: () => pull(),
   count: () => D.adoptable(list).length,
@@ -953,6 +964,7 @@ wsp.adoptProviders.add({
 });
 // « Effacer mes conversations synchronisées » (here or elsewhere) or the sync turned off: unlinked, kept here
 wsp.keepListeners.add(({ owner: who }) => {
+  if (accountHistory) return; // Never turn this account's private work into an unowned browser project.
   const got = D.unlink(list, who);
   if (!got.changed) return;
   list = got.list;

@@ -88,9 +88,39 @@ async function check(browser, width, lang, scheme) {
   }
 }
 
+async function memberHome(browser, width, lang) {
+  const page = await browser.newPage({ viewport: {width,height:820}, timezoneId:"Europe/Paris",
+    locale:lang === "fr" ? "fr-FR" : "en-US", colorScheme:width < 640 ? "dark" : "light" });
+  try {
+    await page.clock.setFixedTime(new Date("2026-03-16T07:30:00Z"));
+    await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({lang, welcomed:true})), lang);
+    const account = {name:"Léa-Marie Martin",email:"member@example.org",tier:"free"};
+    await page.route("**/api/auth/me", r => r.fulfill({ json:{enabled:true,account} }));
+    await page.route("**/api/health*", async r => {
+      const response = await r.fetch();
+      await r.fulfill({ response, json:{...await response.json(), accounts:true, local_bird:false, model_state:"ready",
+        modes:{server:true},default_mode:"server"} });
+    });
+    await page.goto(base,{waitUntil:"domcontentloaded"});
+    for (const [hour, greeting] of [[7,lang==="fr"?"Bonjour":"Good morning,"],[19,lang==="fr"?"Bonsoir":"Good evening,"]]) {
+      await page.clock.setFixedTime(new Date(Date.UTC(2026, 2, 16, hour, 15)));
+      await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+      const title=page.locator("#empty-title");
+      await title.filter({ hasText:greeting + " Léa-Marie" }).waitFor({timeout:11500});
+      assert.equal(await title.innerText(), greeting + " Léa-Marie");
+      assert.ok(await title.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+      assert.ok(!await page.locator("#empty").evaluate(el=>el.innerText.includes("@")));
+    }
+    if (out) await page.screenshot({path:path.join(out,'member-'+lang+'-'+width+'.png')});
+    console.log("Account greeting",lang,width,"local morning and evening OK");
+  } finally { await page.close(); }
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
+    await memberHome(browser,320,"fr");
+    await memberHome(browser,1280,"en");
     for (const scheme of ["light", "dark"]) {
       const cases = [[390, "fr"], [390, "en"], [1365, "fr"], [1365, "en"], [901, "fr"]];
       await Promise.all(cases.map(([width, lang]) => check(browser, width, lang, scheme)));

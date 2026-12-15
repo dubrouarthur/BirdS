@@ -22,6 +22,7 @@ import {
   modelLabel,
   modelState,
   onLocalOrigin,
+  prefsListeners,
   savePrefs,
   smooth,
   state,
@@ -50,7 +51,7 @@ import {
   setQuota,
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
-import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
+import { greeting, legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
 import { accountEmail, initAccount, loadAccount, openPanel as openAccountPanel, profile, signOutNow, upgradeAction, upgradeButton } from "./account.js";
 // docs/WAKING.md
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
@@ -556,7 +557,8 @@ function saveResult(conv, saved) {
 }
 
 function saveConv(conv = state.conv) {
-  if (leavingAccount || !conv || pz.isTemp(conv)) return; // a temporary chat is never written to this browser
+  if (leavingAccount) return;
+  if (!conv || pz.isTemp(conv)) return; // a temporary chat is never written to this browser
   let persisted;
   if (!conv.turns.length) {
     store.set(`bird.conv.${conv.id}`, null);
@@ -1538,7 +1540,21 @@ const showOffice = pair => import("./office-install.js").then(m=>m.openOffice(pa
 let personGlyph = null; // the signed-out drawing of the row, kept to come back after a sign-out
 const profileItems = () =>
   [...$("side-menu").querySelectorAll("[role=menuitem]")].filter((el) => !el.closest("[hidden]") && el.getClientRects().length);
+let greetingTick;
+function greet() {
+  clearTimeout(greetingTick);
+  const title = $("empty-title"), hint = $("empty")?.querySelector(".empty-promise");
+  if (!title || !hint) return;
+  const now = new Date();
+  const hello = greeting(profile().account, state.prefs.lang, now.getHours(), state.prefs.voice?.name);
+  const text = hello || t("empty.brand"), prompt = t(hello ? "empty.brand" : "empty.promise");
+  if (title.textContent !== text) title.textContent = text;
+  if (hint.textContent !== prompt) hint.textContent = prompt;
+  if (hello && !document.hidden)
+    greetingTick = setTimeout(greet, now.setMinutes(60, 0, 0) - Date.now() + 100);
+}
 function syncProfile() {
+  greet();
   const { online, account } = profile();
   const btn = $("side-profile");
   const avatar = $("side-profile-avatar");
@@ -1605,6 +1621,8 @@ function bindProfileMenu() {
     closeProfileMenu(false);
     signOutNow();
   });
+  prefsListeners.add(greet);
+  document.addEventListener("visibilitychange", greet);
   let member;
   document.addEventListener("bird:account", ({ detail }) => {
     syncProfile();
@@ -4197,7 +4215,10 @@ function syncConvFootprint(conv) {
 function countUsage(turn, conv) {
   if (turn.usage && turn.status === "done" && !turn.counted) {
     turn.counted = true;
-    V.ledgerAdd(turn.usage, pz.isTemp(conv) ? null : conv.id); // a temporary chat: the footprint's numbers only
+    // A guest or private reply can arrive after sign-in. Its receipt remains on the turn.
+    if (accountHistory && wsp.owner() && (pz.isTemp(conv) || wsp.keptHere(conv.id))) return;
+    V.ledgerAdd(turn.usage, pz.isTemp(conv) ? null : conv.id);
+    if (accountHistory) wsp.prefsChanged();
   }
 }
 
@@ -6769,7 +6790,7 @@ async function init() {
       reflexion: rfPref || state.reflexion,
       agent: state.agent,
       brief_city: store.get("bird.brief.city") || "",
-      footprint: { totals: store.json("bird.footprint.totals", null), ledger: store.json("bird.ledger", null) },
+      footprint: { totals: store.json("bird.footprint.totals", null) },
       requests: am.loadRequests(), // « Mes demandes »: sealed with the settings (docs/SYNC.md)
     }),
     applySettings: (p) => {
@@ -6780,7 +6801,12 @@ async function init() {
         state.thinking = thinks(state.reflexion);
       }
       if (p.agent) state.agent = saveAgentMode(p.agent, globalThis.localStorage, globalThis.sessionStorage);
-      if (p.brief_city) store.set("bird.brief.city", p.brief_city);
+      if ("brief_city" in p) store.set("bird.brief.city", p.brief_city);
+      if (accountHistory && "footprint" in p) {
+        if (p.footprint?.totals?.v === 1) store.set("bird.footprint.totals", JSON.stringify(p.footprint.totals));
+        if (Object.keys(p).length === 1) return;
+      }
+      if (p.requests === null) am.syncRequests([]);
       if (Array.isArray(p.requests)) am.syncRequests(p.requests); // the account's list (merged only on the first sync)
       prefsThinking = !!state.prefs.thinking;
       refreshAll();

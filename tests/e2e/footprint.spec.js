@@ -65,7 +65,7 @@ async function noScroll(page, label, problems) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH || undefined });
   const problems = [];
   for (const cfg of CONFIGS) {
     if (ONLY && !cfg.name.includes(ONLY)) continue;
@@ -150,16 +150,25 @@ async function noScroll(page, label, problems) {
       problems.push(
         `${name}: the grid switch did not change the emissions (${before})`,
       );
-    await last.locator('.fp-answer [data-grid="fr"]').click();
-    await last.locator(".fp-answer .fp-gpu-what > summary").click();
-    await page.waitForTimeout(150);
+    await fp.locator(".fp-gpu-what > summary").press("Enter");
+    const explanation = fp.locator(".fp-gpu-what[open] > p");
+    await explanation.waitFor();
+    // Both the grid switch and late suggestions rebuild the receipt. Keep the reader's disclosure open.
+    await fp.locator('[data-grid="fr"]').click();
+    await page.waitForFunction(async () => {
+      const { state } = await import(new URL("core.js", document.querySelector('script[src*="/app.js"]').src));
+      return state.conv?.turns.at(-1)?.status === "done" && !state.late && !state.busy;
+    });
+    await explanation.waitFor();
     await noScroll(page, `${name}/receipt`, problems);
     // a tall viewport, so the sticky header and composer do not cover the open receipt
     const small = page.viewportSize();
     await page.setViewportSize({ width: small.width, height: 2600 });
-    // Mobile resize can rebuild the turn. Resolve its fresh receipt before the screenshot.
+    // Let the mobile visual viewport settle before measuring the expanded receipt.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await last.locator(".receipt .fp-answer").waitFor();
+    await explanation.waitFor();
+    if (await fp.locator(".fp-fig-value").first().innerText() !== before)
+      problems.push(`${name}: French grid was not restored`);
     await last
       .locator(".receipt-fold")
       .screenshot({ path: path.join(OUT, `footprint-receipt-${name}.png`) });

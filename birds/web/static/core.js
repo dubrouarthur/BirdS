@@ -18,7 +18,7 @@ export const $ = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------------ storage (always optional)
 
-import { inTab, sessionChats } from "./chat-memory.js";
+import { browserPrefs, inTab, sessionChats } from "./chat-memory.js";
 export const store = {
   get(key) {
     try {
@@ -86,7 +86,7 @@ function detectLang() {
     return "fr";
   }
 }
-const storedPrefs = store.json("bird.prefs", null);
+const storedPrefs = browserPrefs(store.json("bird.prefs", null));
 
 export const state = {
   prefs: {
@@ -126,7 +126,7 @@ export const t = makeT(() => state.prefs.lang);
 // who wants to know a setting changed (workspace.js: the synced settings follow the person)
 export const prefsListeners = new Set();
 export const savePrefs = () => {
-  const ok = store.set("bird.prefs", JSON.stringify(state.prefs));
+  const ok = store.set("bird.prefs", JSON.stringify(browserPrefs(state.prefs)));
   for (const fn of prefsListeners) fn();
   return ok;
 };

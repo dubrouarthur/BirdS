@@ -122,7 +122,10 @@ MOTIFS = {"corporate": "routes", "modern": "orbit", "forest": "waves", "night": 
           "orchid": "rosette", "copper": "engraving"}
 # A literal illustration is opt-in. The colour of a deck says nothing about its subject.
 MOTIF_CHOICES = ("auto", *dict.fromkeys(MOTIFS.values()), "vessel")
-COVER_LAYOUTS = ("auto", "gallery", "editorial", "poster")
+COVER_LAYOUTS = ("auto", "gallery", "editorial", "poster", "right")
+_COVER_HELP = ('Keep the title and subtitle in Deck(). For a picture on the right, replace the custom cover '
+               'including its d.photo/d.draw/d.label calls with d.cover(image="img1", layout="right"). '
+               'Use image="generated" for a requested Bird illustration. Keep the remaining slides unchanged.')
 W, H = 13.333, 7.5  # inches, 16:9
 M = 0.6  # margin
 CONTENT_TOP, CONTENT_BOTTOM = 2.0, 6.75
@@ -903,8 +906,11 @@ class Deck:
                 break
         if chosen is None:
             chosen = sizes[-1]
+            tip = ("Use a few words for d.cover(kicker=...), keeping the title, image and layout. Move detail to notes=."
+                   if role == "kicker" and entry["layout"] == "cover" else
+                   "Widen it or continue the text on the next slide.")
             self.problems.append(f"{entry['_where']}: the {role} text in a {w:.2f} × {h:.2f} inch box does not fit even at "
-                                 f"{chosen} pt. Widen it or continue the text on the next slide.")  # fmt: skip
+                                 f"{chosen} pt. {tip}")  # fmt: skip
         if floor is not None and chosen < floor:
             chosen = floor
         if bold and align == "l" and (role == "message" or role in ("title", "label") and chosen >= 34):
@@ -1025,7 +1031,7 @@ class Deck:
                        self.c["on-dark"], anchor="m", role="subtitle")
         return True
 
-    def _photo_cover(self, e, m, kicker, subtitle):
+    def _photo_cover(self, e, m, kicker, subtitle, *, right=False):
         """Give a portrait the full height of the page and let a landscape claim more width.
         Fit the copy to the space left by the photograph, including its credit. No crop or overlay."""
         credit = str(m.get("credit") or "")
@@ -1034,10 +1040,20 @@ class Deck:
             pw = min(H * m["ratio"], W - 2 * M - minimum)
             tw = W - 2 * M - pw
             cap_h = text_height([credit], tw, 10) + 0.06 if credit else 0
-            kh = 0.55 if kicker else 0
+            # Retain previously successful automatic layouts. A two-line kicker is also
+            # allowed on an explicit right-side cover or if even the last template would fail.
+            kicker_h, kicker_sizes = .36, (16, 14)
+            if kicker and text_width(kicker, 14, True) > tw:
+                if not (right or text_width(kicker, 14, True) > 6.6):
+                    continue
+                kicker_h = .60
+                chosen = _whole_words([kicker], tw, kicker_h, kicker_sizes, bold=True)
+                if not chosen:
+                    continue
+                kicker_sizes = (chosen,)
+            kh = kicker_h + .19 if kicker else 0
             sh = min(1.7, text_height([subtitle], tw, 25)) if subtitle else 0
-            if (kicker and text_width(kicker, 14, True) > tw) or (subtitle and text_height(
-                    [subtitle], tw, 20) > sh):
+            if subtitle and text_height([subtitle], tw, 20) > sh:
                 continue
             # Use two or three well-sized lines for a headline. Never divide the name of the subject.
             sizes = (88, 78, 70, 64, 58, 52, 48, 42, 38, 36)
@@ -1052,7 +1068,7 @@ class Deck:
             if credit:
                 self._text(e, M, H - cap_h - 0.22, tw, cap_h, credit, (10,), self.c["on-dark"], role="credit")
             if kicker:
-                self._text(e, M, top, tw, 0.36, kicker, (16, 14), self.c["accent2"], True, role="kicker")
+                self._text(e, M, top, tw, kicker_h, kicker, kicker_sizes, self.c["accent2"], True, role="kicker")
             self._title(e, self.title, M, top + kh, tw, th, "FFFFFF", (pt,), anchor="m")
             if subtitle:
                 self._text(e, M, top + kh + th + 0.35, tw, sh, subtitle, (25, 22, 20),
@@ -1539,7 +1555,7 @@ class Deck:
               layout: str = "auto") -> None:
         """The title slide: the deck's title and subtitle in the selected palette; ``image`` (an id of images.json)
         sits above or beside the title; ``kicker``: one short line above the title (an event, a date, a team).
-        Layout: auto, gallery (image or motif), editorial (paper), poster (accent).
+        Layout: auto, gallery (image or motif), editorial (paper), poster (accent), right (whole image at right).
         Images take precedence over typographic layouts. Dense text falls back to a safe fit."""
         e = self._new("cover", self.title, notes, kicker=kicker, bg="dark")
         if layout not in COVER_LAYOUTS:
@@ -1558,11 +1574,13 @@ class Deck:
             subtitle = ""
         s = e["_slide"]
         m = self._image(e["_where"], image)
+        if layout == "right" and not image:
+            self.problems.append('Deck: layout="right" needs an image. ' + _COVER_HELP)
         if ART_VERSION >= 10 and not m and layout == "auto" and self._automatic_cover(e, kicker, subtitle):
             return
         if layout == "gallery" and self._gallery_cover(e, m, kicker, subtitle):
             return
-        if ART_VERSION >= 9 and m and self._catalogue_cover(e, m, kicker, subtitle):
+        if ART_VERSION >= 9 and m and layout != "right" and self._catalogue_cover(e, m, kicker, subtitle):
             return
         if not m and layout in ("editorial", "poster") and self._frontispiece(e, kicker, subtitle, layout):
             return
@@ -1574,9 +1592,10 @@ class Deck:
                and text_height([subtitle], 7.15, 20) <= 1.6)
         tw = 6.6 if m else 7.15 if art else W - 2 * M
         if m:
-            if self._panorama(e, m, kicker, subtitle):
+            if layout != "right" and self._panorama(e, m, kicker, subtitle):
                 return
-            if ART_VERSION >= 2 and m.get("kind") != "chart" and self._photo_cover(e, m, kicker, subtitle):
+            if (ART_VERSION >= 2 and m.get("kind") != "chart"
+                    and self._photo_cover(e, m, kicker, subtitle, right=layout == "right")):
                 return
             # Give a short heading more room for its illustration without squeezing a longer subtitle.
             if (m["ratio"] > 1 and text_height([self.title], 5.1, 40, True) <= 2.6
@@ -3654,6 +3673,9 @@ class Deck:
 
     def _custom_box(self, x, y, w, h, color):
         """Resolve the current drawing surface, its percentage grid and an opaque solid colour."""
+        if self.slides and self.slides[-1]["layout"] == "cover":
+            self.problems.append("Deck: d.photo, d.draw and d.label only work on a custom content slide. " + _COVER_HELP)
+            return None
         if not self.slides or self.slides[-1]["layout"] != "custom":
             self.problems.append("Deck: call d.custom(title) before d.draw, d.label or d.photo")
             return None
@@ -3831,7 +3853,7 @@ class Deck:
             self.problems.append("Deck: no slide: call d.cover() then the slides")
         content = [s for s in self.slides if s["layout"] not in ("cover", "sources")]
         if self.slides and self.slides[0]["layout"] != "cover":
-            self.problems.append("Deck: the first slide should be d.cover()")
+            self.problems.insert(0, "Deck: the first slide should be d.cover(). " + _COVER_HELP)
         if len(content) > MAX_CONTENT_SLIDES:
             self.problems.append(f"Deck: {len(content)} slides, at most {MAX_CONTENT_SLIDES}")
         if sources_slide and not any(s["layout"] == "sources" for s in self.slides):

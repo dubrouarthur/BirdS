@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import * as D from "../../birds/web/static/sync-data.js";
+import { preferences } from "../../birds/web/static/workspace-prefs.js";
 import { WORKSPACE_STRINGS } from "../../birds/web/static/workspace-i18n.js";
 
 const turns = (n, extra = {}) =>
@@ -239,4 +240,127 @@ test("Réglages › Synchronisation: nothing without accounts or sync, a sign-in
   assert.equal(D.syncSection({ ...on, bird_local: true }, { account: true }), "local");
   assert.equal(D.syncSection(on, { local: true }), "local");
   for (const l of ["fr", "en"]) assert.ok(WORKSPACE_STRINGS[l]["ws.sync.signin.cta"]);
+});
+
+function hostedPrefs(initial, saved = {}) {
+  const panel = structuredClone(initial);
+  const remote = { rev: 1, prefs: saved };
+  const writes = [], reads = [], notices = [];
+  let on = true, meter = true;
+  const sync = preferences({
+    initial, read: () => structuredClone(panel), apply: patch => Object.assign(panel, patch),
+    active: () => on, metering: () => meter, notify: () => notices.push(remote.rev),
+    api: async (_, opts) => {
+      if (!opts) reads.push(remote.rev);
+      else {
+        writes.push(opts.body);
+        if (opts.body.base_rev !== remote.rev) return { status: 409 };
+        remote.rev++;
+        remote.prefs = opts.body.prefs;
+      }
+      return { ok: true, data: structuredClone(remote) };
+    },
+  });
+  return { ...sync, panel, remote, writes, reads, notices, off: () => { on = false; }, noMeter: () => { meter = false; } };
+}
+
+test("hosted sync: no first-login upload, no guest settings in a subsequent edit", async () => {
+  const p = hostedPrefs({ lang:"fr", theme:"light", agent:"auto", requests:[{ name:"guest" }] });
+  await p.pull();
+  await p.push();
+  assert.deepEqual(p.writes, []);
+  p.panel.custom = { on: true, about: "my account" };
+  await p.push();
+  assert.deepEqual(p.writes[0].prefs, { custom:p.panel.custom });
+  await p.push();
+  assert.equal(p.writes.length, 1);
+  p.panel.theme = "dark";
+  p.off();
+  await p.push();
+  await p.pull();
+  assert.equal(p.writes.length, 1);
+  assert.deepEqual(p.reads, [1]);
+});
+
+test("hosted sync: preserve concurrent edits on rebase and propagate removals", async () => {
+  const p = hostedPrefs({ theme:"system" }, { lang:"en", theme:"light", custom:{ about:"A" } });
+  await p.pull();
+  p.panel.theme = "dark";
+  p.remote.rev++;
+  p.remote.prefs = { lang:"fr", theme:"light" };
+  await p.push();
+  assert.equal(p.panel.custom, null);
+  assert.equal(p.panel.lang, "fr");
+  assert.deepEqual(p.remote.prefs, { lang:"fr", theme:"dark" });
+  assert.deepEqual(p.notices, [3]);
+  assert.deepEqual(p.writes.map(w => w.base_rev), [1,2]);
+});
+
+test("hosted sync: only increments made after sign-in, never a ledger or conversation metadata", async () => {
+  const footprint = n => ({ ledger:[{conv:"hidden"}], totals:{ v:1, since:10, real:{n, tokensIn:n * 100, extra:"private"} } });
+  const p = hostedPrefs({ footprint:footprint(300) });
+  await p.pull();
+  p.panel.footprint = footprint(301);
+  await p.push();
+  assert.equal(p.remote.prefs.footprint.totals.real.n, 1);
+  assert.equal(p.remote.prefs.footprint.totals.real.tokensIn, 100);
+  assert.doesNotMatch(JSON.stringify(p.writes), /ledger|hidden|private/);
+  p.remote.prefs = { footprint:footprint(2) };
+  p.remote.rev++;
+  p.panel.footprint = footprint(302);
+  await p.push();
+  assert.equal(p.remote.prefs.footprint.totals.real.n, 3);
+  assert.doesNotMatch(JSON.stringify(p.writes), /ledger|hidden|private/);
+  p.noMeter();
+  p.panel.theme = "dark";
+  await p.push();
+  assert.deepEqual(p.remote.prefs, { theme:"dark" });
+});
+
+test("hosted sync: an edit during the first GET wins, a stale response after sign-out is ignored", async () => {
+  for (const signedOut of [false, true]) {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    const panel = { lang:"en" }, writes = [];
+    let active = true;
+    const sync = preferences({
+      initial: {...panel}, read: () => ({...panel}), apply: patch => Object.assign(panel, patch),
+      active: () => active, metering: () => false, notify() {},
+      api: (_, opts) => {
+        if (!opts) return promise;
+        writes.push(opts.body.prefs);
+        return {ok:true, data:{rev:3, prefs:opts.body.prefs}};
+      },
+    });
+    const first = sync.pull();
+    await Promise.resolve();
+    panel.custom = { about:"typed" };
+    active = !signedOut;
+    resolve({ok:true, data:{rev:2, prefs:{lang:"fr", custom:{about:"old"}}}});
+    await first;
+    await sync.push();
+    assert.equal(panel.custom.about, "typed");
+    assert.equal(panel.lang, signedOut ? "en" : "fr");
+    assert.deepEqual(writes, signedOut ? [] : [{ lang:"fr", custom:{about:"typed"} }]);
+  }
+});
+
+test("hosted sync: report a failed sign-out flush and keep the edit for retry", async () => {
+  const panel = { lang:"en" }, writes = [];
+  let available = false;
+  const sync = preferences({
+    initial: {...panel}, read: () => ({...panel}), apply: patch => Object.assign(panel, patch),
+    active: () => true, metering: () => false, notify() {},
+    api: async (_, opts) => {
+      if (!opts) return {ok:true, data:{rev:0, prefs:null}};
+      writes.push(opts.body.prefs);
+      return available ? {ok:true, data:{rev:1, prefs:opts.body.prefs}} : {ok:false, status:503};
+    },
+  });
+  await sync.pull();
+  panel.theme = "light";
+  assert.equal(await sync.push(), false);
+  available = true;
+  assert.equal(await sync.push(), true);
+  assert.deepEqual(writes, [{theme:"light"}, {theme:"light"}]);
 });

@@ -912,6 +912,10 @@ def test_static_payload_budget():
     assert 'import("./workspace-consent.js")' in (STATIC_DIR / "workspace.js").read_text()
     repositories = {STATIC_DIR / name for name in ("repo-manager.js", "repo-manager.css")}
     assert sum(p.stat().st_size for p in repositories) <= 16_000
+    # Load account settings only for signed-in workspaces, with a separate cap.
+    account_settings = STATIC_DIR / "workspace-prefs.js"
+    assert account_settings.stat().st_size <= 5_000
+    assert 'import("./workspace-prefs.js")' in (STATIC_DIR / "workspace.js").read_text()
     memory_editor = STATIC_DIR / "workspace-memory.js"
     assert memory_editor.stat().st_size <= 15_000
     assert 'import("./workspace-memory.js")' in (STATIC_DIR / "workspace.js").read_text()
@@ -926,7 +930,12 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in upgrade) <= 16_000
     account = (STATIC_DIR / "account.js").read_text()
     assert 'import("./account-marks.js")' in account and 'import("./upgrade.js")' in account
-    optional = cloud | center | repositories | footprint | canvas | upgrade | {labels, consent, memory_editor, marks_sso, draft_sso}
+    api_controls = {STATIC_DIR / name for name in ("api-keys.js", "api-keys-data.js")}
+    assert sum(p.stat().st_size for p in api_controls) < 14_500
+    assert {p.name for p in api_controls}.isdisjoint(assets.static_graph("views.js"))
+    optional = cloud | center | repositories | footprint | canvas | upgrade | api_controls | {
+        labels, consent, memory_editor, marks_sso, draft_sso, account_settings,
+    }
     names = {p.name for p in optional}
     for entry in ("app.js", *assets.ENGINE, "session-panel.js", "env-settings.js"):
         assert names.isdisjoint(assets.static_graph(entry)), entry
@@ -1400,7 +1409,9 @@ def test_static_payload_budget():
     # Move the original 454,940 bytes of canvas and charts and 39,241 bytes of translations
     # into the deferred budgets above. No extra headroom for the first screen.
     # Move the 54 kB receipt and energy labels out of the first-screen budget.
-    assert total < 4_463_819, f"static payload is {total} bytes"
+    # Defer the 14.5 kB API controls. After adding account isolation and the
+    # personalised greeting, reduce the initial budget by 4 kB.
+    assert total < 4_459_819, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

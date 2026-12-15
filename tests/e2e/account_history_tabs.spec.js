@@ -1,4 +1,4 @@
-// Hosted account history without optional settings, projects or guest-chat import.
+// Hosted accounts sync new chats, settings and projects without adopting guest data.
 // Simulate failure timing first. Then run the real local API with in-memory stores.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -24,7 +24,8 @@ async function test(browser) {
   const errors = [], forbidden = [], docs = new Map(), resumed = [];
   const user = "alpha@example.test";
   let email = user, rev = 0, failedQuota = false;
-  const info = { epoch: 0, sync: { available: true, history_available: true, history: true, on: false, decided: false },
+  // An existing explicit history-only choice must never upgrade to full sync.
+  const info = { epoch: 0, sync: { available: true, history_available: true, history: true, on: false, decided: true },
     memory: { available: true, on: false, decided: false }, ask: false, quota: { convs: 0, max_convs: 100 } };
   context.on("page", page => page.on("pageerror", e => errors.push(e.message)));
   await context.addInitScript(() => {
@@ -139,9 +140,9 @@ async function test(browser) {
       const ws = await import("/static/workspace.js");
       const panel = ws.syncPanel();
       return { disk: JSON.stringify([localStorage, sessionStorage]), sync: ws.syncing(),
-        active: panel.querySelector("#sync-on")?.checked, extra: !!panel.querySelector("#ws-sync-extra") };
+        active: panel.querySelector("#sync-on")?.checked, extra: panel.querySelector("#ws-sync-extra")?.checked };
     });
-    assert.ok(!p.disk.includes("Cobalt") && p.active && p.extra && !p.sync);
+    assert.ok(!p.disk.includes("Cobalt") && p.active && p.extra === false && !p.sync);
   }
   // An older successful save must not make a different chat look synced after a rejection.
   await b.click("#btn-new");
@@ -184,6 +185,142 @@ async function test(browser) {
   console.log("Account-only history: two tabs, live recovery, quota outage, reload, logout, next account OK");
 }
 
+// A shared computer may contain personal data from a visitor or an older release.
+// Neither the initial pull nor the first explicit edit may adopt any of it.
+async function extendedDefaults(browser, url) {
+  const options = { locale: "fr-FR", viewport: { width: 1360, height: 900 } };
+  const ctx = await browser.newContext(options);
+  ctx.setDefaultTimeout(12000);
+  const writes = [], decisions = [], errors = [];
+  const marker = "AmbreVisiteur";
+  const name = "Projet Rubis";
+  const about = "Rubis comptabilité";
+  const inspect = c => {
+    c.on("request", req => {
+      const path = new URL(req.url()).pathname;
+      if (req.method() === "GET") return;
+      if (path === "/api/workspace/consent") decisions.push(req.postDataJSON());
+      if (path.startsWith("/api/workspace/") || path === "/api/chat") writes.push([path, req.postData()]);
+    });
+    c.on("page", p => p.on("pageerror", e => errors.push(e.message)));
+  };
+  inspect(ctx);
+  try {
+    const a = await ctx.newPage();
+    await a.addInitScript(m => {
+      if (window !== window.top || location.hostname !== "127.0.0.1" || localStorage.getItem("bird.prefs")) return;
+      localStorage.setItem("bird.prefs", JSON.stringify({ welcomed:true, lang:"fr", custom:{on:true, about:m, style:m} }));
+      localStorage.setItem("bird.brief.city", m);
+      localStorage.setItem("bird.ledger", JSON.stringify([{conv:m, ts:1, prompt_tokens:98765432}]));
+      localStorage.setItem("bird.footprint.totals", JSON.stringify({v:1, real:{n:1, tokensIn:98765432}}));
+      localStorage.setItem("bird.requests", JSON.stringify([{id:"rvisitor1", name:m, cmd:"ambre", text:m, at:1, used:1}]));
+      localStorage.setItem("bird.projects", JSON.stringify([{id:"pvisitor", name:m, instructions:m, created:1, updated:1, files:[]}]));
+    }, marker);
+    await a.goto(url);
+    await navTo(a, "#nav-account");
+    await a.fill("#acct-email-panel", "rubis@example.test");
+    await a.click("#account-panel .acct-go");
+    const preferences = a.waitForResponse(r => r.url().endsWith("/api/workspace/prefs") && r.request().method()==="GET");
+    await a.fill("#acct-code-panel", "123456");
+    assert.ok((await preferences).ok());
+    await a.locator("#account-panel").waitFor({state:"hidden"});
+    assert.equal(await a.locator("#ws-consent[open]").count(), 0);
+    assert.deepEqual(writes.map(([p])=>p), [], "No first-login upload");
+    await a.fill("#composer-input", "Question Rubis");
+    await a.click("#btn-send");
+    await a.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+    await a.locator("#history-settings").filter({hasText:"Historique enregistré"}).waitFor();
+    assert.equal(await a.locator("#ws-consent[open]").count(), 0);
+    assert.deepEqual(decisions, []);
+    const chat = writes.filter(([path]) => path === "/api/chat");
+    assert.equal(chat.length, 1);
+    assert.ok(!JSON.parse(chat[0][1]).home, "A new account must not send a previous visitor’s town");
+    // A reply may update this account's usage counters, never a guest ledger.
+    for (const [path, body] of writes) {
+      if (path === "/api/chat" || path.startsWith("/api/workspace/convs/")) continue;
+      assert.equal(path, "/api/workspace/prefs");
+      const { prefs } = JSON.parse(body);
+      assert.deepEqual(Object.keys(prefs), ["footprint"]);
+      assert.ok(!prefs.footprint.ledger);
+    }
+    await a.click("#history-settings");
+    await settingsSection(a, "#ws-sync");
+    assert.ok(await a.isChecked("#sync-on") && await a.isChecked("#ws-sync-extra"));
+    assert.ok(await a.isChecked("#ws-footprint"));
+    await settingsSection(a, "#pz-on");
+    assert.equal(await a.inputValue("#pz-about"), "");
+    assert.equal(await a.inputValue("#pz-style"), "");
+    const edited = a.waitForResponse(r => r.url().endsWith("/api/workspace/prefs") &&
+      r.request().method()==="PUT" && r.request().postDataJSON().prefs.custom?.about===about);
+    if (!await a.isChecked("#pz-on")) await a.click("#pz-on");
+    await a.fill("#pz-style", "Réponses courtes.");
+    await a.fill("#pz-about", about);
+    const result = await edited;
+    assert.ok(result.ok());
+    assert.equal(result.request().postDataJSON().prefs.custom.style, "Réponses courtes.");
+    assert.doesNotMatch(JSON.stringify(result.request().postDataJSON().prefs), /AmbreVisiteur|98765432/);
+    await a.click("#btn-new");
+    await a.click('.prj-side [data-act="prj-new"]');
+    await a.fill("#prj-name", name);
+    const created = a.waitForResponse(r => r.url().includes("/api/workspace/projects/") && r.request().method()==="PUT");
+    await a.click('[data-act="prj-save"]');
+    const saved = await created;
+    assert.ok(saved.ok() && saved.request().postData().includes(name));
+    assert.deepEqual(decisions, []);
+    // Fresh browser storage: the second device must get both values from the account.
+    const device = await browser.newContext({...options, storageState:{cookies:await ctx.cookies(), origins:[]}});
+    device.setDefaultTimeout(12000);
+    inspect(device);
+    try {
+      const b = await device.newPage();
+      await b.goto(url);
+      await b.locator("#prj-side-list").getByText(name,{exact:true}).waitFor();
+      await b.locator("#conv-list .conv-open").filter({hasText:"Question Rubis"}).first().waitFor();
+      await b.click("#history-settings");
+      await settingsSection(b, "#pz-on");
+      await b.waitForFunction(t => document.getElementById("pz-about")?.value===t, about);
+      assert.equal(await b.inputValue("#pz-style"), "Réponses courtes.");
+      assert.equal(await b.locator("#ws-consent[open]").count(), 0);
+      assert.doesNotMatch(await b.locator("body").innerText(), /AmbreVisiteur/);
+    } finally { await device.close(); }
+    await a.click("#history-settings");
+    await settingsSection(a, "#ws-sync");
+    for (const full of [false,true]) {
+      const changed = a.waitForResponse(r => r.url().endsWith("/api/workspace/consent"));
+      await a.locator("#ws-sync-extra").press("Space");
+      const response = await changed;
+      assert.ok(response.ok());
+      const profile = await response.json();
+      assert.equal(profile.sync.on, full);
+      assert.equal(!!profile.sync.history, !full);
+      assert.ok(!profile.memory.on && profile.sync.decided);
+      assert.ok(full ? decisions.at(-1).sync : decisions.at(-1).history);
+      await a.locator("#ws-sync-extra:enabled" + (full?":checked":":not(:checked)")).waitFor();
+      assert.ok(await a.isChecked("#sync-on"));
+      await a.reload();
+      await settingsSection(a, "#ws-sync");
+      await a.locator("#ws-sync-extra:enabled").waitFor();
+      assert.equal(await a.isChecked("#ws-sync-extra"), full);
+      if (full) assert.ok(await a.isChecked("#ws-footprint"));
+      else assert.equal(await a.locator("#ws-footprint").count(), 0);
+      await a.locator("#conv-list .conv-open").filter({hasText:"Question Rubis"}).first().waitFor({state:"attached"});
+    }
+    assert.equal(decisions.length,2);
+    await a.locator("#prj-side-list").getByText(name,{exact:true}).waitFor({state:"attached"});
+    const logout = a.waitForEvent("framenavigated", frame => frame===a.mainFrame());
+    await a.evaluate(async () => { void (await import("/static/account.js")).signOutNow(); });
+    await logout;
+    await a.locator("#composer-input").waitFor();
+    assert.doesNotMatch(await a.locator("body").innerText(), /Rubis/);
+    assert.equal(await a.evaluate(() => JSON.stringify([localStorage,sessionStorage]).includes("Rubis")), false);
+    assert.ok(!writes.some(([,body]) => /AmbreVisiteur|98765432/.test(body)),
+      "No guest content in settings, projects, footprint or signed-in chat");
+    assert.ok(!writes.some(([p]) => p.includes("/memory/")));
+    assert.deepEqual(errors, []);
+    console.log("New account: isolated guest data, project and preference restore, explicit history-only and full sync OK");
+  } finally { await ctx.close(); }
+}
+
 async function localServer(browser) {
   const project = path.resolve(__dirname, "../..");
   const socket = createServer().listen(Number(process.env.HISTORY_PORT || 0), "127.0.0.1");
@@ -193,7 +330,7 @@ async function localServer(browser) {
   const env = Object.fromEntries(Object.entries(process.env)
     .filter(([name]) => ["PATH", "HOME", "LANG", "TMPDIR", "SystemRoot"].includes(name)));
   const server = spawn(process.env.PYTHON || path.join(project, ".venv/bin/python"),
-    ["-IB", "tests/fixtures/account_server.py", "--port", String(port), "--account-history", "--messages", "100"],
+    ["-IB", "tests/fixtures/account_server.py", "--port", String(port), "--account-history", "--personalize", "--messages", "100"],
     { cwd: project, env, stdio: ["ignore", "ignore", "inherit"] });
   const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1400, height: 900 } });
   context.setDefaultTimeout(10000);
@@ -233,7 +370,8 @@ async function localServer(browser) {
     const initial = await b.request.get(url + "/api/workspace", { headers: { Origin: url } });
     assert.ok(initial.ok());
     const profile = await initial.json();
-    assert.ok(profile.sync.history && !profile.sync.on && !profile.sync.decided);
+    assert.ok(profile.sync.on && profile.sync.default_on && !profile.sync.history && !profile.sync.decided);
+    assert.ok(profile.sync.footprint && !profile.perso.recall);
     assert.ok(!profile.memory.on && !profile.memory.decided && !profile.ask);
     for (const page of [a, b]) assert.equal(await page.locator("#ws-consent[open]").count(), 0);
     await b.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().click();
@@ -241,11 +379,14 @@ async function localServer(browser) {
     await b.locator("#history-settings").filter({ hasText: "Historique enregistré" }).waitFor();
     await shot(b.locator("#conv-list"), "history-sidebar-fr");
     assert.ok(sent.length && !sent.some(text => text.includes("Question avant connexion")));
-    assert.ok(sent.every(text => JSON.parse(text).conv?.turns?.length));
+    for (const body of sent.map(text => JSON.parse(text))) {
+      if (body.conv?.turns?.length) continue;
+      assert.deepEqual(Object.keys(body.prefs || {}), ["footprint"]);
+      assert.ok(!body.prefs.footprint.ledger);
+    }
     assert.deepEqual(choices, []);
     assert.equal(await b.locator("#conv-list .conv-open").count(), 1);
-    // Memory has its own setting. Even explicitly enabled it must not read
-    // guest turns from this tab or enable sync of projects and settings.
+    // Memory stays off by default. Even explicitly enabled it must not read guest turns.
     await a.click("#history-settings");
     await settingsSection(a, "#settings-memory");
     await a.click("#mem-on");
@@ -312,7 +453,7 @@ async function localServer(browser) {
       await phone.goto(url + "/#reglages-donnees");
       await settingsSection(phone, "#ws-sync");
       await phone.locator("#ws-sync-extra").waitFor();
-      assert.match(await phone.locator("#ws-sync").innerText(), /saved to your account/);
+      assert.ok(await phone.isChecked("#ws-sync-extra"));
       assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await shot(phone.locator("#ws-sync"), "history-account-en-mobile");
       await phone.tap("#sync-on");
@@ -330,12 +471,12 @@ async function localServer(browser) {
     await b.goto(url);
     await b.click("#history-settings");
     assert.ok(!await b.isChecked("#sync-on"));
-    assert.match(await b.locator("#ws-sync .ws-switch").innerText(), /Sauvegarder mes conversations/);
+    assert.equal(await b.locator("#ws-sync-extra").count(), 0);
     await b.click("#sync-on");
     await b.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().waitFor({ state: "attached" });
     await peer.locator("#conv-list .conv-open").filter({ hasText: "Platine" }).first().waitFor();
     assert.ok(choices.at(-1).history && choices.at(-1).history_after && !choices.at(-1).sync);
-    await b.locator("#ws-sync-extra").waitFor();
+    await b.locator("#ws-sync-extra:enabled:not(:checked)").waitFor();
     assert.equal(await peer.evaluate(async () => (await import("/static/workspace.js")).syncing()), false);
     const signedOut = Promise.all([b, peer].map(page => page.waitForEvent("framenavigated", frame => frame === page.mainFrame())));
     await b.evaluate(async () => { void (await import("/static/account.js")).signOutNow(); });
@@ -356,7 +497,8 @@ async function localServer(browser) {
     }
     assert.ok(!sent.some(text => text.includes("Question avant connexion")));
     assert.deepEqual(errors, []);
-    console.log("Account server: default history only, guest isolation, sign-in with draft, opt-out, restore and re-login in two tabs OK");
+    console.log("Account server: default sync, guest isolation, sign-in with draft, opt-out, restore and re-login in two tabs OK");
+    await extendedDefaults(browser, url);
     for (const later of [false, true]) {
       const phone = await browser.newPage({ locale: "en-GB", viewport: { width: 360, height: 780 },
         isMobile: true, hasTouch: true, colorScheme: "dark" });
@@ -404,9 +546,9 @@ async function localServer(browser) {
       if (!later) await shot(phone.locator("#history-settings"), "history-setting-mobile-en");
       await phone.tap("#history-settings");
       await phone.locator("#sync-on").waitFor();
-      assert.match(await phone.locator("#ws-sync .ws-switch").innerText(), /Save my conversations to this account/);
+      assert.equal(await phone.locator("#ws-sync-extra").count(), 0);
       await phone.tap("#sync-on");
-      await phone.locator("#ws-sync-extra").waitFor();
+      await phone.locator("#ws-sync-extra:enabled:not(:checked)").waitFor();
       assert.deepEqual(decisions.at(-1), { history: true, v: 1 });
       assert.deepEqual(transfers, []);
       await phone.reload();
@@ -426,7 +568,7 @@ async function localServer(browser) {
         const cleared = await (await receipt).json();
         assert.ok(cleared.sync.history_after && !cleared.sync.history && !cleared.sync.on);
         await phone.tap("#sync-on");
-        await phone.locator("#ws-sync-extra").waitFor();
+        await phone.locator("#ws-sync-extra:enabled:not(:checked)").waitFor();
         assert.deepEqual(decisions.at(-1), { history: true, history_after: cleared.sync.history_after, v: 1 });
         assert.deepEqual(transfers, []);
       }

@@ -34,7 +34,7 @@ import { fmtDay } from "./footprint-data.js"; // « 10/12/2026 » / « 10 Dec 20
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
-import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
+import { API_KEYS_STRINGS } from "./api-keys-i18n.js";
 import { startersFor } from "./quick-actions.js"; // the one catalogue of quick actions
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { availableChoices, isLimited } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
@@ -48,6 +48,8 @@ import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; 
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
 
 import { STRINGS } from "./i18n.js";
+
+for (const [lang, strings] of Object.entries(API_KEYS_STRINGS)) Object.assign(STRINGS[lang], strings);
 import { HISTORY_IMPORT_STRINGS } from "./history-import-i18n.js"; // « Importer depuis ChatGPT ou Claude » (Données)
 
 for (const [lang, strings] of Object.entries(HISTORY_IMPORT_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -1468,8 +1470,9 @@ export function renderSettings() {
       button("btn-outline", "download", t("set.data.export"), async () => {
         const now = new Date();
         // « Projets »: their text files' words live in IndexedDB (projects.js reads them)
-        const texts = await import("./projects.js").then((m) => m.exportTexts()).catch(() => new Map());
-        download(exportName(now), "application/json", JSON.stringify(exportData(store, now, texts), null, 1));
+        const projects = await import("./projects.js").catch(() => null);
+        const texts = await projects?.exportTexts().catch(() => new Map());
+        download(exportName(now), "application/json", JSON.stringify(exportData(store, now, texts, projects?.liveProjects() || []), null, 1));
         announce(t("set.data.exported"));
       }),
       importButton(),
@@ -1732,6 +1735,19 @@ function watchRail() {
   );
   // a phone turned into a large screen (or back): the layout follows
   window.matchMedia("(max-width: 640px)").addEventListener?.("change", () => !$("view-settings")?.hidden && renderSettings());
+}
+
+// Keep the navigation labels in the shell. Load key controls only in settings or the API console.
+function apiKeysPanel() {
+  if (!state.health?.api?.enabled) return null;
+  const slot = h("div", { "aria-busy":"true" });
+  import("./api-keys.js").then(m => {
+    if (!slot.isConnected) return;
+    const panel = m.apiKeysPanel();
+    if (panel) slot.replaceWith(panel);
+    else slot.remove();
+  }, () => slot.remove());
+  return slot;
 }
 
 /** « Connecteurs » (docs/MCP.md): connectors.js and its stylesheet load when Réglages first shows. */

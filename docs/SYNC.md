@@ -1,23 +1,24 @@
 # Espace de travail synchronisé et mémoire (« Personnalisation »)
 
-Sur le chat hébergé avec comptes et synchronisation disponible, l’historique est activé
-par défaut pour les nouvelles conversations commencées après connexion. Le serveur
-respecte tout choix déjà enregistré, y compris un refus ou « Plus tard ». Un compte peut
-désactiver l’historique dans **Réglages → Données → Synchronisation** et le réactiver
-sur ses appareils. Les conversations commencées en visiteur, temporaires, réservées à
-l’onglet, locales ou en mode sécurisé restent exclues. Une connexion ou une réactivation
-ne reprend pas les conversations de l’onglet restées hors de l’historique.
+Sur le chat hébergé avec synchronisation disponible, Bird sauvegarde par défaut
+les nouvelles conversations du compte, les projets et les réglages pris en charge.
+Une personne peut désactiver la synchronisation étendue, garder seulement l’historique
+ou tout désactiver dans **Réglages → Données → Synchronisation**. Les choix antérieurs
+restent valables, y compris « Plus tard » et un choix explicite d’historique seul.
+Les conversations de visiteur, temporaires, réservées à l’onglet, locales ou en mode
+sécurisé restent exclues. Une connexion ou une réactivation ne les importe pas.
 
-La synchronisation étendue (`sync.on`, projets, réglages, agents) et la mémoire personnalisée
-restent deux options distinctes. Les quotas, le chiffrement, les contrôles de révision et le
-cloisonnement par compte s’appliquent également à l’historique seul.
+La mémoire personnalisée est indépendante et reste facultative. Pour les nouveaux
+profils, la synchronisation inclut par défaut les totaux d’empreinte. Une ancienne
+valeur désactivée peut correspondre à un refus et reste désactivée. Le journal des
+messages ne fait jamais partie de ces totaux.
 
 ## Fichiers
 
 | Où | Quoi |
 |---|---|
 | `birds/web/workspace/crypto.py` | Chiffrement au repos : `Keyring` (`BIRD_DATA_KEY`), `seal`, `open_` (AES-256-GCM, zlib, AAD propriétaire/type/id) |
-| `birds/web/workspace/store.py` | `SupabaseWorkspace` (RPC `bird_workspace_account`, `bird_workspace` et `bird_projects`) et `MemoryWorkspace` (même contrat, tests et e2e) |
+| `birds/web/workspace/store.py` | `SupabaseWorkspace` (RPC `bird_workspace_sync`, `bird_workspace_account`, `bird_workspace` et `bird_projects`) et `MemoryWorkspace` (même contrat, tests et e2e) |
 | `birds/web/workspace/api.py` | Routes `/api/workspace/*`, `public_state` (objet `workspace` de `/api/auth/me`), notes de la mémoire d'un tour |
 | `birds/harness/memory.py` | Le modèle décide : `SCHEMA`, `prompt_messages`, `validate`, `extract`, `excerpt`, `remember_lines` |
 | `birds/harness/memory_guard.py` | Filet de secours : lexique FR/EN des catégories sensibles, formats de données personnelles, ordres |
@@ -25,6 +26,8 @@ cloisonnement par compte s’appliquent également à l’historique seul.
 | `deploy/supabase/migrations/0008_workspace.sql` | Tables, `public.bird_workspace(op, uid, args)`, `bird_forget` étendu |
 | `deploy/supabase/migrations/0009_workspace_memory_prune.sql` | Un repère modifié ou supprimé par la personne ne survit dans aucun instantané |
 | `deploy/supabase/migrations/20261215085500_account_history.sql` | RPC `bird_workspace_account` pour les choix relatifs à l’historique de compte |
+| `deploy/supabase/migrations/20261215104500_workspace_defaults.sql` | RPC de service `bird_workspace_sync`, contrôles des choix et verrouillage des écritures par compte |
+| `static/workspace-prefs.js` | Lecture et fusion des préférences, reprise sur conflit de révision, cumul des totaux |
 | `static/sync-data.js` | Logique pure : `eligible`, `slimForSync`, `resolve`, `mergeIndex`, `evictable`, `excerptFrom`… |
 | `static/workspace.js`, `static/workspace-consent.js` | Moteur de synchronisation, avis après connexion, panneaux « Synchronisation » et « Mémoire » |
 | `static/chat-memory.js`, `static/keep.js`, `static/account.js` | Historique et pièces jointes de l’onglet, déconnexion et changement de compte |
@@ -56,12 +59,15 @@ décrit l’existence d’un choix explicite. Elle ne suffit pas à déduire le 
 
 | État confirmé par le serveur | Accès |
 |---|---|
-| `sync.history` vrai | Historique seul, par défaut ou après un choix explicite. Les routes des projets et des réglages restent fermées. |
-| `sync.on` vrai | Synchronisation étendue, historique compris, sur choix explicite. |
+| `sync.history` vrai | Historique seul, après un choix explicite. Les routes des projets et des réglages restent fermées. |
+| `sync.on` vrai | Synchronisation étendue, historique compris, par défaut ou sur choix explicite. |
 | Aucun des deux | Pas de synchronisation des conversations. Les routes de lecture et d’écriture refusent les demandes (`403 no_consent` si le service est disponible). |
 
 Le serveur applique le défaut à la lecture, sans enregistrer un consentement au nom de la
-personne. La RPC `bird_workspace_account` doit confirmer l’absence de choix antérieur.
+personne. Déployer la migration `20261215104500_workspace_defaults.sql` avant la version
+web correspondante. La RPC `bird_workspace_sync` réserve les écritures au rôle de service
+et vérifie les choix avant une modification. La colonne `footprint_set` distingue les
+anciens profils des nouveaux et un déclencheur conserve les décisions explicites.
 Le serveur conserve les refus et les reports. Si la réponse ne contient pas les champs
 requis ou si le serveur ne peut pas confirmer l’état du compte, le navigateur ne doit
 pas en déduire une autorisation d’envoi. Les comptes sans historique par défaut sur
@@ -90,7 +96,7 @@ On peut alors renvoyer le même lot sans doublon. Voir le [fonctionnement du Stu
 - Quand le serveur propose des comptes, `data-account-history` est présent dès la première page.
   `chat-memory.js` garde en mémoire dans chaque onglet l’index, les conversations, les brouillons,
   l’identifiant courant et `bird.sync` (propriétaire, révisions et file d’envoi). `keep.js` fait de même
-  pour les pièces jointes de la conversation. Ceci s’applique aussi avant connexion, en cas de panne
+  pour les pièces jointes de la conversation. Les préférences synchronisées sont isolées du visiteur. Ceci s’applique aussi avant connexion, en cas de panne
   et après un refus. Les fichiers de projet ont un stockage distinct dans IndexedDB.
 - Pendant la redirection vers le fournisseur de connexion, la seule question en attente peut
   transiter sous forme chiffrée pendant dix minutes. Voir [le retour de connexion](SSO.md).
@@ -218,8 +224,8 @@ par un tour porte aussi les identifiants et types des notes (sélection sous bud
 | `BIRD_MEMORY_RUNS_PER_DAY` | entier | 2000 |
 | `BIRD_SYNC_QUOTA_FREE`, `BIRD_SYNC_QUOTA_PRO` | `conversations,octets` | `500,50000000`, `5000,500000000` |
 
-La migration `20261215085500_account_history.sql` doit précéder la version qui appelle
-`bird_workspace_account` pour lire l’état et enregistrer les choix. Sans cette RPC, le service
+Les migrations `20261215085500_account_history.sql` puis `20261215104500_workspace_defaults.sql`
+doivent précéder la version qui appelle `bird_workspace_sync`. Sans cette RPC, le service
 ne peut pas confirmer les choix du compte, y compris pour un compte déjà synchronisé.
 
 Pour une première installation, appliquer les migrations avec les options à 0, générer

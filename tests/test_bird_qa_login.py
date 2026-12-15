@@ -93,8 +93,8 @@ def test_real_account_routes_two_independent_sessions_history_and_revocation():
 
         with session() as writer:
             me = writer.get("/api/auth/me").json()
-            assert me["workspace"]["sync"]["history"]
-            assert not me["workspace"]["sync"]["on"] and not me["workspace"]["memory"]["on"]
+            assert me["workspace"]["sync"]["default_on"]
+            assert me["workspace"]["sync"]["on"] and not me["workspace"]["memory"]["on"]
             assert put(writer).status_code == 200
             with session() as reader:
                 assert reader.get("/api/workspace/convs/c1").json()["conv"]["title"] == "Plan"

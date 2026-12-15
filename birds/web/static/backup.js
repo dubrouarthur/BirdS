@@ -14,7 +14,7 @@ export const VERSION = 1;
 const ID = /^[\w-]{1,80}$/;
 
 /** Everything kept, as one object ready for JSON.stringify. */
-export function exportData(store, now = new Date(), projectTexts = new Map()) {
+export function exportData(store, now = new Date(), projectTexts = new Map(), visibleProjects) {
   const index = (store.json("bird.convs", []) || []).filter(
     (c) => c && ID.test(String(c.id)),
   );
@@ -23,7 +23,7 @@ export function exportData(store, now = new Date(), projectTexts = new Map()) {
     const conv = store.json(`bird.conv.${c.id}`, null);
     if (conv && Array.isArray(conv.turns)) conversations[c.id] = conv;
   }
-  const projects = readProjects(store.get(PROJECTS_KEY));
+  const projects = visibleProjects ?? readProjects(store.get(PROJECTS_KEY));
   const texts = new Map(projectTexts); // the text files' words, read from IndexedDB by projects.js (exportTexts)
   for (const p of projects)
     for (const f of p.files)

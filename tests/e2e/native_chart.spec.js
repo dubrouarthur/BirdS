@@ -26,7 +26,8 @@ from pptx.util import Inches, Pt
 cover, original, revised, caption, numbers = sys.argv[1:]
 values = json.loads(numbers)
 labels = ["1er étage", "2e étage", "Sommet"]
-second = "Le chantier de 1889"
+second = "Recettes par région"
+regions, amounts = ["Europe", "Asia"], [44625, 45517.5]
 series = "Hauteur (m)"
 raw = sys.stdin.buffer.read()
 if not raw:
@@ -42,6 +43,10 @@ if not raw:
     for title in [cover, second, original]:
         slide = doc.slides.add_slide(doc.slide_layouts[6])
         text(slide, title, .6, .5, 10.8, .9, 30)
+    kpi = CategoryChartData()
+    kpi.categories = regions
+    kpi.add_series("Total", amounts)
+    doc.slides[1].shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *map(Inches, (.6, 1.7, 10.8, 4.4)), kpi)
     data = CategoryChartData()
     data.categories = labels
     data.add_series(series, values)
@@ -54,15 +59,19 @@ else:
     slides = Presentation(io.BytesIO(raw)).slides
     assert [[s.text for s in page.shapes if s.has_text_frame] for page in slides] == [
         [cover], [second], [revised, caption]]
+    money, = [s for s in slides[1].shapes if s.has_chart]
+    assert list(money.chart.series[0].values) == amounts
     frame, = [s for s in slides[2].shapes if s.has_chart]
     chart = frame.chart
     assert chart.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
     assert [c.label for c in chart.plots[0].categories] == labels
     assert len(chart.series) == 1 and list(chart.series[0].values) == values
     with ZipFile(io.BytesIO(raw)) as archive:
-        book, = [n for n in archive.namelist() if n.startswith("ppt/embeddings/") and n.endswith(".xlsx")]
-        sheet = load_workbook(io.BytesIO(archive.read(book)), data_only=True).active
-        assert list(sheet.values) == [(None, series), *zip(labels, values)]
+        books = [n for n in archive.namelist() if n.startswith("ppt/embeddings/") and n.endswith(".xlsx")]
+        sheets = [list(load_workbook(io.BytesIO(archive.read(book)), data_only=True).active.values) for book in books]
+        assert len(sheets) == 2
+        assert [(None, series), *zip(labels, values)] in sheets
+        assert [(None, "Total"), *zip(regions, amounts)] in sheets
 `;
   return execFileSync(path.resolve(__dirname, "../../.venv/bin/python"),
     ["-IB", "-c", script, cover, original, revised, caption, JSON.stringify(values)],
@@ -83,6 +92,11 @@ async function check(browser, width, data) {
     const cards = panel.locator(".nf-strip button");
     await cards.nth(2).waitFor();
     assert.equal(await cards.count(), 3);
+    await act(cards.nth(1));
+    const amount = lang === "fr" ? "45 517,5" : "45,517.5";
+    await chart.locator('[data-value="45517.5"]').waitFor();
+    assert.ok((await chart.locator("svg text").allTextContents()).includes(amount));
+    assert.ok((await chart.getAttribute("aria-label")).includes(amount));
     if (mobile) await cards.nth(2).tap();
     else await cards.first().press("End");
     assert.equal(await panel.locator(".ne-mode select").inputValue(), "3");

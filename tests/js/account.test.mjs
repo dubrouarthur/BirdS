@@ -8,6 +8,21 @@ import * as A from "../../birds/web/static/account-data.js";
 import { ACCOUNT_STRINGS } from "../../birds/web/static/account-i18n.js";
 import { QUOTA_STRINGS } from "../../birds/web/static/quota-i18n.js";
 
+test("local greetings respect language, preferred name, privacy and time boundaries", () => {
+  const a = {name:"Léa-Marie Martin"};
+  assert.equal(A.greeting(a,"fr",5), "Bonjour Léa-Marie");
+  assert.equal(A.greeting(a,"fr",17), "Bonjour Léa-Marie");
+  assert.equal(A.greeting(a,"fr",18,"Anne Claire"), "Bonsoir Anne Claire");
+  assert.equal(A.greeting(a,"fr",2), "Bonsoir Léa-Marie");
+  assert.equal(A.greeting(a,"en",11), "Good morning, Léa-Marie");
+  assert.equal(A.greeting(a,"en",12), "Good afternoon, Léa-Marie");
+  assert.equal(A.greeting(a,"en",22), "Good evening, Léa-Marie");
+  assert.equal(A.greeting(null,"en",12,"Alex"), "");
+  for (const name of ["", "a@b", "x".repeat(90), "<img>", "A\u202eb"]) {
+    assert.equal(A.greeting({name,email:"a@b"},"fr",6), "Bonjour");
+  }
+});
+
 test("GET /api/auth/me becomes the page's state, whatever comes back", () => {
   assert.deepEqual(A.accountState(null), { enabled: false, account: null, offer: null });
   assert.deepEqual(A.accountState({ enabled: false, account: { email: "x@y.fr" } }), { enabled: false, account: null, offer: null });

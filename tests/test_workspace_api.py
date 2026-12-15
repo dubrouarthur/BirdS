@@ -308,20 +308,30 @@ def test_me_says_the_workspace_and_ask_comes_back_once_after_14_days():
     assert app.state.workspace_me(None, who[0])["ask"] is True
 
 
-def test_account_history_default_binds_conversations_only_to_the_signed_in_owner():
+def test_account_default_binds_conversations_projects_and_preferences_to_the_signed_in_owner():
     app, cfg, who = make()
     cfg.account_history = True
     with TestClient(app) as first, TestClient(app) as second:
         state = first.get("/api/workspace").json()
-        assert state["sync"]["history"] and state["sync"]["history_available"]
-        assert not state["sync"]["decided"] and not state["sync"]["on"] and not state["ask"]
+        assert state["sync"]["default_on"] and state["sync"]["history_available"]
+        assert not state["sync"]["decided"] and state["sync"]["on"] and not state["ask"]
+        assert state["sync"]["footprint"] and "history" not in state["sync"]
         assert "history_offer" not in state["sync"]
         assert app.state.workspace_me(None, who[0])["sync"] == state["sync"]
         assert first.post("/api/workspace/consent", json={"sync": True, "history": True}).status_code == 400
         for invalid in ("yes", 1):
             assert first.post("/api/workspace/consent", json={"history": invalid}).status_code == 422
-        assert first.get("/api/workspace/prefs").status_code == 403
-        assert first.get("/api/workspace/projects").status_code == 403
+        from tests.test_projects import BODY, pput
+
+        custom = {"on": True, "about": "Juriste", "style": "court"}
+        prefs = {"theme": "dark", "custom": custom, "footprint": {"totals": {"wh": 3}}}
+        assert first.put("/api/workspace/prefs", json={"updated": 1, "base_rev": 0, "prefs": prefs}).status_code == 200
+        assert second.get("/api/workspace/prefs").json()["prefs"] == prefs
+        assert pput(first).status_code == 200
+        project = second.get("/api/workspace/projects").json()["items"][0]["project"]
+        assert project["instructions"] == BODY["instructions"] and project["files"][0] == BODY["files"][0]
+        assert "Juriste" not in json.dumps(cfg.store.calls)
+        assert "confidentiel" not in json.dumps(cfg.store.calls)
         for flag in ("device", "temp"):
             assert put(first, body={**conv(), flag: True}).status_code == 422
         assert put(first).status_code == 200
@@ -337,9 +347,11 @@ def test_account_history_default_binds_conversations_only_to_the_signed_in_owner
         assert put(first).status_code == 412
         assert second.get("/api/workspace/changes").json()["items"] == []
         assert second.get("/api/workspace/convs/c1").status_code == 404
+        assert second.get("/api/workspace/prefs").json()["prefs"] is None
+        assert second.get("/api/workspace/projects").json()["items"] == []
         who[0] = Who(UID)
         assert second.get("/api/workspace/convs/c1").json()["conv"] == conv()
-        assert second.post("/api/workspace/consent", json={"sync": False}).status_code == 200
+        assert second.post("/api/workspace/consent", json={"sync": False}).json()["epoch"] == state["epoch"] + 1
         assert first.get("/api/workspace/changes").status_code == 403
         assert put(first).status_code == 403
         state = first.get("/api/workspace").json()
@@ -353,19 +365,20 @@ def test_account_history_default_binds_conversations_only_to_the_signed_in_owner
         assert first.get("/api/workspace/prefs").status_code == 403
 
 
-def test_account_history_does_not_activate_memory_recall_or_extended_sync():
+def test_account_sync_does_not_activate_memory_or_recall():
     app, cfg, _ = make(memory="1")
     cfg.account_history, cfg.personalize_mode = True, "1"
     cfg.backend = type("B", (), {"llm": object(), "tok": object()})()
     with TestClient(app) as c:
         state = c.get("/api/workspace").json()
         assert state["memory"]["available"] and not state["memory"]["on"] and not state["ask"]
-        assert not state["perso"]["recall"] and not state["sync"]["footprint"]
+        assert not state["perso"]["recall"] and state["sync"]["footprint"]
         assert c.post("/api/workspace/memory/refresh", json={}).status_code == 403
         for choice in ("later", True, False):
             st = c.post("/api/workspace/consent", json={"memory": choice}).json()
             assert st["memory"]["on"] is (choice is True)
-            assert st["sync"]["history"] and not st["sync"]["on"] and not st["sync"]["decided"]
+            assert st["sync"]["default_on"] and st["sync"]["on"] and not st["sync"]["decided"]
+            assert not st["perso"]["recall"]
         assert put(c).status_code == 200
         st = c.post("/api/workspace/consent", json={"history": False}).json()
         assert st["sync"]["decided"] and not st["sync"].get("history")
@@ -376,7 +389,8 @@ def test_account_history_does_not_activate_memory_recall_or_extended_sync():
         assert c.post("/api/workspace/consent", json={"history": True}).json()["sync"]["history"]
         assert c.get("/api/workspace/convs/c1").json()["conv"] == conv()
         assert c.request("DELETE", "/api/workspace/convs", json={"confirm": True, "stop": True}).status_code == 200
-        assert not c.get("/api/workspace").json()["sync"].get("history") and put(c).status_code == 403
+        sync = c.get("/api/workspace").json()["sync"]
+        assert not sync["on"] and not sync.get("history") and put(c).status_code == 403
 
 
 def test_no_default_without_confirmed_account_state_or_sync_availability():
@@ -385,15 +399,16 @@ def test_no_default_without_confirmed_account_state_or_sync_availability():
     with TestClient(app) as c:
         assert app.state.workspace_me(None, who[0]) is None and put(c).status_code == 404
         who[0] = Who(UID, "owner@example.org")
-        assert app.state.workspace_me(None, who[0])["sync"]["history"]
+        assert app.state.workspace_me(None, who[0])["sync"]["default_on"]
         original = cfg.store.call
-        for field in ("history_on", "sync_on", "sync_decided", "ws_asked"):
+        for field in ("history_on", "sync_on", "sync_decided", "ws_asked", "sync_deferred"):
             def partial(op, uid, args, omit=field):
                 row = original(op, uid, args)
                 row.pop(omit, None)
                 return row
             cfg.store.call = partial
-            assert not c.get("/api/workspace").json()["sync"].get("history")
+            sync = c.get("/api/workspace").json()["sync"]
+            assert not sync["on"] and not sync.get("history")
             assert put(c).status_code == 403
         cfg.store.call = original
         cfg.ring = None
@@ -406,7 +421,104 @@ def test_account_history_never_overrides_previous_decline_or_deferral(decision):
     with TestClient(app) as c:
         assert c.post("/api/workspace/consent", json={"sync": decision}).status_code == 200
         cfg.account_history = True
-        assert not c.get("/api/workspace").json()["sync"].get("history")
+        sync = c.get("/api/workspace").json()["sync"]
+        assert not sync["on"] and not sync.get("history")
         assert put(c).status_code == 403
         assert c.post("/api/workspace/consent", json={"sync": True}).status_code == 200
         assert put(c).status_code == 200
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_history_only_keeps_conversations_and_epoch_but_stops_projects_and_preferences(explicit):
+    app, cfg, _ = make()
+    cfg.account_history = True
+    with TestClient(app) as c:
+        choice = {"history": True}
+        if explicit:
+            st = c.post("/api/workspace/consent", json={"sync": True}).json()
+            choice["history_after"] = st["sync"]["history_after"]
+            assert c.post("/api/workspace/consent", json={"history": True}).json()["sync"]["on"]
+        assert put(c).status_code == 200
+        before = c.get("/api/workspace").json()
+        st = c.post("/api/workspace/consent", json=choice).json()
+        assert st["sync"]["history"] and st["sync"]["decided"] and not st["sync"]["on"]
+        assert "default_on" not in st["sync"] and st["epoch"] == before["epoch"]
+        assert c.get("/api/workspace/convs/c1").json()["conv"] == conv()
+        assert c.get("/api/workspace/prefs").status_code == c.get("/api/workspace/projects").status_code == 403
+        assert c.post("/api/workspace/consent", json={"sync": False}).json()["epoch"] == st["epoch"] + 1
+        assert c.get("/api/workspace/convs/c1").status_code == 403
+
+
+def test_legacy_or_declined_footprint_is_never_assumed_to_be_enabled():
+    app, cfg, _ = make()
+    cfg.account_history = True
+    with TestClient(app) as c:
+        assert c.get("/api/workspace").json()["sync"]["footprint"]
+        cfg.store.people[UID]["profile"]["footprint_set"] = None
+        assert not c.get("/api/workspace").json()["sync"]["footprint"]
+        for choice in (True, False):
+            st = c.post("/api/workspace/consent", json={"footprint": choice}).json()
+            assert st["sync"]["default_on"] and st["sync"]["footprint"] is choice
+            assert c.get("/api/workspace").json()["sync"]["footprint"] is choice
+        prefs = {"theme": "light", "footprint": {"totals": {"wh": 9}}}
+        result = c.put("/api/workspace/prefs", json={"updated": 1, "base_rev": 0, "prefs": prefs})
+        assert result.json()["prefs"] == {"theme": "light"}
+
+
+def test_recall_cannot_read_default_backups_without_permission():
+    app, cfg, who = make()
+    cfg.account_history, cfg.personalize_mode = True, "1"
+    with TestClient(app) as c:
+        assert put(c, title="Budget 2027").status_code == 200
+        cfg.store.calls.clear()
+        recall = app.state.workspace_recall(who[0])
+        assert recall.docs("Budget") == [] and not recall.stats["sync_on"]
+        assert not any(op in ("changes", "get") for op, _ in cfg.store.calls)
+        st = c.post("/api/workspace/consent", json={"sync": True}).json()
+        recall = app.state.workspace_recall(who[0])
+        assert st["perso"]["recall"] and {doc.conv for doc in recall.docs("Budget")} == {"c1"}
+        c.post("/api/workspace/consent", json={"history": True, "history_after": st["sync"]["history_after"]})
+        assert recall.docs("Budget") == []  # still in the same agent run after a change from another device
+        assert app.state.workspace_recall(who[0]).docs("Budget") == []
+
+
+def test_previously_authorized_write_fails_if_another_device_has_disabled_sync():
+    app, cfg, _ = make()
+    cfg.account_history = True
+    original = cfg.store.call
+
+    def other_device(op, uid, args):
+        if op == "put":
+            original("consent", uid, {"sync": "no"})
+        return original(op, uid, args)
+
+    cfg.store.call = other_device
+    with TestClient(app) as c:
+        assert c.get("/api/workspace").json()["sync"]["on"]
+        assert put(c).status_code == 403
+        assert not cfg.store.people[UID]["convs"]
+
+
+def test_remote_pause_or_revocation_invalidates_pinned_notes_and_recall():
+    app, cfg, who = make(memory="1")
+    cfg.account_history, cfg.personalize_mode = True, "1"
+    cfg.backend = type("B", (), {"llm": object(), "tok": object()})()
+    with TestClient(app) as c:
+        c.post("/api/workspace/consent", json={"memory": True})
+        data = {"kind": "role", "text": "Juriste."}
+        assert c.put("/api/workspace/memory/items/mperso1", json=data).status_code == 200
+        recall = app.state.workspace_recall(who[0])
+        lines, rev = app.state.workspace_remember(who[0], None)
+        assert lines and recall.notes() and recall.docs()
+        assert app.state.workspace_remember(who[0], rev)[0] == lines
+        # Simulate another worker changing the profile without clearing this process's caches.
+        cfg.store.call("mem_pause", UID, {"paused": True})
+        assert app.state.workspace_remember(who[0], rev)[0] == []
+        assert recall.docs() == recall.notes() == []
+        cfg.store.call("mem_pause", UID, {"paused": False})
+        assert app.state.workspace_remember(who[0], rev)[0] == lines and recall.docs()
+        cfg.store.call("consent", UID, {"memory": "no"})
+        cfg.store.calls.clear()
+        assert app.state.workspace_remember(who[0], rev)[0] == []
+        assert recall.docs() == recall.notes() == []
+        assert not any(op in ("mem_snapshot", "mem_get", "changes", "get") for op, _ in cfg.store.calls)

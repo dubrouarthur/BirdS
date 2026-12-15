@@ -76,6 +76,11 @@ async function journey(browser, cfg) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   const seen = { errors: [], third: [] };
+  page.on("response", r => {
+    if (r.status() >= 500) seen.errors.push(`${r.request().method()} ${r.url().split("?")[0]} ${r.status()}`);
+  });
+  const connectors = () => page.evaluate(() => fetch("/api/connectors", {cache:"no-store"})
+    .then(async r => r.ok && (await r.json()).storage));
   page.on("console", (m) => m.type() === "error" && !/status of (4\d\d)/.test(m.text()) && seen.errors.push(m.text()));
   page.on("pageerror", (e) => seen.errors.push(String(e)));
   page.on("request", (r) => {
@@ -117,6 +122,7 @@ async function journey(browser, cfg) {
   await page.waitForFunction((want) => document.getElementById("reglages-api")?.innerText.includes(want), T.none, { timeout: 8000 }).catch(() => {});
   const inside = await sectionText(page);
   check(inside.includes(T.none) && inside.includes(T.open) && !inside.includes(T.out), `signed in: « ${T.none} » at once, no reload`);
+  check(await connectors() === "account", "signed in: connectors resolve against the account store");
   await page.locator("#reglages-api").scrollIntoViewIfNeeded();
   await shot(page, `api-signedin-${name}.png`);
   // the sidebar: initials, never the signed-out glyph
@@ -147,6 +153,7 @@ async function journey(browser, cfg) {
   await sleep(400);
   const me = await page.evaluate(() => fetch("/api/auth/me").then((r) => r.json()));
   check(me.account === null, "nobody is signed in any more");
+  check(await connectors() === "browser", "signed out: connector storage returns to the browser");
   if (!(await section(page).isVisible().catch(() => false))) await nav(page, mobile, "nav-settings");
   await page.waitForSelector("#reglages-api .apikeys-line", { timeout: 8000 }).catch(() => {});
   const after = await sectionText(page);

@@ -71,7 +71,7 @@ export function cleanProject(p) {
   for (const k of ["rev", "deleted"]) if (Number(p[k]) > 0) out[k] = Number(p[k]);
   if (p.dirty) out.dirty = true;
   if (typeof p.own === "string" && /^[0-9a-f]{16}$/.test(p.own)) out.own = p.own;
-  else if (p.device) out.device = true; // the person said « no »: it never leaves this device
+  if (p.device) out.device = true; // Never upload a project created while sync was off.
   if (HELD.includes(p.held)) out.held = p.held;
   return out;
 }
@@ -87,7 +87,7 @@ export function adopt(list, yes, owner) {
   });
 }
 
-export const toSend = (list, owner) => (owner ? (list || []).filter((p) => p.dirty && p.own === owner) : []);
+export const toSend = (list, owner) => (owner ? (list || []).filter((p) => p.dirty && !p.device && p.own === owner) : []);
 
 /** The workspace's epoch moved (« Effacer mes conversations synchronisées », or the sync turned off): the account's
  * projects stay here, unlinked from the server (no revision, no owner), and come back on the account only after the
@@ -159,7 +159,7 @@ export function remove(list, id, now = Date.now()) {
     .map((p) => {
       if (p.id !== id) return p;
       // An account's first PUT may already have landed without an acknowledgement.
-      if (!p.rev && !p.own) return null;
+      if (p.device || (!p.rev && !p.own)) return null;
       return { id, name: p.name, files: [], created: p.created, updated: Math.max(now, (p.updated || 0) + 1),
                deleted: now, rev: p.rev, dirty: true, ...(p.own ? { own: p.own } : {}) }; // prettier-ignore
     })
@@ -280,7 +280,7 @@ export function forSync(p, contents) {
 /** The server's list merged into ours (last write wins on the client's clock). A local change not yet sent that is
  * newer than the server's copy wins; a project deleted elsewhere goes, unless we changed it later here.
  * {list, files: [[id, name, content]] text files to keep, drop: ids gone, changed} */
-export function mergeRemote(local, items, owner = "") {
+export function mergeRemote(local, items, owner = "", hosted = false) {
   const list = (local || []).map((p) => ({ ...p }));
   const files = [];
   const drop = [];
@@ -289,7 +289,7 @@ export function mergeRemote(local, items, owner = "") {
     if (!isId(item?.id) || item.unreadable) continue;
     const i = list.findIndex((p) => p.id === item.id);
     const cur = i < 0 ? null : list[i];
-    if (cur && cur.own && owner && cur.own !== owner) continue;
+    if (cur && owner && (cur.device || ((cur.own || hosted) && cur.own !== owner))) continue;
     const newerHere = cur && cur.dirty && (cur.updated || 0) > (item.updated || 0);
     if (item.deleted) {
       if (!cur || newerHere) {

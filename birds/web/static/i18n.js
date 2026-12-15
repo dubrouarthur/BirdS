@@ -790,7 +790,7 @@ export const STRINGS = {
       "Cette instance demande un code d'accès pour utiliser le modèle.",
     "set.data": "Données",
     "set.data.lead":
-      "Connectez-vous et activez la synchronisation pour retrouver vos conversations sur vos appareils. Sinon, exportez-les avant de fermer cet onglet.",
+      "Retrouvez vos conversations synchronisées sur vos appareils. Exportez celles qui restent dans cet onglet avant de le fermer.",
     "set.data.clear": "Effacer toutes les conversations",
     "set.data.export": "Exporter mes conversations (.json)",
     "set.data.exported": "Conversations exportées.",
@@ -2421,7 +2421,7 @@ export const STRINGS = {
       "This instance asks for an access code to use the model.",
     "set.data": "Data",
     "set.data.lead":
-      "Sign in and enable sync to access your chats across devices. Otherwise, export them before closing this tab.",
+      "Access synced chats across your devices. Export chats kept only in this tab before you close it.",
     "set.data.clear": "Clear all conversations",
     "set.data.export": "Export my conversations (.json)",
     "set.data.exported": "Conversations exported.",

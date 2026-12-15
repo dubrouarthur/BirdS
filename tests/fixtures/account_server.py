@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from birds.web.backends import usage_event  # noqa: E402
 from birds.web.server import create_app  # noqa: E402
 from birds.web.settings import Settings  # noqa: E402
+from birds.web.studio.chat_store import MemoryStore as MemoryConnectors  # noqa: E402
 from tests.fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase  # noqa: E402
 
 
@@ -150,7 +151,7 @@ def main() -> None:
     ap.add_argument("--sso", default="", help="sign-in providers shown (docs/SSO.md), e.g. google,azure")
     ap.add_argument("--email", choices=("auto", "on", "off"), default="auto", help="the emailed code next to SSO")
     ap.add_argument("--workspace", action="store_true", help="the synced workspace and the memory (docs/SYNC.md)")
-    ap.add_argument("--account-history", action="store_true", help="save account chats without opting into settings sync")
+    ap.add_argument("--account-history", action="store_true", help="use hosted account defaults for chats and settings")
     ap.add_argument("--api", action="store_true", help="the Bird API beta: « Clés API » in Réglages")
     ap.add_argument("--personalize", action="store_true", help="BIRD_PERSONALIZE=1 (docs/PERSONALIZATION.md)")
     ap.add_argument("--share", action="store_true", help="« Lien de partage » (docs/SHARE.md)")
@@ -164,6 +165,9 @@ def main() -> None:
                  api_enabled=args.api, api_key_pepper="e2e-pepper" if args.api else None,
                  personalize_mode="1" if args.personalize else "0")  # fmt: skip
     app = create_app(s, server_backend=ShareModel() if args.share else Model())
+    # Signed-in settings also list connectors. Their store uses its own
+    # client, separate from the account auth client mocked below.
+    app.state.connectors.store = MemoryConnectors()
     if args.share:
         share(app)
     if args.workspace or args.account_history:

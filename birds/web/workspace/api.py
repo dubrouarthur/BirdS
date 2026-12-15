@@ -1,8 +1,8 @@
 """The synced workspace and the memory (``/api/workspace/...``, docs/SYNC.md), mounted by ``server.create_app``.
 
 Every route requires the same origin, a signed-in person (``accounts.require_user``), a data key and the feature
-enabled for them (BIRD_SYNC / BIRD_MEMORY). Hosted account history is on by default unless declined or deferred.
-Full sync and memory each require a separate choice. Bodies are sealed by ``crypto`` before reaching the database.
+enabled for them (BIRD_SYNC / BIRD_MEMORY). Hosted account sync is on by default unless declined or deferred.
+Memory and recall still require explicit choices. Bodies are sealed by ``crypto`` before reaching the database.
 Nothing here logs a title, a message, a setting or a note.
 
 Kill switch: BIRD_SYNC=0 makes every sync route answer ``404 {"code": "sync_off"}`` (the pages fall back to this
@@ -234,7 +234,7 @@ class WorkspaceConfig:
     enabled: bool = False  # accounts on
     personalize_mode: str = "0"  # BIRD_PERSONALIZE: "1" everyone, "owner" the admin accounts, "0" off
 
-    account_history: bool = False  # signed-in hosted accounts, conversations only
+    account_history: bool = False  # signed-in hosted accounts
 
     def perso(self, member) -> bool:
         """« Votre ton », « Pourquoi ? », the proposals and the recall tools, for this person (BIRD_PERSONALIZE)."""
@@ -289,22 +289,21 @@ def _iso_age_days(value, now: float) -> float | None:
     return (now - t) / 86400
 
 
+def _account_default(cfg: WorkspaceConfig, st: dict) -> bool:
+    return cfg.account_history and store_mod.account_default(st)
+
+
 def _account_history(cfg: WorkspaceConfig, st: dict) -> bool:
-    # Apply the default at read time. Never manufacture a consent record. Missing
-    # RPC fields cannot stand in for null (no prior choice) or override a refusal.
-    if not cfg.account_history or st.get("sync_on", False) is not None:
-        return False
-    if st.get("history_on", False) is not None:
-        return st.get("history_on") is True
-    asked = st.get("ws_asked")
-    return type(asked) is int and asked == 0 and st.get("sync_decided", False) is None
+    return cfg.account_history and st.get("sync_on", False) is None and st.get("history_on") is True
 
 
 def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = None) -> dict:
     """The ``workspace`` object of /api/auth/me and GET /api/workspace."""
     now = time.time() if now is None else now
     sync_ok, mem_ok = cfg.offered(member)
-    sync_on = st.get("sync_on") is True and sync_ok
+    explicit = st.get("sync_on") is True and sync_ok
+    default = sync_ok and _account_default(cfg, st)
+    sync_on = explicit or default
     mem_on = st.get("memory_on") is True and mem_ok
     history = sync_ok and _account_history(cfg, st)
     decided = st.get("sync_on") is not None or (cfg.account_history and st.get("history_on") is not None)
@@ -319,10 +318,11 @@ def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = Non
     age = _iso_age_days(last, now)
     return {
         "sync": {"available": sync_ok, "on": sync_on, "decided": decided,
+                 **({"default_on": True} if default else {}),
                  **({"history_available": True} if cfg.account_history and sync_ok else {}),
                  **({"history_after": st["sync_decided"]} if cfg.account_history and sync_ok
-                    and st.get("sync_on") is False and st.get("sync_decided") else {}),
-                 **({"history": True} if history else {}), "footprint": bool(st.get("footprint_sync"))},
+                    and st.get("sync_on") is not None and st.get("sync_decided") else {}),
+                 **({"history": True} if history else {}), "footprint": sync_on and store_mod.footprint_enabled(st, cfg.account_history)},
         "memory": {"available": mem_ok, "on": mem_on, "paused": bool(st.get("memory_paused")),
                    "decided": st.get("memory_on") is not None, "last_run": last,
                    "manual_ok": st.get("manual_day") != dt.datetime.fromtimestamp(now, dt.UTC).date().isoformat(),
@@ -330,7 +330,7 @@ def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = Non
                    "due": mem_on and not st.get("memory_paused") and (age is None or age >= 1)},
         "ask": ask,
         # BIRD_PERSONALIZE: the tone and « Pourquoi ? » for this person; the recall tools need the synced copy too
-        "perso": {"on": cfg.perso(member), "recall": cfg.perso(member) and sync_on},
+        "perso": {"on": cfg.perso(member), "recall": cfg.perso(member) and explicit},
         "epoch": int(st.get("ws_epoch") or 0),
         "cursor": int(st.get("cursor") or 0),
         "quota": {"bytes": int(st.get("bytes") or 0), "max_bytes": max_bytes, "convs": int(st.get("convs") or 0),
@@ -345,7 +345,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
     app.state.workspace = cfg
     windows = {"read": accounts_mod.Window(120, 60), "write": accounts_mod.Window(60, 60),
                "export": accounts_mod.Window(3, 3600), "refresh": accounts_mod.Window(8, 3600)}  # fmt: skip
-    mem_cache: dict[tuple[str, int], tuple[float, list[str]]] = {}
+    mem_cache: dict[tuple[str, int], tuple[float, int, int, list]] = {}
 
     def forget_cached(uid: str) -> None:
         """This person's notes changed: no turn on this instance reads the cached ones again."""
@@ -353,9 +353,13 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             mem_cache.pop(key, None)
 
     async def call(op: str, uid: str, args: dict) -> dict:
+        if cfg.account_history and op in store_mod.SYNC_WRITES:
+            args = {**args, "_sync_guard": True}
         try:
             return await asyncio.to_thread(cfg.store.call, op, uid, args)
         except store_mod.WorkspaceError as e:
+            if e.code == "no_consent":
+                raise fail(403, e.code) from None
             raise fail(404 if e.code == "not_found" else 502, e.code if e.code == "not_found" else "store_error") from None
         except Exception:  # noqa: BLE001 - network or database: never the details to the browser
             raise fail(502, "store_unreachable") from None
@@ -384,7 +388,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
     async def consented(member, what: str) -> dict:
         st = await call("state", member.id, {})
-        if what in ("sync", "history") and st.get("sync_on") is not True:
+        if what in ("sync", "history") and st.get("sync_on") is not True and not _account_default(cfg, st):
             if what != "history" or not _account_history(cfg, st):
                 raise fail(403, "no_consent")
         if what == "memory" and st.get("memory_on") is not True:
@@ -690,7 +694,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             return {"rev": 0, "prefs": None}
         prefs = open_body(member.id, row, "prefs", "prefs")
         return {"rev": row["rev"], "updated": row.get("updated"),
-                "prefs": clean_prefs(prefs, bool(st.get("footprint_sync")))}  # fmt: skip
+                "prefs": clean_prefs(prefs, store_mod.footprint_enabled(st, cfg.account_history))}  # fmt: skip
 
     @app.put("/api/workspace/prefs", include_in_schema=False)
     async def ws_prefs_put(body: PrefsBody, request: Request) -> dict:
@@ -699,10 +703,10 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         if len(json.dumps(body.prefs, ensure_ascii=False)) > MAX_PREFS:
             raise fail(413, "too_large")
         st = await consented(member, "sync")
-        prefs = clean_prefs(body.prefs, bool(st.get("footprint_sync")))
+        prefs = clean_prefs(body.prefs, store_mod.footprint_enabled(st, cfg.account_history))
         kid, b64 = sealed(member.id, prefs, "prefs", "prefs")
         got = await call("prefs_put", member.id, {"base_rev": body.base_rev, "updated": body.updated, "key_id": kid,
-                                                 "body": b64})  # fmt: skip
+                                                 "body": b64, "_with_footprint": "footprint" in prefs})  # fmt: skip
         if got.get("ok") is False:
             raise fail(409, "conflict", rev=got.get("rev"))
         return {"rev": got["rev"], "prefs": prefs}
@@ -967,29 +971,32 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         not chosen, or the database away. ``mem_rev``: the snapshot the conversation pinned at its first message."""
         if not cfg.offered(member)[1]:
             return [], 0
-        key = (member.id, int(mem_rev or 0))
-        hit = mem_cache.get(key)
-        if hit and hit[0] > time.monotonic():
-            return hit[1], key[1]
         try:
+            # Cache decrypted snapshots, never permission to use them. A different
+            # device or server may have disabled memory or pruned a pinned note.
             st = cfg.store.call("state", member.id, {})
-            if not st.get("memory_on") or st.get("memory_paused"):
-                lines, rev = [], 0
-            else:
-                snap = cfg.store.call("mem_snapshot", member.id, {"rev": int(mem_rev or st.get("mem_rev") or 0)})
-                rev = int(snap.get("rev") or 0)
-                lines = []
-                if snap.get("body"):
-                    got = crypto.open_(cfg.ring, snap["key_id"], crypto.unb64(snap["body"]), uid=member.id, kind="mem",
-                                       rid="snapshot")  # fmt: skip
-                    notes = got.get("notes") if isinstance(got.get("notes"), list) else None
-                    lines = ([n for n in notes if isinstance(n, dict)] if notes is not None else
-                             [str(x) for x in got.get("remember") or []])[: memory_mod.MAX_ITEMS]  # fmt: skip
+            if st.get("memory_on") is not True or st.get("memory_paused") is not False:
+                forget_cached(member.id)
+                return [], 0
+            current = int(st["mem_rev"])
+            key = (member.id, int(mem_rev or current))
+            hit = mem_cache.get(key)
+            if hit and hit[0] > time.monotonic() and hit[1] == current:
+                return hit[3], hit[2]
+            snap = cfg.store.call("mem_snapshot", member.id, {"rev": key[1]})
+            rev = int(snap.get("rev") or 0)
+            lines = []
+            if snap.get("body"):
+                got = crypto.open_(cfg.ring, snap["key_id"], crypto.unb64(snap["body"]), uid=member.id, kind="mem",
+                                   rid="snapshot")  # fmt: skip
+                notes = got.get("notes") if isinstance(got.get("notes"), list) else None
+                lines = ([n for n in notes if isinstance(n, dict)] if notes is not None else
+                         [str(x) for x in got.get("remember") or []])[: memory_mod.MAX_ITEMS]  # fmt: skip
         except Exception:  # noqa: BLE001 - the turn goes without the notes
             return [], 0
         if len(mem_cache) > 5000:
             mem_cache.clear()
-        mem_cache[key] = (time.monotonic() + 60.0, lines)
+        mem_cache[key] = (time.monotonic() + 60.0, current, rev, lines)
         return lines, rev
 
     app.state.workspace_remember = remember_for
@@ -1019,7 +1026,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             forget_cached(member.id)
         if sync_ok:
             st = await call("state", member.id, {})
-            if st.get("sync_on"):
+            if st.get("sync_on") or _account_default(cfg, st):
                 row = await call("prefs_get", member.id, {})
                 if row.get("body"):
                     prefs = open_body(member.id, row, "prefs", "prefs")

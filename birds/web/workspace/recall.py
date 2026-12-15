@@ -213,6 +213,7 @@ class Recaller:
         self._open_meta, self._open_item = open_meta, open_item
         self.sync_ok, self.mem_ok, self.clock = sync_ok, mem_ok, clock
         self._docs: list[Doc] | None = None
+        self._version: tuple | None = None
         self.stats = {"scanned": 0, "total": 0, "bytes": 0, "truncated": False}
 
     # ---- the conversations
@@ -242,12 +243,17 @@ class Recaller:
         return (conv if isinstance(conv, dict) else {}), self._open_meta(self.uid, row).get("title", ""), len(got["body"])
 
     def docs(self, query: str = "") -> list[Doc]:
-        if self._docs is not None:
+        # Multiple calls within a long turn may span a remote pause, deletion
+        # or downgrade. Only an explicit sync choice grants conversation recall.
+        st = self.cfg.store.call("state", self.uid, {})
+        sync = self.sync_ok and st.get("sync_on") is True
+        memory = self.mem_ok and st.get("memory_on") is True and st.get("memory_paused") is False
+        version = (sync, memory, st.get("ws_epoch"), st.get("cursor"), st.get("mem_rev"))
+        if self._docs is not None and self._version == version:
             return self._docs
         docs: list[Doc] = []
-        st = self.cfg.store.call("state", self.uid, {})
-        self.stats["sync_on"] = bool(self.sync_ok and st.get("sync_on"))
-        if self.sync_ok and st.get("sync_on"):
+        self.stats.update(scanned=0, total=0, bytes=0, truncated=False, sync_on=sync)
+        if sync:
             t0 = self.clock()
             rows = self._index()
             self.stats["total"] = len(rows)
@@ -275,11 +281,12 @@ class Recaller:
                     self.stats["scanned"] += 1
                     docs += docs_of(r["id"], conv, title, int(r.get("updated") or 0))
             self.stats["truncated"] = self.stats["truncated"] or len(chosen) < len(rows)
-        if self.mem_ok and st.get("memory_on"):
-            for n in self.notes():
+        if memory:
+            for n in self._active_notes():
                 d = Doc("note", n["text"], n["kind"], n.get("origin") or "", "", "", 0, n["kind"])
                 d.terms = words(n["text"])
                 docs.append(d)
+        self._version = version
         self._docs = docs
         return docs
 
@@ -292,8 +299,17 @@ class Recaller:
     def notes(self) -> list[dict]:
         if not self.mem_ok:
             return []
+        st = self.cfg.store.call("state", self.uid, {})
+        if st.get("memory_on") is not True or st.get("memory_paused") is not False:
+            return []
+        return self._active_notes()
+
+    def _active_notes(self) -> list[dict]:
         got = self.cfg.store.call("mem_get", self.uid, {})
-        return [i for i in (self._open_item(self.uid, r) for r in got.get("items") or []) if i]
+        if got.get("paused"):
+            return []
+        return [i for r in got.get("items") or []
+                if (i := self._open_item(self.uid, r)) and i.get("status") == "on"]
 
     def note_matches(self, query: str, limit: int = 5) -> list[dict]:
         """The notes a « oublie que … » or « qu'est-ce que tu sais de … » is about: every word-overlapping note,

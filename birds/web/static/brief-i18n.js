@@ -97,7 +97,7 @@ export const BRIEF_STRINGS = {
     "mk.unavailable": "Les cours ne répondent pas pour le moment.",
     // privacy and place
     "via.words": "Ville de votre message.",
-    "via.home": "« Ma ville » : enregistrée dans ce navigateur, envoyée seulement avec vos messages.",
+    "via.home": "« Ma ville » accompagne vos messages et suit vos réglages de synchronisation.",
     "via.position":
       "Position arrondie à environ 1 km, utilisée pour ce brief puis oubliée : ni enregistrée ni conservée.",
     "via.none": "Bird ne devine pas où vous êtes : aucune géolocalisation par adresse IP.",
@@ -201,7 +201,7 @@ export const BRIEF_STRINGS = {
     "mk.reference": "reference rate of {date}",
     "mk.unavailable": "Prices are not answering right now.",
     "via.words": "Town from your message.",
-    "via.home": "“My town”: saved in this browser, sent only with your messages.",
+    "via.home": "“My town” is sent with your messages and follows your sync settings.",
     "via.position": "Location rounded to about 1 km, used for this brief then forgotten: neither saved nor kept.",
     "via.none": "Bird does not guess where you are: no IP geolocation.",
     "via.demo": "Demo: Lyon, the town recorded for the demo.",
