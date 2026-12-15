@@ -2,7 +2,7 @@
 // Account tokens stay on the server. Browser tokens are sealed with the server key.
 
 import { store } from "./core.js";
-import * as D from "./studio-data.js";
+import * as D from "./studio-core.js";
 
 const KEY = "bird.studio.v1";
 const HIST = "bird.studio.v1.hist";

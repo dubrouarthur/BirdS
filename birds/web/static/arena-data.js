@@ -56,7 +56,7 @@ export function arenaBody(text, model, { lang = "fr", reflexion = "auto", thinki
   };
 }
 
-export { sseEvents, sseFrames } from "./studio-data.js";
+export { sseEvents, sseFrames } from "./studio-core.js";
 
 /** A side before its first event. */
 export function newSide(model) {

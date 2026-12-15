@@ -1388,7 +1388,7 @@ def create_app(
 
         sso_draft.register(app, sso, client_ip=client_ip, api_error=ApiError, same_origin=same_origin)
     accounts_mod.register(app, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
-                          usage_of=lambda request, member: quota_public(request, member))  # fmt: skip
+                          usage_of=quota_public, health_of=lambda request: public_health(request))  # fmt: skip
     # Bird local in closed beta (birds/web/local_beta.py): the install scripts, the tickets, the relay's tokens
     beta = local_beta_mod.from_settings(s, accounts)
     local_beta_mod.register(app, beta, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,

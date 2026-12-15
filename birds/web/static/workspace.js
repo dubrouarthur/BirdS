@@ -114,7 +114,7 @@ async function api(path, { method = "GET", body, signal, keepalive = false } = {
 
 // start, sign-in, sign-out
 
-export async function initWorkspace(account, info) {
+export async function initWorkspace(account, info, index, unavailable) {
   const first = ws.account?.email !== account?.email;
   if (first) resetConsent();
   if (accountHistory && (first || !info?.sync?.on || info.sync.footprint !== ws.info?.sync?.footprint)) resetSettings();
@@ -128,13 +128,17 @@ export async function initWorkspace(account, info) {
   if (!account) {
     ws.owner = "";
     state.wsOwner = "";
+    hooks.historyStatus?.("");
     return;
   }
   const owner = await D.ownerOf(account.email);
   if (ws.account !== account) return;
   ws.owner = owner;
   state.wsOwner = ws.owner;
-  if (!info || onLocalOrigin()) return hooks.renderSidebar?.();
+  if (!info || onLocalOrigin() || !owner) {
+    hooks.historyStatus?.(unavailable ? "failed" : "");
+    return hooks.renderSidebar?.();
+  }
   let st = readState();
   if (!st || st.owner !== ws.owner) st = { owner: ws.owner, epoch: info.epoch, cursor: 0, pending: {}, last: 0, device: deviceId() };
   if (st.epoch !== info.epoch) {
@@ -153,8 +157,9 @@ export async function initWorkspace(account, info) {
   if (first && info.sync?.decided === false && (info.sync.default_on || (historyOnly(info) && !info.quota?.convs)))
     toast(t(syncOn() ? "ws.sync.default" : "ws.history.default"), "info", { ms: 10000,
       action: { label: t("ws.sync.title"), run: () => $("history-settings")?.click() } });
+  if (!historyOn()) hooks.historyStatus?.("");
   if (historyOn()) {
-    await firstPull();
+    await firstPull(!accountHistory, first && accountHistory && !st.cursor ? index : null);
     if (accountHistory && owner === ws.owner && historyOn()) retireCache(owner);
   }
   if (info.memory?.on) maybeRefreshMemory();
@@ -259,20 +264,26 @@ export function signedOut(remove) {
 
 let pulling = null;
 let pullAgain = false;
-export function pull() {
+export function pull(index) {
   if (!historyOn() || pulling) return pulling || Promise.resolve();
   pulling = (async () => {
     let more = true;
     let guard = 0;
     while ((more || pullAgain) && historyOn() && guard++ < 50) {
       pullAgain = false;
-      const { ok, status, data } = await api(`/api/workspace/changes?since=${ws.st.cursor || 0}&limit=200`);
+      const { ok, status, data } = index && !ws.st.cursor && !index.reset &&
+        index.epoch === ws.st.epoch && Array.isArray(index.items)
+        ? { ok: true, data: index }
+        : await api(`/api/workspace/changes?since=${ws.st.cursor || 0}&limit=200`);
+      index = null;
       if (!historyOn()) return;
-      if (!ok) {
+      if (!ok || !data) {
         if (status === 403 || status === 404) await refreshInfo();
+        if (!ws.st?.last) hooks.historyStatus?.(historyOn() ? "failed" : "");
         return;
       }
       if (data.epoch !== ws.st.epoch) {
+        hooks.historyStatus?.("");
         keepHere();
         return;
       }
@@ -283,11 +294,15 @@ export function pull() {
       }
       applyChanges(data.items || []);
       ws.st.cursor = data.cursor || ws.st.cursor;
-      ws.st.last = Date.now();
-      saveState();
       more = !!data.more;
-      if (!more && accountHistory) hooks.restoreAccountTurn?.();
+      if (!more) ws.st.last = Date.now();
+      saveState();
+      if (!more && accountHistory) {
+        hooks.historyStatus?.("");
+        hooks.restoreAccountTurn?.();
+      }
     }
+    if (more && historyOn() && !ws.st.last) hooks.historyStatus?.("failed");
   })().finally(() => {
     pulling = null;
     paintSync();
@@ -321,9 +336,17 @@ function applyChanges(items) {
     fetchBody(open).then((conv) => conv && hooks.reopen?.(open));
 }
 
-// Cache a remote conversation on first open.
+// Restore and a click can target the same revision before its first GET finishes.
+const reads = new Map();
 export async function fetchBody(id, newerOnly = false) {
-  if (!historyOn() || !state.convs.some(e => e.id === id && e.own === ws.owner)) return null;
+  const entry = state.convs.find(e => e.id === id && e.own === ws.owner);
+  if (!historyOn() || !entry) return null;
+  const key = [ws.owner, ws.st.epoch, id, entry.rev, newerOnly].join(":");
+  if (!reads.has(key)) reads.set(key, readBody(id, newerOnly).finally(() => reads.delete(key)));
+  return reads.get(key);
+}
+
+async function readBody(id, newerOnly) {
   const { ok, data } = await api(`/api/workspace/convs/${encodeURIComponent(id)}`);
   const entry = state.convs.find(e => e.id === id && e.own === ws.owner);
   if (!ok || !data?.conv || !historyOn() || !entry || data.rev < entry.rev || (newerOnly && data.rev === entry.rev) ||
@@ -617,10 +640,10 @@ function setEntry(id, patch) {
 // first pull, adoption, settings
 
 // Hosted accounts start empty or from the server. No import or adoption.
-async function firstPull(offerStudio = !accountHistory) {
+async function firstPull(offerStudio = !accountHistory, index) {
   const owner = ws.owner;
   if (accountHistory && syncOn()) beginSettings();
-  await pull();
+  await pull(index);
   if (owner === ws.owner && historyOn() && !syncOn()) return push();
   if (!syncOn() || owner !== ws.owner) return;
   await pullSettings();

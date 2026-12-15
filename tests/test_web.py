@@ -947,8 +947,15 @@ def test_static_payload_budget():
     api_controls = {STATIC_DIR / name for name in ("api-keys.js", "api-keys-data.js", "api-keys-i18n.js")}
     assert sum(p.stat().st_size for p in api_controls) < 22_500
     assert {p.name for p in api_controls}.isdisjoint(assets.static_graph("views.js"))
+    # The agent picker and SSE reader use the shared core. The graph checks below
+    # keep editor-only diffs, previews and exports off the chat's startup path.
+    studio_editor = STATIC_DIR / "studio-data.js"
+    assert studio_editor.stat().st_size < 15_500
+    assert (STATIC_DIR / "studio-core.js").stat().st_size < 22_000
+    assert "studio-core.js" in assets.static_graph("app.js")
+    assert studio_editor.name in assets.static_graph("studio.js")
     optional = cloud | center | repositories | footprint | canvas | upgrade | api_controls | {
-        labels, consent, memory_editor, marks_sso, draft_sso, account_settings,
+        labels, consent, memory_editor, marks_sso, draft_sso, account_settings, studio_editor,
     }
     names = {p.name for p in optional}
     for entry in ("app.js", *assets.ENGINE, "session-panel.js", "env-settings.js"):

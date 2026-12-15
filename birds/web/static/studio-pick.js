@@ -4,7 +4,7 @@
 
 import { $, extraToolLabels, h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import * as D from "./studio-data.js";
+import * as D from "./studio-core.js";
 import * as L from "./studio-lib.js";
 import { CHIP_STRINGS } from "./studio-chip-i18n.js";
 

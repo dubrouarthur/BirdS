@@ -1,0 +1,172 @@
+// The network ordering here is deliberate. No sleep or machine-speed threshold.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const root = path.resolve(__dirname, "../../birds/web/static");
+const origin = "https://bird.test";
+const html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace("<html ", "<html data-account-history ");
+const health = { default_mode: "server", modes: { server: true }, accounts: true, model_state: "ready",
+  workspace: { sync: true }, limits: {} };
+const workspace = { epoch: 0, sync: { available: true, history_available: true, history: true, on: false, decided: true },
+  memory: { available: true, on: false, decided: true }, ask: false, quota: { convs: 2, max_convs: 300 } };
+function hold() {
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  return { release, wait };
+}
+async function run(browser, mobile) {
+  const width = mobile ? 360 : 1360, lang = mobile ? "en" : "fr";
+  const page = await browser.newPage({ viewport: { width, height: 840 }, locale: lang, hasTouch: mobile,
+    isMobile: mobile, colorScheme: mobile ? "dark" : "light", serviceWorkers: "block" });
+  page.setDefaultTimeout(12000);
+  const errors = [], reads = [], boots = [], changes = [];
+  const first = hold(), slow = hold(), draft = hold();
+  let email = "test@example.test", phase = "first", healthCalls = 0;
+  const rows = ["Sauge", "Lilas"].map((title, i) => {
+    const id = "ctest00000" + i, updated = Date.now() - 60000 - i;
+    const meta = { title, n: 2, created: updated - 100 };
+    return { id, updated, meta, rev: 2 - i, conv: { id, updated, title, created: meta.created, turns: [
+      { id: "u", role: "user", content: "Question " + title },
+      { id: "a", role: "assistant", mode: "server", status: "done", answer: { content: "Texte " + title }, steps: [] },
+    ] } };
+  });
+  const index = rows.map(({ conv, ...entry }) => entry).reverse();
+  const body = "/api/workspace/convs/";
+  page.on("pageerror", e => errors.push(e.message));
+  await page.addInitScript(lang => {
+    if (window === top) localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang,
+      theme: lang === "en" ? "dark" : "light" }));
+  }, lang);
+  await page.route("**/*", async route => {
+    const r = route.request(), url = new URL(r.url()), p = url.pathname;
+    if (url.origin !== origin || r.method() !== "GET") return route.abort();
+    if (p === "/") return route.fulfill({ contentType: "text/html", body: html });
+    if (p.startsWith("/static/")) {
+      const file = path.resolve(root, p.slice(8));
+      return file.startsWith(root + path.sep) && fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort();
+    }
+    const send = (json, status = 200) => route.fulfill({ json, status });
+    if (p === "/api/auth/me") {
+      const boot = r.headers()["x-bird-boot"] === "chat";
+      boots.push(boot);
+      if (phase === "first") await first.wait;
+      const auth = { enabled: true, account: { email, tier: "premium" }, ...(boot ? { health } : {}) };
+      if (phase === "down") return send({ ...auth, historyUnavailable: true });
+      const partial = phase === "partial";
+      const history = { epoch: 0, items: partial ? index.slice(0, 1) : index, cursor: partial ? 1 : 2, more: partial };
+      return send({ ...auth, workspace, ...(boot ? { history } : {}) });
+    }
+    if (p === "/api/health") { healthCalls++; return send(health); }
+    if (p === "/api/workspace") return send(workspace);
+    if (p === "/api/workspace/changes") {
+      const since = Number(url.searchParams.get("since"));
+      changes.push(since);
+      if (phase === "partial") return send({}, 503);
+      return send({ epoch: 0, items: index.filter(e => e.rev > since), cursor: 2 });
+    }
+    if (p.startsWith(body)) {
+      const row = rows.find(e => p === body + e.id);
+      reads.push(row.meta.title);
+      if (phase === "first" && row === rows[0]) await slow.wait;
+      if (phase === "draft") await draft.wait;
+      return send(row);
+    }
+    return send({});
+  });
+  const shot = async label => {
+    if (!process.env.SHOTS) return;
+    fs.mkdirSync(process.env.SHOTS, { recursive: true });
+    await page.screenshot({ path: path.join(process.env.SHOTS, "reload-" + width + "-" + label + ".png") });
+  };
+  const nav = { waitUntil: "domcontentloaded" };
+  const list = page.locator("#conv-list"), input = page.locator("#composer-input");
+  const inList = title => list.locator(".conv-open").filter({ hasText: title });
+  const menu = async () => { if (mobile) await page.locator("#btn-menu").tap(); };
+  const choose = loc => mobile ? loc.tap() : loc.press("Enter");
+  const answer = page.locator("#conversation").getByText("Texte Lilas", { exact: true }).first();
+  const settled = () => page.waitForFunction(() => !document.querySelector("#opening-chat") &&
+    document.querySelector("#conv-list")?.getAttribute("aria-busy") === "false");
+  const marked = () => page.waitForFunction(() => !!history.state?.birdRead?.tag);
+  await page.goto(origin, nav);
+  await menu();
+  await page.locator("#history-phase[role=status]").waitFor();
+  assert.equal(await list.getAttribute("aria-busy"), "true");
+  await shot("loading");
+  first.release();
+  await inList("Lilas").waitFor();
+  assert.deepEqual(boots, [true]);
+  assert.deepEqual([changes, reads, healthCalls], [[], [], 0]);
+  const start = page.waitForRequest(r => r.url().endsWith(body + rows[0].id));
+  const finished = page.waitForResponse(r => r.url().endsWith(body + rows[0].id));
+  await choose(inList("Sauge"));
+  await start;
+  await choose(inList("Sauge"));
+  await choose(inList("Lilas"));
+  await answer.waitFor();
+  await marked();
+  slow.release();
+  await (await finished).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.deepEqual(reads, ["Sauge", "Lilas"]);
+  assert.equal(await list.locator('[aria-current="page"]').textContent(), "Lilas");
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state])),
+    /Sauge|Lilas|ctest00000|test@example/);
+  phase = "reload";
+  await page.reload(nav);
+  await answer.waitFor();
+  await marked();
+  assert.deepEqual(reads, ["Sauge", "Lilas", "Lilas"]);
+  assert.deepEqual(boots, [true, true]);
+  await shot("restored");
+  phase = "draft";
+  const loading = page.waitForRequest(r => r.url().endsWith(body + rows[1].id));
+  await page.reload(nav);
+  await loading;
+  await page.locator("#opening-chat").waitFor();
+  assert.equal(await page.locator("#empty").isVisible(), false);
+  await shot("opening");
+  await input.fill("Mon brouillon");
+  draft.release();
+  await settled();
+  assert.equal(await input.inputValue(), "Mon brouillon");
+  assert.equal(await answer.count(), 0);
+  assert.equal(await page.evaluate(() => history.state?.birdRead), undefined);
+  await input.fill("");
+  await menu();
+  await choose(inList("Lilas"));
+  await marked();
+  email = "other@example.test";
+  phase = "other";
+  const before = reads.length;
+  await page.reload(nav);
+  await settled();
+  assert.equal(reads.length, before, "same IDs under another account must not restore a chat");
+  assert.equal(await page.evaluate(() => history.state?.birdRead), undefined);
+  for (const fail of ["partial", "down"]) {
+    phase = fail;
+    await page.reload(nav);
+    await menu();
+    const retry = list.locator("#history-phase button");
+    await retry.waitFor();
+    assert.equal(await list.getAttribute("aria-busy"), "false");
+    assert.equal(await list.locator(".conv-open").count(), fail === "partial" ? 1 : 0);
+    if (fail === "partial") assert.match(await list.innerText(), /Il manque|Some conversations/);
+    await shot(fail);
+    phase = "retry";
+    await choose(retry);
+    await inList("Sauge").waitFor();
+    await settled();
+    assert.equal(await list.locator(".conv-open").count(), 2);
+    assert.equal(await retry.count(), 0);
+  }
+  assert.deepEqual(changes.slice(-3), [1, 1, 0]);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("OK", width, lang, "single boot, last selection, reload, draft, account switch, retry and pagination");
+}
+(async () => {
+  const browser = await chromium.launch();
+  try { for (const mobile of [false, true]) await run(browser, mobile); }
+  finally { await browser.close(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });

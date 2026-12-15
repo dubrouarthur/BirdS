@@ -17,6 +17,7 @@ use (35 days at most). No IP address, no conversation. Deleting the account dele
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -724,7 +725,7 @@ class DeleteBody(BaseModel):
     confirm: bool = False
 
 
-def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of) -> None:
+def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of, health_of) -> None:
     """/api/auth/start, /verify, /me, /logout, /delete, and the middleware that sets a refreshed session cookie.
     ``usage_of(request, member)``: the member's quota object for the page (or None), from the server."""
     w = acc.windows
@@ -876,20 +877,44 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
             request.state.bird_member = found
             return {"account": found.public(), "quota": usage_of(request, found)}
 
-    @app.get("/api/auth/me")
-    def auth_me(request: Request) -> dict:
+    def profile(request, found, boot):
         if not acc.enabled:
             return {"enabled": False, "account": None, "offer": None}
-        found = member(request)
-        ws = getattr(request.app.state, "workspace_me", None)  # the synced workspace (birds/web/workspace/api.py)
+        ws = getattr(request.app.state, "workspace_me", None)
         got = ws(request, found) if found and ws is not None else None
-        return {
+        payload = {
             "enabled": True,
             "account": found.public() if found else None,
-            "quota": usage_of(request, found) if found else None,
+            "quota": usage_of(request, found) if found and not boot else None,
             "offer": request.app.state.subscriptions.free_offer() if not found else acc.offer(),
-            **({"workspace": got} if got is not None else {}),  # only where it is offered to this person
         }
+        if getattr(request.state, "history_unavailable", False):
+            payload["historyUnavailable"] = True
+        if got is not None:
+            payload["workspace"] = got
+            if boot:
+                page = request.app.state.workspace_first_page(request, found, got)
+                if page is not None:
+                    payload["history"] = page
+        return payload
+
+    @app.get("/api/auth/me")
+    async def auth_me(request: Request) -> dict:
+        boot = request.headers.get("x-bird-boot") == "chat"
+        if boot:
+            same_origin(request)
+        # Resolve the cookie before parallel reads so a refresh happens once.
+        found = await asyncio.to_thread(member, request)
+        if not boot:
+            return await asyncio.to_thread(profile, request, found, False)
+        data, health = await asyncio.gather(
+            asyncio.to_thread(profile, request, found, True),
+            asyncio.to_thread(health_of, request),
+        )
+        data["health"] = health
+        if found:
+            data["quota"] = health["quota"]
+        return data
 
     @app.post("/api/auth/logout")
     def auth_logout(request: Request) -> dict:

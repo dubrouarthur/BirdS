@@ -419,16 +419,18 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         kid, blob = crypto.seal(cfg.ring, obj, uid=uid, kind=kind, rid=rid)
         return kid, crypto.b64(blob)
 
-    app.state.workspace_me = lambda request, member: _me(member)
-
-    def _me(member):
-        if not any(cfg.offered(member)):
+    def workspace_me(request, member):
+        offered = cfg.offered(member)
+        if not any(offered):
             return {"perso": {"on": True, "recall": False}} if cfg.perso(member) else None
         try:
             st = cfg.store.call("state", member.id, {})
         except Exception:  # noqa: BLE001 - the database is away: the page works as before, nothing synced
+            request.state.history_unavailable = offered[0]
             return None
         return public_state(cfg, member, st)
+
+    app.state.workspace_me = workspace_me
 
     # ------------------------------------------------------------ state and consent
 
@@ -471,11 +473,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
     # ------------------------------------------------------------ conversations
 
-    @app.get("/api/workspace/changes", include_in_schema=False)
-    async def ws_changes(request: Request, since: int = 0, limit: int = 100) -> dict:
-        member = gate(request, "read")
-        await consented(member, "history")
-        got = await call("changes", member.id, {"since": max(0, since), "limit": max(1, min(200, limit))})
+    def changes_page(member, got, since):
         if got.get("reset"):
             return {"reset": True, "items": [], "cursor": 0, "more": False, "epoch": got.get("epoch", 0)}
         items = []
@@ -486,6 +484,32 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             items.append(item)
         return {"items": items, "cursor": got.get("cursor", since), "more": bool(got.get("more")),
                 "epoch": got.get("epoch", 0)}  # fmt: skip
+
+    def first_page(request, member, info):
+        # The authenticated bootstrap already read this profile's current
+        # consent. Never send message bodies or use a cached permission.
+        sync = info.get("sync") or {}
+        if (not sync.get("available") or not (sync.get("on") or sync.get("history"))
+                or getattr(request.app.state, "bird_local", None) is not None):
+            return None
+        if gate(request, "read").id != member.id:
+            raise fail(412, "account_changed")
+        try:
+            got = cfg.store.call("changes", member.id, {"since": 0, "limit": 200})
+            if got.get("epoch") == info.get("epoch") and not got.get("reset"):
+                return changes_page(member, got, 0)
+        except Exception:  # noqa: BLE001 - optional fast path, fall back to the normal changes endpoint
+            return None
+        return None
+
+    app.state.workspace_first_page = first_page
+
+    @app.get("/api/workspace/changes", include_in_schema=False)
+    async def ws_changes(request: Request, since: int = 0, limit: int = 100) -> dict:
+        member = gate(request, "read")
+        await consented(member, "history")
+        got = await call("changes", member.id, {"since": max(0, since), "limit": max(1, min(200, limit))})
+        return changes_page(member, got, since)
 
     @app.get("/api/workspace/convs/{cid}", include_in_schema=False)
     async def ws_get(cid: str, request: Request) -> dict:

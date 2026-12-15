@@ -128,6 +128,137 @@ def test_sign_in_with_an_emailed_code_sets_a_strict_session_cookie():
         assert ("/auth/v1/otp", PUBLISHABLE) in keys and ("/rest/v1/rpc/bird_member", SECRET) in keys
 
 
+BOOT = {"X-Bird-Boot": "chat"}
+
+
+def chat_app():
+    from birds.web.workspace import crypto
+    from birds.web.workspace.store import MemoryWorkspace
+    from tests.test_workspace_api import KEY as RING
+
+    app, fake = make(sync_mode="1")
+    cfg = app.state.workspace
+    cfg.store, cfg.ring = MemoryWorkspace(), crypto.Keyring.parse(RING)
+    assert cfg.account_history
+    return app, fake, cfg
+
+
+@pytest.mark.parametrize("consent", [None, {"history": True}, {"sync": True}])
+def test_chat_boot_reads_the_profile_once_and_only_returns_the_authorized_index(consent, monkeypatch):
+    from tests.test_workspace_api import put
+
+    app, fake, cfg = chat_app()
+    with TestClient(app) as c:
+        assert sign_in(c).status_code == 200
+        if consent:
+            assert c.post("/api/workspace/consent", json=consent).status_code == 200
+        assert put(c).status_code == 200
+        regular = c.get("/api/auth/me").json()
+        assert "health" not in regular and "history" not in regular
+        public = c.get("/api/health", headers=BOOT).json()
+        assert "account" not in public and "history" not in public and "Plan secret" not in json.dumps(public)
+        expected = c.get("/api/workspace/changes?since=0&limit=200").json()
+        cfg.store.calls.clear()
+        fake.calls.clear()
+        reads = []
+        service = app.state.accounts
+        for key in ("resolve", "usage"):
+            original = getattr(service, key)
+
+            def counted(*args, fn=original, name=key, **kwargs):
+                reads.append(name)
+                return fn(*args, **kwargs)
+
+            monkeypatch.setattr(service, key, counted)
+        r = c.get("/api/auth/me", headers=BOOT)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+        assert reads == ["resolve", "usage"]
+        assert sum(path.endswith("/bird_member") for _, path, _ in fake.calls) == 1
+        assert cfg.store.calls == [("state", {}), ("changes", {"since": 0, "limit": 200})]
+        data = r.json()
+        assert data.pop("history") == expected and "Plan secret" in r.text and "question 1" not in r.text
+        health = data.pop("health")
+        assert health.keys() == public.keys() and health["quota"] == data["quota"]
+        assert data == regular and data["account"]["email"] == EMAIL
+
+
+def test_chat_boot_guards_origin_owner_and_per_account_read_limit(monkeypatch):
+    app, _, cfg = chat_app()
+    with TestClient(app) as c:
+        assert sign_in(c).status_code == 200
+        for header in ({"Origin": "https://evil.test"}, {"Sec-Fetch-Site": "same-site"}):
+            assert c.get("/api/auth/me", headers={**BOOT, **header}).status_code == 403
+        assert c.get("/api/auth/me", headers={**BOOT, "X-Bird-Workspace": "stale"}).status_code == 412
+        monkeypatch.setattr(A.Window, "allow", lambda self, key: False)
+        assert c.get("/api/auth/me", headers=BOOT).status_code == 429
+        assert not any(op == "changes" for op, _ in cfg.store.calls)
+
+
+@pytest.mark.parametrize("mode", ["guest", "declined", "history_off", "deferred", "unavailable", "owner"])
+def test_chat_boot_without_consent_or_access_never_reads_conversations(mode):
+    app, _, cfg = chat_app()
+    with TestClient(app) as c:
+        if mode != "guest":
+            assert sign_in(c).status_code == 200
+        if mode in ("declined", "history_off", "deferred"):
+            decision = {"history": False} if mode == "history_off" else {"sync": "later" if mode == "deferred" else False}
+            assert c.post("/api/workspace/consent", json=decision).status_code == 200
+        if mode == "unavailable":
+            cfg.ring = None
+        if mode == "owner":
+            cfg.sync_mode = "owner"
+        cfg.store.calls.clear()
+        data = c.get("/api/auth/me", headers=BOOT).json()
+        assert "history" not in data and data["health"]["accounts"]
+        assert not any(op == "changes" for op, _ in cfg.store.calls)
+        if mode == "guest":
+            assert data["quota"] is None and data["health"]["quota"]["tier"] == "anon"
+            assert not cfg.store.calls
+
+
+@pytest.mark.parametrize("failure", ["error", "reset", "epoch"])
+def test_chat_boot_index_is_optional_and_a_normal_read_can_retry(failure):
+    app, _, cfg = chat_app()
+    original = cfg.store.call
+
+    def fail_first_page(op, uid, args):
+        if op == "changes":
+            if failure == "error":
+                raise RuntimeError("private details")
+            return {"epoch": 1 if failure == "epoch" else 0, "reset": failure == "reset"}
+        return original(op, uid, args)
+
+    with TestClient(app) as c:
+        assert sign_in(c).status_code == 200
+        cfg.store.call = fail_first_page
+        r = c.get("/api/auth/me", headers=BOOT)
+        assert r.status_code == 200 and "private details" not in r.text
+        assert "history" not in r.json() and r.json()["workspace"]["sync"]["on"]
+        cfg.store.call = original
+        assert c.get("/api/workspace/changes").json()["items"] == []
+
+
+@pytest.mark.parametrize("headers", [{}, BOOT])
+def test_chat_unavailable_index_is_distinct_from_an_empty_or_disabled_history(headers):
+    app, _, cfg = chat_app()
+    original = cfg.store.call
+
+    def unavailable(op, uid, args):
+        if op == "state":
+            raise RuntimeError("private details")
+        return original(op, uid, args)
+
+    with TestClient(app) as c:
+        assert sign_in(c).status_code == 200
+        cfg.store.call = unavailable
+        r = c.get("/api/auth/me", headers=headers)
+        assert r.status_code == 200 and "private details" not in r.text
+        assert r.json()["historyUnavailable"] and "workspace" not in r.json() and "history" not in r.json()
+        cfg.store.call = original
+        data = c.get("/api/auth/me", headers=BOOT).json()
+        assert "historyUnavailable" not in data and data["history"]["items"] == []
+
+
 def test_the_answer_never_says_whether_an_account_exists():
     app, fake = make()
     with TestClient(app) as c:
@@ -261,7 +392,8 @@ def test_anonymous_visitors_keep_the_signed_cookie_and_the_member_quota_is_never
 # ---------------------------------------------------------------- the session over time
 
 
-def test_an_expired_access_token_is_refreshed_on_the_server():
+@pytest.mark.parametrize("headers", [{}, BOOT])
+def test_an_expired_access_token_is_refreshed_on_the_server(headers):
     app, fake = make()
     with TestClient(app) as c:
         sign_in(c)
@@ -272,9 +404,12 @@ def test_an_expired_access_token_is_refreshed_on_the_server():
         fake.ttl = 3600
         c.cookies.clear()
         c.cookies.set("bird_s", acc.seal(A.Member(p["uid"], EMAIL), stale, time.time()))
-        r = c.get("/api/auth/me")
+        fake.calls.clear()
+        r = c.get("/api/auth/me", headers=headers)
         assert r.json()["account"]["email"] == EMAIL
         assert "bird_s=" in r.headers.get("set-cookie", "")  # a new session, sealed again
+        assert len(r.headers.get_list("set-cookie")) == 1
+        assert sum(path.startswith("/auth/v1/token") for _, path, _ in fake.calls) == 1
         assert stale["refresh_token"] not in fake.refresh  # the old refresh token is spent
         fresh = acc.unseal(r.cookies.get("bird_s"), time.time())
         assert fresh["at"] != stale["access_token"] and A.jwt_claims(fresh["at"])["exp"] > time.time()

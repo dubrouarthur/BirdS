@@ -1,4 +1,4 @@
-import { accountHistory } from "./chat-memory.js";
+import { accountHistory, openingHealth, selectedRow, selectionMark } from "./chat-memory.js";
 import { accountFile } from "./sync-data.js";
 // Bird chat (ES modules).
 import { placePayload } from "./brief-place.js"; // the morning brief's place
@@ -147,7 +147,7 @@ function knowledge() {
   );
   return kbAsk;
 }
-import { sseEvents } from "./studio-data.js";
+import { sseEvents } from "./studio-core.js";
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // Load conversation modules at idle or first use. afterEngine redraws the active view.
@@ -775,8 +775,17 @@ function getDraft(conv) {
 const leaveOffice = () => document.querySelector("dialog.dr[open]")?.dispatchEvent(
   new Event("bird:leave-office", { cancelable: true })) !== false;
 
+let selection = 0;
 function openConv(id) {
   if (leavingAccount || (id && !readable(id))) return;
+  const ticket = ++selection;
+  reloadTarget = reloadHint = null;
+  const area = $("conversation");
+  endRestore();
+  if (area?.classList.contains("ws-loading")) {
+    area.removeAttribute("aria-busy");
+    area.classList.remove("ws-loading");
+  }
   if (menuFor !== null) {
     menuFor = null;
     document.removeEventListener("pointerdown", convMenuOutside, true);
@@ -790,11 +799,11 @@ function openConv(id) {
   // Fetch account-only chats before switching.
   const remote = id && !running.has(id) && !pendingSave(id) && state.convs.find((c) => c.id === id && c.remote);
   if (remote && !store.get(`bird.conv.${id}`)) {
-    const area = $("conversation");
     area?.setAttribute("aria-busy", "true");
     area?.classList.add("ws-loading");
     announce(t("ws.loading"));
     wsp.fetchBody(id).then((got) => {
+      if (selection !== ticket || leavingAccount) return;
       area?.removeAttribute("aria-busy");
       area?.classList.remove("ws-loading");
       if (got) openConv(id);
@@ -1049,9 +1058,31 @@ function syncNewButton() {
   $("btn-new").hidden = false;
 }
 
+let historyPhase = accountHistory && !["user", "local"].includes(state.prefs.mode) ? "loading" : "";
+function endRestore() {
+  if ($("opening-chat")) {
+    $("opening-chat").remove();
+    selectionMark();
+  }
+  delete document.documentElement.dataset.restoring;
+}
+function historyStatus(phase) {
+  if (accountHistory && (phase === "failed" || (!phase && !wsp.historyOn()))) endRestore();
+  if (!accountHistory || historyPhase === phase) return;
+  historyPhase = phase;
+  if (!phase && $("conv-list").querySelector(".conv-open")) {
+    $("history-phase")?.remove();
+    $("conv-list").setAttribute("aria-busy", "false");
+  }
+  else if (state.conv) renderSidebar();
+}
+
 function renderSidebar() {
   const list = $("conv-list");
+  if (accountHistory && !$("opening-chat")) selectionMark(!leavingAccount && wsp.historyOn() && !pz.isTemp(state.conv) &&
+    state.convs.find(c => c.id === state.conv?.id && c.rev && c.own === wsp.owner() && !c.device && !c.arch));
   const q = search.trim();
+  list.setAttribute("aria-busy", String(historyPhase === "loading"));
   // Keep keyboard focus on redraw.
   const had = !sideFocus && list.contains(document.activeElement) && document.activeElement.closest("[data-conv]");
   if (had && document.activeElement.matches(".conv-open, .conv-more"))
@@ -1080,6 +1111,14 @@ function renderSidebar() {
           engine().then(() => requestAnimationFrame(() => $("sync-on")?.focus()), needEngine);
         } }) : "";
   if (historySettings) wsp.paintHistory(historySettings);
+  const notice = !q && historyPhase ? h("div", { id: "history-phase", class: "side-empty", role: "status" },
+    h("span", { text: t(items.length && historyPhase === "failed" ? "ws.list.partial" : "ws.list." + historyPhase) }), " ",
+    historyPhase === "failed" && h("button", { class: "link", type: "button", text: t("turn.retry"),
+      onclick: () => {
+        historyStatus("loading");
+        if (wsp.historyOn()) wsp.pull();
+        else loadAccount(true);
+      } })) : "";
   if (!items.length) {
     const arch = state.convs.filter((c) => c.arch && (!c.own || c.own === state.wsOwner));
     const archHits = q ? arch.filter((c) => findIn(c.title || "", q) || findIn(searchText(c), q, 12)).length : 0;
@@ -1087,7 +1126,7 @@ function renderSidebar() {
     list.replaceChildren(
       projects || "",
       historySettings,
-      h("p", {
+      notice || h("p", {
         class: "side-empty",
         hidden: !q && !arch.length && state.convs.some((c) => c.project && inProjects.has(c.project)),
         text: q ? t("side.none.q", { q }) : t(arch.length ? "side.emptyActive" : "side.empty"),
@@ -1292,6 +1331,7 @@ function renderSidebar() {
   list.replaceChildren(
     (!q && prj?.sideSection()) || "",
     historySettings,
+    notice,
     ...groups
       .filter(([, g]) => g.length)
       .map(([label, g]) =>
@@ -1562,7 +1602,9 @@ function syncProfile() {
   const { online, account } = profile();
   const btn = $("side-profile");
   const avatar = $("side-profile-avatar");
-  const name = account ? account.name || account.email : t(online ? "side.profile.signin" : "side.profile.device");
+  const name = account ? account.name || account.email :
+    t(!startupReady && historyPhase === "loading" ? "side.profile.menu" :
+      online ? "side.profile.signin" : "side.profile.device");
   $("side-profile-name").textContent = name;
   $("side-profile-name").removeAttribute("data-i18n"); // its words come from here (the account, the language)
   avatar.classList.toggle("is-member", !!account);
@@ -4370,23 +4412,36 @@ function followAccountTurn(conv) {
   }, needEngine);
 }
 
-// Account history has no on-disk active-chat ID. On a browser reload, only
-// reopen a recent interrupted turn if the person has not started anything.
-let reloadTarget;
+// Only a reload, never a new tab. A newer interrupted turn still takes
+// priority. Typing, attaching or opening another chat cancels restoration.
+let reloadTarget, reloadHint;
 async function restoreAccountTurn() {
   const target = reloadTarget;
   if (!target || !wsp.historyOn()) return;
   reloadTarget = null;
-  const available = () => state.conv === target && state.view === "chat" && !state.busy &&
+  const ticket = selection;
+  const available = () => ticket === selection && state.conv === target && state.view === "chat" && !state.busy &&
     !state.editing && !target.turns.length && !target.attachments.length && !pending.images.length &&
     !input().value && !location.hash && !pz.isTemp(target);
   if (!available()) return;
-  const last = state.convs.find(e => e.own === wsp.owner() && !e.arch && !e.device);
-  if (!last || !last.updated || Date.now() - last.updated >= RESUME_MAX_AGE_MS) return;
-  const conv = await wsp.fetchBody(last.id);
-  const turn = conv?.turns?.at(-1);
-  if (available() && turn?.mode === "server" && turn.resume?.id && !turn.resume.gone &&
-      (turn.resume.project ? turn.status === "done" : turn.error?.code === "dropped")) openConv(last.id);
+  const rows = state.convs.filter(e => e.own === wsp.owner() && !e.arch && !e.device);
+  const last = rows[0], hint = reloadHint;
+  reloadHint = null;
+  const chosen = await selectedRow(rows, hint).catch(() => null);
+  if (!available() || !last || (hint && !chosen)) return;
+  if (last.updated && last.updated > (hint?.at || 0) && Date.now() - last.updated < RESUME_MAX_AGE_MS &&
+      chosen !== last) {
+    const turn = (await wsp.fetchBody(last.id))?.turns?.at(-1);
+    if (available() && turn?.mode === "server" && turn.resume?.id && !turn.resume.gone &&
+        (turn.resume.project ? turn.status === "done" : turn.error?.code === "dropped")) return openConv(last.id);
+  }
+  if (chosen && available()) {
+    const loaded = await wsp.fetchBody(chosen.id);
+    if (available() && wsp.historyOn() && wsp.owner() === chosen.own) {
+      if (loaded) openConv(chosen.id);
+      else toast(t("ws.load.failed"), "error");
+    }
+  }
 }
 
 // Replay in place, without a new generation.
@@ -6394,8 +6449,9 @@ function bind() {
 
 async function loadHealth() {
   // a cold start or a slow network must never drop a visitor into the demo: retry before giving up
-  let health = null;
+  let health = await openingHealth();
   for (const wait of [0, 800, 2000, 4000]) {
+    if (health) break;
     if (wait) await new Promise((r) => setTimeout(r, wait));
     try {
       const response = await fetch("/api/health");
@@ -6597,7 +6653,9 @@ async function init() {
   });
   initAccount({
     // Leave the sync prompt for a chat visit.
-    onAccount: (account, ws) => wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws),
+    onAccount: (account, ws, index, unavailable) =>
+      wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws, index, unavailable),
+    loadFailed: () => historyStatus("failed"),
     beforeSignOut: () => {
       flushBodies();
       return wsp.signingOut();
@@ -6605,6 +6663,7 @@ async function init() {
     afterSignOut: (remove) => {
       if (accountHistory) {
         leavingAccount = true;
+        reloadTarget = reloadHint = null;
         for (const r of running.values()) r.controller.abort();
         state.late?.abort();
         clearTimeout(bodyTimer);
@@ -6767,6 +6826,7 @@ async function init() {
     onTableXlsx: chartXlsx, // a Markdown table's « Excel » button: the same make_sheet export, without a chart
   }));
   wsp.setWorkspaceHooks({
+    historyStatus,
     slim,
     loadConv,
     signIn: () => openAccountPanel(), // Réglages › Données › Synchronisation : « Se connecter »
@@ -6777,7 +6837,7 @@ async function init() {
     },
     renderSidebar,
     openConv,
-    restoreAccountTurn,
+    restoreAccountTurn: () => restoreAccountTurn().finally(endRestore),
     reopen: (id) => {
       if (state.conv?.id !== id || running.has(id) || document.querySelector(".dr[data-modified]")) return;
       const conv = loadConv(id);
@@ -7026,8 +7086,14 @@ async function init() {
   const reopen = accountHistory ? null : reloadedOn();
   const current = reopen === null ? store.get("bird.current") : reopen;
   state.conv = (current && loadConv(current)) || newConv();
-  if (accountHistory && performance.getEntriesByType("navigation")[0]?.type === "reload")
+  if (accountHistory && performance.getEntriesByType("navigation")[0]?.type === "reload" && !location.search && !location.hash) {
+    reloadHint = history.state?.birdRead;
     reloadTarget = state.conv;
+    if (reloadHint) {
+      needEngine();
+      $("empty").before(h("div", { id: "opening-chat", role: "status", class: "side-empty", text: t("ws.loading") }));
+    }
+  }
   restoreKept(state.conv);
   if (!input().value) input().value = getDraft(state.conv); // a reload gives back what was typed and not sent
   bind();
@@ -7049,13 +7115,15 @@ async function init() {
       Promise.race([lazy.load().catch(() => null), new Promise((done) => window.setTimeout(done, 1200))]),
   ]);
   renderChat();
-  delete document.documentElement.dataset.restoring; // theme.js: the hero's place is the conversation's now
+  if (!reloadHint) endRestore();
   booted = true;
   projects().catch(() => null); // « Projets »: their section and chip come now (asked again at the next send if this failed)
   knowledge().catch(() => null); // « Bases de connaissances »: the « # » of the message box and the attached bases' chips
   await loadHealth();
   if (state.health?.accounts) await loadAccount();
+  if (!state.health?.accounts || activeMode() !== "server") historyStatus("");
   startupReady = true;
+  syncProfile();
   healthSeenDone();
   renderChat();
   localStrip();

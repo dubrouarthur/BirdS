@@ -7,6 +7,9 @@
     if (localStorage.getItem("bird.side") === "0") document.documentElement.dataset.side = "closed";
     if (document.documentElement.hasAttribute("data-account-history")) {
       document.documentElement.dataset.first = "";
+      if (history.state?.birdRead && !location.search && !location.hash &&
+          performance.getEntriesByType("navigation")[0]?.type === "reload")
+        document.documentElement.dataset.restoring = "";
       return;
     }
     // a stored conversation opens: the empty chat's hero stays hidden until its turns are drawn (app.js init)

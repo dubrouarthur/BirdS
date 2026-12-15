@@ -1,4 +1,4 @@
-import { accountHistory, clearHistory } from "./chat-memory.js";
+import { accountHistory, clearHistory, takeSession } from "./chat-memory.js";
 // Sign-in, quota prompts and the account panel. Auth stays on Bird’s own server.
 
 import { $, activeMode, announce, button, h, icon, state, t, toast } from "./core.js";
@@ -168,12 +168,17 @@ function personChanged() {
 
 /** Signed-in account, usage and workspace. */
 export function loadAccount(force = false) {
-  if (!online() || (loaded && !force)) return loading || Promise.resolve();
+  const initial = takeSession();
+  if (!online() || invalid || (loaded && !force)) return loading || Promise.resolve();
   loaded = true;
-  const request = call("/api/auth/me").then(({ ok, data }) => {
+  const result = initial && !force ? Promise.resolve({ ok: true, data: initial }) : call("/api/auth/me");
+  const request = result.then(({ ok, data }) => {
     if (loading !== request) return; // a newer refresh, sign-in or sign-out wins
     loading = null;
-    if (!ok) return back && settleReturn();
+    if (!ok) {
+      if (!acc.account) hooks.loadFailed?.();
+      return back && settleReturn();
+    }
     const wasMember = !!acc.account;
     const next = accountState(data);
     if (accountHistory && wasMember && next.account?.email !== acc.account.email) return expire();
@@ -186,7 +191,7 @@ export function loadAccount(force = false) {
       refreshQuota();
     } else renderQuota();
     if ($("account-panel")?.open) paintPanel();
-    const workspace = hooks.onAccount?.(acc.account, data?.workspace || null);
+    const workspace = hooks.onAccount?.(acc.account, data?.workspace || null, data?.history, data?.historyUnavailable);
     if (back) return settleReturn(workspace);
     if (force) return workspace;
   });
