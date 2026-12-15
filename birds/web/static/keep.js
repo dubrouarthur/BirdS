@@ -132,8 +132,10 @@ export function deliveryGroups(turn, excluded = []) {
       // evidence from the title, so unrelated numbered reports stay separate.
       const {stem} = officeFamily(file.name);
       const base = stem.replace(/-(?:[2-9]|[1-9]\d{1,2})$/, "");
-      key = (base !== stem && file.preview?.title && deckSlug(file.preview.title) === base ? base : stem)
+      key = "slides:" + (base !== stem && file.preview?.title && deckSlug(file.preview.title) === base ? base : stem)
         .normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+    } else if (/\.(docx|xlsx)$/i.test(file.name)) {
+      key = familyOf(file.name);
     }
     let group = decks.get(key);
     if (!group) {

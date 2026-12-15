@@ -2883,10 +2883,12 @@ def create_app(
                     grant = workspace_access.from_quota(member, q_state) if mode == "server" else None
                     if hosted and not chat_request.studio:
                         ctx.project_runner = project_runner.bind(request, s, grant, route_key, stack, chat=chat_request)
-                    if grant and grant.required:
+                    # Single-file canvases don't enter project_runner. Give their browser a lazy
+                    # lease for eligible plans, even if the plan doesn't force isolation globally.
+                    if grant and (grant.required or (hosted and not chat_request.studio)):
                         from . import chat_runner
 
-                        chat_runner.attach(ctx, request, s, grant, chat_request, stack)
+                        chat_runner.attach(ctx, request, s, grant, chat_request, stack, preview_only=not grant.required)
                     backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
                 touch = getattr(app.state, "workspace_touch", None)

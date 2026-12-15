@@ -486,3 +486,21 @@ def test_measured_problems_and_seen_defects_go_together_and_rounds_stay_two(monk
     assert cards[0]["rounds"] == 2 and len(llm.chats) == 2  # no look after the last round: nothing could follow
     ask = json.loads(llm.prompts[2])["messages"][-1]["content"]
     assert "JavaScript error in index.html line 1" in ask and DEFECT in ask
+
+def test_syntax_failure_after_second_patch_gets_a_targeted_repair(monkeypatch):
+    syntax = pagecheck.PageError(text="Uncaught SyntaxError: Unexpected end of input", file="index.html", line=212)
+    bad = checked([syntax])
+    calls = _script(monkeypatch, [bad, bad, bad, checked()])
+    versions = [BROKEN.replace("boom()", "function start(){\n" + str(i)) for i in range(3)]
+    llm, _, final, cards = _turn([f"```html\n{source}\n```" for source in [*versions, FIXED]])
+    assert len(calls) == 4 and cards[0]["status"] == "verified"
+    assert "document.title" in final["doc"]["code"]["files"][0]["text"]
+    assert "Quoted file excerpt" in llm.prompts[3]
+
+
+def test_syntax_error_never_replays_an_identical_repair_forever(monkeypatch):
+    err = pagecheck.PageError(text="SyntaxError: Unexpected end of input", file="index.html")
+    calls = _script(monkeypatch, [checked([err])])
+    _, events, _, cards = _turn([f"```html\n{BROKEN}\n```"] * 6)
+    assert len(calls) == 1 and cards[0]["status"] == "issues"
+    assert "Version de travail" in next(e["content"] for e in events if e["type"] == "answer")

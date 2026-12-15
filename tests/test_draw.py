@@ -268,6 +268,25 @@ def test_the_tool_draws_a_new_drawing_from_the_words_without_a_model():
     assert "Dessin affiché" in out and "ASCII" in out and w["source"]["license"].startswith("Libre")
 
 
+@pytest.mark.parametrize("words,style", [
+    ("dessine un chat", "crayon"), ("dessine un chat à main levée", "crayon"),
+    ("draw a cat, hand drawn", "crayon"), ("dessine un chat au crayon gris", "pencil"),
+    ("dessine un chat en aplats", "flat"), ("dessine un chat à l’aquarelle", "watercolor"),
+    ("dessine un chat à colorier", "line"),
+])
+def test_new_drawings_use_stable_strokes_unless_a_style_is_requested(words, style):
+    c = ctx(words)
+    TOOLS["draw_scene"]({"subject": "un chat"}, c)
+    w = c.step_info["widget"]
+    assert w["scene"].get("style", "flat") == style
+    svg = D.to_svg(w["nodes"], standalone=True)
+    if style in ("crayon", "pencil"):
+        assert svg.count("<feDisplacementMap") == 2 and "<feComposite" in svg
+        assert D.to_svg(D.render(w["scene"]), standalone=True) == D.to_svg(D.render(w["scene"]), standalone=True)
+    elif style in ("line", "flat"):
+        assert "<filter" not in svg
+
+
 def test_the_composer_scene_is_checked_and_anchored():
     scene_json = json.dumps({"title": "Un mouton", "background": "day", "ground": "grass", "items": [
         {"kind": "cloud", "x": 20, "y": 12, "size": 14}, {"kind": "kangourou", "x": 30, "y": 60, "size": 20}]})

@@ -53,6 +53,16 @@ def test_kpi_archive_reopens_both_artifacts():
     assert load_workbook(io.BytesIO(raw)).active["D7"].data_type == "f"
     assert "€" not in events[0]["content"]
 
+    for instruction, ext in (("Crée une présentation KPI à partir de ce fichier.", "pptx"),
+                             ("Crée un tableur KPI à partir de ce fichier.", "xlsx"),
+                             ("Crée une présentation KPI à partir du tableur.", "pptx")):
+        events.clear()
+        request.messages = [dict(content=instruction)]
+        assert kpi_turn.try_run(request, ctx)
+        assert [f["name"] for f in events[0]["files"]] == ["Bird-KPI." + ext]
+        if ext == "xlsx":
+            assert "présentation" not in events[0]["content"]
+
 
 @pytest.mark.parametrize("names", [("a.csv", "b.tsv"), ("../sales.csv",), ("inner.zip",), ("/a.csv",)])
 def test_bad_sales_archive(names):

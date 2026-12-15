@@ -104,6 +104,12 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         # be replaced by a relay, even if it has a matching profile name.
         if selected in models.EXTERNAL_KEYS or (selected or "").startswith("ext-"):
             return "" if atelier_turn.project_tools_supported(request, selected, uid) else "model"
+        if selected in ("bird-35b", "bird-35b-fast"):
+            if atelier_turn.project_tools_supported(request, selected, uid):
+                return ""
+            offer = getattr(app.state, "monthly_offer", None)
+            if callable(offer) and offer(request) is not None:
+                return "model"
         relay, _, issue = atelier_turn.services(app.state)
         if issue:
             return issue

@@ -288,7 +288,8 @@ _WORDS = {
          r"pencil(?:\s+sketch)?|graphite|au\s+fusain|charcoal)\b", "pencil"),
         (r"\b(?:crayons?\s+de\s+couleurs?|(?:style|fa[cç]on|au)\s+crayons?|craies?|pastels?\s+gras|crayon|crayons|"
          r"dessin\s+d'enfant|comme\s+un\s+enfant|child'?s\s+drawing|kids?'?\s+drawing|crayon\s+style|in\s+crayon|"
-         r"hand-?drawn|fait\s+main)\b", "crayon"),
+         r"hand[- ]?drawn|fait\s+main|[àa]\s+(?:la\s+main|main\s+lev[ée]e)|"
+         r"traits?\s+(?:saccad[ée]s?|trembl[ée]s?|irr[ée]guliers?))\b", "crayon"),
     ),
     "palette": (
         (r"\b(?:noir\s+et\s+blanc|black\s+and\s+white|monochrome|nuances\s+de\s+gris|grayscale|greyscale)\b", "mono"),

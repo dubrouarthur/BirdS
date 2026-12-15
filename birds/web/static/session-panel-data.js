@@ -161,7 +161,7 @@ export function runOf(conv) {
   const turn = [...(conv?.turns || [])].reverse().find((x) => x?.role === "assistant" && WORKING.has(x.status));
   if (!turn || turn.copied || turn.shared) return null;
   const steps = turn.steps || [];
-  const works = !!turn.workStep || !!turn.steerRun || steps.some((s) => atelier(s) || classic(s) || s?.info?.project || (s?.info?.runner && !s.info.internal));
+  const works = !!turn.workStep || !!turn.steerRun || steps.some((s) => s?.tool === "check_page" || atelier(s) || classic(s) || s?.info?.project || (s?.info?.runner && !s.info.internal));
   return works ? { turn: turn.id, step: int(turn.workStep?.n) || steps.length || 0 } : null;
 }
 
@@ -300,6 +300,9 @@ function environmentBlock(env, page) {
     return {id:"environment", title:tr(L,"b.environment"), summary:page.vmLabel, rows,
       state:active ? "ready" : "unknown", tone:["ready","shared"].includes(page.vm) ? "active" : page.vm === "preparing" ? "idle" : "warn"};
   }
+  if (page.run && !env?.project && env?.mode === "online" && !page.execution && !page.project)
+    return {id:"environment",title:tr(L,"b.environment"),summary:tr(L,"env.state.unknown"),tone:"idle",state:"unknown",
+      rows:[{kind:"note",text:tr(L,"env.pending")}]};
   if (!env) return null;
   if (!page.project && !page.execution && !page.ran && !page.tasks.length && !page.run) return null; // a plain chat: nothing ran
   const execution = page.execution && { kind: "note", text: tr(L, "env.last") + " · " + tr(L, "env.via." + page.execution, { limit: page.cap ? " (" + page.cap + ")" : "" }) };

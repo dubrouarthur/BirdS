@@ -16,7 +16,7 @@ from birds.workshop.workspace import WorkspaceError
 from . import atelier_turn, project_runner
 
 
-def attach(ctx, request, settings, grant, chat, stack):
+def attach(ctx, request, settings, grant, chat, stack, *, preview_only=False):
     """Attach an inert capability. Only an actual tool request can open the lease."""
     owner = "user:" + grant.uid
     secret = settings.signing_secret
@@ -66,6 +66,9 @@ def attach(ctx, request, settings, grant, chat, stack):
             project_runner.report(ctx, "private", "unavailable", reason=facts.get("reason", "unavailable"))
             return None
 
+    if preview_only:
+        ctx.preview_lease = RunnerLease(session, acquire)
+        return
     ctx.runner_lease = RunnerLease(session, acquire)
     select = getattr(ctx, "project_runner", None)
     if select:

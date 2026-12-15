@@ -4188,7 +4188,7 @@ function streamNotice(turn, key) {
 async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
   const r = turn.resume;
   if (!r?.id) return null;
-  if (turn.ui) delete turn.ui.vm;
+  // A resumed stream skips workspace frames already delivered for this turn.
   document.dispatchEvent(new Event("bird:workspace"));
   streamNotice(turn, said);
   if (!r.tries && state.conv?.turns.includes(turn)) announce(t(said));

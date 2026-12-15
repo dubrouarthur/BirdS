@@ -585,13 +585,14 @@ def project_tools_supported(request, model_key, uid):
     state = request.app.state
     if not uid or not isinstance(model_key, str) or getattr(state, "bird_local", None) is not None:
         return False
-    if model_key != models_web.FACTORY and not model_key.startswith("ext-"):
+    built_in = model_key in (models_web.FACTORY, "bird-35b", "bird-35b-fast")
+    if not built_in and not model_key.startswith("ext-"):
         return False
     resolve = getattr(state, "monthly_offer", None)
     offer = resolve(request) if callable(resolve) else None
     if not cloud_usage.monthly_rate(offer, uid, model_key) or not offer.get("remaining_micros"):
         return False
-    if model_key == models_web.FACTORY:
+    if built_in:
         hosted = getattr(state, "hosted", None)
         return bool(hosted and hosted.on(model_key) and hosted.backend(model_key) is not None)
     return catalogue_backend.ready(offer["rates"][model_key])

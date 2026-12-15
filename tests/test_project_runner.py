@@ -41,7 +41,7 @@ def machine(monkeypatch, private_rollout):  # noqa: F811
     monkeypatch.setattr(catalogue_backend, "ready", lambda rate: rate == {"enabled": True})
     monkeypatch.setattr(runner, "health", lambda _: HEALTH)
     offer = dict(uid=UID, plan_id="plus", remaining_micros=1000000,
-                 rates={"bird-factory": {}, "ext-test": {"enabled": True}})
+                 rates={"bird35": {}, "bird-factory": {}, "ext-test": {"enabled": True}})
     hosted = Obj(on=lambda _: True, backend=lambda _: True)
     web = Obj(app=Obj(state=Obj(hosted=hosted, monthly_offer=lambda _: offer)))
     ctx = Ctx()
@@ -50,7 +50,7 @@ def machine(monkeypatch, private_rollout):  # noqa: F811
 
 
 @pytest.mark.usefixtures("store")
-@pytest.mark.parametrize("model", ["bird-35b-factory", "ext-test"])
+@pytest.mark.parametrize("model", ["bird-35b", "bird-35b-fast", "bird-35b-factory", "ext-test"])
 def test_execution_uses_owned_private_vm_without_a_model_relay(tmp_path, monkeypatch, machine, model,
                                                               fake_runner):  # noqa: F811
     web, _, ctx, attempts, lease = machine

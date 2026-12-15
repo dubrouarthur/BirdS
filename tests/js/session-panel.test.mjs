@@ -455,3 +455,16 @@ test("a running Workshop before the first save never reports a shared machine", 
   conv.turns[0].status = "done";
   assert.equal(D.view(SNAP, D.pageOf(conv)).show, true);
 });
+
+test("a browser check without a project needs a live signal before identifying its machine", () => {
+  const page = D.pageOf({turns:[{id:"t",role:"assistant",status:"running",steps:[{tool:"check_page",status:"running"}]}]},
+    {health:HEALTH,now:NOW});
+  const env = { ...SNAP.environment, mode:"online", project:null };
+  const block = () => D.view({environment:env},page).blocks.find(b=>b.id==="environment");
+  assert.equal(block().state,"unknown");
+  assert.doesNotMatch(JSON.stringify(block()), /partagé|sans réseau/i);
+  Object.assign(page,{vm:"ready",vmLabel:"Sandbox privée active",signal:{packages:true,webMode:"off"}});
+  assert.equal(block().summary,"Sandbox privée active");
+  Object.assign(page,{vm:"fallback",vmLabel:"Environnement partagé actif"});
+  assert.equal(block().summary,"Environnement partagé actif");
+});

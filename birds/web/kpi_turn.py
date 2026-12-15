@@ -167,16 +167,25 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         ctx.emit(final_event())
         return True
 
+    instruction = request.messages[-1]["content"].strip().splitlines()[0]
+    slides = re.search(r"\b(?:diapos?(?:itive[s]?)?|présentations?|presentations?|slides?|deck|pptx|powerpoint)\b",
+                       instruction, re.I)
+    pair = re.search(r"\b(?:tableau de bord|dashboard|kpis?)\b.*?\b(?:et|and)\b", instruction, re.I)
+    book_only = not slides and re.search(
+        r"\b(?:un|le|a|the)\s+(?:classeur|tableur|workbook|spreadsheet)\s+kpis?\b"
+        r"|\b(?:a|the)\s+kpi\s+(?:workbook|spreadsheet)\b", instruction, re.I)
     # Once a single table was explicitly requested, a validation error must
     # never silently trigger research or editing the workbook instead.
     try:
         data = analyze(name or "table.csv", raw, lang=lang)
         ctx.check()
-        content = deck(data, lang=lang)
+        content = b"" if book_only else deck(data, lang=lang)
     except _Error as exc:
         # Only the importer's own translated diagnostics are safe to display.
         message = ("I couldn’t create the KPI presentation. " if lang == "en"
                    else "Je n’ai pas pu créer la présentation KPI. ")
+        if book_only:
+            message = "I couldn’t create the KPI workbook. " if lang == "en" else "Je n’ai pas pu créer le tableur KPI. "
         return done(message + str(exc), [])
     except ValueError:
         return done("I couldn’t export these indicators. Check the labels and numeric values." if lang == "en"
@@ -213,13 +222,12 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         "preview": {"kind": "kpi", **preview},
     }
     text = _summary({**data, "value": preview["value"]}, name, lang == "en")
-    files = [file]
+    files = [] if book_only else [file]
+    if book_only:
+        text = text.rsplit("\n\n", 1)[0]
     # Asking for a dashboard AND slides should yield the same pair from a
     # French CSV, a spreadsheet or an archive. Ignore words in pasted rows.
-    instruction = request.messages[-1]["content"].strip().splitlines()[0]
-    slides = re.search(r"\b(?:diapos?(?:itive[s]?)?|présentations?|presentations?|slides?|deck|pptx|powerpoint)\b",
-                       instruction, re.I)
-    if slides or name.lower().endswith(".zip") or (str(data["value"]).lower() == "total revenue" and data.get("cost")):
+    if book_only or (slides and pair):
         from .sales_export import dashboard
 
         ctx.check()
@@ -228,11 +236,14 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
             if len(book) > ctx.max_inline_file_bytes:
                 raise ValueError("size")
         except Exception:
+            if book_only:
+                return done(text + ("\n\nWorkbook export failed." if lang == "en"
+                                    else "\n\nLe tableur n’a pas pu être exporté."), [])
             text += ("\n\nThe workbook export failed. The presentation is available." if lang == "en"
                      else "\n\nLe tableur n’a pas pu être exporté. La présentation est disponible.")
         else:
             files.append({"name": "Bird-KPI.xlsx", "mime": MIME[".xlsx"], "size": len(book),
                           "data": base64.b64encode(book).decode("ascii"), "preview": {}})
-            text += (" The workbook includes the figures and an editable chart." if lang == "en"
-                     else " Le tableur contient les chiffres et un graphique modifiable.")
+            text += ("\n\n" if book_only else " ") + ("The workbook includes the figures and an editable chart." if lang == "en"
+                     else "Le tableur contient les chiffres et un graphique modifiable.")
     return done(text, files)

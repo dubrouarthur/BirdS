@@ -1276,7 +1276,7 @@ function renderFiles(turn) {
       const en = state.prefs.lang === "en";
       const picker = indexes.length > 1 && h("select", {
         class: "deck-versions", title: file.name,
-        "aria-label": (en ? "Presentation version" : "Version de la présentation") + " · " + title,
+        "aria-label": (en ? "File version" : "Version du fichier") + " · " + title,
         onchange: e => {
           const next = indexes[e.target.selectedIndex];
           if (next == null || next === index) return;

@@ -345,7 +345,7 @@ def test_model_change_rechecks_private_execution_but_keeps_project_and_settings(
         assert read(profile)["issue"] == "model"  # not even a misconfigured relay permits external routes
 
 
-@pytest.mark.parametrize("selected", ["bird-35b-factory", "ext-test"])
+@pytest.mark.parametrize("selected", ["bird-35b", "bird-35b-fast", "bird-35b-factory", "ext-test"])
 def test_provider_uses_existing_private_runner_without_inference_relay(private_panel, monkeypatch, selected):
     from birds.web import atelier_turn, cloud_usage, vault
 
@@ -359,7 +359,7 @@ def test_provider_uses_existing_private_runner_without_inference_relay(private_p
     app.monthly_offer = app.cloud_offer = lambda _: offer
     key = "fictitious.ovh.token"
     monkeypatch.setattr(vault, "setting", {"BIRD_CATALOGUE_OVH_TOKEN": key}.get)
-    app.hosted = SimpleNamespace(on=lambda model: model == "bird-35b-factory", backend=lambda _: object(),
+    app.hosted = SimpleNamespace(on=lambda model: model == selected, backend=lambda _: object(),
                                  choose=lambda *_: pytest.fail("viewing Session must not wake a model"))
 
     def read(tag="", mode="server"):

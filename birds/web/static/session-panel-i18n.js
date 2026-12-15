@@ -27,6 +27,7 @@ export const WORDS = {
     "b.tasks": "Tâches en arrière-plan",
 
     "env.state.ready": "Prêt",
+    "env.pending": "Bird attend la confirmation de l’environnement utilisé pour cette tâche.",
     "env.live": "État de l’environnement pour la demande en cours.",
     "vm.cap": "Limite d’environnements privés du compte atteinte.",
     "vm.fleet": "Tous les environnements privés sont occupés.",
@@ -201,6 +202,7 @@ export const WORDS = {
     "b.tasks": "Background tasks",
 
     "env.state.ready": "Ready",
+    "env.pending": "Waiting for confirmation of the environment running this task.",
     "env.live": "Environment status for this request.",
     "vm.cap": "Private environment limit reached for this account.",
     "vm.fleet": "All private environments are busy.",

@@ -191,3 +191,20 @@ def test_project_does_not_open_or_inherit_the_generic_lease(owns, tmp_path, mach
         assert project_cfg.runner_url == (PRIVATE if owns else None)
         assert runner.configured(project_cfg) is owns
         assert len(attempts) == len(leases) == int(owns)
+
+def test_automatic_browser_for_single_file_game_uses_eligible_vm(tmp_path, machine):
+    from birds.web import canvas_web
+
+    request, _, ctx, attempts, lease = machine
+    chat = Obj(conversation_id="mini-jeu")
+    ctx.max_inline_file_bytes = 1000000
+    with ExitStack() as stack:
+        chat_runner.attach(ctx, request, Settings, workspace_access.Grant(UID, "pro"), chat, stack, preview_only=True)
+        original = configuration(tmp_path, chat, ctx)
+        assert original.runner_url == "https://shared.invalid" and not attempts
+        browser = canvas_web._preview_config(original, ctx)
+        assert browser.runner_url is None and browser.runner_token is None and not browser.allow_python
+        assert runner.endpoint(browser).runner_url == PRIVATE and lease
+        assert runner.endpoint(browser).runner_url == PRIVATE and len(attempts) == 1
+        assert [e["state"] for e in ctx.events if e.get("type") == "workspace"] == ["preparing", "ready"]
+    assert not lease

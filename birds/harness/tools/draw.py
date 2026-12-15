@@ -12,6 +12,7 @@ one line, so it presents the drawing instead of describing or « drawing » it i
 from __future__ import annotations
 
 import json
+import re
 import time
 
 from birds.harness import draw as D
@@ -302,8 +303,14 @@ def draw_scene(args: dict, ctx) -> str:
                 "things (animals, houses, landscapes, vehicles, a cake, a logo sketch), offer a free-licence image "
                 "search instead; never describe or draw it in text (no ASCII art, no SVG, no code)"
             )
-    if style in D.STYLES and style != "flat" and not scene.get("style"):
-        scene = {**scene, "style": style}
+    if not editing:
+        # A chosen style survives edits and replays. A new, plain drawing starts
+        # in coloured pencil unless the person asked for a clean vector look.
+        words = request or subject
+        if re.search(D._FLAT + r"|\b(?:aplats?|vectoriel\w*|vector|sans grain|sans bruit|no grain)\b", words, re.I):
+            scene = {**scene, "style": "flat"}
+        elif not scene.get("style") or scene.get("style") == "flat":
+            scene = {**scene, "style": style if style in D.STYLES else "crayon"}
     try:
         w = D.widget(scene, lang=lang, version=version, history=history, dropped=dropped, origin=origin)
     except ValueError:

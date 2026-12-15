@@ -244,3 +244,16 @@ test("one card per deck even after changing the title or dropping its preview", 
   const annual = ["Bilan-2025","Bilan-2026","Bilan-2","Bilan"].map(n=>({name:n+".pptx",data:"X"}));
   assert.equal(K.deliveryGroups({files:annual}).length,4);
 });
+
+test("only group revisions of the same Office file, keeping the last available bytes", () => {
+  const files=["Orion-v3.docx","Orion.xlsx","Orion.docx","Orion-v2.xlsx","Orion.pptx","Orion-2026.docx"]
+    .map((name,i)=>({name,data:"data"+i}));
+  const turn={files};
+  const g=K.deliveryGroups(turn);
+  assert.deepEqual(g.map(x=>x.index),[0,3,4,5]);
+  assert.deepEqual(g[0].indexes,[2,0]);
+  delete files[3].data;
+  assert.equal(K.deliveryGroups(turn)[1].index,1);
+  assert.equal(K.deliveryGroups(turn,["Orion.docx"])[0].indexes.length,1);
+  assert.equal(files.length,6);
+});
