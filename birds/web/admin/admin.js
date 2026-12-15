@@ -1880,6 +1880,7 @@ async function vaultDelete(row, label) {
 
 function vaultTestView(group, res) {
   if (!res) return null;
+  const prefix = group === "google" ? "vault.google" : "vault";
   const items = (res.checks || []).map((c) => {
     const tone = vaultCheckTone(c);
     return h("li", { class: `vault-check vault-check-${tone}` }, [
@@ -1901,12 +1902,12 @@ function vaultTestView(group, res) {
     },
   });
   return h("div", { class: `vault-result ${res.ok ? "is-ok" : "is-ko"}`, role: "status", id: `vault-res-${group}`, tabindex: "-1" }, [
-    h("p", { class: "vault-result-title", text: t(res.ok ? "vault.test.ok" : "vault.test.ko") }),
+    h("p", { class: "vault-result-title", text: t(`${prefix}.test.${res.ok ? "ok" : "ko"}`) }),
     h("ul", { class: "vault-checks" }, items),
     res.callback
-      ? h("div", { class: "vault-callback" }, [h("span", { class: "muted", text: t("vault.callback") }), h("code", { text: res.callback }), copy])
+      ? h("div", { class: "vault-callback" }, [h("span", { class: "muted", text: t(`${prefix}.callback`) }), h("code", { text: res.callback }), copy])
       : null,
-    h("p", { class: "muted vault-small", text: t("vault.test.foot") }),
+    h("p", { class: "muted vault-small", text: t(`${prefix}.test.foot`) }),
   ]);
 }
 

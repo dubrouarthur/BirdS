@@ -58,6 +58,8 @@ def check(output):
          "tests/test_chat_page_continuation.py", "tests/test_chat_private_runner.py", "tests/test_canvas_handoff_plan.py",
          "tests/test_web_build_route.py", "tests/test_catalogue_propagation.py", "tests/test_catalogue_chat.py",
          "tests/test_session_workspace_status.py", "tests/test_pagecheck.py", "tests/test_work_page_failures.py",
+         "tests/test_personal_google.py", "tests/test_personal_data.py", "tests/test_personal_brief.py", "tests/test_vault.py",
+         "tests/test_connectors_chat.py",
          "tests/test_model_switch.py", "tests/test_birdcloud_metering.py", "tests/test_model_status.py",
          "tests/test_session_environment.py", "tests/test_atelier_api.py", "tests/test_atelier_api_secret.py",
          "tests/test_project_runner.py", "tests/test_atelier_command_receipts.py",

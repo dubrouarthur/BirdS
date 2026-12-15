@@ -19,8 +19,15 @@ import time
 
 from .store import StoreError
 
-OPS = ("list", "secrets", "save", "delete", "swap_secret")
+OPS = ("list", "secrets", "save", "delete", "swap_secret", "reserve")
 MAX_CONNECTORS = 20
+
+# These are sealed, account-only brief sources. They are never remote MCP servers.
+PERSONAL_IDS = {"gmail": "brief-google-gmail", "calendar": "brief-google-calendar"}
+
+
+def mcp_records(result: dict) -> list[dict]:
+    return [r for r in result.get("connectors") or [] if isinstance(r, dict) and r.get("id") not in PERSONAL_IDS.values()]
 
 
 class SupabaseStore:
@@ -80,9 +87,22 @@ class MemoryStore:
                 return {"connectors": sorted(out, key=lambda r: r.get("created_at", 0))}
             if op == "secrets":
                 return {"secrets": {i: box[i].get("token_sealed") for i in args.get("ids") or [] if i in box}}
+            if op == "reserve":
+                key = args.get("id")
+                if key not in PERSONAL_IDS.values() or not args.get("marker"):
+                    raise StoreError("bad_request")
+                if key in box:
+                    return {"ok": False}
+                box[key] = {"id": key, "label": "Gmail" if key == PERSONAL_IDS["gmail"] else "Google Calendar",
+                            "url": "https://accounts.google.com", "auth": {"kind": "oauth"},
+                            "about": {"source": "personal"}, "tools": [], "token_sealed": args["marker"],
+                            "created_at": time.time()}
+                return {"ok": True}
             if op == "save":
                 c = args["connector"]
-                if c["id"] not in box and len(box) >= MAX_CONNECTORS:
+                if c["id"] in PERSONAL_IDS.values():
+                    raise StoreError("bad_request")
+                if c["id"] not in box and len(box.keys() - PERSONAL_IDS.values()) >= MAX_CONNECTORS:
                     raise StoreError("limit_connectors")
                 old = box.get(c["id"]) or {}
                 box[c["id"]] = {**copy.deepcopy(c), "token_sealed": args.get("token_sealed"),

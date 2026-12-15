@@ -763,13 +763,20 @@ def test_static_payload_budget():
         "connectors-catalog.js", "connectors-catalog.css", "connectors-i18n.js", "connectors.js", "connectors.css",
         "connector-discovery.js",
     )}
-    assert sum(p.stat().st_size for p in connector_ui) < 61_000
+    # Allow for listing the two personal sources and routing to their details.
+    assert sum(p.stat().st_size for p in connector_ui) < 62_500
+    # Personal content is fetched separately, never on the first screen or in public widgets.
+    personal = {STATIC_DIR / name for name in (
+        "personal-api.js", "personal-connectors.js", "personal-connectors.css",
+        "personal-brief.js", "personal-brief.css", "personal-done.js",
+    )}
+    assert sum(p.stat().st_size for p in personal) < 32_000
     # A single local SVG shared between Studio and chat. No marks on the initial screen.
     marks = {STATIC_DIR / name for name in ("connector-marks.js", "connector-marks.svg")}
     notices = STATIC_DIR / "connector-notices.txt"
     assert sum(p.stat().st_size for p in marks) < 85_000
     assert notices.stat().st_size < 8_000
-    connector_assets = connector_ui | marks | {notices}
+    connector_assets = connector_ui | personal | marks | {notices}
     # Loaded when opening the Studio, not the initial chat. Keep chip, picker and library in the chat budget.
     studio_ui = {STATIC_DIR / name for name in (
         "studio.js", "studio.css", "studio-i18n.js", "studio-templates.js", "studio-flight.svg",

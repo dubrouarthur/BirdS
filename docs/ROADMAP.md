@@ -2,13 +2,30 @@
 
 ## Suivi du 15 décembre 2026
 
+Le [brief personnel](BRIEF-PERSONNEL.md) affiche les rendez-vous de Google Agenda et les en-têtes
+des messages Gmail non lus avec deux autorisations en lecture seule. La carte ajoute ces informations
+à l’ouverture et les garde hors du modèle et du partage. La configuration du client Google et
+la validation sur un compte Google de test restent nécessaires avant ouverture au public.
+
+Contrôles du brief du 15 décembre sur données fictives
+
+- 100 parcours du chat réussis en démo locale. Le nouveau parcours `personal_brief` couvre le tactile à 360 px
+  en français et le clavier à 1 280 px en anglais. Le parcours `footprint` a nécessité une seconde exécution
+  après le remplacement du reçu pendant sa capture.
+- Sur PostgreSQL jetable, six courses entre deux appareils ont été rejouées après correction. Pour chacune
+  des deux sources, désactiver, supprimer ou reconnecter pendant un premier échange OAuth invalide le retour tardif.
+  Deux ajouts concurrents à partir de 19 connecteurs MCP atteignent maintenant la limite de 20 au lieu de 21.
+- Les deux retours HTTPS et la vérification PKCE ont été testés dans Chromium avec un fournisseur simulé.
+  Les événements et les en-têtes s’affichent ensemble. Le contrôle distinct de la copie et du partage exclut
+  ces informations. Les vérifications locales du coffre ne font aucune requête à Google.
+
 Le [contrôle de disponibilité du chat](MODELS.md) distingue une pause décidée dans la console, une panne et
 une première lecture encore en cours. Les parcours `chat_recovery` et `chat_reload` vérifient le brouillon,
 la pièce jointe et le retour sur mobile lorsque les réponses du serveur arrivent dans le désordre.
 Le parcours `chat_pptx_preview` retarde la même réponse pendant la lecture d’une présentation.
 Le lecteur garde la diapositive affichée et le focus du clavier quand le chat finit de charger.
 
-Les 99 parcours du chat ont réussi en démo locale. Deux ont demandé un second passage.
+Lors de la passe précédente, les 99 parcours du chat ont réussi en démo locale. Deux ont demandé un second passage.
 L’aperçu de présentation a ensuite fait l’objet du test de régression ci-dessus. Pour `footprint`,
 la capture du reçu a perdu son élément pendant le rafraîchissement et la relance a réussi.
 Les 32 tests de base de données ignorés par défaut ont réussi sur trois instances PostgreSQL temporaires.
@@ -180,7 +197,7 @@ Format : nom — pourquoi — source — effort.
 22. Nutrition et recettes (Nutri-Score) — usage grand public secondaire — Open Food Facts v2 (ODbL), table Ciqual (Licence Ouverte) — M.
 23. Prix de l'immobilier (DVF) — question française fréquente — fichiers geo-dvf d'Etalab indexés en local (agrégés) — M.
 24. Rappels de produits (RappelConso) — utile et officiel — data.economie.gouv.fr, `rappelconso-v2-gtin-espaces` (Licence Ouverte) — S.
-25. Connecteurs mail et agenda (Microsoft 365, Gmail) — écart majeur face à Copilot et Gemini — Graph et Gmail API (OAuth), `docs/research/connectors-design-2026-11.md` ; sécurité d'abord (voir « Plus tard ») — L.
+25. Connecteurs mail et agenda. Le [brief Google](BRIEF-PERSONNEL.md) couvre la consultation personnelle. Restent Microsoft 365 et les usages au-delà du brief, avec les protections de `docs/research/connectors-design-2026-11.md`.
 26. Qualité de l'eau potable (Hub'Eau) — fait le 02/12/2026 (`water_quality`, `docs/OPENDATA.md`) ; reste l'appel réel — hubeau.eaufrance.fr (Licence Ouverte) — S.
 27. Génération d'images — offerte par les concurrents — FLUX.1-schnell (Apache-2.0) sur l'hôte du modèle ; sécurité des contenus et transparence AI Act — L.
 28. Dictionnaire et synonymes (Wiktionnaire) — plus mineur, le modèle couvre l'essentiel — fr.wiktionary.org REST (CC BY-SA, quotas) — S.

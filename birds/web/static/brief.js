@@ -1,9 +1,4 @@
-// The morning brief card (get_brief, birds/harness/tools/opendata/brief.py): one card, five sections separated by
-// hairlines — greeting with the date and the town, the day's weather (MET Norway) with the sun, the headlines (title,
-// outlet, time, link: never a summary), the day (working day, next holiday, school holidays), the markets — each with
-// its source and licence. A section that failed says so calmly; the others still show. Every word and figure comes
-// from the server's widget (tool results), never from the model's text; built with h() only (text nodes).
-// Place, privacy first: brief-place.js (« Ma ville » saved on purpose, a position rounded to ≈ 1 km sent once).
+// Public facts come from get_brief. Private sections never enter the widget, history or plain-text export.
 import { button, copyText, h, icon, state } from "./core.js";
 import { safeUrl } from "./markdown.js";
 import { BRIEF_STRINGS } from "./brief-i18n.js";
@@ -477,7 +472,7 @@ function shareBrief(w) {
   return copyText(text, bt("copied"));
 }
 
-export function renderBrief(w) {
+export function renderBrief(w, turn) {
   if (!w || w.type !== "brief") return null;
   const id = `w-brief-${Math.random().toString(36).slice(2, 8)}`;
   const hour = Number(String(w.at || "08").slice(0, 2));
@@ -485,7 +480,7 @@ export function renderBrief(w) {
   const where = placeName(w);
   const summary = daySummary(w);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  return h(
+  const card = h(
     "section",
     { class: "widget widget-brief", "aria-labelledby": id, "data-widget": "brief", "data-day": w.day || "today" },
     h(
@@ -534,6 +529,9 @@ export function renderBrief(w) {
     w.demo && h("p", { class: "brief-src brief-demo-note", text: [bt("demo.note", { date: dayName(w.demo.recorded, { day: "numeric", month: "long", year: "numeric" }) }), w.demo.position ? bt("demo.position") : ""].filter(Boolean).join(" ") }),
     h("div", { class: "brief-sec brief-foot" }, privacyLine(w)),
   );
+  if (!w.demo && turn?.mode === "server" && !turn.shared && typeof IntersectionObserver === "function")
+    import("./personal-brief.js").then(m => m.attach(card, w, turn)).catch(() => {});
+  return card;
 }
 
 export const BRIEF_RENDER = { brief: renderBrief };

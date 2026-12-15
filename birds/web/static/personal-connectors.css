@@ -1,0 +1,49 @@
+.cn-personal {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: start;
+  color: var(--ink);
+  font: 1rem/1.35 var(--sans);
+  cursor: pointer;
+}
+.cn-personal:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+.cn-personal > .icon {
+  color: var(--muted);
+}
+.cn-personal-status {
+  margin: 0;
+  font-size: .94rem;
+  line-height: 1.5;
+}
+.cn-personal-detail > :empty { display: none; }
+.cn-personal-toggle {
+  gap: 10px;
+  min-height: 44px;
+}
+.cn-personal-toggle::after {
+  content: "";
+  flex: none;
+  width: 36px;
+  height: 22px;
+  border: 1px solid currentColor;
+  border-radius: 2rem;
+  background: radial-gradient(circle at 10px, currentColor 7px, transparent 8px);
+}
+.cn-personal-toggle[aria-pressed=true]::after {
+  background: radial-gradient(circle at 24px, var(--surface) 7px, transparent 8px) var(--eco);
+  border-color: var(--eco);
+}
+@media (forced-colors: active) {
+  .cn-personal-toggle[aria-pressed=true]::after { content: "✓"; }
+}

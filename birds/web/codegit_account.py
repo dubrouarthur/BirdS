@@ -5,7 +5,7 @@ from __future__ import annotations
 from birds.harness.mcp_github import GITHUB_MCP
 from birds.harness.tools.connectors import connector_id
 
-from .studio import identity
+from .studio import chat_store, identity
 
 GITHUB_ID = connector_id(GITHUB_MCP)
 
@@ -37,6 +37,6 @@ def save(me, cfg, sealed: str) -> int | None:
     if cfg.store.call("save", me.user_id, {"connector": rec, "token_sealed": sealed}).get("ok") is not True:
         raise RuntimeError("save failed")
     try:
-        return len(cfg.store.call("list", me.user_id, {})["connectors"])
+        return len(chat_store.mcp_records(cfg.store.call("list", me.user_id, {})))
     except Exception:  # noqa: BLE001 - a count is optional and cannot undo a successful save
         return None

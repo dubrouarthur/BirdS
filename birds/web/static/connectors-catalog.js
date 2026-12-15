@@ -1,9 +1,10 @@
-// Loaded on demand from the chat tools menu and Settings. Only the signed card action may start a connection.
+// Loaded on demand. Personal brief sources are separate from signed MCP cards.
 import { popular, rank } from "./connector-discovery.js";
 import { connectorMark } from "./connector-marks.js";
 import { button, copyText, h, icon, t } from "./core.js";
 import { dialogShell } from "./conversation.js";
 import { candidates, authKey } from "./connectors-data.js";
+import { briefCatalog } from "./personal-connectors.js";
 
 const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[-’']/g, " ").trim();
 const keyOf = (url) => {
@@ -67,7 +68,10 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
     h("label", { class: "cn-query" }, icon("search"), search), category,
     h("div", { class: "cn-filters" }, all, mine, count));
   const results = h("div", { class: "cn-results" });
-  let items, saved, onlyMine = false, previous, scrollTop = 0;
+  let items, saved, onlyMine = false, previous, scrollTop = 0, unavailable;
+  const personal = briefCatalog(dialog, main, () => {
+    if (results.isConnected) render();
+  });
 
   function filter(added) {
     onlyMine = added;
@@ -106,11 +110,18 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
     if (grouped) for (const item of shown) groups.set(section(item), (groups.get(section(item)) || 0) + 1);
     all.setAttribute("aria-pressed", String(!onlyMine));
     mine.setAttribute("aria-pressed", String(onlyMine));
-    mine.lastChild.textContent = `${t("cn.catalog.mine")} (${saved.size})`;
-    count.textContent = t(shown.length === 1 ? "cn.catalog.one" : "cn.catalog.n", { n: shown.length });
+    const sources = personal.filter(q, category.value, onlyMine);
+    const n = shown.length + sources.length, added = saved.size + personal.count();
+    mine.lastChild.textContent = `${t("cn.catalog.mine")} (${added})`;
+    count.textContent = t(n === 1 ? "cn.catalog.one" : "cn.catalog.n", { n });
     results.scrollTop = 0;
-    if (!shown.length) {
-      const empty = onlyMine && !saved.size ? "cn.mine.none" : "cn.catalog.empty";
+    const footer = unavailable ?
+      h("div", { class: "cn-blank" }, h("p", { role: "alert", text: t("cn.catalog.down") }),
+        button("btn-outline", "retry", t("cn.retry"), () => start())) :
+      h("p", { class: "cn-other muted", text: t("cn.catalog.other") });
+    if (!n) {
+      if (unavailable) return results.replaceChildren(footer);
+      const empty = onlyMine && !added ? "cn.mine.none" : "cn.catalog.empty";
       results.replaceChildren(h("div", { class: "cn-blank" },
         h("p", { text: t(empty) }), h("p", { class: "muted", text: t("cn.catalog.other") }),
         button("btn-outline", null, t("cn.catalog.reset"), () => {
@@ -121,6 +132,11 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
       return;
     }
     const grid = h("ul", { class: "cn-grid" });
+    if (sources.length) personal.append(grid, sources, previous, item => {
+      previous = item;
+      scrollTop = results.scrollTop;
+      detail(item);
+    });
     let last;
     for (const item of shown) {
       if (grouped && section(item) !== last) {
@@ -146,10 +162,11 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
       if (item === previous) tile.dataset.previous = "1";
       grid.append(h("li", null, tile));
     }
-    results.replaceChildren(grid, h("p", { class: "cn-other muted", text: t("cn.catalog.other") }));
+    results.replaceChildren(grid, footer);
   }
 
   function browse() {
+    personal.leave();
     heading.hidden = false;
     back.hidden = true;
     main.replaceChildren(controls, results);
@@ -159,9 +176,10 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
   }
 
   function detail(item) {
-    const { c, key, reason, example } = item;
     heading.hidden = true;
     back.hidden = false;
+    if (personal.has(item)) return personal.detail(item);
+    const { c, key, reason, example } = item;
     const record = saved.get(key);
     const actions = h("div", { class: "cn-actions" });
     const remove = (rec) => {
@@ -205,20 +223,23 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
     back.hidden = true;
     main.replaceChildren(h("p", { class: "cn-blank", role: "status", text: t("cn.set.loading") }));
     try {
-      const [catalog, mine] = await Promise.all([load(), savedList()]);
+      const [mcp] = await Promise.all([Promise.all([load(), savedList()]).catch(() => null), personal.load()]);
       if (!dialog.open) return;
+      unavailable = !Array.isArray(mcp?.[0]?.candidates) || !Array.isArray(mcp?.[0]?.categories);
+      const [catalog, mine] = unavailable ? [{categories: [], candidates: []}, {list: []}] : mcp;
       saved = new Map(mine.list.map((rec) => [keyOf(rec.url), rec]));
       items = services(catalog, saved);
       const selected = category.value;
       category.replaceChildren(h("option", { value: "", text: t("cn.catalog.categories") }),
+        h("option", { value: "@brief", text: personal.title }),
         ...(items.some((item) => item.pick) ? [h("option", { value: "@popular", text: t("cn.catalog.popular") })] : []),
         ...catalog.categories.filter((cat) => items.some((it) => it.id === cat.id))
           .map((cat) => h("option", { value: cat.id, text: cat.label + " (" + items.filter((it) => it.id === cat.id).length + ")" })),
         h("optgroup", { label: t("cn.access") },
-          [...new Set(items.map((item) => access(item).auth)), "read"].map((kind) =>
+          [...new Set([...items.map((item) => access(item).auth), "oauth"]), "read"].map((kind) =>
             h("option", { value: "@" + kind, text: t(kind === "read" ? "cn.read" : authKey({ auth: kind })) }))));
-      category.value = selected;
-      previous = items.find((it) => it.c.url === target);
+      category.value = target === "brief" ? "@brief" : selected;
+      previous = personal.has(target) ? target : items.find((it) => it.c.url === target);
       if (previous) detail(previous);
       else browse();
     } catch {

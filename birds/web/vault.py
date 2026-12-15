@@ -77,6 +77,7 @@ class Group:
 
 GROUPS: tuple[Group, ...] = (
     Group("github", {"fr": "GitHub · connexion OAuth", "en": "GitHub · OAuth sign-in"}, True),
+    Group("google", {"fr": "Google · Brief du matin", "en": "Google · Morning brief"}, True),
     Group("catalogue", {"fr": "Modèles partenaires", "en": "Partner models"}, False),
 )
 
@@ -115,6 +116,41 @@ CATALOG: tuple[Spec, ...] = (
         url="https://github.com/settings/developers",
         pattern=r"[A-Za-z0-9._-]{20,128}",
         max_len=128,
+    ),
+    Spec(
+        name="BIRD_GOOGLE_CLIENT_ID",
+        group="google",
+        secret=False,
+        label={"fr": "Identifiant client Google", "en": "Google client ID"},
+        help={
+            "fr": "Chaque personne autorise séparément la lecture des en-têtes Gmail et des événements Google Agenda.",
+            "en": "Each person grants separate read-only access to Gmail headers and Google Calendar events.",
+        },
+        where={
+            "fr": "Dans Google Cloud, activez les API Gmail et Google Calendar. Créez un client OAuth de type Application Web et ajoutez l’URL de rappel indiquée par le test.",
+            "en": "In Google Cloud, enable the Gmail and Google Calendar APIs. Create a Web application OAuth client and add the callback URL shown by the check.",
+        },
+        url="https://console.cloud.google.com/auth/clients",
+        pattern=r"[0-9]{1,32}(?:-[a-zA-Z0-9_-]{1,128})?\.apps\.googleusercontent\.com",
+        max_len=192,
+        placeholder="123456789-….apps.googleusercontent.com",
+    ),
+    Spec(
+        name="BIRD_GOOGLE_CLIENT_SECRET",
+        group="google",
+        secret=True,
+        label={"fr": "Secret client Google", "en": "Google client secret"},
+        help={
+            "fr": "Le serveur de Bird utilise ce secret pour obtenir et renouveler les autorisations du brief.",
+            "en": "Bird’s server uses this secret to obtain and renew access for the brief.",
+        },
+        where={
+            "fr": "Copiez le secret du même client OAuth depuis Google Cloud. Conservez-le hors des conversations.",
+            "en": "Copy the secret for the same OAuth client from Google Cloud. Keep it out of conversations.",
+        },
+        url="https://console.cloud.google.com/auth/clients",
+        pattern=r"[A-Za-z0-9._~-]{16,256}",
+        max_len=256,
     ),
     Spec(
         name="BIRD_CATALOGUE_HF_TOKEN", group="catalogue", secret=True,
@@ -433,6 +469,17 @@ GITHUB_ID_FORMATS = re.compile(r"(?:Iv1\.[0-9a-f]{16}|(?:Iv|Ov)23[A-Za-z0-9]{16}
 
 def check_group(group: str, base_url: str) -> dict:
     """The checks of a group, run here without any call out (nothing is sent anywhere, the secret least of all)."""
+    if group == "google":
+        from .studio.personal_google import callback_url
+
+        callback = callback_url(os.getenv("BIRD_PUBLIC_URL", ""))
+        checks = [
+            {"id": check, "ok": clean(SPECS[name], setting(name)) is not None}
+            for check, name in (("google_id", "BIRD_GOOGLE_CLIENT_ID"), ("google_secret", "BIRD_GOOGLE_CLIENT_SECRET"))
+        ]
+        checks.append({"id": "google_callback", "ok": callback is not None})
+        return {"ok": all(c["ok"] for c in checks), "group": group, "checks": checks, "callback": callback,
+                "local_only": True}
     if group != "github":
         raise VaultError("unknown")
     from urllib.parse import urlencode

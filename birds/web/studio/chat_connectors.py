@@ -424,12 +424,15 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
     store = getattr(app.state, "connectors_store", None) or store_mod.from_settings(settings)
     cfg = ChatConfig(key=studio_cfg.key, policy=studio_cfg.policy, store=store, secret=settings.signing_secret)
     app.state.connectors = cfg
+    from . import personal
 
     def access(request: Request) -> None:
         if settings.access_code:
             given = request.headers.get("x-bird-access") or ""
             if not hmac.compare_digest(given.encode("utf-8"), settings.access_code.encode("utf-8")):
                 raise HTTPException(401, {"code": "access_code", "message": "a valid access code is required"})
+
+    personal.register(app, settings, cfg, guard_request, access)
 
     def account(request: Request):
         me = identity.current(request)
@@ -477,12 +480,12 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
         if st is None:
             return {"storage": "browser", "connectors": []}
         got = await call(st, "list", me.user_id, {})
-        return {"storage": "account", "connectors": [public(r) for r in got.get("connectors") or []]}
+        return {"storage": "account", "connectors": [public(r) for r in store_mod.mcp_records(got)]}
 
     @app.delete("/api/connectors/{cid}")
     async def connectors_delete(cid: str, request: Request) -> dict:
         guard_request(request)
-        if not _ID.match(cid):
+        if not _ID.match(cid) or cid in store_mod.PERSONAL_IDS.values():
             raise fail(422, "bad_request")
         me, st = account(request)
         if st is None:
@@ -696,7 +699,7 @@ async def resolve_chat(request: Request, raw, cfg: ChatConfig | None) -> dict | 
             return None
         try:
             got = await asyncio.to_thread(cfg.store.call, "list", me.user_id, {})
-            recs = got.get("connectors") or []
+            recs = store_mod.mcp_records(got)
             ids = [r.get("id") for r in recs if isinstance(r, dict)]
             secrets = (await asyncio.to_thread(cfg.store.call, "secrets", me.user_id, {"ids": ids})).get("secrets") or {}
         except Exception:  # noqa: BLE001 - the store is away: the turn runs without the connectors

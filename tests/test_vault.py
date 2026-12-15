@@ -284,6 +284,66 @@ def test_the_github_check_builds_the_url_and_sends_nothing(monkeypatch):
     assert c.post("/api/admin/vault/test/nope", headers=WRITE).status_code == 404
 
 
+def test_google_brief_vault_check_is_local_and_the_runtime_can_read_the_sealed_pair(monkeypatch, capsys):
+    from birds.web.studio import personal, personal_google
+
+    def no_google(*args, **kwargs):
+        pytest.fail("the administrator's local check must never contact Google")
+
+    monkeypatch.setattr(personal_google, "HTTP_FACTORY", no_google)
+    monkeypatch.setenv("BIRD_PUBLIC_URL", "https://www.askbird.io/")
+    app, fake = make()
+    c = signed(app)
+    user = "123456789-testonly.apps.googleusercontent.com"
+    secret = "synthetic-web-client-value"
+    ident = "BIRD_GOOGLE_CLIENT_ID"
+    key = "BIRD_GOOGLE_CLIENT_SECRET"
+    callback = "https://www.askbird.io/api/personal/google/callback"
+    route = "/api/admin/vault/test/google"
+    data = c.get("/api/admin/vault").json()
+    group = next(g for g in data["groups"] if g["id"] == "google")
+    assert group["test"] and set(group["label"]) == {"fr", "en"}
+    assert {r["name"]: r["secret"] for r in data["settings"] if r["group"] == "google"} == {
+        ident: False, key: True}
+    assert c.post(route).status_code == 403
+    before = c.post(route, headers=WRITE).json()
+    assert before["ok"] is False and before["callback"] == callback and before["local_only"]
+    assert personal._provider() is None
+    for spec, raw in ((ident, "user@example.test"), (ident, secret), (key, "short"), (key, "a phrase with spaces")):
+        rejected = put(c, spec, raw)
+        assert rejected.status_code == 422 and raw not in rejected.text
+    assert put(c, ident, user).status_code == 200 and personal._provider() is None
+    saved = put(c, key, secret)
+    assert saved.status_code == 200
+    assert secret not in saved.text and secret not in json.dumps(fake.vault)
+    assert row(c, key)["hint"] == "•••• ue"
+    assert personal._provider() == (user, secret, callback)
+    assert codegit_web._oauth_cfg() is None
+    result = c.post(route, headers=WRITE).json()
+    assert result["ok"] and result["local_only"] and result["callback"] == callback
+    assert {a["id"]: a["ok"] for a in result["checks"]} == {
+        "google_id": True, "google_secret": True, "google_callback": True}
+    assert "authorize" not in result and secret not in json.dumps(result)
+    assert c.post(f"/api/admin/vault/{key}/delete", headers=WRITE).status_code == 200
+    assert personal._provider() is None and not c.post(route, headers=WRITE).json()["ok"]
+    assert secret not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("origin", [
+    "", "http://bird.example", "https://bird.example/wrong", "https://bird.example:70000",
+    "https://bird.example?query=private", "https://bird.example#private", "https://user:private@bird.example",
+])
+def test_google_check_requires_a_public_https_origin_and_never_uses_the_request_host(monkeypatch, origin):
+    monkeypatch.setenv("BIRD_PUBLIC_URL", origin)
+    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_ID", "123456789-testonly.apps.googleusercontent.com")
+    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_SECRET", "synthetic-web-client-value")
+    got = vault.check_group("google", "https://request.example")
+    assert not got["ok"] and got["callback"] is None
+    assert "private" not in json.dumps(got) and "synthetic-web-client-value" not in json.dumps(got)
+    assert {a["id"]: a["ok"] for a in got["checks"]} == {
+        "google_id": True, "google_secret": True, "google_callback": False}
+
+
 def test_hints_never_show_more_than_two_characters_of_a_secret():
     spec = vault.SPECS["BIRD_GITHUB_CLIENT_SECRET"]
     assert vault.hint(spec, SEC) == "•••• 9q"
