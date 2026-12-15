@@ -2,6 +2,18 @@
 
 ## Suivi du 15 décembre 2026
 
+Le [contrôle de disponibilité du chat](MODELS.md) distingue une pause décidée dans la console, une panne et
+une première lecture encore en cours. Les parcours `chat_recovery` et `chat_reload` vérifient le brouillon,
+la pièce jointe et le retour sur mobile lorsque les réponses du serveur arrivent dans le désordre.
+Le parcours `chat_pptx_preview` retarde la même réponse pendant la lecture d’une présentation.
+Le lecteur garde la diapositive affichée et le focus du clavier quand le chat finit de charger.
+
+Les 99 parcours du chat ont réussi en démo locale. Deux ont demandé un second passage.
+L’aperçu de présentation a ensuite fait l’objet du test de régression ci-dessus. Pour `footprint`,
+la capture du reçu a perdu son élément pendant le rafraîchissement et la relance a réussi.
+Les 32 tests de base de données ignorés par défaut ont réussi sur trois instances PostgreSQL temporaires.
+Les pannes et les arrivées de réponses dans le désordre ont été provoquées uniquement en local.
+
 L’[audit des sandbox et des livrables](AUDIT-2026-12-15-sandbox.md) détaille les essais en production du Runner partagé et de la VM privée, les réglages Web et les 99 parcours visuels locaux. Restent à rejouer en conversation Premium le tableau de bord trimestriel et l’ajout d’un filtre à l’application de budget après correction.
 
 Le [contrôle de la reprise, des consoles et des documents](AUDIT-2026-12-15-reprise.md) distingue les incidents reproduits sur le site, les essais sur VM et les contrôles hors ligne. À suivre en priorité, la reprise entre instances et la concordance des chiffres du classeur avec les diapositives.

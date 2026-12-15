@@ -2,7 +2,7 @@ export const BETA_FILM = { src: "/films/une-journee-avec-bird-v1.mp4", poster: "
 
 export const BETA_STRINGS = {
   fr: {
-    title: "Les serveurs de Bird sont éteints pour préserver l’environnement.",
+    title: "Les modèles de Bird sont en pause.",
     down: "Bird est momentanément indisponible.",
     about: "À propos",
     academy: "Visiter l’Académie",
@@ -14,7 +14,7 @@ export const BETA_STRINGS = {
     unavailable: "Lecture impossible. Réessayez dans un instant.",
   },
   en: {
-    title: "Bird’s servers are switched off to protect the environment.",
+    title: "Bird’s models are paused.",
     down: "Bird is temporarily unavailable.",
     about: "About",
     academy: "Visit the Academy",

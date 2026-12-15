@@ -1,5 +1,6 @@
 """No inference or billing. Real web requests with a simulated account service and provider."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
 
@@ -90,6 +91,88 @@ def env():
     selector.extra[GPT].run = run
     with TestClient(app) as c:
         yield c, db
+
+
+@pytest.mark.parametrize("managed", [True, False])
+@pytest.mark.parametrize("failure", [False, True])
+def test_factory_only_cold_worker_never_reports_an_unconfirmed_shutdown(managed, failure):
+    """A second tab can arrive during the first console read or just after a failed one."""
+    app, _ = make(DB(), cloud_metering=managed, model_choice=managed, monthly_tracking=True, accounts=True)
+    hosted = app.state.hosted
+    hosted.extra[FACTORY] = _backend(FakeClient([]), FACTORY)
+    hosted.status[FACTORY] = _Up()
+    now, reads = [0.0], []
+    started, release = Event(), Event()
+
+    def read(name, args):
+        assert name == "bird_models_enabled" and args["op"] == "get"
+        reads.append(now[0])
+        if len(reads) == 1:
+            started.set()
+            release.wait(10)
+            if failure:
+                raise RuntimeError("unavailable")
+        return {"enabled": [FACTORY]}
+
+    def pending(body, state):
+        assert body["model_state"] == state and body["model_selection_pending"] is True
+        assert not body["models_off"] and not body["models_paused"] and body["models"] == []
+
+    hosted.switch = ModelSwitch(frozenset({FACTORY}), monotonic=lambda: now[0])
+    hosted.switch.attach(read)
+    with TestClient(app) as c, ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(c.get, "/api/health")
+        try:
+            assert started.wait(5)
+            pending(c.get("/api/health").json(), "probing")
+            pending(c.get("/api/auth/me", headers={"X-Bird-Boot": "chat"}).json()["health"], "probing")
+            refused = c.post("/api/chat", json=MSG, headers={"X-Bird-Displayed-Model": FACTORY})
+            assert refused.status_code == 503 and refused.json()["detail"]["code"] == "endpoint_down"
+            assert c.post("/api/endpoint/test", json={}).json()["status"] == "endpoint_down"
+        finally:
+            release.set()
+        initial = first.result().json()
+        if failure:
+            pending(initial, "down")
+            now[0] = 1.99
+            pending(c.get("/api/health").json(), "down")
+            assert reads == [0] and not hosted.extra[FACTORY].llm.prompts
+            now[0] = 2.0
+        else:
+            assert initial["model_state"] == "ready" and not initial["models_off"]
+        healthy = c.get("/api/health").json()
+        assert healthy["model_state"] == "ready" and "model_selection_pending" not in healthy
+        assert [m["id"] for m in healthy["models"] if m["available"]] == [FACTORY]
+        assert reads == ([0, 2] if failure else [0])
+        assert not hosted.extra[FACTORY].llm.prompts
+
+
+@pytest.mark.parametrize("route", [FACTORY, GPT])
+def test_public_probe_neither_wakes_disabled_default_nor_calls_paid_provider(env, route):
+    c, _ = env
+    hosted = c.app.state.hosted
+    hosted.switch.set([route])
+    if route == FACTORY:
+        hosted.status[route].value = "down"
+    calls = []
+    hosted.default.llm = hosted.extra[route].llm
+    hosted.default.llm.probe = lambda *a, **kw: calls.append(1)
+    assert c.post("/api/endpoint/test", json={}).json()["status"] == "endpoint_down"
+    assert not calls
+
+
+def test_empty_visitor_picker_is_not_a_global_shutdown(env):
+    c, _ = env
+    hosted = c.app.state.hosted
+    hosted.switch.set([FULL])
+    body = c.get("/api/health").json()
+    assert not body["models"] and body["model_state"] == "down"
+    assert not body["models_off"] and not body["models_paused"] and "model_selection_pending" not in body
+    assert c.post("/api/chat", json=MSG).json()["detail"]["code"] != "models_disabled"
+    hosted.switch.set([])
+    body = c.get("/api/health").json()
+    assert body["models_off"] and body["models_paused"] and body["model_state"] == "off"
+    assert c.post("/api/chat", json=MSG).json()["detail"]["code"] == "models_disabled"
 
 
 def test_chat_summary_is_private_and_skips_image_history(env, monkeypatch):

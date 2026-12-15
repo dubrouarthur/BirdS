@@ -1299,7 +1299,7 @@ function renderFiles(turn) {
           const replacement = renderCard({index: next, indexes}, i);
           const slide = card.querySelector(".deck")?.slideIndex;
           card.replaceWith(replacement);
-          if (slide) replacement.querySelector(".deck")?.go(slide);
+          if (slide != null) replacement.querySelector(".deck")?.go(slide);
           replacement.querySelector(".deck-versions").focus({preventScroll:true});
           announce(t("cx.ver.shown", {at:indexes.indexOf(next)+1, n:indexes.length}));
         },

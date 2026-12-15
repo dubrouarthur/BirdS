@@ -99,12 +99,14 @@ class Hosted:
             return not self.local and self.default is not None and self.switch.on(key)
         return self.local or self.switch.on(key)
 
-    def all_off(self) -> bool:
-        """Every configured hosted model is switched off (never on Bird local, never
-        for the demo-only deployment)."""
+    def selection(self) -> str:
+        """Owner's choice for this deployment, before filtering by account or checking availability."""
         if self.local or self.default is None:
-            return False
-        return not any(self.on(k) for k in (models.DEFAULT, *self.extra))
+            return "ready"
+        return self.switch.selection((models.DEFAULT, *self.extra))
+
+    def all_off(self) -> bool:
+        return self.selection() == "off"
 
     def lead_state(self) -> str:
         """« ready » | « waking » | « down » of the model a conversation starts on, when the default model is

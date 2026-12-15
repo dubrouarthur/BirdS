@@ -66,9 +66,8 @@ async function check(browser, width, lang, paused, choice) {
   await pill.waitFor();
   if (paused && !choice) {
     const sheet = page.locator("dialog.bp-sheet[open]");
-    await sheet.waitFor();
-    await page.keyboard.press("Escape");
-    await sheet.waitFor({ state: "hidden" });
+    await page.locator("#model-status [data-check-model]").waitFor();
+    assert.equal(await sheet.count(), 0, "an unavailable provider must not interrupt the picker");
   }
   await pill.press("ArrowDown");
   await menu.waitFor();
@@ -94,7 +93,7 @@ async function check(browser, width, lang, paused, choice) {
   if (!choice) {
     assert.equal(await menu.locator("[data-model]").count(), 0);
     assert.equal(await menu.locator('[data-act="arena"]').count(), 0);
-    if (paused) assert.ok(text.includes(lang === "fr" ? "En pause" : "Paused"));
+    if (paused) assert.ok(text.includes(lang === "fr" ? "Indisponible" : "Unavailable"));
     else assert.match(text, /Choix automatique|Automatic selection/);
     assert.ok(await fold.evaluate(el => el === document.activeElement));
     await page.keyboard.press("ArrowDown");

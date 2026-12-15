@@ -5,7 +5,7 @@ const path = require("node:path");
 const base = process.env.BIRD_URL || "http://127.0.0.1:9471/";
 const ok = [{ type: "answer", content: "RESULT", stop_reason: "answer", sources: [] }, { type: "done" }];
 
-async function setup(browser, lang, status, first = false, dual = false) {
+async function setup(browser, lang, status, first = false, dual = false, initial = {}) {
   const phone = lang === "fr";
   const page = await browser.newPage({
     reducedMotion: first ? "reduce" : "no-preference",
@@ -13,7 +13,7 @@ async function setup(browser, lang, status, first = false, dual = false) {
     isMobile: phone, hasTouch: phone, colorScheme: phone ? "dark" : "light",
   });
   page.setDefaultTimeout(7500);
-  const ctx = { page, posts: [], errors: [], status, probes: 0, films: 0 };
+  const ctx = { page, posts: [], errors: [], status, probes: 0, films: 0, ...initial };
   page.on("request", r => { if (r.url().endsWith(".mp4")) ctx.films++; });
   page.on("pageerror", e => ctx.errors.push(e.message));
   await page.addInitScript(prefs => localStorage.setItem("bird.prefs", JSON.stringify(prefs)), { lang, welcomed: !first });
@@ -23,12 +23,14 @@ async function setup(browser, lang, status, first = false, dual = false) {
     const h = await r.json();
     const hold = ctx.hold;
     if (hold) await hold;
+    if (ctx.failure) return route.fulfill({status:503, json:{model_state:"off", models_off:true, models_paused:true}});
     const ready = ctx.status === "ready";
     await route.fulfill({ response: r, json: {
       ...h, site_url: ctx.noSite ? null : h.site_url, modes: { demo: true, server: true }, default_mode: "server", images_modes: { server: true },
       model_label: "Bird 35B Fast", model_state: ctx.status, model_choice: dual, models_off: ctx.status === "off",
-      models_paused: ctx.status === "down" && !ctx.unplanned,
-      models: [
+      models_paused: (ctx.status === "off" || ctx.status === "down") && !ctx.unplanned,
+      model_selection_pending: !!ctx.pending,
+      models: ctx.pending ? [] : [
         { id: "bird-s-4b", label: "Bird S 4B", available: dual, reason: dual ? null : "disabled" },
         { id: "bird-35b-fast", label: "Bird 35B Fast", default: true, available: ready, reason: ready ? null : ctx.status === "off" ? "disabled" : "down" },
       ],
@@ -43,7 +45,8 @@ async function setup(browser, lang, status, first = false, dual = false) {
   });
   await page.goto(base);
   await page.waitForSelector("#composer-input");
-  await page.waitForFunction(() => document.getElementById("btn-model").classList.contains("is-pending") === false);
+  if (ctx.pending) await page.locator("#model-status [data-check-model]").waitFor();
+  else await page.waitForFunction(() => document.getElementById("btn-model").classList.contains("is-pending") === false);
   return ctx;
 }
 
@@ -84,6 +87,11 @@ async function popup(browser, lang, status) {
   const academy = dialog.getByRole("link", { name: lang === "fr" ? "Visiter l’Académie" : "Visit the Academy" });
   const play = dialog.locator(".bp-play");
   const requests = [];
+  if (status === "down") {
+    await page.locator("#model-status [data-check-model]").waitFor();
+    assert.equal(await dialog.count(), 0);
+    await page.getByRole("button", {name:/À propos et Académie|About and Academy/}).click();
+  }
   await page.context().route("**/api/contact", route => {
     requests.push(route.request().method());
     return route.fulfill({ json: { open: true } });
@@ -92,7 +100,7 @@ async function popup(browser, lang, status) {
   await page.evaluate(() => document.fonts.ready);
   await play.locator("img").evaluate(img => img.decode());
   assert.equal(c.films, 0, "do not preload the video");
-  assert.match(await title.innerText(), /préserver l’environnement|protect the environment/);
+  assert.match(await title.innerText(), /modèles de Bird sont en pause|models are paused/);
   assert.match(await play.innerText(), /Une journée avec Bird|A day with Bird/);
   assert.match(await play.innerText(), /1:44/);
   assert.equal(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight), true);
@@ -150,6 +158,9 @@ async function popup(browser, lang, status) {
   c.unplanned = true;
   c.noSite = true; // Deployments without the public site have the built-in About page.
   await page.click("#btn-send");
+  await page.locator("#model-status [data-check-model]").waitFor();
+  assert.equal(await dialog.count(), 0, "a provider error is not an administrative shutdown");
+  await page.getByRole("button", {name:/À propos et Académie|About and Academy/}).click();
   await dialog.waitFor();
   assert.match(await title.innerText(), /momentanément indisponible|temporarily unavailable/);
   assert.equal(await about.getAttribute("href"), "/#a-propos");
@@ -165,7 +176,7 @@ async function popup(browser, lang, status) {
 }
 
 async function recoveryDuringFilm(browser) {
-  const c = await setup(browser, "fr", "down"), { page } = c;
+  const c = await setup(browser, "fr", "off"), { page } = c;
   const dialog = page.locator("dialog.bp-sheet[open]");
   await dialog.waitFor();
   await page.clock.install();
@@ -195,7 +206,7 @@ async function recoveryDuringFilm(browser) {
 }
 
 async function recoveryDuringContact(browser) {
-  const c = await setup(browser, "fr", "down"), { page } = c;
+  const c = await setup(browser, "fr", "off"), { page } = c;
   const dialog = page.locator("dialog.bp-sheet[open]");
   const posts = [];
   await page.context().route("**/api/contact", route => {
@@ -234,11 +245,9 @@ async function recoveryDuringContact(browser) {
 async function paused(browser, lang) {
   const c = await setup(browser, lang, "down"), { page } = c;
   const sheet = page.locator("dialog.bp-sheet[open]");
-  await sheet.waitFor();
-  await page.keyboard.press("Escape");
-  await sheet.waitFor({ state: "hidden" });
   const check = page.locator("#model-status [data-check-model]");
   await check.waitFor();
+  assert.equal(await sheet.count(), 0);
   assert.ok((await page.locator("#model-status").innerText()).includes(
     lang === "fr" ? "Les modèles de Bird sont en pause" : "Bird’s models are paused"));
   await page.setInputFiles("#file-input", { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Budget 125") });
@@ -272,6 +281,56 @@ async function paused(browser, lang) {
   assert.deepEqual(c.errors, []);
   await page.close();
   console.log(lang, "paused Fast, original draft and file, manual recovery OK");
+}
+
+async function transientCatalogue(browser, lang) {
+  const c = await setup(browser, lang, "probing", false, false, {pending:true}), {page} = c;
+  const status = page.locator("#model-status"), sheet = page.locator("dialog.bp-sheet[open]");
+  const draft = "Rédige le budget de mars";
+  await page.fill("#composer-input", draft);
+  await page.setInputFiles("#file-input", {name:"mars.txt",mimeType:"text/plain",buffer:Buffer.from("125")});
+  await page.locator(".att-tray .att-card").first().waitFor();
+  assert.ok(await page.isDisabled("#btn-send"));
+  assert.doesNotMatch(await status.innerText(), /pause|éteints|environment/i);
+  assert.equal(await status.locator("button").count(), 1, "only show the retry action while connecting");
+  assert.equal(await page.locator("#md-button .md-pill-name").innerText(), "Bird");
+  assert.equal(await sheet.count(),0);
+  if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"selection-"+lang+".png")});
+  c.failure = true;
+  await page.waitForResponse(r => r.url().endsWith("/api/health") && r.status() === 503);
+  c.failure = false;
+  c.status = "down";
+  await page.waitForResponse("**/api/health");
+  assert.equal(await sheet.count(),0);
+  c.status = "ready";
+  c.pending = false;
+  await status.waitFor({state:"hidden"});
+  const refresh = async (event) => {
+    const read = page.waitForResponse("**/api/health");
+    await page.evaluate(name => (name === "online" ? window : document).dispatchEvent(new Event(name)), event);
+    await (await read).finished();
+  };
+  c.status = "off";
+  await refresh("visibilitychange");
+  await status.waitFor();
+  assert.equal(await sheet.count(),0,"even a real pause must not cover an existing draft");
+  c.status = "ready";
+  await refresh("online");
+  await status.waitFor({state:"hidden"});
+  assert.equal(await page.inputValue("#composer-input"),draft);
+  assert.ok(await page.isEnabled("#btn-send"));
+  assert.equal(c.posts.length,0);
+  c.error="models_disabled";
+  const check = page.waitForResponse("**/api/health");
+  await page.click("#btn-send");
+  await (await check).finished();
+  assert.equal(c.posts.length,1);
+  assert.equal(c.posts[0].attachments[0].content,"125");
+  assert.equal(await sheet.count(),0,"a single 503 must not overwrite a ready catalogue");
+  assert.ok(await status.isHidden());
+  assert.deepEqual(c.errors,[]);
+  await page.close();
+  console.log("OK",lang,"cold catalogue, failed probe, recovery, draft, online and isolated 503");
 }
 
 async function pending(browser, cancel) {
@@ -392,6 +451,7 @@ async function streamRecovery(browser) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    for (const lang of ["fr", "en"]) await transientCatalogue(browser,lang);
     await streamRecovery(browser);
     await firstVisit(browser);
     await popup(browser, "fr", "down");

@@ -170,6 +170,7 @@ async function check(browser, versions, lang) {
   const dialog = page.locator("dialog.deck-dialog[open]");
   await activate(dialog.locator(".deck-next"));
   await verify(dialog,1,"fullscreen");
+  assert.equal(await cards.last().locator(".deck-thumb").nth(1).getAttribute("aria-current"), "true");
   await activate(dialog.locator(".deck-close"));
   await dialog.waitFor({state:"detached"});
   const card = cards.last();
@@ -186,10 +187,30 @@ async function check(browser, versions, lang) {
       return box.left >= film.left && box.right <= film.right;
     }), "Current thumbnail must stay visible");
   }
-  await page.reload({waitUntil:"domcontentloaded"});
-  await cards.nth(1).locator(".deck-stage img").waitFor();
-  assert.equal(await cards.count(), 2);
-  await third(cards.nth(1));
+  // The cover (index zero) must carry across revisions even if the other version last showed slide 3.
+  await activate(card.locator(".deck-thumb").first());
+  for (const index of [0,1]) {
+    await picker.selectOption({index});
+    assert.equal(await card.locator(".deck-thumb").first().getAttribute("aria-current"), "true");
+  }
+  // The saved deck is usable before the catalogue arrives. Release it between two key presses.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/health", async route => { await held; await route.continue(); }, {times:1});
+  const restored = cards.nth(1).locator(".deck-stage");
+  try {
+    await page.reload({waitUntil:"domcontentloaded"});
+    await restored.locator("img").waitFor();
+    assert.equal(await cards.count(), 2);
+    if (mobile) await third(cards.nth(1));
+    else await restored.press("ArrowRight");
+    assert.equal(await page.locator("body.ready").count(), 0);
+  } finally { release(); }
+  await page.locator("body.ready").waitFor();
+  if (!mobile) {
+    assert.ok(await restored.evaluate(el => el === document.activeElement), "restore focus to the active slide");
+    await page.keyboard.press("ArrowRight");
+  }
   await verify(cards.nth(1),1,"reload");
   const [download] = await Promise.all([page.waitForEvent("download"), activate(cards.nth(1).locator(".card-dl"))]);
   assert.equal(download.suggestedFilename(), versions[1].file.name);

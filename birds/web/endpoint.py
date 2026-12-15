@@ -114,8 +114,8 @@ MESSAGES = {
     ),
     # Every hosted model deliberately switched off.
     "models_disabled": (
-        "Les serveurs de Bird sont éteints pour préserver l’environnement.",
-        "Bird’s servers are switched off to protect the environment.",
+        "Les modèles de Bird sont en pause.",
+        "Bird’s models are paused.",
     ),
     "unknown_model": (
         "Le serveur du modèle répond, mais ne connaît pas ce nom de modèle. Mettez dans « Nom du modèle » (ou BIRD_MODEL) le nom indiqué par le serveur du modèle après « Valid aliases ».",

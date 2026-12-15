@@ -123,7 +123,7 @@ async function scripted(page, events, ask) {
     if (await page.locator(".notice-error").count()) problems.push(`${c.name}: paused endpoint shown as a red error`);
     const down = await page.locator(".notice-calm").innerText().catch(() => "");
     // honest, no delay promised (lot 1, TURN-01)
-    if (!down.includes(fr ? "Les modèles de Bird sont en pause" : "Bird’s models are paused") ||
+    if (!down.includes(fr ? "Bird est momentanément indisponible" : "Bird is temporarily unavailable") ||
         !down.includes(fr ? "Votre message est conservé. Réessayez quand un modèle sera disponible."
                           : "Your message is saved. Try again when a model is available.") ||
         /quelques minutes|few minutes/.test(down))

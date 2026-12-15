@@ -11,6 +11,7 @@ import {
 } from "../../birds/web/static/beta-pause-data.js";
 import { sitePage } from "../../birds/web/static/account-data.js";
 import { errorText } from "../../birds/web/static/errors.js";
+import { confirmedPause } from "../../birds/web/static/core.js";
 import { STRINGS } from "../../birds/web/static/i18n.js";
 
 const static_ = (p) => new URL(`../../birds/web/static/${p}`, import.meta.url);
@@ -18,12 +19,26 @@ const static_ = (p) => new URL(`../../birds/web/static/${p}`, import.meta.url);
 test("French and English say the same things", () => {
   assert.deepEqual(Object.keys(BETA_STRINGS.fr).sort(), Object.keys(BETA_STRINGS.en).sort());
   for (const lang of ["fr", "en"]) for (const v of Object.values(BETA_STRINGS[lang])) assert.ok(v.trim());
-  assert.match(betaText("fr").title, /serveurs de Bird sont éteints pour préserver l’environnement/);
+  assert.match(betaText("fr").title, /modèles de Bird sont en pause/);
   assert.equal(betaText("de").title, betaText("fr").title);
-  assert.match(betaText("en").title, /protect the environment/);
+  assert.match(betaText("en").title, /models are paused/);
+  for (const lang of ["fr", "en"]) assert.doesNotMatch(betaText(lang).title, /environ|éteints|switched off/);
   for (const lang of ["fr", "en"]) assert.doesNotMatch(betaText(lang).down, /environ|maintenance/);
   assert.equal(betaText("fr").film, "Une journée avec Bird");
   assert.equal(BETA_FILM.seconds, 104);
+});
+
+test("a confirmed pause requires a consistent hosted catalogue", () => {
+  const off = {modes:{server:true}, model_state:"off", models_off:true, models_paused:true, models:[]};
+  const down = {...off, model_state:"down", models_off:false, models:[{reason:"down"}]};
+  assert.equal(confirmedPause(off), true);
+  assert.equal(confirmedPause(down), true);
+  for (const state of [off, down]) {
+    for (const patch of [{models_paused:undefined}, {models_paused:false}, {model_selection_pending:true},
+      {models:[{available:true}]}, {modes:{}}, {bird_local:{}}, {model_state:"ready"},
+      {model_state:"probing"}, {cloud_usage:{unavailable:true}}, {models_off:!state.models_off}])
+      assert.equal(confirmedPause({...state,...patch}), false, JSON.stringify(patch));
+  }
 });
 
 test("no owner address or login required, and no draft storage", () => {

@@ -274,8 +274,7 @@ export function mountModelPicker(slot, next = {}) {
   updateModelPicker();
 }
 
-/** The pill names what answers the next message: the way Bird runs, or the hosted model (always shown once the
- *  health is known: it is the one model control, N1). */
+// Name the next model only after the catalogue is known.
 export function updateModelPicker() {
   if (!picker) return;
   const held = document.getElementById("factory-held");
@@ -283,7 +282,8 @@ export function updateModelPicker() {
   const mode = activeMode();
   const shown = pickerShown(state.health, mode);
   const id = currentModel();
-  const name = modelState() === "off" || (mode === "server" && state.health?.cloud_usage?.unavailable)
+  const name = modelState() === "off" || (mode === "server" &&
+    (state.health?.model_selection_pending || state.health?.cloud_usage?.unavailable))
     ? "Bird" : labelOf(id, state.health, id ? "Bird S 4B" : t("md.choose"));
   // core.modelLabel(): the header's name follows the choice, or the priority system's model (no selector)
   state.hostedLabel = shown ? name : "";

@@ -1503,8 +1503,6 @@ def create_app(
         if server is None:
             return "ready"
         if not getattr(app.state, "bird_local", None):
-            if selector.all_off():
-                return "off"  # every model switched off in the console
             if selector.extra_ready():
                 return "ready"
             if selector.extra_starting():
@@ -1610,7 +1608,13 @@ def create_app(
         offer = app.state.cloud_offer(request) if (cloud_mode() or (
             selector.extra.keys() & models_web.EXPLICIT_KEYS)) else None
         progress = cloud_pricing.public_usage(offer)
-        if cloud_mode():
+        selection = selector.selection()
+        pending = selection in ("probing", "down")
+        if pending:
+            # A cold worker denies unconfirmed routes while the console choice is loading.
+            # Don't probe them, or turn the empty set into an announcement of a deliberate pause.
+            hosted_state, available = selection, []
+        elif cloud_mode():
             unavailable = offer is None and member_of(request) is not None
             available = [] if unavailable else cloud_models(offer)
             if unavailable:
@@ -1619,11 +1623,12 @@ def create_app(
                 # An unavailable plan or an exhausted allowance is not a paused model.
                 hosted_state = "ready"
             elif not available:
-                hosted_state = "off"
+                # The selected model can be absent from just this person's plan or catalogue.
+                hosted_state = "off" if selection == "off" else "down"
             else:
                 hosted_state = "ready" if any(m["available"] for m in available) else "down"
         else:
-            hosted_state = model_state()
+            hosted_state = "off" if selection == "off" else model_state()
             available = models_web.public_routes([
                 row for row in selector.public(hosted_state=hosted_state)
                 if row["id"] not in models_web.EXPLICIT_KEYS
@@ -1634,7 +1639,7 @@ def create_app(
         catalogue = offer
         if tracking and hosted_cache and not local and not cloud_mode() and not catalogue:
             catalogue = app.state.monthly_offer(request)
-        partners = partner_routes(catalogue)
+        partners = [] if pending else partner_routes(catalogue)
         if partners:
             if not selector.choice:
                 available = [row for row in available if row["default"]]
@@ -1662,6 +1667,7 @@ def create_app(
             "session_panel": session_web.mode(),  # the Session panel is offered: "0" | "owner" | "1"
             "model_label": active_label or s.model_label,
             "model_state": hosted_state,
+            **({"model_selection_pending": True} if pending else {}),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
             "waking_since": waking_at() if hosted_state == "waking" else None,
             # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
@@ -1764,15 +1770,23 @@ def create_app(
             raise
         if mode == "server":
             llm = getattr(server, "llm", None)
-            if not getattr(app.state, "bird_local", None) and selector.factory_ready():
-                # The public connectivity check may not consume provider credits or wake another endpoint.
-                return {"ok": True, "status": "configured", "message": (
-                    "Bird35B configured. No message was sent." if body.lang == "en" else
-                    "Bird35B configuré. Aucun message envoyé.")}
-            if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
-                if selector.all_off():
+            if not getattr(app.state, "bird_local", None):
+                selection = selector.selection()
+                if selection == "off":
                     return {"ok": False, "status": "models_disabled", "message": ep.explain("models_disabled", body.lang)}
-                llm = getattr(selector.backend(selector.preselected()), "llm", None)  # never the model switched off
+                if selection != "ready":
+                    return {"ok": False, "status": "endpoint_down", "message": ep.explain("maintenance", body.lang)}
+                if selector.factory_ready():
+                    # The public connectivity check may not consume provider credits or wake another endpoint.
+                    return {"ok": True, "status": "configured", "message": (
+                        "Bird35B configured. No message was sent." if body.lang == "en" else
+                        "Bird35B configuré. Aucun message envoyé.")}
+                if not selector.on(models_web.DEFAULT):
+                    # With only a manual route or a cooling external provider, no backend may be probed.
+                    current = selector.current()
+                    if current is None:
+                        return {"ok": False, "status": "endpoint_down", "message": ep.explain("maintenance", body.lang)}
+                    llm = getattr(current, "llm", None)
             if not hasattr(llm, "probe"):
                 return {"ok": True, "status": "ok", "message": ep.explain("ok", body.lang)}
             if not probe_limiter.allow(client_ip(request)):  # a model call outside every daily quota (audit 4)
@@ -2303,10 +2317,13 @@ def create_app(
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
         mode = resolve_mode(request)
-        if mode == "server" and getattr(app.state, "bird_local", None) is None and selector.all_off():
-            # every model switched off in the console (birds/web/model_switch.py): refused before anything is
-            # counted or called, with a code of its own (the page shows its « Bird est en bêta » dialog)
-            raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
+        if mode == "server" and getattr(app.state, "bird_local", None) is None:
+            # The first switch read can block for seconds. Refuse before consuming any quota or resume token.
+            selection = await asyncio.to_thread(selector.selection)
+            if selection == "off":
+                raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
+            if selection != "ready":
+                raise ApiError(503, "endpoint_down", ep.explain("maintenance", "en"))
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")
         from birds.harness.history import BRIEF_MAX_CHARS, project_brief
@@ -2485,7 +2502,8 @@ def create_app(
                 if body.images and not getattr(backend, "images", False):
                     raise ApiError(422, "invalid_request", "Select an image-capable model.")
             if not partner and not selector.on(model_key):
-                raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
+                # A switch during the request is evidence about one route only.
+                raise ApiError(503, "endpoint_down", ep.explain("maintenance", "en"))
             if model_key == models_web.FACTORY:
                 # The request carries the displayed route, never an assertion of consent. Older
                 # clients used the name of the banner for this header.

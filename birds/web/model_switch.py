@@ -5,8 +5,9 @@
 Where the choice lives, so that every serverless instance follows it:
 
 - **Bird's database** (``public.bird_models_enabled``, deploy/supabase/migrations/0016_models_enabled.sql, the
-  server's secret key): written by the console, read by each instance at most every ``TTL_S`` seconds. A read that
-  fails keeps the last value seen (never a sudden « all on » that would wake a paused machine);
+  server's secret key): written by the console, cached by each instance for ``TTL_S`` seconds. A failed read
+  keeps the last value seen and can be retried after ``READ_RETRY_S`` seconds. A first read must be confirmed
+  before using an external provider or announcing a shutdown;
 - else ``BIRD_MODELS_ENABLED`` (a comma list of registry keys, ``none`` for none), and the console's choice is kept in
   this process only (one instance: a local run, the tests);
 - nothing set anywhere: every configured model is on (today's behaviour).
@@ -26,6 +27,7 @@ from birds.harness import models
 
 TTL_S = 30.0  # how long an instance trusts what it read (the console says « dans les 30 secondes »)
 READ_TIMEOUT_S = 2.0
+READ_RETRY_S = 2.0  # an unconfirmed read cannot hold a cold worker offline for an entire TTL
 _KEY = re.compile(r"^[a-z0-9-]{1,40}$")
 
 
@@ -67,6 +69,7 @@ class ModelSwitch:
         self.rpc: Callable[[str, dict], object] | None = None
         self._value: frozenset[str] | None = env
         self._at = -1e18
+        self._lookup = ""
         self._lock = threading.Lock()
         self._writers = threading.Lock()
         self._revision = 0
@@ -75,6 +78,7 @@ class ModelSwitch:
         with self._lock:
             self.rpc = rpc
             self._at = -1e18
+            self._lookup = "" if rpc is None else "probing"
             self._revision += 1
             # A cold or failed read cannot authorise external inference on behalf of the owner.
             defaults = frozenset(models.REGISTRY) if self.env is None else self.env
@@ -93,7 +97,10 @@ class ModelSwitch:
             return self.env  # never chosen in the console: the deployment's own setting, else every model
         if not isinstance(got, list):
             raise SwitchUnavailable("unexpected answer")
-        return clean(got)
+        keys = clean(got)
+        if got and not keys:
+            raise SwitchUnavailable("unknown selection")
+        return keys
 
     def enabled(self, *, fresh: bool = False) -> frozenset[str] | None:
         """Chat uses the cache. The console needs a confirmed read before editing the whole list."""
@@ -101,14 +108,20 @@ class ModelSwitch:
         if rpc is None:
             return self._value
         with self._lock:
-            if not fresh and self.monotonic() - self._at < self.ttl:
+            ttl = min(self.ttl, READ_RETRY_S) if self._lookup == "down" else self.ttl
+            if not fresh and self.monotonic() - self._at < ttl:
                 return self._value
-            self._at = self.monotonic()  # one chat read per TTL, even when it fails
+            self._at = self.monotonic()
+            self._lookup = "probing"
             self._revision += 1
             revision = self._revision
         try:
             value = self._read(rpc("bird_models_enabled", {"op": "get", "keys": None}))
         except Exception:  # noqa: BLE001 - the last value seen stays; never an error on the chat's path
+            with self._lock:
+                if revision == self._revision:
+                    self._at = self.monotonic()
+                    self._lookup = "down"
             if fresh:
                 raise SwitchUnavailable("read unavailable") from None
             return self._value
@@ -116,9 +129,22 @@ class ModelSwitch:
             # An in-flight chat read must never undo a newer selection.
             if revision == self._revision:
                 self._value = value
+                self._lookup = ""
             elif fresh:
                 raise SwitchUnavailable("read superseded")
             return self._value
+
+    def selection(self, configured: Iterable[str]) -> str:
+        """One snapshot for the public status, distinct from the fail-closed routing value.
+
+        A cold worker can only have deployment-local routes (see attach). A warm worker
+        can keep serving its last selection on a failed refresh, but cannot claim a stale shutdown.
+        """
+        self.enabled()
+        with self._lock:
+            if self._value is None or not self._value.isdisjoint(configured):
+                return "ready"
+            return self._lookup or "off"
 
     def on(self, key: str) -> bool:
         got = self.enabled()
@@ -150,4 +176,5 @@ class ModelSwitch:
         with self._lock:
             self._revision += 1
             self._value, self._at = value, self.monotonic()
+            self._lookup = ""
         return value

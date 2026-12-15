@@ -22,6 +22,7 @@ async function run(browser, mobile) {
   page.setDefaultTimeout(12000);
   const errors = [], reads = [], boots = [], changes = [];
   const first = hold(), slow = hold(), second = hold(), failed = hold(), canceled = hold(), draft = hold();
+  const probe = hold();
   const sent = [];
   let email = "test@example.test", phase = "first", healthCalls = 0;
   const rows = ["Sauge", "Lilas"].map((title, i) => {
@@ -52,6 +53,8 @@ async function run(browser, mobile) {
     if (p === "/api/auth/me") {
       const boot = r.headers()["x-bird-boot"] === "chat";
       boots.push(boot);
+      if (phase === "probing" || phase === "restoring")
+        return send({ enabled: true, account: null, ...(boot ? { health: { ...health, model_state: "probing" } } : {}) });
       if (phase === "first") await first.wait;
       const auth = { enabled: true, account: { email, tier: "premium" }, ...(boot ? { health } : {}) };
       if (phase === "down") return send({ ...auth, historyUnavailable: true });
@@ -59,7 +62,16 @@ async function run(browser, mobile) {
       const history = { epoch: 0, items: partial ? index.slice(0, 1) : index, cursor: partial ? 1 : 2, more: partial };
       return send({ ...auth, workspace, ...(boot ? { history } : {}) });
     }
-    if (p === "/api/health") { healthCalls++; return send(health); }
+    if (p === "/api/health") {
+      healthCalls++;
+      if (phase === "probing") {
+        phase = "restoring";
+        await probe.wait;
+        return send({ ...health, model_state: "off", models_off: true, models_paused: true });
+      }
+      if (phase === "restoring") return send({ ...health, model_label: "Bird35B" });
+      return send(health);
+    }
     if (p === "/api/workspace") return send(workspace);
     if (p === "/api/workspace/changes") {
       const since = Number(url.searchParams.get("since"));
@@ -220,6 +232,31 @@ async function run(browser, mobile) {
     assert.equal(await retry.count(), 0);
   }
   assert.deepEqual(changes.slice(-3), [1, 1, 0]);
+  if (mobile) {
+    // Guest pages can be restored in place. Signed-in tabs reload on BFCache restore.
+    // Hold the original probe until the restored page has displayed its newer catalogue.
+    phase = "probing";
+    const bootCount = boots.length;
+    const started = page.waitForRequest("**/api/health");
+    await page.goto(origin, nav);
+    const old = await started;
+    assert.equal(boots[bootCount], true, "guest boot must include its initial health");
+    await input.fill("Keep my draft after Back");
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await page.locator("#model-name").filter({ hasText: "Bird35B" }).waitFor({ state: "attached" });
+    const stale = page.waitForResponse(r => r.request() === old);
+    probe.release();
+    await (await stale).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.locator("#model-name").textContent(), "Bird35B");
+    assert.ok(await page.locator("#model-status").isHidden());
+    assert.equal(await page.locator("dialog.bp-sheet[open]").count(), 0);
+    assert.equal(await input.inputValue(), "Keep my draft after Back");
+    assert.ok(await page.locator("#btn-send").isEnabled());
+    assert.deepEqual(sent, []);
+    await shot("late-probe");
+    console.log("OK mobile restore ignores an older off response after ready");
+  }
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", width, lang, "single boot, last selection, reload, draft, account switch, retry and pagination");

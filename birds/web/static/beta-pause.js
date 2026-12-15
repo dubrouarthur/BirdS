@@ -1,6 +1,6 @@
 import { sheet } from "./lazy.js";
 import { sitePage } from "./account-data.js";
-import { button, h, icon, modelState, state } from "./core.js";
+import { button, confirmedPause, h, icon, state } from "./core.js";
 import { BETA_FILM, betaText } from "./beta-pause-data.js";
 
 let dialog = null;
@@ -36,7 +36,7 @@ function build(active) {
       if (!video) d.close();
       return;
     }
-    const label = modelState() === "off" || state.health?.models_paused ? w.title : w.down;
+    const label = confirmedPause() ? w.title : w.down;
     if (title.textContent !== label) title.textContent = label;
   };
   play.onclick = () => {

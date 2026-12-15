@@ -5,8 +5,7 @@ import { b64ToBytes, button, h, smooth, t } from "./core.js";
 
 // ------------------------------------------------------------------ pictures, charts and tables of the file
 
-// thumbnails come as base64 JPEG in the preview (p.media); the CSP has no data: in img-src, so each becomes a
-// blob: URL. Keys like "sheet0" are local to a file, and can be reused by its next version.
+// CSP requires blob URLs. Media keys can repeat across revisions.
 const blobs = new WeakMap();
 export function mediaUrl(media, key) {
   if (!media || typeof media !== "object" || typeof media[key] !== "string" || !media[key]) return null;
@@ -338,19 +337,21 @@ export function slideCanvas(slide, live, media) {
   return canvas;
 }
 
-/** A deck: one big slide at a time, controls, counter, filmstrip of exact miniatures, full-screen view. */
+// Per-preview reading position survives redraws, never shared across revisions or written to disk.
+const positions = new WeakMap();
 export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
   const slides = (Array.isArray(p.slides) ? p.slides : []).filter(
     (s) => s && Array.isArray(s.shapes),
   );
   if (!slides.length) return null;
   const total = Math.max(num(p.total), slides.length);
-  // past the preview cap, the deck ends on a card that says how many slides the file still holds
+  // Extra card after the preview cap.
   const more = total - slides.length;
   const last = slides.length - (more > 0 ? 0 : 1);
   let at = 0;
   const stage = h("div", {
     class: "deck-stage",
+    "data-act": "deck-stage",
     tabindex: "0",
     role: "group",
     "aria-roledescription": t("files.deck.slide"),
@@ -429,6 +430,7 @@ export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
   function go(i) {
     at = Math.max(0, Math.min(last, i));
     root.slideIndex = at;
+    if (!full) positions.set(p, at);
     const s = slides[at] || { n: `${slides.length + 1}–${total}`, title: moreText() };
     stage.replaceChildren(
       slides[at] ? h("div", { class: "slide-frame" }, slideCanvas(s, true, p.media)) : endCard(),
@@ -519,7 +521,7 @@ export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
     film,
   );
   root.go = go;
-  go(0);
+  go(positions.get(p) || 0);
   return root;
 }
 

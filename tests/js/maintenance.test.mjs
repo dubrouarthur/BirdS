@@ -12,28 +12,28 @@ const plain = (t) => (k, v) => t(k, v).replace(/[\u00a0\u202f]/g, " ");
 const T = { fr: plain(makeT(() => "fr")), en: plain(makeT(() => "en")) };
 const BANNED = /maintenance|break|relan|restart|GPU|carte graphique|Hugging|minutes?\b/i;
 
-test("paused: explain the pause without promising a deadline (FR and EN)", () => {
+test("unavailable: explain a service interruption without promising a deadline (FR and EN)", () => {
   const fr = T.fr;
-  assert.equal(fr("error.pause.title"), "Les modèles de Bird sont en pause");
+  assert.equal(fr("error.pause.title"), "Bird est momentanément indisponible");
   assert.equal(fr("error.pause"), "Votre message est conservé. Réessayez quand un modèle sera disponible.");
-  assert.equal(fr("status.down"), "Le modèle est en pause.");
-  assert.equal(fr("model.state.asleep", { model: "Bird" }), "Bird en pause");
-  assert.equal(fr("mm.down"), "En pause");
-  assert.equal(fr("title.maintenance"), "Bird en pause");
+  assert.equal(fr("status.down"), "Le modèle est momentanément indisponible.");
+  assert.equal(fr("model.state.asleep", { model: "Bird" }), "Bird indisponible");
+  assert.equal(fr("mm.down"), "Indisponible");
+  assert.equal(fr("title.maintenance"), "Bird indisponible");
   const en = T.en;
-  assert.equal(en("error.pause.title"), "Bird’s models are paused");
+  assert.equal(en("error.pause.title"), "Bird is temporarily unavailable");
   assert.equal(en("error.pause"), "Your message is saved. Try again when a model is available.");
-  assert.equal(en("status.down"), "The model is paused.");
-  assert.equal(en("model.state.asleep", { model: "Bird" }), "Bird paused");
-  assert.equal(en("mm.down"), "Paused");
-  assert.equal(en("title.maintenance"), "Bird is paused");
+  assert.equal(en("status.down"), "The model is temporarily unavailable.");
+  assert.equal(en("model.state.asleep", { model: "Bird" }), "Bird unavailable");
+  assert.equal(en("mm.down"), "Unavailable");
+  assert.equal(en("title.maintenance"), "Bird is unavailable");
   for (const t of [fr, en])
     for (const k of ["error.pause.title", "error.pause", "status.down", "mm.down", "title.maintenance"]) {
       assert.ok(!BANNED.test(t(k)), `${k}: ${t(k)}`); // no delay promised, no machine, no blame
     }
   // the code's own sentence (errorText) says the same
-  assert.match(errorText("endpoint_down", T.fr, "server"), /^Les modèles de Bird sont en pause.*conservé/);
-  assert.match(errorText("endpoint_down", T.en, "server"), /^Bird’s models are paused.*saved/);
+  assert.match(errorText("endpoint_down", T.fr, "server"), /^Bird est momentanément indisponible.*conservé/);
+  assert.match(errorText("endpoint_down", T.en, "server"), /^Bird is temporarily unavailable.*saved/);
 });
 
 test("waking keeps its own words: never « maintenance » for a model that is starting", () => {

@@ -336,7 +336,7 @@ async function model(browser, opts) {
       `${tag}: the pill shows a pause`,
     );
     check(
-      (await p.getAttribute("#btn-model", "aria-label")).includes(fr ? "en pause" : "paused"),
+      (await p.getAttribute("#btn-model", "aria-label")).includes(fr ? "indisponible" : "unavailable"),
       `${tag}: the pill's name says it`,
     );
   } else
@@ -387,9 +387,9 @@ async function model(browser, opts) {
     `${tag}: no delay promised, no infrastructure named`,
   );
   check(
-    card.includes(fr ? "Les modèles de Bird sont en pause" : "Bird’s models are paused") &&
+    card.includes(fr ? "Bird est momentanément indisponible" : "Bird is temporarily unavailable") &&
       card.includes(fr ? "Votre message est conservé." : "Your message is saved."),
-    `${tag}: the card explains that the models are paused and the message is saved`,
+    `${tag}: the card explains that the service is unavailable and the message is saved`,
   );
   const acts = await notice
     .locator(".notice-actions [data-act]")

@@ -22,6 +22,7 @@ import {
   downKey,
   modelLabel,
   modelState,
+  confirmedPause,
   onLocalOrigin,
   prefsListeners,
   savePrefs,
@@ -1923,7 +1924,7 @@ function updateTop() {
   const ms = modelState();
   const pill = $("btn-model");
   // Avoid claiming a model until health loads.
-  const known = !!state.health;
+  const known = !!state.health && !loadingSelection();
   pill.classList.toggle("is-pending", !known);
   $("model-name").textContent = !known
     ? t("top.status.pending")
@@ -1959,7 +1960,7 @@ function updateTop() {
   // a phone shows the state as a dot on this button only when there is something to know: its name says it too
   $("btn-menu").setAttribute("aria-label", cls && cls !== "is-ready" ? `${t("nav.menu")} · ${said}` : t("nav.menu"));
   syncStatusLine(ms);
-  syncPause();
+  pauseUI?.refreshPause();
   // « Bird API »: only where the deployment opens the API and its accounts (the console holds a person's keys)
   $("nav-api-item").hidden = !(state.health?.api?.enabled && state.health?.accounts);
   syncDeliverableCount();
@@ -2361,13 +2362,14 @@ function pendingConfirm() {
     : null;
 }
 
-// A single failed request is inconclusive. Hold drafts only when the hosted catalogue confirms an outage.
+// One failed request cannot certify an outage.
 function hostedDown(health = state.health) {
-  return activeMode() === "server" && !health?.bird_local && health?.model_state === "down" &&
-    Array.isArray(health.models) && health.models.some(m => m?.reason === "down") && !health.models.some(m => m?.available);
+  return activeMode() === "server" && !health?.bird_local && (health?.model_selection_pending ||
+    (health?.model_state === "down" && Array.isArray(health.models) &&
+      health.models.some(m => m?.reason === "down") && !health.models.some(m => m?.available)));
 }
 
-function paused(health = state.health) {
+function serverDown(health = state.health) {
   return activeMode() === "server" && !health?.bird_local && !health?.cloud_usage?.unavailable &&
     (health?.models_off === true || health?.model_state === "off" || hostedDown(health));
 }
@@ -3208,6 +3210,10 @@ function syncPlaceholder() {
 
 let checkingModel = false;
 let checkedDown = null;
+function loadingSelection() {
+  return activeMode() === "server" && state.health?.model_selection_pending &&
+    state.health.model_state === "probing" && checkedDown !== state.health;
+}
 async function checkHosted() {
   const r = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10000) });
   if (!r.ok) throw new Error();
@@ -3216,7 +3222,7 @@ async function checkHosted() {
 
 // Only a confirmed outage holds the composer.
 async function recheckModel({ background = false, version } = {}) {
-  if (checkingModel || (!background && !paused() && !offerMissing())) return;
+  if (checkingModel || (!background && !serverDown() && !offerMissing())) return;
   const previous = state.health;
   const quota = state.quota;
   const owner = accountEmail();
@@ -3229,18 +3235,19 @@ async function recheckModel({ background = false, version } = {}) {
     if (!health?.modes?.server || !["down", "waking", "ready", "off", "probing"].includes(health.model_state))
       throw new Error();
     if (background && (state.busy || state.waitTurn)) return;
-    if (health.model_state === "probing") return settleProbe();
+    if (health.model_state === "probing" && !health.model_selection_pending) return settleProbe();
     state.health = health;
     if (quota === state.quota && "quota" in health) setQuota(health.quota);
+    if (health.model_selection_pending) settleProbe();
     state.modelTrouble = null;
     if (health.model_state === "ready") {
       if (state.waitTurn && waitCheck) {
         clearTimeout(waitTimer);
         waitCheck(true);
-      } else if (paused(previous) || previous?.cloud_usage?.unavailable) announce(t("status.back"));
-    } else if (paused() && !background) checkedDown = health;
+      } else if (serverDown(previous) || previous?.cloud_usage?.unavailable) announce(t("status.back"));
+    } else if (serverDown() && !background) checkedDown = health;
   } catch {
-    if (!background && state.health === previous && (paused() || offerMissing())) {
+    if (!background && state.health === previous && (serverDown() || offerMissing())) {
       toast(t("error.network"), "error");
     }
   } finally {
@@ -3292,9 +3299,10 @@ function syncStatusLine(ms = modelState()) {
     "";
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
-    h("span", { text: t(paused() ? (checkedDown === state.health ? "status.still" : ms === "off" ? "status.off" : "error.pause.title")
-      : ms === "down" ? downKey("status") : ms === "off" ? "status.off" : "status.waking") }),
-    (paused() && h("button", { class: "link", type: "button", "data-check-model": "",
+    h("span", { text: t(checkedDown === state.health ? "status.still" : confirmedPause() ? "status.paused"
+      : loadingSelection() ? "top.status.pending"
+      : ms === "down" ? downKey("status") : "status.off") }),
+    (serverDown() && h("button", { class: "link", type: "button", "data-check-model": "",
       disabled: checkingModel, text: t(checkingModel ? "status.checking" : "status.check"), onclick: recheckModel })) || "",
     // Offer the demo only on demo-only deployments.
     (ms === "down" &&
@@ -3302,26 +3310,22 @@ function syncStatusLine(ms = modelState()) {
       !state.health?.modes?.server &&
       h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() })) ||
       "",
-    (paused() && h("button", { class: "link", type: "button", text: t("status.off.more"),
-      onclick: () => syncPause(true) })) || "",
-    ((ms === "down" || ms === "off") && localLink()) || "",
+    (!loadingSelection() && serverDown() && h("button", { class: "link", type: "button", text: t("status.off.more"),
+      onclick: () => openPause(false) })) || "",
+    (!loadingSelection() && (ms === "down" || ms === "off") && localLink()) || "",
   );
 }
 
-let betaSeen = false;
 let pauseUI;
-const showPause = () => state.view === "chat" && paused();
-function syncPause(asked = false) {
-  if (!paused()) betaSeen = false;
-  pauseUI?.refreshPause();
-  if (!showPause() || (betaSeen && !asked)) return;
-  // Explicit links to another feature have priority on first load.
-  if (!asked && /[?&](?:partage|office|connecteurs)=/.test(location.search)) return;
-  betaSeen = true;
-  import("./beta-pause.js").then(m => {
+function openPause(automatic) {
+  // Auto-open only on an empty first screen. Recheck after loading.
+  const active = () => state.view === "chat" && serverDown() && (!automatic ||
+    (confirmedPause() && state.health.models_off && !document.hidden && !state.busy &&
+      !input().value && !state.conv?.attachments?.length && !state.conv?.turns?.length));
+  if (active()) import("./beta-pause.js").then(m => {
     pauseUI = m;
-    return m.openBetaPause(showPause);
-  }).catch(() => { betaSeen = false; });
+    return m.openBetaPause(active);
+  }).catch(() => {});
 }
 
 /** « Essayer en mode démo »: the demo for this visit (never saved), the last message sent there. */
@@ -3379,8 +3383,8 @@ function waitForModel(turn) {
         // The user can cancel, change thread, switch mode or arm another wait while fetching.
         if (!current()) return;
         if (!eligible()) return stopWaiting();
-        if (health?.model_state === "ready" && !health.models_off) {
-          if (state.health) state.health = { ...state.health, ...health };
+        if (health?.model_state === "ready" && !health.models_off && !health.model_selection_pending) {
+          if (state.health) state.health = { ...state.health, model_selection_pending: false, ...health };
           ready = true;
         }
       } catch {
@@ -3468,12 +3472,12 @@ function afterTurn(turn) {
     }
     else if (turn.status === "error" && ["waking", "endpoint_down"].includes(turn.error?.code))
       state.modelTrouble = turn.error.code === "waking" ? "waking" : "down";
-    // Confirm an outage without retrying the turn.
     else if (turn.status === "error" && turn.error?.code === "unreachable" && turn.mode === "user")
       state.modelTrouble = "down";
   }
-  if (turn.mode === "server" && turn.status === "error" && turn.error?.code === "endpoint_down" &&
-      activeMode() === "server" && state.conv?.turns.at(-1) === turn && !paused())
+  // Confirm an outage without retrying the turn.
+  if (turn.mode === "server" && turn.status === "error" && ["endpoint_down", "models_disabled"].includes(turn.error?.code) &&
+      activeMode() === "server" && state.conv?.turns.at(-1) === turn && !serverDown())
     recheckModel({ background: true });
   // Only a starting model can arm an automatic retry.
   if (turn.mode === "server") {
@@ -4750,11 +4754,6 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         // An expired approval authorized nothing.
         delete turn.confirm.decision;
         for (const step of turn.steps || []) if (step.status === "running") step.status = "stopped";
-      }
-      if (detail?.code === "models_disabled" && state.health) {
-        state.health.models_off = true;
-        state.health.model_state = "off";
-        syncPause();
       }
       turn.status = "error";
       return;
@@ -6341,7 +6340,7 @@ function bind() {
   $("welcome").addEventListener("close", () => {
     state.prefs.welcomed = true;
     savePrefs();
-    syncPause();
+    pauseUI?.refreshPause();
     const back = $("welcome").returnTo;
     $("welcome").returnTo = null;
     // reopened from About: focus goes back to its button (redrawn if the language changed meanwhile)
@@ -6494,6 +6493,7 @@ async function loadHealth() {
     return;
   }
   state.health = health;
+  if (startupReady && (health.model_state === "probing" || health.model_selection_pending)) settleProbe();
   syncLegal();
   versionAt = Date.now();
   sawVersion(health.version); // a page older than its server reloads, or says so (update.js)
@@ -6647,7 +6647,6 @@ async function init() {
   setWakingHooks({
     onHealth: (health) => {
       state.health = health;
-      // Use the server health snapshot.
       if (health.model_state === "ready" || health.model_state === "down") state.modelTrouble = null;
       refreshAll();
     },
@@ -7143,6 +7142,7 @@ async function init() {
   if (state.health?.accounts) await loadAccount();
   if (!state.health?.accounts || activeMode() !== "server") historyStatus("");
   startupReady = true;
+  if (state.health?.model_state === "probing" || state.health?.model_selection_pending) settleProbe();
   syncProfile();
   healthSeenDone();
   renderChat();
@@ -7191,21 +7191,20 @@ async function init() {
   if (catalog) {
     history.replaceState(history.state, "", location.pathname + location.hash);
     if (office || install) {
-      if (paused()) betaSeen = true;
       showOffice(office);
     } else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
   }
   const linked = catalog || quickFromLink() || academyFromLink();
-  if (!state.prefs.welcomed && !linked && !sharedIn && !paused() && !accountEmail()) engine().then(() => {
+  if (!linked && !sharedIn) openPause(true);
+  if (!state.prefs.welcomed && !linked && !sharedIn && !serverDown() && !accountEmail()) engine().then(() => {
     // A slow first visit must not cover an account, an upload or a draft.
-    if (state.view === "chat" && !state.busy && !paused() && !document.querySelector("dialog[open]") &&
+    if (state.view === "chat" && !state.busy && !serverDown() && !document.querySelector("dialog[open]") &&
         !accountEmail() && !input().value && !state.conv.attachments?.length && !state.conv.turns.length) V.openWelcome();
   }, needEngine);
   else {
     if (!linked && document.activeElement === document.body && !window.matchMedia("(pointer: coarse)").matches)
       input().focus();
   }
-  if (state.health?.model_state === "probing") settleProbe();
 }
 
 // Load update.js on a version mismatch only. Never auto-reload with unsaved work.
@@ -7291,30 +7290,33 @@ try {
 document.addEventListener("visibilitychange", refreshCatalogue);
 window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
 window.addEventListener("pageshow", e => e.persisted && refreshCatalogue());
-window.addEventListener("online", () => booted && !state.stale && checkVersion(false));
+window.addEventListener("online", () => booted && !state.stale && checkVersion(false, serverDown()));
 setInterval(() => booted && !document.hidden && !state.stale && checkVersion(false), 30 * 60 * 1000);
 
-// Poll a probing model for up to 20 s.
+// A late probe must not overwrite a newer catalogue, a completed turn or another account.
 function settleProbe(tries = 13) {
   clearTimeout(settleProbe.timer);
-  settleProbe.timer = setTimeout(async () => {
-    let health = null;
-    try {
-      health = await (await fetch("/api/health", { cache: "no-store" })).json();
-    } catch {
-      /* the next try */
+  const previous = state.health, owner = accountEmail();
+  const current = () => previous === state.health && owner === accountEmail() &&
+    activeMode() === "server" && timer === settleProbe.timer;
+  const timer = settleProbe.timer = setTimeout(async () => {
+    if (!current()) return;
+    let health;
+    try { health = await checkHosted(); } catch {}
+    if (!current()) return;
+    if (!health?.modes?.server || health.model_selection_pending ||
+        !["ready", "waking", "down", "off"].includes(health.model_state)) {
+      if (tries > 1) settleProbe(tries - 1);
+      else if (previous?.model_selection_pending) { checkedDown = previous; updateTop(); }
+      return;
     }
-    if (health?.model_state === "probing" || !health) return tries > 1 && settleProbe(tries - 1);
-    if (!state.health) return;
     state.health = health;
-    if (health.model_state === "ready") state.modelTrouble = null;
-    refreshAll(); // a confirmed start: the card above the message box
+    state.modelTrouble = null;
+    refreshAll();
   }, 1500);
 }
 
-/** A link from the site (« Essayer le brief du matin » → /?qa=brief) fills the message box with that quick action,
- * the part to make one's own selected, exactly as its card would; nothing is sent. Only a key of the catalogue is
- * read, never text from the address; the address is cleaned at once. */
+// A catalogue link pre-fills the composer. Never accept message text or send from the URL.
 function quickFromLink() {
   let key = "";
   try {

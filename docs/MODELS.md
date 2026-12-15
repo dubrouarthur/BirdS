@@ -246,19 +246,20 @@ les modèles à activer pour que je puisse les gérer » (Bird disait encore dé
   passage sur un autre modèle.
 - **Tous en pause** (autorisé ; la console demande confirmation avant d'éteindre le dernier) : `/api/health` dit
   `models_off: true`, `model_state: "off"`, chaque modèle `available: false, reason: "disabled"` ; `/api/chat` refuse
-  avant tout décompte avec `503 models_disabled` ; `/api/endpoint/test` répond `status: "models_disabled"`. La page
-  ouvre une seule fenêtre pour le chat hébergé. Un arrêt volontaire de tous les modèles ou une pause explicitement
-  confirmée pour chaque modèle actif donne `models_paused: true`. Une panne confirmée de tout le catalogue ouvre
-  la même fenêtre avec une explication neutre. Un modèle en cours de démarrage, une réponse isolée en échec ou un
-  modèle de secours disponible ne suffisent pas. L’utilisateur peut fermer la fenêtre, préparer son message,
-  vérifier la disponibilité et rouvrir la fenêtre avec « Contact et Académie ». « Nous contacter » ouvre un
-  formulaire distinct du chat. « Visiter l’Académie » ouvre les cours dans la langue du chat.
-  Le film vertical « Les petits robots » est lu sur demande avec son et sous-titres en français.
-  Il est hébergé par Bird et partagé avec la page À propos.
+  avant tout décompte avec `503 models_disabled`. Le test de connexion répond `status: "models_disabled"`.
+  La fenêtre ne s’ouvre automatiquement qu’à l’arrivée sur un chat hébergé vide, visible et sans brouillon,
+  si le serveur confirme à la fois `models_off`, `models_paused` et l’état `off`, sans route disponible.
+  Une pause confirmée par les fournisseurs seuls, une panne ou un changement au retour sur l’onglet
+  laissent la saisie accessible. Le lien « À propos et Académie » permet de voir le film « Une journée avec Bird ».
+- **Choix en attente**. Sans route interne utilisable, pendant la première lecture une requête concurrente voit
+  `model_selection_pending: true` et l’état `probing`. Un échec de lecture donne `down` avec le même marqueur.
+  Dans les deux cas, aucun arrêt volontaire n’est annoncé et aucun fournisseur externe non confirmé n’est utilisé.
+  Le chat répond `503 endpoint_down` avant décompte. Le navigateur vérifie la disponibilité sans renvoyer le
+  message et ignore les réponses dépassées après restauration d’une page ou changement de compte.
 - **Où vit le choix** : la base de Bird, `public.bird_models_enabled(op, keys)` sur `bird.app_settings`
   (`deploy/supabase/migrations/0016_models_enabled.sql` : RLS, rien pour `anon` / `authenticated`, fonction
-  `security definer` exécutable par `service_role` seulement). Chaque instance relit au plus toutes les 30 s ; une
-  lecture qui échoue garde la dernière valeur vue (jamais « tout allumé » par surprise). Sans base :
+  `security definer` exécutable par `service_role` seulement). Chaque instance conserve le choix 30 s.
+  Si la lecture échoue, elle garde les routes déjà confirmées et peut réessayer après 2 s. Sans base :
   `BIRD_MODELS_ENABLED` (liste séparée par des virgules, `none` pour aucun), et le choix de la console ne vaut que
   pour l'instance. Rien de choisi nulle part : tous les modèles configurés.
 - Écriture : `POST /api/admin/models {"enabled": [...]}` (session de la console, même origine, en-tête

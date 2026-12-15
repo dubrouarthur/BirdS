@@ -183,16 +183,21 @@ export function activeMode() {
 }
 export const isDemo = () => activeMode() === "demo";
 
-/**
- * The state of the model in use, for the status dot and the line above the message box: « ready », « waking »,
- * « down » or « setup » (my own server chosen without an address). The hosted model's state comes from
- * /api/health (a cached probe) and from the last turn (a failure says it at once; a success clears it).
- */
+// A temporarily empty catalogue or a failed command cannot certify an intentional pause.
+export function confirmedPause(health = state.health) {
+  if (health?.models_paused !== true || health.bird_local || health.model_selection_pending ||
+      health.cloud_usage?.unavailable || !health.modes?.server || health.models?.some?.(m => m?.available)) return false;
+  return health.model_state === "off" ? health.models_off === true :
+    health.model_state === "down" && !health.models_off && health.models?.some?.(m => m?.reason === "down") === true;
+}
+
+// Status for the model picker and composer, from the catalogue and last turn.
 export function modelState() {
   const mode = activeMode();
   if (mode === "demo" || mode === "local") return "ready";
   if (mode === "user")
     return state.prefs.endpoint ? state.modelTrouble || "ready" : "setup";
+  if (state.health?.model_selection_pending) return "down";
   if (state.health?.models_off === true || state.health?.model_state === "off") return "off";
   if (state.modelTrouble) return state.modelTrouble;
   const s = state.health?.model_state;

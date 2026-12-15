@@ -92,6 +92,33 @@ def test_switch_write_failure_changes_nothing():
         sw.set({"bird-s-4b"})
 
 
+def test_expired_pause_is_not_evidence_after_refresh_failure():
+    clock, answer = [0.0], {"enabled": []}
+    sw = model_switch.ModelSwitch(monotonic=lambda: clock[0])
+    sw.attach(lambda *_: answer)
+    keys = [models.BIRD_35B_FACTORY.key]
+    assert sw.selection(keys) == "off"
+    clock[0] = sw.ttl
+    answer["enabled"] = ["unknown-provider"]
+    assert sw.selection(keys) == "down" and not sw.on(keys[0])
+    clock[0] += model_switch.READ_RETRY_S
+    answer["enabled"] = keys
+    assert sw.selection(keys) == "ready" and sw.on(keys[0])
+
+
+def test_delayed_failed_read_cannot_hide_newer_admin_selection():
+    sw = model_switch.ModelSwitch()
+
+    def rpc(name, args):
+        if args["op"] == "set":
+            return {"enabled": args["keys"]}
+        sw.set([])
+        raise RuntimeError("late failure")
+
+    sw.attach(rpc)
+    assert sw.selection(models.PRIORITY) == "off"
+
+
 @pytest.mark.parametrize("env", [None, frozenset(models.PRIORITY)])
 def test_factory_waits_for_confirmed_settings_on_cold_start(env):
     key = models.BIRD_35B_FACTORY.key
@@ -106,6 +133,8 @@ def test_factory_waits_for_confirmed_settings_on_cold_start(env):
     sw.attach(rpc)
     assert not sw.on(key) and seen == [False]
     assert sw.on("bird-35b")  # local inference unaffected
+    assert sw.selection(["bird-35b", key]) == "ready"
+    assert sw.selection([key]) == "down"
     with pytest.raises(model_switch.SwitchUnavailable):
         sw.enabled(fresh=True)
     answer = {"enabled": None}  # now confirmed that there is no explicit choice
@@ -295,11 +324,29 @@ def test_every_model_off_refuses_the_turn_with_its_code_and_health_says_so():
         r = c.post("/api/chat", json={"messages": [{"role": "user", "content": "Bonjour"}]})
         assert r.status_code == 503 and r.json()["detail"]["code"] == "models_disabled"
         said = r.json()["detail"]["message"]
-        assert said == "Bird’s servers are switched off to protect the environment."
+        assert said == "Bird’s models are paused."
         t = c.post("/api/endpoint/test", json={"lang": "fr"}).json()
         assert t["status"] == "models_disabled"
-        assert t["message"] == "Les serveurs de Bird sont éteints pour préserver l’environnement."
+        assert t["message"] == "Les modèles de Bird sont en pause."
     assert not four.prompts and not big.prompts and not four.probes
+
+
+def test_a_single_route_disabled_during_chat_is_not_a_global_shutdown(monkeypatch):
+    app, four, big = _app("bird-35b")
+    hosted = app.state.hosted
+    choose = hosted.choose
+
+    def change(asked):
+        route = choose(asked)
+        hosted.switch.set([models.DEFAULT])
+        return route
+
+    monkeypatch.setattr(hosted, "choose", change)
+    with TestClient(app) as c:
+        r = c.post("/api/chat", json={"messages": [{"role": "user", "content": "Bonjour"}]})
+        assert r.status_code == 503 and r.json()["detail"]["code"] == "endpoint_down"
+        assert not four.prompts and not big.prompts
+        assert not c.get("/api/health").json()["models_off"]
 
 
 def test_the_demo_still_answers_when_every_model_is_off():
