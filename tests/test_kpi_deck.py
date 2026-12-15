@@ -217,3 +217,35 @@ def test_trend_pagination_preserves_changes_across_pages_and_neutralizes_workshe
     assert [row.cells[0].text for table in tables for row in list(table.rows)[1:]] == [str(2000 + i) for i in range(24)]
     assert tables[1].cell(1, 2).text == tables[2].cell(1, 2).text == "+1"
     assert _xlsx(blob)["B1"].data_type == "s"
+
+
+def test_paris_rent_pages_balance_the_rows_and_highlight_real_intervals():
+    amounts = ("20,3", "20,8", "21,6", "21,4", "22,9", "22,5", "23,1", "23,4", "24,5", "24,8")
+    src = "Année;Loyer moyen (€/m²)\n" + "\n".join(f"{2016 + i};{amount}" for i, amount in enumerate(amounts))
+    report = analyze("loyers.csv", src.encode())
+    report["sheet"] = "Évolution des loyers à Paris"
+    overview, first, last = Presentation(BytesIO(deck(report))).slides
+    assert report["sheet"] in _texts(overview)
+    assert {"Relevés   ·   2016 – 2020", "2019 → 2020", "+1,5   (+7 %)"} <= set(_texts(first))
+    assert {"Relevés   ·   2021 – 2025", "2023 → 2024", "+1,1   (+4,7 %)"} <= set(_texts(last))
+    tables = [s.table for slide in (first, last) for s in slide.shapes if s.has_table]
+    assert [len(table.rows) - 1 for table in tables] == [5, 5]
+    assert tables[1].cell(1, 2).text == "-0,4"
+
+
+def test_annual_highlight_handles_a_drop_between_pages_and_unchanged_series():
+    raw = "Year;Rent\n" + "\n".join(f"{2010 + i};{20 if i < 5 else 12}" for i in range(9))
+    report = analyze("rent.csv", raw.encode(), lang="en")
+    _, first, last = Presentation(BytesIO(deck(report, lang="en"))).slides
+    assert "No change between observations" in _texts(first)
+    assert {"2014 → 2015", "-8   (-40%)"} <= set(_texts(last))
+    assert "Largest change" in _texts(last)
+
+
+@pytest.mark.parametrize(("length", "sizes"), [(9, [5, 4]), (17, [6, 6, 5]), (24, [8, 8, 8])])
+def test_sales_tables_do_not_leave_an_orphan_row(length, sizes):
+    src = "Region;Sales\n" + "\n".join(f"Site {i};{i}" for i in range(length))
+    slides = Presentation(BytesIO(deck(analyze("data.csv", src.encode(), lang="en"), lang="en"))).slides
+    tables = [s.table for slide in slides for s in slide.shapes if s.has_table]
+    assert [len(table.rows) - 1 for table in tables] == sizes
+    assert [int(r.cells[1].text) for t in tables for r in list(t.rows)[1:]] == list(range(length))

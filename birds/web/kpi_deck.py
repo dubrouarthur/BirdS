@@ -94,6 +94,9 @@ def _rect(slide, x, y, w, h, color):
     box.fill.fore_color.rgb = RGBColor.from_string(color)
     box.line.fill.background()
     box.shadow.inherit = False
+    # Impress also reads the theme effect even with an empty effect list.
+    for effect in box._element.xpath("./p:style/a:effectRef"):
+        effect.set("idx", "0")
 
 
 def _plot(slide, labels, series, *, trend=False):
@@ -166,6 +169,17 @@ def _plot(slide, labels, series, *, trend=False):
             fmt = "#,##0" + ("." + "0" * digits if digits else "")
     axis.tick_labels.number_format = fmt
     axis.tick_labels.number_format_is_linked = False
+
+
+def _chunks(count):
+    """Split detail pages evenly. Preserve the same order and the eight-row maximum."""
+    pages = ceil(count / 8)
+    size, extra = divmod(count, pages)
+    start = 0
+    for page in range(pages):
+        end = start + size + int(page < extra)
+        yield start, end
+        start = end
 
 
 def _table(slide, rows, *, top=1.56, widths=None):
@@ -248,7 +262,7 @@ def _review(slide, data, changes, number, percent, en):
     _table(slide, rows, top=3.74)
 
 
-def _trend(new, labels, values, value, group, number, percent, en):
+def _trend(new, labels, values, value, group, number, percent, en, sheet):
     """A level is observed at a point in time. Never sum the series or annualise changes."""
     def change(current, previous):
         current, previous = Decimal(str(current)), Decimal(str(previous))
@@ -274,20 +288,45 @@ def _trend(new, labels, values, value, group, number, percent, en):
         _text(slide, x, y, width, .3, label, 15, MINT)
         _text(slide, x, y + .33, width, .75, amount, 41 if i == 0 else 34, SUN if i == 0 else PAPER, bold=True)
     _plot(slide, labels, [(value, values)], trend=True)
+    if sheet and not re.fullmatch(r"(sheet|feuil(?:le)?|tableau|table)\s*\d*", sheet, re.I):
+        _text(slide, 4.42, 6.85, W - 4.42 - M, .30, sheet, 13, MUTED)
 
-    for start in range(0, len(values), 8):
-        end = min(start + 8, len(values))
-        span = labels[start] + (f" – {labels[end - 1]}" if end > start + 1 else "")
+    for start, end in _chunks(len(values)):
+        span = f"{labels[start]} – {labels[end - 1]}"
         slide = new(("Observations" if en else "Relevés") + "   ·   " + span)
+        # Compare the first line to the last observation on the preceding page too.
+        # Never describe an interval with missing years as a one-year change.
+        changes = {i: abs(Decimal(str(values[i])) - Decimal(str(values[i - 1])))
+                   for i in range(max(1, start), end)}
+        strongest = max(changes, key=changes.get)
+        if changes[strongest]:
+            delta, rate = change(values[strongest], values[strongest - 1])
+            caption = "Largest change" if en else "Écart le plus marqué"
+            if list(changes.values()).count(changes[strongest]) > 1:
+                caption += " (tie)" if en else " (ex æquo)"
+            interval = f"{labels[strongest - 1]} → {labels[strongest]}"
+            _text(slide, M, 1.31, 5.3, .56, caption, 19, MUTED)
+            _text(slide, M + 5.4, 1.31, 2.9, .56, interval, 19, PINE, bold=True)
+            _text(slide, W - M - 3.8, 1.27, 3.8, .63, delta + (f"   ({rate})" if rate != "—" else ""),
+                  23, TEAL, bold=True, right=True)
+        else:
+            _text(slide, M, 1.31, W - 2 * M, .56,
+                  "No change between observations" if en else "Aucun écart entre les relevés", 19, MUTED)
         rows = [[group, value, "Change" if en else "Écart", "Percentage change" if en else "Variation relative"]]
         for i in range(start, end):
             diff = change(values[i], values[i - 1]) if i else ("—", "—")
             rows.append([labels[i], number(values[i], 8), *diff])
-        _table(slide, rows, top=1.45, widths=(1.55, W - 2 * M - 6.85, 2.5, 2.8))
-        _text(slide, M, 6.98, W - 2 * M, .3,
+        _table(slide, rows, top=2.14, widths=(1.55, W - 2 * M - 6.85, 2.5, 2.8))
+        _text(slide, M, 7.04, W - 2 * M, .3,
               "Changes are relative to the previous observation. Percentages require a positive starting value." if en else
               "Les écarts se lisent par rapport au relevé précédent. Le taux est calculé si la valeur de départ est positive.",
               12, MUTED)
+
+
+def value_label(data):
+    """Human-readable label only. The input column name stays intact for reuse."""
+    label = data["value"]
+    return f"{label} ({data['unit']})" if data.get("trend") and data.get("unit") else label
 
 
 def deck(data: dict, *, lang: str = "fr") -> bytes:
@@ -297,7 +336,7 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
     if not 1 <= len(items) <= 24:
         raise ValueError("Expected 1–24 groups")
     labels = [_clean(item["label"]) for item in items]
-    value, group = _clean(data["value"]), _clean(data["group"])
+    value, group = _clean(value_label(data)), _clean(data["group"])
 
     def number(v, places=6):
         v = Decimal(str(v))
@@ -348,7 +387,7 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
         notes.append("Changing the chart does not update the text or tables." if en else
                      "Modifier le graphique ne met pas à jour le texte ni les tableaux.")
         notes.extend(_clean(w) for w in data.get("warnings", ()))
-        _trend(new, labels, values, value, group, number, percent, en)
+        _trend(new, labels, values, value, group, number, percent, en, _clean(data.get("sheet") or ""))
         return save()
 
     total = Decimal(str(data["total"]))
@@ -416,14 +455,14 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
         _text(slide, M, 7.04, W - 2 * M, .28,
               "See the next slides for group names." if en else "Les numéros renvoient au détail par groupe.", 11, MUTED)
 
-    for start in range(0, len(items), 8):
+    for start, end in _chunks(len(items)):
         slide = new("Breakdown by group" if en else "Détail par groupe")
         rows = [[group, *names]]
         if target is not None:
             rows[0].append("Attainment" if en else "Atteinte")
         if cost is not None:
             rows[0].append("Margin rate" if en else "Taux de marge")
-        for i, item in enumerate(items[start:start + 8], start):
+        for i, item in enumerate(items[start:end], start):
             row = [f"{ids[i]}   {labels[i]}" if indexed else labels[i], *(number(item[k]) for k in keys)]
             aggregate = combined and i == len(items) - 1
             if target is not None:

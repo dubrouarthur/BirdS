@@ -10,6 +10,12 @@
 - **Machine privée** · Une machine éphémère réelle a conservé le fichier après reconnexion et l’a isolé d’une autre session. Un formulaire et une scène WebGL se sont affichés à 360 et 1 280 px. La confirmation, le score, la touche Espace et la caméra ont été testés sur ordinateur. Machine supprimée après 66,9 s. Le test utilisait un compte simulé et ne valide pas les droits de chaque abonnement réel.
 - **Comptabilité** · 82 tests SQL sur une base PostgreSQL jetable. Les essais incluent la réservation expérimentale de crédits. Cette campagne ne change aucun solde ni schéma de production.
 
+## Complément du 15 décembre en UTC
+
+Un deuxième essai avec une VM réelle et une offre Plus simulée a fait passer le même projet par deux appels de sélection de l’environnement. Une seule machine a été créée. Les deux appels ont signalé un environnement privé et le second a permis de relire le fichier index.html. Délai de démarrage de 10,9 s, durée totale de 12,4 s avant suppression. Ce scénario ne mesure pas un basculement sous charge.
+
+En local, [l’essai de livraison](../../scripts/check_office_delivery.py) traite maintenant un classeur dont les prix au m² sont codés par le format des cellules et accompagnés d’une colonne de pourcentages. Le test rouvre trois diapositives, retrouve dix valeurs dans la courbe et contrôle le passage entre les deux tableaux de cinq lignes. Une deuxième entrée mélange euros et euros par m² et doit être refusée. Les vérifications navigateur sur ce cas ont été rejouées en complément des 79 parcours de démonstration du chat.
+
 ## Pourquoi les contrôles précédents ont laissé passer des défauts
 
 Un test de disponibilité du relais ne vérifie pas qu’un modèle peut lancer une commande. Un fichier que l’on peut rouvrir peut rester partiellement traduit. Une capture de l’accueil ne dit rien du bouton suivant. Ce sont ces écarts entre le contrôle et le résultat attendu qui ont motivé les changements ci-dessous.
@@ -81,7 +87,7 @@ Sur 13 écritures et 14 générations simulées, avec le gabarit complet, les en
 
 - [PDF](../../tests/test_pdf_translation.py). Un recadrage et une rotation à 90, 180 ou 270 degrés sont préservés pour les objets pris en charge. La copie est retenue si un élément graphique masque le texte modifié. Le chat ne modifie jamais un original signé.
 - [PowerPoint](../../tests/test_pptx_translation_tables.py). Dans LibreOffice, une traduction faisait descendre six cellules de 15,05 points. L’ajustement du seul en-tête rétablit leurs positions. Il est réservé aux cellules horizontales à paragraphe simple avec métriques connues. Un risque de débordement restant est signalé, sans supprimer la fin du texte.
-- [Régression](../../tests/data/bird_benchmark.tsv). 400 scénarios et 911 variantes ont réussi hors ligne. Les tests de VM, la relecture documentaire et le calcul des prix font l’objet de vérifications distinctes. Aucun classement comparatif ne découle de ces résultats.
+- [Régression](../../tests/data/bird_benchmark.tsv). 408 scénarios et 921 variantes ont réussi hors ligne. Les tests de VM, la relecture documentaire et le calcul des prix font l’objet de vérifications distinctes. Aucun classement comparatif ne découle de ces résultats.
 
 ### Éditeur et réglages de projet
 

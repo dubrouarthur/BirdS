@@ -53,7 +53,7 @@ Le choix **Ce poste** doit être fait depuis BirdAgent sur l’appareil concern�
 
 ## Plan d’action
 
-**14 décembre 2026 · Objectif de comparaison avec Hermes Agent, Mistral et les autres agents de bureau et de code.** Le critère principal est le nombre de tâches terminées avec un livrable correct et réutilisable après deux retouches. Un faux succès, un original perdu ou une fuite invalide le cas. La comparaison directe n’a pas encore eu lieu.
+**15 décembre 2026 · Objectif de comparaison avec Hermes Agent, Mistral et les autres agents de bureau et de code.** Le critère principal est le nombre de tâches terminées avec un livrable correct et réutilisable après deux retouches. Un faux succès, un original perdu ou une fuite invalide le cas. La comparaison directe n’a pas encore eu lieu.
 
 | Sur les 40 actions d’origine | Test ciblé réussi | Partiel | À engager |
 |---|---:|---:|---:|
@@ -169,7 +169,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | 400 scénarios hors ligne réussis, soit 911 variantes, sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
+| 39 · Tester la régression par version | **Partiel** | 408 scénarios hors ligne réussis, soit 921 variantes, sur le lot du 15 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.

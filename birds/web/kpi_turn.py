@@ -151,7 +151,7 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
     from birds.harness.lang import guess
 
     from .kpi_data import _Error, analyze
-    from .kpi_deck import deck
+    from .kpi_deck import deck, value_label
 
     start = time.monotonic()
     ctx.check()
@@ -199,6 +199,7 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         "warnings",
     )
     preview = {key: data[key] for key in fields}
+    preview["value"] = value_label(data)
     for flag in ("combined", "trend"):
         if data.get(flag):
             preview[flag] = True
@@ -209,4 +210,4 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         "data": base64.b64encode(content).decode("ascii"),
         "preview": {"kind": "kpi", **preview},
     }
-    return done(_summary(data, name, lang == "en"), [file])
+    return done(_summary({**data, "value": preview["value"]}, name, lang == "en"), [file])

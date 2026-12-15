@@ -419,7 +419,7 @@ def test_rent_history_preserves_explicit_headers_and_skips_a_trailing_source():
         ]
     )
     report = analyze("loyers.xlsx", raw)
-    assert report["trend"] and report["numeric"] == ["Loyer moyen (€/m²)"]
+    assert report["trend"] and report["numeric"] == ["Loyer moyen (€/m²)"] and "unit" not in report
     assert report["rows"] == 2 and [r["value"] for r in report["items"]] == [20.3, 20.5]
     assert any("source" in msg for msg in report["warnings"])
     assert any("ligne 3" in msg for msg in report["warnings"])
@@ -454,3 +454,73 @@ def test_annual_index_and_unit_price_are_sorted_but_sales_remain_additive():
 def test_never_sum_or_drop_incompatible_observations(rows):
     with pytest.raises(ValueError):
         _csv("Année;Loyer moyen\n" + rows)
+
+
+def _paris_book(header, body, formats):
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Évolution des loyers à Paris"
+    sheet.append(header)
+    for row in body:
+        sheet.append(row)
+    for cell, fmt in formats.items():
+        sheet[cell].number_format = fmt
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_generic_annual_value_with_an_extra_percentage_is_not_summed():
+    rows = [[2016, 20.345, None], [2017, 20.7, 0.01745]]
+    for formats in ({}, {"B2": '0.0 "€/m²"', "B3": '0.0 "€/m²"', "C3": "0.00%"}):
+        raw = _paris_book(["Année", "Valeur", "Variation (%)"], rows, formats)
+        report = analyze("paris.xlsx", raw)
+        assert report["trend"] and report["total"] is None
+        assert report["numeric"] == ["Valeur"]
+        assert [i["value"] for i in report["items"]] == [20.345, 20.7]
+        assert report.get("unit") == ("€/m²" if formats else None)
+    report = _csv("Évolution des loyers à Paris;;\nAnnée;Valeur;Variation (%)\n2016;20,3;\n2017;20,7;1,97")
+    assert report["trend"] and report["total"] is None
+
+
+def test_annual_location_selected_from_title_with_formatted_area_units():
+    fmt = '0.0 "€/m²"'
+    raw = _paris_book(
+        ["Année", "Île-de-France", "Paris"],
+        [[2016, 18.4, 20.3], [2017, 19, 20.7]],
+        dict.fromkeys(("B2", "B3", "C2", "C3"), fmt),
+    )
+    report = analyze("paris.xlsx", raw)
+    assert report["trend"] and report["total"] is None and report["value"] == "Paris"
+    assert [i["value"] for i in report["items"]] == [20.3, 20.7]
+    alternate = analyze("paris.xlsx", raw, value="Île-de-France")
+    assert [i["value"] for i in alternate["items"]] == [18.4, 19]
+    for formats in ({}, dict.fromkeys(("B2", "B3", "C2", "C3"), fmt)):
+        generic = _paris_book(
+            ["Année", "Île-de-France", "Valeur"],
+            [[2016, 18.4, 20.3], [2017, 19, 20.7]],
+            formats,
+        )
+        report = analyze("paris.xlsx", generic)
+        assert report["trend"] and report["total"] is None and report["value"] == "Valeur"
+        assert [i["value"] for i in report["items"]] == [20.3, 20.7]
+
+
+def test_ambiguous_levels_require_selection_and_annual_sales_keep_their_own_totals():
+    src = "Year;Unit price;Price index\n2016;3;98\n2017;5;100"
+    with pytest.raises(ValueError, match="Several annual series"):
+        _csv(src, lang="en")
+    assert _csv(src, value="Unit price")["items"][1]["value"] == 5
+    raw = _paris_book(["Année", "Ventes", "Coûts"], [[2016, 250, 120], [2017, 230, 80]], {})
+    sales = analyze("paris.xlsx", raw)
+    assert "trend" not in sales and sales["total"] == 480 and sales["total_cost"] == 200
+
+
+def test_amount_per_square_metre_and_absolute_currency_are_not_comparable():
+    assert _csv("Année;Loyer\n2016;20,3 €/m²\n2017;21 €/m2")["unit"] == "€/m²"
+    assert _csv("Year;Rent\n2016;20.3 /m²\n2017;21 /m2", lang="en")["unit"] == "per m²"
+    with pytest.raises(ValueError, match="par m²"):
+        _csv("Année;Loyer moyen\n2016;20,3 €/m²\n2017;1 100 €")
+    raw = _paris_book(["Année", "Valeur"], [[2016, 20.3], [2017, 1100]], {"B2": '0.0 "€/m²"', "B3": '0.0 "€"'})
+    with pytest.raises(ValueError, match="per m²"):
+        analyze("paris.xlsx", raw, lang="en")
