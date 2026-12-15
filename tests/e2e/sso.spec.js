@@ -347,6 +347,48 @@ async function failuresAndEdits(browser, cfg) {
   await s.context.close();
 }
 
+// Exercise the hosted draft cookie and real provider callback. Returning for
+// an Office code must never submit the chat draft, even with a wrong next URL.
+async function officeDraft(browser, cfg, mismatch) {
+  const s = await open(browser, { ...cfg, name: mismatch ? "office-wrong" : "office-return" }, PORT);
+  const { page, seen } = s;
+  const text = "  Notes privées\n  pour la réunion  ";
+  let links = 0;
+  await page.route("**/api/microsoft365/link", route => {
+    check(route.request().postData() === null, "Office receives no chat content");
+    if (++links === 1) return route.fulfill({ status:401, json:{} });
+    return route.fulfill({ json:{ code:"bo1_office_test." + "x".repeat(43), expires_in:900 } });
+  });
+  await page.goto(s.URL + "?office=1");
+  await page.locator("#office-install footer button").waitFor();
+  await page.locator("#composer-input").evaluate((el, draft) => { el.value = draft; }, text);
+  await page.locator("#office-install footer button").click();
+  const held = await clickHeld(s, "acct-sso-google-panel");
+  check(!held.store.includes("Notes privées") && seen.drafts.length === 1 && seen.drafts[0].text === text,
+    "only the pending text goes to Bird's short-lived draft endpoint");
+  await trip(s, mismatch ? "/api/auth/sso/google?next=%2F" : held.href);
+  await page.waitForSelector("body.ready");
+  if (!mismatch) await page.locator("#office-install textarea").waitFor();
+  check(await page.inputValue("#composer-input") === (mismatch ? "" : text) && seen.chats === 0,
+    mismatch ? "a mismatched return cannot send or restore a pairing draft" : "Office preserves the exact draft without sending");
+  check(await page.evaluate(() => !sessionStorage.getItem("bird.signin.tab") &&
+    !JSON.stringify([localStorage,sessionStorage]).includes("Notes privées")), "no pairing nonce or draft remains in Web Storage");
+  if (!mismatch) {
+    check(seen.drafts.length === 2 && !(await s.context.cookies()).some(c => c.name.startsWith("bird_pending_")),
+      "the hosted pairing cookie was consumed");
+    await page.keyboard.press("Escape");
+    await openPanel(s);
+    const leave = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
+    await page.click('#account-panel [data-act="logout"]');
+    await leave;
+    await page.waitForSelector("body.ready");
+    check(await page.inputValue("#composer-input") === "" && seen.chats === 0,
+      "sign-out removes the restored draft before another person can sign in");
+  }
+  check(seen.errors.length === 0 && seen.third.length === 0, "pairing stays on Bird without script errors");
+  await s.context.close();
+}
+
 (async () => {
   const servers = [];
   for (const [port, extra] of [[PORT, []], [PORT_BOTH, ["--email", "on"]]]) {
@@ -356,7 +398,11 @@ async function failuresAndEdits(browser, cfg) {
   }
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   try {
-    if (CONFIGS.length) await failuresAndEdits(browser, CONFIGS[0]);
+    if (CONFIGS.length) {
+      await failuresAndEdits(browser, CONFIGS[0]);
+      await officeDraft(browser, CONFIGS[0], false);
+      await officeDraft(browser, CONFIGS[0], true);
+    }
     for (const cfg of CONFIGS) {
       await ssoOnly(browser, cfg);
       await cancelled(browser, cfg);

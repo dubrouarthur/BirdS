@@ -374,13 +374,14 @@ function ssoButtons(where, providers) {
           departing = true;
           ssoError = "";
           const link = e.currentTarget, chat = state.conv, office = !!resumeOffice;
-          const text = office ? "" : hooks.typed?.() || "";
+          const draft = () => office ? $("composer-input").value : hooks.typed?.() || "";
+          const text = draft();
           link.setAttribute("aria-busy", "true");
           label.textContent = t("account.sso.going");
           try {
             const sso = await import("./account-sso.js");
             ssoError = await sso.leave(link, text, () => !invalid && !acc.account && chat === state.conv &&
-              (office || text === (hooks.typed?.() || "")));
+              text === draft(), office);
           } catch { ssoError = "account.sso.err.save"; }
           if (ssoError) {
             departing = false;

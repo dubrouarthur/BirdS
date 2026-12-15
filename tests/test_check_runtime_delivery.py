@@ -46,8 +46,12 @@ def vm(monkeypatch):
     return state
 
 
-def campaign(fault=""):
+def campaign(fault="", check=probe.check):
     versions = [public(), public("v2" if fault == "changed" else "v1")]
+    if fault == "down_after":
+        versions[1] = public(available=False)
+    if fault == "http_after":
+        versions[1] = None
     sessions, actions = set(), []
     marker = None
 
@@ -56,7 +60,10 @@ def campaign(fault=""):
         path = request.url.path
         if request.url.host == "bird.invalid":
             assert path == "/api/health" and request.method == "GET" and "authorization" not in request.headers
-            return httpx.Response(200, json=versions.pop(0))
+            response = versions.pop(0)
+            if response is None:
+                return httpx.Response(503, text="private provider details")
+            return httpx.Response(200, json=response)
         assert request.url.host == "test-vm.invalid"
         if path == "/healthz":
             return httpx.Response(200, json={"ready": True, "ok": True, "browser": True, "sessions": "separated",
@@ -103,10 +110,20 @@ def campaign(fault=""):
         return httpx.Response(200, json=data)
 
     with httpx.Client(transport=httpx.MockTransport(dispatch), base_url="https://bird.invalid") as client:
-        result = probe.check(client, client, "bird-35b")
+        result = check(client, client, "bird-35b")
     assert not versions and len(sessions) == 1
     assert actions == ["/v1/exec"] * 4 + ["/v1/check-page"] * 2
     return result
+
+
+@pytest.mark.parametrize(("fault", "reason"), [("down_after", "default_unavailable"),
+                                              ("http_after", "HTTPStatusError"), ("changed", "release_changed")])
+def test_public_failure_after_verified_cleanup_still_fails_without_repeating_vm(vm, monkeypatch, capsys, fault, reason):
+    monkeypatch.setattr(probe, "check", lambda *args: campaign(fault))
+    assert probe.main(["--production", "--live-one"]) == 1
+    assert vm.cleaned == 1
+    assert json.loads(capsys.readouterr().out) == {"ok": False, "reason": reason, "stage": "health_after",
+                                                   "private_vm": "tested_and_removed"}
 
 
 def test_requires_both_browser_results_and_vm_cleanup(vm):

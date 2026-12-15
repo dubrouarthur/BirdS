@@ -43,6 +43,10 @@ class Failed(Exception):
     """Fixed diagnostic names only."""
 
 
+class PostflightFailed(Failed):
+    """The VM passed and was removed, but the second public health check failed."""
+
+
 def require(condition, code):
     if not condition:
         raise Failed(code)
@@ -146,7 +150,12 @@ def check(site, http, expected=None):
     version, profile = health(site, expected)
     with fresh_runner(http) as cfg:
         result = exercise(cfg, http)
-    require(health(site, expected) == (version, profile), "release_changed")
+    # Do not rerun an already successful billable VM to diagnose the health endpoint.
+    # No success flag until both reads agree. No partial result before verified cleanup.
+    try:
+        require(health(site, expected) == (version, profile), "release_changed")
+    except Exception as exc:
+        raise PostflightFailed(str(exc) if isinstance(exc, Failed) else type(exc).__name__) from exc
     return {"version": version, "profile": profile, "private_vm": "tested_and_removed", **result}
 
 
@@ -167,7 +176,10 @@ def main(argv=None):
                 httpx.Client(timeout=60, follow_redirects=False) as http:
             result = check(site, http, args.expected_profile)
     except Exception as exc:  # do not log tokens, addresses, program output or unexpected provider errors
-        print(json.dumps({"ok": False, "reason": str(exc) if isinstance(exc, Failed) else type(exc).__name__}))
+        report = {"ok": False, "reason": str(exc) if isinstance(exc, Failed) else type(exc).__name__}
+        if isinstance(exc, PostflightFailed):
+            report.update(stage="health_after", private_vm="tested_and_removed")
+        print(json.dumps(report))
         return 1
     print(json.dumps({"ok": True, **result}))
     return 0
