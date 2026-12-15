@@ -85,7 +85,7 @@ async function check(browser, [file, second, third, revised, buses], lang, mobil
     viewport:{width:mobile ? 390 : 1320, height:845}, colorScheme:mobile ? "dark" : "light"});
   page.setDefaultTimeout(30000);
   const errors = [];
-  let posts = 0;
+  let posts = 0, indexReady;
   const cards = page.locator("#conversation .file-card");
   const content = lang === "fr" ? "Voici la présentation." : "Here is the presentation.";
   page.on("pageerror", e => errors.push(e.message));
@@ -106,6 +106,7 @@ async function check(browser, [file, second, third, revised, buses], lang, mobil
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== root.origin) return route.abort();
+    if (url.pathname.endsWith("/deck-reissue.js")) await indexReady;
     if (url.pathname === "/api/health") {
       const health = await (await route.fetch()).json();
       return route.fulfill({ json:{...health,session_panel:"1"} });
@@ -115,7 +116,7 @@ async function check(browser, [file, second, third, revised, buses], lang, mobil
     const latest = {...revised, preview:file.preview};
     const files = [[file, file, ...copies], [file, ...copies, latest],
       [file, {...latest, name:"la-tour-eiffel-v2.pptx"}],
-      [file, {...latest, name:"annexe.pptx"}], buses][posts++];
+      [file, {...latest, name:"annexe.pptx"}], buses, [{...file, preview:undefined}, revised]][posts++];
     const answer = {type:"answer", content, files, stop_reason:"answer"};
     const events = [answer, {type:"final"}, {type:"done"}];
     if (lang === "en" && posts <= 2) events.unshift({...answer, files:[file]});
@@ -244,8 +245,33 @@ async function check(browser, [file, second, third, revised, buses], lang, mobil
     assert.equal(await bus.locator(".card-name").innerText(), buses[index].preview.title);
     await verifyDownload(buses[index], bus);
   }
+  // Both distinct downloads survive a missing preview and a subsequent restore.
+  await send(lang === "fr" ? "Corrige les notes" : "Correct the notes");
+  const restored = page.locator("#conversation .turn-bird").last().locator(".file-card");
+  for (const reload of [false, true]) {
+    if (reload) {
+      // Draw the saved turn before ZIP indexing. The file bytes will not change,
+      // so the normal render cache cannot notice that the cards now belong together.
+      let release;
+      indexReady = new Promise(resolve => { release = resolve; });
+      try {
+        await page.reload({waitUntil:"domcontentloaded"});
+        await restored.nth(1).waitFor();
+      } finally { release(); }
+    }
+    const select = restored.locator("select.deck-versions");
+    await select.waitFor();
+    assert.equal(await restored.count(), 1);
+    assert.equal(await select.locator("option").count(), 2);
+    assert.equal(await select.evaluate(el => el.selectedIndex), 1);
+    if (reload && process.env.SHOTS)
+      await restored.screenshot({path:path.join(process.env.SHOTS,lang+(mobile?"-mobile":"")+"-no-preview.png")});
+    await verifyDownload(revised, restored);
+    await select.selectOption({index:0});
+    await verifyDownload(file, restored);
+  }
   assert.ok(!await page.locator("#chat-unsaved").isVisible());
-  assert.equal(posts, 5);
+  assert.equal(posts, 6);
   assert.deepEqual(errors, []);
   await page.context().close();
   console.log(lang, mobile ? "mobile quota" : "desktop", "PPTX deduplication, reload and download passed");

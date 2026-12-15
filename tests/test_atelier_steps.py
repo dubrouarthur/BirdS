@@ -64,7 +64,8 @@ def test_only_the_same_foreground_check_can_recover_after_a_timeout(retry, fixed
         result = {"type": "tool_result", "tool_use_id": str(i), "is_error": i == 0,
                   "content": "Command timed out after 25ms before it could complete." if i == 0 else "ok"}
         [start] = mapper.feed(json.dumps({"type": "assistant", "message": {"content": [use]}}))
-        end, _ = mapper.feed(json.dumps({"type": "user", "message": {"content": [result]}}))
+        end, widget = mapper.feed(json.dumps({"type": "user", "message": {"content": [result]}}))
+        assert widget["widgets"][0]["runner_kind"] == "private"
         checks.observe(start)
         checks.observe(end)
         if not i:

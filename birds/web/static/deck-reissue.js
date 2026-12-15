@@ -1,8 +1,6 @@
 import { deckSlug } from "./keep.js";
 
-// Replayed make_deck deliveries only. The ZIP from deckcode.embed ends with Bird's XML.
-// Compare actual parts, including media and notes, not a title, thumbnail or a
-// self-reported fingerprint. Unknown ZIP layouts stay separate.
+// Only make_deck archives ending with Bird's XML. Compare all parts on replay.
 const PART = "customXml/birdDeck.xml";
 const CHART = /^ppt\/embeddings\/Microsoft_Excel_Sheet\d+\.xlsx$/;
 const MAX_XML = 512 * 1024;
@@ -33,8 +31,7 @@ async function digest(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), n => n.toString(16).padStart(2,"0")).join("");
 }
 
-// Only the contiguous, single-volume ZIP layouts emitted by the writers.
-// Every regular part remains compressed and is hashed with its local header.
+// Contiguous, single-volume ZIPs. Hash compressed parts with local headers.
 function archive(bytes, limit) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   const u16 = at => view.getUint16(at, true), u32 = at => view.getUint32(at, true);
@@ -56,15 +53,14 @@ function archive(bytes, limit) {
     const name = text.decode(bytes.subarray(offset+30, start));
     if (next > directory || parts.has(name) || name !== text.decode(bytes.subarray(entry+46, entry+46+len))) return null;
     entry += 46 + len;
-    bytes.fill(0, offset+10, offset+14); // DOS time and date, in the private decoded buffer
+    bytes.fill(0, offset+10, offset+14); // DOS timestamp
     parts.set(name, {offset, next, method, size, bytes:bytes.subarray(start, next)});
     offset = next;
   }
   return offset === directory && entry === end ? {parts, directory} : null;
 }
 
-// XlsxWriter regenerates the core timestamps when rebuilding a chart. The
-// embedded workbook is compared in full on both sides of that single part.
+// Ignore only XlsxWriter's regenerated timestamps.
 async function chartKey(book) {
   const zip = archive(book, 512);
   const core = zip?.parts.get("docProps/core.xml");
@@ -75,7 +71,9 @@ async function chartKey(book) {
     await digest(book.subarray(core.next, zip.directory))];
 }
 
-export async function deckKey(file) {
+const hash = value => digest(new TextEncoder().encode(JSON.stringify(value)));
+
+export async function inspectDeck(file) {
   try {
     const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(file.data) : Uint8Array.from(atob(file.data), c => c.charCodeAt(0));
     const zip = archive(bytes, 3000);
@@ -104,10 +102,14 @@ export async function deckKey(file) {
       keys.push([await digest(bytes.subarray(start, entry.offset)), name, await chartKey(book)]);
       start = entry.next;
     }
-    // The edit fingerprint includes the workbook timestamps compared above.
     if (keys.length) delete manifest.fp;
     keys.push(await digest(bytes.subarray(start, part.offset)), descriptor.slice(0, split), manifest);
-    return await digest(new TextEncoder().encode(JSON.stringify(keys)));
-  } catch { /* Corrupt, unsupported or resource-limited: keep both files. */ }
+    // Cover bytes and outline are for display only. Never discard a revision.
+    const cover = zip.parts.get("ppt/slides/slide1.xml"), {title, slides} = manifest;
+    const group = cover?.size && typeof title === "string" && title && Array.isArray(slides) && slides.length > 1 &&
+      slides.every(s => typeof s?.title === "string" && s.title) &&
+      await hash([title, await digest(cover.bytes), manifest.sources, slides.map(s => [s.title, s.layout, s.sources])]);
+    return {key:await hash(keys), group, slug};
+  } catch { /* Unsupported: keep both files. */ }
   return null;
 }

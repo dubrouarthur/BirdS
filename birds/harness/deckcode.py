@@ -1101,7 +1101,7 @@ def run(agent, args: dict, run_, ctx) -> str:
     suggestions = []
     try:
         defects = deckrender.check(data, manifest, jpegs, request, previous=previous,
-                                   attached=bool(getattr(ctx, "attached", False)), suggestions=suggestions)
+                                   attached=bool(getattr(ctx, "attached", False)), suggestions=suggestions, ctx=ctx)
         if base is None and metas and not manifest.get("images"):
             suggestions.append("deck: a picture is available for the cover or image_text if relevant")
     except Exception:  # noqa: BLE001 - a check that fails never loses the deck

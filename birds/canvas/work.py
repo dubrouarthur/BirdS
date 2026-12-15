@@ -1668,6 +1668,7 @@ class Loop:
             return {id(c): r for (c, _, _), r in zip(batch, got, strict=True)}
 
         pre: dict = {}
+        self.live.pop("verified_page", None)  # a successful browser receipt never crosses a segment
         # A check_page tool can report that it reused an inconclusive check. Keep its original evidence, not
         # six copies of the report. Like the tool's own cache, this marker never crosses a segment boundary.
         unproven_page = repeated_call = None
@@ -1913,6 +1914,8 @@ class Loop:
                     return finish("stopped", content)
                 c = queue[0]
                 name, args = c["name"], c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
+                if name != "check_page" or c.get("gate") or mem.get("steer_seen"):
+                    self.live.pop("verified_page", None)
                 tool = self.tools.get(name)
                 if c.get("inventory") and (not tool or tool.origin != "project" or tool.kind != "read"
                                            or self.head() != self.project.get("head")):
@@ -2081,6 +2084,8 @@ class Loop:
                     if c.get("reserve"):
                         step.info["reserve"] = True
                 if name == "check_page":
+                    if step.error:
+                        self.live.pop("verified_page", None)
                     unproven_page = repeated_call = None
                     page = self.project.get("last_page") or {}
                     if (not step.error and step.info.get("replay_blocked") and tool.origin == "project"

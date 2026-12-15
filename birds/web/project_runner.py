@@ -94,7 +94,8 @@ def bind(request, settings, grant, key, stack, *, chat=None):
                         ctx.project_web = (chat, policy, token, owner)
                     report(ctx, "private", "ready", packages=facts["packages"], web_mode=policy.mode)
                     atelier_turn._trace("project_tools", "ready", "private")
-                    return replace(cfg, runner_url=target.runner_url, runner_token=target.runner_token)
+                    return replace(cfg, runner_url=target.runner_url, runner_token=target.runner_token,
+                                   runner_kind="private")
                 reason = facts.get("reason", "unavailable")
                 state["workspace_reason"] = reason
                 report(ctx, "private", "unavailable", reason=reason)
@@ -110,7 +111,7 @@ def bind(request, settings, grant, key, stack, *, chat=None):
             if previous != "shared":
                 state["workspace_kind"] = "private"
                 state.setdefault("workspace_packages", machine_policy.packages)
-            return replace(cfg, runner_url=None, runner_token=None)
+            return replace(cfg, runner_url=None, runner_token=None, runner_kind=None)
         if runner.configured(cfg):
             health = runner.health(cfg)
             ctx.check()
@@ -121,10 +122,11 @@ def bind(request, settings, grant, key, stack, *, chat=None):
             ready = serving(health)
             report(ctx, "shared", "ready" if ready else "unavailable", fallback=attempted and ready, reason=reason)
             if not ready:
-                return replace(cfg, runner_url=None, runner_token=None)
+                return replace(cfg, runner_url=None, runner_token=None, runner_kind=None)
             # No workspace was opened on a failed fallback. A fresh segment
             # must be allowed to try the project's own VM again in that case.
             state["workspace_kind"] = "shared"
+            return replace(cfg, runner_kind="shared")
         else:
             report(ctx, "shared", "unavailable")
         return cfg

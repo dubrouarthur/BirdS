@@ -24,6 +24,7 @@ async function test(browser) {
   const errors = [], forbidden = [], docs = new Map(), resumed = [];
   const user = "alpha@example.test";
   let email = user, rev = 0, failedQuota = false;
+  let slowRead;
   // An existing explicit history-only choice must never upgrade to full sync.
   const info = { epoch: 0, sync: { available: true, history_available: true, history: true, on: false, decided: true },
     memory: { available: true, on: false, decided: false }, ask: false, quota: { convs: 0, max_convs: 100 } };
@@ -85,7 +86,10 @@ async function test(browser) {
     if (p.startsWith("/api/workspace/convs/")) {
       if (!req.headers()["x-bird-workspace"] || email !== user) return send({}, 412);
       const id = p.split("/").at(-1);
-      if (req.method() === "GET") return send(docs.get(id));
+      if (req.method() === "GET") {
+        if (slowRead?.page === req.frame().page() && slowRead.id === id) await slowRead.loading;
+        return send(docs.get(id));
+      }
       const body = req.postDataJSON();
       if (body.meta.title.includes("Cobalt limite")) return send({ detail: { code: "too_large" } }, 413);
       if (body.base_rev !== (docs.get(id)?.rev || 0)) return send({ detail: { rev: docs.get(id)?.rev } }, 409);
@@ -136,13 +140,31 @@ async function test(browser) {
   assert.equal(await b.locator("#conversation.is-busy").count(), 0);
   assert.deepEqual(resumed, ["resume-cobalt", "resume-lost", "resume-lost"]);
   const c = await tab();
+  // Hold the explicit selection open. A fast submit must not start a new
+  // conversation while this tab waits for the selected chat's body.
+  const cobalt = [...docs.values()].find(d => d.meta.title.includes("Dossier Cobalt")).id;
+  const url = origin + "/api/workspace/convs/" + cobalt;
+  let release;
+  const loading = new Promise(resolve => { release = resolve; });
+  slowRead = { page: c, id: cobalt, loading };
+  const started = c.waitForRequest(url);
   await row(c, "Dossier Cobalt").click();
+  await started;
+  assert.equal(await c.locator("#composer-input").isEditable(), false);
+  assert.ok(await c.locator("#btn-send").isDisabled());
+  const sending = send(c, "Cobalt anglais");
+  release();
+  slowRead = null;
+  await sending;
+  assert.equal(await row(c, "Dossier Cobalt").getAttribute("aria-current"), "page");
+  assert.ok(await c.locator("#conversation").getByText("Dossier Cobalt", { exact: true }).isVisible());
   // Only the two latest 765 kB files fit once base64 and the messages are counted.
   const cards = c.locator("#conversation .file-card");
-  await send(c, "Cobalt anglais");
   await c.evaluate(() => window.finish());
   await cards.locator(".card-dl").waitFor();
   await c.locator("#history-settings").filter({hasText:"Historique enregistré"}).waitFor();
+  assert.equal(docs.size, 2);
+  assert.equal(docs.get(cobalt).conv.turns.at(-2).content, "Cobalt anglais");
   assert.equal(await cards.locator("[data-local-only]").count(), 0);
   await send(c, "Cobalt duo");
   await c.evaluate(() => window.finish());

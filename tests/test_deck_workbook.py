@@ -325,3 +325,124 @@ def test_profit_check_requires_unambiguous_comparable_cards(items, expected):
              for j, (role, text) in enumerate(zip(("value", "label", "detail"), item, strict=False))]
     assert bool(deckrender._kpi_issue({"boxes": boxes}, boxes)) is expected
     assert not deckrender._kpi_issue({"boxes": boxes}, boxes[:-1])
+
+
+def _sales_book(folder, rows=None, formula="=[Ventes]-[Coûts]", fmt="num"):
+    from birds.canvas import birdsheet
+    from birds.harness import doccode
+
+    dest = folder / "bird_out"
+    dest.mkdir(exist_ok=True)
+    b = birdsheet.Book("Ventes", folder=str(dest))
+    s = b.sheet("Détail")
+    rows = rows or [("T1", 105, 70, 100), ("T2", 125, 80, 130), ("T3", 150, 90, 140)]
+    s.table("Detail", ["Période", "Ventes", "Coûts", "Objectif", "Bénéfice"],
+            [[*row, formula] for row in rows], formats={"Coûts": fmt}, total=True)
+    b.save("sales.xlsx")
+    path = dest / "sales.xlsx"
+    data = path.read_bytes()
+    manifest = json.loads((dest / "book.json").read_text())
+    path.write_bytes(doccode.embed(data, "b.save()", {**manifest, "fp": doccode.fingerprint(data)}, "xlsx"))
+    return path.relative_to(folder).as_posix()
+
+
+def _sales_deck(folder, profit="135", margin="35,55 %", unit=""):
+    d = birddeck.Deck("Ventes", folder=str(folder))
+    d.cover()
+    d.chart("Trimestres", "column", ["T1", "T2", "T3"],
+            {"Ventes": [105, 125, 150], "Objectif": [100, 130, 140]}, unit=unit)
+    d.kpis("Cumuls sur les trois périodes", [
+        ("380", "ventes cumulées"), ("370", "objectif cumulé"),
+        (profit, "bénéfice (ventes − coûts)"), (margin, "marge globale (bénéfice / ventes)"),
+    ], message=f"La marge globale est de {margin}.")
+    d.save()
+    return (folder / "out.pptx").read_bytes(), json.loads((folder / "deck.json").read_text())
+
+
+def test_undisplayed_costs_require_matching_native_chart_and_same_turn_workbook(tmp_path):
+    ctx = SimpleNamespace(workspace=tmp_path, files=[_sales_book(tmp_path)])
+    raw, manifest = _sales_deck(tmp_path)
+    for box in manifest["slides"][2]["boxes"]:
+        box["text"] = "stale"
+    issue, = deckrender.check(raw, manifest, [], ctx=ctx, suggestions=[])
+    assert "slide 3" in issue and "profit 140" in issue and "36.84%" in issue and "message=" in issue
+    assert not deckrender.check(raw, manifest, [], "Translate the deck.", ctx=ctx, attached=True, suggestions=[])
+    assert not deckrender.check(raw, manifest, [], ctx=ctx, previous=manifest, suggestions=[])
+    assert not deckrender.check(*_sales_deck(tmp_path, "140", "36,84 %"), [], ctx=ctx, suggestions=[])
+    assert deckrender.check(*_sales_deck(tmp_path, "140"), [], ctx=ctx, suggestions=[])
+    assert not deckrender.check(*_sales_deck(tmp_path, unit="k€"), [], ctx=ctx, suggestions=[])
+    ctx.files.append("bird_out/second.xlsx")
+    assert not deckrender.check(raw, manifest, [], ctx=ctx, suggestions=[])
+    ctx.files.clear()
+    assert not deckrender.check(raw, manifest, [], ctx=ctx, suggestions=[])
+
+
+@pytest.mark.parametrize("changes", [
+    {"rows": [("T1", 125, 70, 100), ("T2", 105, 80, 130), ("T3", 150, 90, 140)]},
+    {"rows": [("T1", 105, 70, 130), ("T2", 125, 80, 100), ("T3", 150, 90, 140)]},
+    {"rows": [("T1", 105, 70, 100), ("T2", 125, 80, 130), ("T2", 150, 90, 140)]},
+    {"rows": [("T1", 105, 70, 100), ("T2", 125, 80, 130), ("T3", 150, 90, 140), ("T4", 0, 0, 0)]},
+    {"formula": "=[Ventes]-[Objectif]"},
+    {"fmt": "eur"},
+])
+def test_unrelated_or_ambiguous_sheet_is_not_a_source_of_profit(tmp_path, changes):
+    ctx = SimpleNamespace(workspace=tmp_path, files=[_sales_book(tmp_path, **changes)])
+    assert not deckrender.check(*_sales_deck(tmp_path), [], ctx=ctx, suggestions=[])
+
+
+def test_aggregate_profit_does_not_imply_a_margin_denominator(tmp_path):
+    ctx = SimpleNamespace(workspace=tmp_path, files=[_sales_book(tmp_path)])
+    raw, manifest = _sales_deck(tmp_path)
+    shapes = deckrender._shapes(raw)
+    for box in shapes[-1]:
+        if box["text"].startswith("bénéfice ("):
+            box["text"] = "bénéfice cumulé"
+        if box["text"].startswith("marge globale"):
+            box["text"] = "marge globale"
+    issue = deckrender._workbook_issue(ctx, manifest["slides"], shapes)
+    assert "profit 140" in issue and "%" not in issue
+    next(box for box in shapes[-1] if box["text"] == "135")["text"] = "140"
+    assert not deckrender._workbook_issue(ctx, manifest["slides"], shapes)
+
+
+def test_make_deck_repairs_profit_from_workbook_before_first_publication(tmp_path, monkeypatch):
+    from birds.harness import deckcode, guard, runner
+    from birds.harness.config import Config, Context
+
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None)
+    ctx.request = "Prépare trois diapositives avec un graphique et les cumuls."
+    rel = _sales_book(tmp_path)
+    ctx.files.append(rel)
+    original = (tmp_path / rel).read_bytes()
+    # Stand in for the transport only. Validate native documents and exercise the real delivery gate.
+    script = '''from birddeck import Deck
+d = Deck("Ventes")
+d.cover()
+d.chart("Trimestres", "column", ["T1", "T2", "T3"],
+        {"Ventes": [105, 125, 150], "Objectif": [100, 130, 140]})
+d.kpis("Cumuls sur les trois périodes", [("380", "ventes cumulées"), ("370", "objectif cumulé"),
+       ("135", "bénéfice (ventes − coûts)"), ("35,55 %", "marge globale (bénéfice / ventes)")])
+d.save()'''
+
+    def execute(cfg, code, **kwargs):
+        if "from birddeck import Deck" in code:
+            if '("140", "bénéfice' in code and "36,84 %" in code:
+                _sales_deck(tmp_path, "140", "36,84 %")
+            else:
+                _sales_deck(tmp_path)
+        return {"exit_code": 0}
+
+    monkeypatch.setattr(runner, "configured", lambda *_: True)
+    monkeypatch.setattr(runner, "session_of", lambda *_: "test")
+    monkeypatch.setattr(runner, "put_file", lambda *_: None)
+    monkeypatch.setattr(runner, "execute", execute)
+    monkeypatch.setattr(runner, "get_file", lambda cfg, session, name: (tmp_path / name).read_bytes())
+    monkeypatch.setattr(deckrender, "render", lambda *_: [])
+    with pytest.raises(guard.ToolError, match=r"slide 3: .*profit 140.*36\.84%"):
+        deckcode.run(None, {"code": script}, None, ctx)
+    assert ctx.files == [rel]
+    deckcode.run(None, {"replace": [{"old": "135", "new": "140"}, {"old": "35,55", "new": "36,84"}]}, None, ctx)
+    assert len(ctx.files) == 2 and (tmp_path / rel).read_bytes() == original
+    result = tmp_path / ctx.files[-1]
+    assert deckcode.embedded(result.read_bytes())[1]["defects"] == []
+    assert any(s.has_text_frame and s.text == "36,84 %" for s in Presentation(result).slides[2].shapes)

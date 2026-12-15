@@ -76,6 +76,16 @@ def test_atelier_goes_to_its_own_runner_or_falls_back_without_network():
     assert route.runner_for(Cfg, env, workspaces=reg).env == "calcul" and reg.asked == []
 
 
+def test_terminal_route_uses_the_effective_target_over_the_default():
+    cfg = Cfg()
+    cfg.runner_kind = "shared"
+    env = model.BUILTINS["atelier"]
+    private = route.routed(cfg, env, owner="user:a", project_key="pk", workspaces=Registry(("vm", "tok")))
+    assert runner.kind_of(private) == "private"
+    assert runner.kind_of(route.routed(cfg, env)) == "shared"
+    assert runner.kind_of(route.routed(cfg, model.BUILTINS["secure"])) is None
+
+
 def test_secure_mode_runs_nothing():
     t = route.runner_for(Cfg, model.BUILTINS["secure"])
     assert not t.configured and t.url is None and t.env == "secure"

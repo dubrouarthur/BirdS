@@ -671,6 +671,7 @@ def harness_config(s: Settings) -> dict:
         "searxng_key": s.searxng_key,
         "runner_url": s.runner_url,
         "runner_token": s.runner_token,
+        "runner_kind": "shared" if s.runner_url and s.runner_token else None,
         "browser_url": s.browser_url,
         "browser_token": s.browser_token,
         "search_relay_url": s.search_relay_url,

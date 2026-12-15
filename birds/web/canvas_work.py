@@ -46,6 +46,7 @@ The answer always says what was verified and what was not (« non vérifié dans
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import hmac
 import json
 import os
@@ -570,8 +571,6 @@ def _check_key(check: dict) -> str:
 
 def _action_key(check: dict, entry: str) -> str:
     """Renaming a test or changing its assertion does not make its actions safe to repeat."""
-    import hashlib
-
     action = _check_key({"steps": check["steps"], "page": check.get("page") or entry})
     return hashlib.sha256(action.encode()).hexdigest()
 
@@ -662,9 +661,15 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
     last: dict = {}
     # One report local to this tool in this turn. Never persist it in a project or a paused turn.
     inconclusive: tuple[str, list[dict], bool, str] | None = None
+    # Only routine checks of a newly authored page. Honor requests for tests or repeated observations.
+    routine = (live is not None and extra and extra.get("new") and not extra.get("attached")
+               and words and len(words) < 2000 and not re.search(
+                   r"\b(?:(?:r[ée])?v[ée]rif|contr[oô]l|valid|(?:re)?(?:test|check)|rejou|relanc|r[ée]p[ée]t|"
+                   r"repeat|again|twice|times|fois|double|rerun|retry|encore|plusieurs|nouveau|[0-9]+\s*[x×])", words, re.I))
 
     def run(args: dict) -> str:
         nonlocal inconclusive
+        previous = live.pop("verified_page", None) if live is not None else None
         repo = codegit_web.STORE.open(token)
         doc = page_doc(_tree_text(repo, page_only=True), lang=lang)
         if extra:
@@ -720,6 +725,25 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         session = rn.session_of(agent.cfg, ctx)
         visual_edit = bool(extra and extra.get("visual_edit"))
         budget = ctx if callable(getattr(ctx, "seconds_left", None)) and hasattr(ctx, "cancel") else None
+        stamp = None
+        if (routine and head and stated and not visual_edit and not pending and not blocked and not rewritten_keys
+                and not getattr(agent.cfg, "runner_lease", None) and rn.configured(agent.cfg)):
+            # Compare the actual page too: another writer could move the ref during the read.
+            # The digest stays in this segment, never in the project, a log or a signed checkpoint.
+            frame = (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP)
+            try:
+                body = pagecheck.request_body(doc, frame, session, shots=sees)
+                payload = (token, scope, args, checks, body, agent.cfg.runner_url, agent.cfg.runner_token,
+                           pagecheck.SHOT_WIDTHS, acceptance.RUN_S, budget is not None)
+                stamp = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).digest()
+            except (OSError, ValueError, TypeError):
+                pass  # An unreadable bundle or an unknown setting cannot authorize reuse.
+            if (stamp and previous and previous[0] == stamp and previous[1] is st.get("last_page")
+                    and previous[1].get("ok") and previous[1]["card"]["status"] == "verified" and repo.ref() == head):
+                live["verified_page"] = previous
+                last["reused"] = True
+                return ("Not rerun. The preceding browser check passed every one of these scenarios on this "
+                        "same revision. Count it once.")
         c = pagecheck.check(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), session=session,
                             shots=sees or visual_edit, ctx=budget)  # fmt: skip
         last.clear()
@@ -911,6 +935,11 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 and len(acc.outcomes) == len(checks)
                 and all(o.ran and not o.timed and (o.passed or o.vacuous) for o in acc.outcomes)):
             inconclusive = (head, checks, sees, text)
+        if (stamp and st["last_page"]["ok"] and card["status"] == "verified" and not c.csp_blocked
+                and (not sees or last.get("looked")) and acc.ran and len(acc.outcomes) == len(checks)
+                and all(o.ran and o.passed and not o.timed and not o.vacuous for o in acc.outcomes)
+                and repo.ref() == head):
+            live["verified_page"] = (stamp, st["last_page"])
         return text
 
     def wrap(args: dict) -> str:

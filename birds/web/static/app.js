@@ -775,40 +775,49 @@ function getDraft(conv) {
 const leaveOffice = () => document.querySelector("dialog.dr[open]")?.dispatchEvent(
   new Event("bird:leave-office", { cancelable: true })) !== false;
 
-let selection = 0;
+let selection = 0, switchingChat = false;
+// An explicit selection keeps the previous chat (and its draft) until the
+// requested body arrives. Initial reload is different: typing cancels it.
+function waitForChat(on) {
+  if (switchingChat === on) return;
+  switchingChat = on;
+  const area = $("conversation");
+  area.classList.toggle("ws-loading", on);
+  if (on) area.setAttribute("aria-busy", "true");
+  else area.removeAttribute("aria-busy");
+  input().readOnly = on;
+  for (const id of ["btn-attach", "btn-photo", "btn-tools"]) $(id).disabled = on;
+  updateComposer();
+}
+
 function openConv(id) {
   if (leavingAccount || (id && !readable(id))) return;
   const ticket = ++selection;
   reloadTarget = reloadHint = null;
-  const area = $("conversation");
   endRestore();
-  if (area?.classList.contains("ws-loading")) {
-    area.removeAttribute("aria-busy");
-    area.classList.remove("ws-loading");
-  }
   if (menuFor !== null) {
     menuFor = null;
     document.removeEventListener("pointerdown", convMenuOutside, true);
   }
-  if (id && id === state.conv?.id) {
+  // Fetch account-only chats before switching.
+  const current = id && id === state.conv?.id;
+  const remote = id && !current && !running.has(id) && !pendingSave(id) && state.convs.find((c) => c.id === id && c.remote);
+  if (remote && !store.get(`bird.conv.${id}`)) {
+    waitForChat(true);
+    announce(t("ws.loading"));
+    wsp.fetchBody(id).catch(() => null).then((got) => {
+      if (selection !== ticket || leavingAccount) return;
+      if (got && readable(id)) return openConv(id);
+      waitForChat(false);
+      toast(t("ws.load.failed"), "error");
+    });
+    return;
+  }
+  waitForChat(false);
+  if (current) {
     // Keep live streams.
     showView("chat");
     closeDrawer();
-    return;
-  }
-  // Fetch account-only chats before switching.
-  const remote = id && !running.has(id) && !pendingSave(id) && state.convs.find((c) => c.id === id && c.remote);
-  if (remote && !store.get(`bird.conv.${id}`)) {
-    area?.setAttribute("aria-busy", "true");
-    area?.classList.add("ws-loading");
-    announce(t("ws.loading"));
-    wsp.fetchBody(id).then((got) => {
-      if (selection !== ticket || leavingAccount) return;
-      area?.removeAttribute("aria-busy");
-      area?.classList.remove("ws-loading");
-      if (got) openConv(id);
-      else toast(t("ws.load.failed"), "error");
-    });
     return;
   }
   // Only after a successful remote load. A failed fetch must not discard a draft.
@@ -898,10 +907,11 @@ async function restoreKept(conv) {
   for (const turn of decks) {
     const check = kept.indexDecks(turn.files);
     if (!check) continue;
-    await check;
+    const regrouped = await check;
     if (turn.resume || turn.status === "running") continue;
     const unique = kept.uniqueFiles(turn.files);
-    if (unique.length !== turn.files.length) { turn.files = unique; changed = true; }
+    if (regrouped || unique.length !== turn.files.length) { turn.files = unique; changed = true; }
+    if (regrouped && state.conv === conv && conv.turns.includes(turn)) updateTurn(turn);
   }
   for (const [turn, img] of ghosts) {
     const blob = map.get(`img/${turn.id}:${img.name}`)?.blob;
@@ -2392,7 +2402,9 @@ function updateComposer() {
   const lostDoc = (state.conv?.attachments || []).find((a) => a.lost);
   // while Bird answers, a typed message goes to the queue (chatux.js): Send says « Ajouter à la file d'attente »
   const queues = state.busy && !!CU && !!text.trim();
-  const reason = !state.online
+  const reason = switchingChat
+    ? "ws.loading"
+    : !state.online
     ? "composer.send.offline"
     : modelState() === "off"
       ? "composer.send.off"
@@ -2425,10 +2437,10 @@ function updateComposer() {
   send.title = reason ? t(reason, { name: lostDoc?.name || "" }) : label;
   send.setAttribute("aria-label", label);
   // the day's quota used up: Send is held (it still answers a press: the card in the conversation is shown again)
-  const blocked = !state.busy && planHold(nAtt);
+  const blocked = !switchingChat && !state.busy && planHold(nAtt);
   const held = activeMode() === "server" && state.online && !state.busy ?
     (offerMissing() ? t("md.unavailable") : monthlyLimit() ? t("md.limit") : blocked || quotaHold()) : "";
-  if (held) {
+  if (held && !switchingChat) {
     send.title = held;
     send.setAttribute("aria-label", `${label} · ${held}`);
   }
@@ -2458,7 +2470,7 @@ function updateComposer() {
   const why = $("send-why");
   const fileNote = $("attachments").querySelector(".att-note");
   if (fileNote) fileNote.hidden = !!blocked;
-  const shown = blocked ||
+  const shown = switchingChat || blocked ||
     reason === "composer.send.pending" ||
     reason === "composer.send.offline" ||
     reason === "cx.ctx.lost.block";
@@ -2765,6 +2777,7 @@ const reads = new WeakMap();
 const readingFiles = () => busyImages() || reads.has(state.conv);
 
 async function onFiles(files) {
+  if (switchingChat) return announce(t("ws.loading"));
   const conv = state.conv, owner = accountEmail();
   const here = () => state.conv === conv && owner === accountEmail();
   reads.set(conv, (reads.get(conv) || 0) + 1);
@@ -2875,7 +2888,7 @@ const actionWords = () =>
 function updateSlash() {
   const menu = $("slash-menu");
   const matches = slashMatches();
-  const open = !!matches && matches.length > 0 && !state.busy;
+  const open = !!matches && matches.length > 0 && !state.busy && !switchingChat;
   menu.hidden = !open;
   input().setAttribute("aria-expanded", String(open));
   $("btn-tools")?.setAttribute("aria-expanded", String(open));
@@ -3004,6 +3017,7 @@ function openTools() {
 /** An action fills the message box with its request and selects the part to make one's own (never sent as is,
  * with a document attached too: « 5 diapositives » selected, Enter sends; UX audit 03/12/2026). */
 function pickSlash(key) {
+  if (switchingChat) return announce(t("ws.loading"));
   if (key === "req-all") {
     // « Tout voir »: every kept request, the same row stays active
     slashAllMine = true;
@@ -3959,11 +3973,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "step": {
       if (turn.stepBase)
         event = { ...event, index: event.index + turn.stepBase }; // « Continuer »: after the first steps
-      // Each tool can have its own runner. Keep its confirmation when the live session closes.
-      if (event.info?.widget?.type === "terminal" || ["run_command", "run_python", "file_job", "project_run"].includes(event.tool)) {
-        const vm = turn.ui?.vm;
-        if (vm === "ready" || vm === "shared" || vm === "fallback") event.runnerKind = vm === "ready" ? "private" : "shared";
-      }
+      // Workspace events can describe a preview. Only this command's result identifies its sandbox.
       if (event.status === "running") event.at = Date.now(); // the console's timer of a run in progress (terminal.js)
       const i = turn.steps.findIndex((s) => s.index === event.index);
       if (i >= 0) turn.steps[i] = event;
@@ -5094,6 +5104,7 @@ function openSheetSelection(conv, panel = null) {
 }
 
 function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.offer()) {
+  if (switchingChat) return announce(t("ws.loading"));
   if (!opts.scope && !opts.queued && document.querySelector(".dr[data-modified]")) {
     return toast(state.prefs.lang === "en" ? "Save your document first so Bird can use your changes." :
       "Enregistrez d’abord le document pour que Bird voie vos modifications.");
@@ -5948,6 +5959,7 @@ function bind() {
   });
   el.enterKeyHint = cx.touchNewline() ? "enter" : "send"; // the phone keyboard's key says what it does
   el.addEventListener("keydown", (e) => {
+    if (switchingChat) return;
     const matches = !$("slash-menu").hidden && slashMatches();
     if (matches && matches.length) {
       if (slashBrowse && CU && /^Arrow(Down|Up|Right|Left)$/.test(e.key)) {
@@ -5997,6 +6009,7 @@ function bind() {
     }
   });
   el.addEventListener("paste", (e) => {
+    if (switchingChat) return e.preventDefault();
     const files = [...(e.clipboardData?.files || [])].filter(isImageFile);
     if (files.length) {
       e.preventDefault(); // a pasted screenshot becomes an image attachment

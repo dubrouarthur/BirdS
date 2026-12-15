@@ -75,6 +75,8 @@ def test_execution_uses_owned_private_vm_without_a_model_relay(tmp_path, monkeyp
         assert lease and result.canvas
         assert ctx.project_environment[1] == "user:" + UID
         assert fake_runner.calls == ["python test.py"] and received == [(PRIVATE, True)]
+        command = next(step for step in result.steps if step.tool == "project_run")
+        assert command.info["widget"]["runner_kind"] == "private"
         assert agent.cfg.runner_url == RCfg.runner_url  # the shared backend didn't change
     assert len(attempts) == 1 and not lease
     assert [e["state"] for e in ctx.events if e.get("type") == "workspace"] == ["preparing", "ready"]
@@ -109,11 +111,13 @@ def test_verified_shared_fallback_only_before_work(tmp_path, monkeypatch, machin
         routed = select(ctx, agent.cfg, projects, "project", {}, {})
         assert ctx.project_environment is None
         assert routed.runner_url == RCfg.runner_url
+        assert runner.kind_of(routed) == "shared"
         assert bool(attempts) == (condition == "insecure")
         assert ctx.events[-1]["kind"] == "shared" and ctx.events[-1]["state"] == "ready"
         assert bool(ctx.events[-1].get("fallback")) == (condition in ("insecure", "full"))
         resumed = select(ctx, agent.cfg, projects, "project", {"workspace_kind": "private"}, {})
         assert not runner.configured(resumed)  # a resumed private turn never moves to a shared machine
+        assert runner.kind_of(resumed) is None
         assert ctx.events[-1]["state"] == "unavailable"
 
 

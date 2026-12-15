@@ -5,6 +5,8 @@ import { tr } from "./session-panel-i18n.js";
 import { networkPolicy } from "./session-panel-data.js";
 import { ownedRepos, REG_KEY, fromState } from "./repo-picker-data.js";
 import { sessionChats } from "./chat-memory.js";
+import { ownerOf } from "./sync-data.js";
+import { projectAccess } from "./sandbox-access.js";
 
 const recent = () => sessionChats.get("cloud-project");
 let generation = 0;
@@ -24,10 +26,12 @@ document.addEventListener("bird:account", ({detail}) => {
 export async function mount(root, options) {
   const {signIn, email} = options;
   const owner = generation;
+  const tag = await ownerOf(email);
   const visible = () => owner === generation && options.visible() && activeMode() === "server";
   const headers = () => {
     if (!visible()) throw Error();
     const h = new Headers(options.headers());
+    if (tag) h.set("X-Bird-Workspace",tag);
     for (const k of ["X-Bird-Token","X-Bird-Endpoint","X-Bird-Model"]) h.delete(k);
     return h;
   };
@@ -38,9 +42,9 @@ export async function mount(root, options) {
   const hint = text => h("p",{class:"hint",text});
   const info = text => h("div",{class:"cl-note"}, icon("shield"), hint(text));
   const pending = l("Lecture des réglages…","Reading settings…");
-  const shared = l("Environnement partagé","Shared environment");
-  const isolated = l("Le terminal partagé fonctionne sans réseau. Les scripts, ports et secrets sont réservés aux projets privés.",
-    "The shared terminal runs offline. Scripts, ports and secrets are available for private projects.");
+  const shared = l("Sandbox publique","Public sandbox");
+  const isolated = l("Le service est partagé. Chaque session est isolée et son terminal fonctionne hors ligne.",
+    "The service is shared. Each session is isolated and its terminal runs offline.");
   sheet("cloud-center.css", 1200);
   root.classList.add("cl-root");
   if (activeMode() !== "server") return root.replaceChildren(title(T("web.manage")),
@@ -68,7 +72,7 @@ export async function mount(root, options) {
     return;
   }
   if (!visible()) return;
-  root.replaceChildren(title(l("Chat et documents","Chat and documents")));
+  root.replaceChildren(title(account.private_chat ? l("Sandbox privée","Private sandbox") : shared));
   live.textContent = "";
   if (account.private_chat) {
     const toggle = h("button",{type:"button",role:"switch",class:"switch","aria-checked":String(account.packages),
@@ -94,7 +98,8 @@ export async function mount(root, options) {
         notify.after(retry);
       } finally { toggle.disabled = false; }
     };
-    root.append(info(l("Machine privée à la demande. Le terminal n’a pas d’accès direct au Web.","Private machine on demand. The terminal has no direct web access.")),
+    root.append(info(l("Chat et documents utilisent une VM à la demande. L’accès Web de Bird se règle par projet, séparément du terminal.",
+      "Chat and documents use an on-demand VM. Configure Bird’s web access per project, separately from the terminal.")),
       h("div",{class:"cl-setting"}, h("div",{}, h("strong",{id:"cl-packages",text:T("web.packages")}),
         h("p",{id:"cl-effect",class:"hint",text:l("Permet d’installer des dépendances hors projet. Après un changement, les prochaines tâches utilisent une autre machine. Les tâches en cours gardent leurs accès.",
           "Allow package installs outside projects. A change moves future tasks to a different machine. Running tasks keep their permissions.")})),toggle),notify);
@@ -123,26 +128,28 @@ export async function mount(root, options) {
   const refresh = (id) => {
     select.replaceChildren(...[...projects.values()].map((p,i) =>
       h("option",{value:String(i),text:[p.github||p.full||p.name,p.branch].filter(Boolean).join(" · "),selected:p.id===id})));
-    existing.hidden = !projects.size;
+    existing.hidden = links.hidden = !projects.size;
   };
   let busy = false;
   function working(value) {
-    busy = select.disabled = configure.disabled = create.disabled = value;
+    busy = select.disabled = configure.disabled = create.disabled = links.inert = value;
   }
-  const configure = button("btn-outline","gear",T("env.configure"),()=>edit([...projects.values()][select.selectedIndex]));
+  const selected = () => [...projects.values()][select.selectedIndex];
+  const configure = button("btn-outline","gear",T("env.configure"),()=>edit(selected()));
   const existing = h("div",{class:"cl-row"},select,configure);
+  const links = projectAccess({projects, selected, edit, post, l, lang, visible, refresh});
   const name = h("input",{maxlength:64,required:true,autocomplete:"off",placeholder:l("Nom du projet","Project name"),
     "aria-label":l("Nom du projet","Project name")});
   const create = button("btn-primary","plus",l("Créer et configurer","Create and configure"),null);
   create.type = "submit";
   const form = h("form",{class:"cl-row"}, name,create);
   const start = h("details",{class:"cl-create"},h("summary",{},l("Nouveau projet sans GitHub","New project without GitHub"),icon("chevron")),form);
-  root.append(h("div",{class:"cl-divider"}),title(l("Projets de code","Code projects")),
-    hint(l("Chaque projet a ses propres accès Web, scripts, variables, ports et secrets HTTP. Pour un dépôt GitHub, associez-le depuis le chat.",
-      "Each project has its own web access, scripts, variables, ports and HTTP secrets. Link a GitHub repository from chat.")),existing,start,live);
+  root.append(h("div",{class:"cl-divider"}),title(l("Accès par projet","Project access")),
+    hint(l("Choisissez ou créez un projet pour régler le Web, les clés d’API, les scripts et les ports. GitHub est facultatif.",
+      "Choose or create a project to configure web access, API keys, scripts and ports. GitHub is optional.")),existing,links,start,live);
   start.open = projects.size === 0;
   refresh();
-  async function edit(project) {
+  async function edit(project, section, trigger=configure) {
     if (!visible() || busy || !project) return;
     working(true);
     live.textContent = pending;
@@ -158,9 +165,14 @@ export async function mount(root, options) {
           document.dispatchEvent(new Event("bird:cloud-settings"));
           toast(T("web.saved"),"ok");
         }});
+      const target = section && dlg.querySelector("#ec-"+section);
+      if (target) {
+        target.open = true;
+        target.querySelector("summary").focus();
+      }
       dlg.addEventListener("close",()=>{
         dlg.remove();
-        if (current()) configure.focus({preventScroll:true});
+        if (current()) trigger.focus({preventScroll:true});
       },{once:true});
       live.textContent = "";
     } catch { live.textContent = l("Impossible d’ouvrir ce projet privé. Vérifiez vos accès ou réessayez.","Could not open this private project. Check access or try again."); }

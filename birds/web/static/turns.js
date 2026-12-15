@@ -57,7 +57,7 @@ import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pageStatus, isWorkTurn } from "./work-data.js";
 import { heldHead, pageDetail, todoList, workEnd, workRowsEl } from "./work-view.js";
-import { isRunStep, networkDenied, runCardOf, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
+import { isRunStep, networkDenied, runCardOf, sandboxOf, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { thinkingTail } from "./activity-data.js";
 import { thinkingSeconds, thinkingTokens, thoughtHead, thoughtTokens, thoughtsOf, traceSegments, traced } from "./trace-data.js"; // the reasonings among the steps
@@ -408,7 +408,9 @@ function browserCard(step) {
 function stepRow(turn, raw, asking) {
   const step = asking && raw.status === "running" ? { ...raw, status: "awaiting" } : raw;
   const page = pageStatus(step);
-  const refused = step.status === "done" && isRunStep(step) && networkDenied(runCardOf(turn, step.index));
+  const card = page === null && isRunStep(step) ? runCardOf(turn, step.index) : null;
+  const sandbox = card && sandboxOf(step, card);
+  const refused = step.status === "done" && networkDenied(card);
   const status = refused ? "denied" : !page || page === "verified" ? step.status : page === "issues" ? "error" : "info";
   const injection = (step.flags || []).includes("possible_injection");
   const statusIcon = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause", info:"info" }[
@@ -428,6 +430,7 @@ function stepRow(turn, raw, asking) {
         { class: "step-title" },
         h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
         what && h("span", { class: "step-target", text: what }),
+        sandbox && h("span", { class: "step-target step-sandbox", text: t(`sandbox.${sandbox}`) }),
         refused && h("span", { class: "badge badge-warn", "aria-hidden": "true", text: t("status.networkDenied") }),
         // Wrap retries inside the title on narrow screens.
         step.info?.ladder &&

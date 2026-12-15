@@ -525,8 +525,8 @@ test("a command started in the background: its card follows the harness's state,
 test("network refusal survives a successful pipeline, preserves the confirmed per-step machine and avoids a blind retry", () => {
   const card = { ...CARD, step: 4, lang: "sh", code: "curl -s https://example.com | head", stdout: "",
     packages: true, egress: [{ host: "example.com", denied: 1, down: 0 }] };
-  const display = (runnerKind) => renderTerminal(card, { steps: [
-    { tool: "run_command", status: "done", arguments: { command: card.code }, index: 4, runnerKind }
+  const display = runner_kind => renderTerminal({ ...card, runner_kind }, { steps: [
+    { tool: "run_command", status: "done", arguments: { command: card.code }, index: 4, runnerKind:"private" }
   ], ui: { vm: "preparing" } });
   assert.equal(D.runState(card), "networkDenied");
   assert.equal(D.runState({ ...card, exit_code: 3 }), "error");
@@ -536,7 +536,42 @@ test("network refusal survives a successful pipeline, preserves the confirmed pe
   assert.match(text(all(el, ".term-status")[0]), /Accès réseau refusé/);
   assert.match(text(all(el, ".term-note")[0]), /sans récupérer les données/);
   assert.equal(all(el, ".term-rerun").length, 0);
-  assert.equal(text(all(el, ".term-by")[0]), "VM privée");
-  assert.equal(text(all(display("shared"), ".term-by")[0]), "Sandbox partagée");
-  assert.equal(text(all(display(null), ".term-by")[0]), "Bird Runner");
+  assert.equal(text(all(el, ".term-by")[0]), "Sandbox privée");
+  assert.equal(text(all(display("shared"), ".term-by")[0]), "Sandbox publique");
+  assert.equal(text(all(display(null), ".term-by")[0]), "Sandbox non confirmée");
+});
+
+test("each command uses its own attestation across changes of sandbox, even on a denied connection", () => {
+  for (const [lang, vm, shared, unknown, denied] of [
+    ["fr", "Sandbox privée", "Sandbox publique", "Sandbox non confirmée", "Accès réseau refusé"],
+    ["en", "Private sandbox", "Public sandbox", "Sandbox unconfirmed", "Network access denied"],
+  ]) {
+    state.prefs.lang = lang;
+    const steps = [run(0,"done",{runnerKind:"shared"}), run(1,"done"), run(2,"done"), run(3,"done")];
+    steps[0].info.widget = { type:"terminal", runner_kind:"private" };
+    assert.equal(D.sandboxOf(steps[0], { ...CARD, runner_kind:"shared" }), "unknown");
+    const cards = [
+      { ...CARD, step:0, blocked:true },
+      { ...CARD, step:1, runner_kind:"shared" },
+      { ...CARD, step:2, runner_kind:"bogus", isolated:false },
+      { ...CARD, step:3, checked:"syntax", runner_kind:"private" },
+    ];
+    const turn = {status:"done", ui:{vm:"ready"}, steps};
+    const display = i => renderTerminal(cards[i], turn);
+    assert.equal(text(all(display(0), ".term-by")[0]), vm);
+    assert.match(text(all(display(0), ".term-note")[0]), /\(VM\)/);
+    assert.ok(text(all(display(0), ".term-status")[0]).includes(denied));
+    assert.equal(text(all(display(1), ".term-by")[0]), shared);
+    assert.match(text(all(display(1), ".term-note")[0]), /Service partagé, exécution isolée|Shared service, isolated execution/);
+    assert.equal(text(all(display(2), ".term-by")[0]), unknown);
+    assert.doesNotMatch(text(display(2)), /isolée|isolated|VM/);
+    assert.ok(!text(display(3)).includes(vm));
+    const mixed = renderConsole(cards, turn);
+    const rows = all(mixed, ".term-run");
+    for (const [i, label] of [vm, shared, unknown].entries())
+      assert.ok(text(all(rows[i], ".term-by")[0]).startsWith(label));
+    assert.equal(all(rows[3], ".term-by").length, 0);
+    assert.doesNotMatch(text(all(mixed, ".term-note")[0]), /sans accès au réseau|no network access/);
+  }
+  state.prefs.lang = "fr";
 });

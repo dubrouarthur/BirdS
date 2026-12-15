@@ -95,7 +95,13 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
     def identity_of(request: Request):
         from .studio import identity
 
-        return identity.current(request)
+        ident = identity.current(request)
+        expected = request.headers.get("x-bird-workspace")
+        if expected is not None:
+            tag = hashlib.sha256(("bird-owner|" + (ident.email or "").strip().lower()).encode()).hexdigest()[:16]
+            if not ident.user_id or expected != tag:
+                raise HTTPException(412, {"code": "account_changed"})
+        return ident
 
     def who(request: Request) -> str:
         """The owner key of ``codegit_web.register`` (``who``), derived the same way: a project made by a signed-in

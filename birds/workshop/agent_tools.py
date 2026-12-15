@@ -218,7 +218,8 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
     def task_card(tid: str) -> dict:
         t = ws.tasks()[tid]
         card = terminal_card(t["command"], {"stdout": str(t.get("tail") or ""), "exit_code": t.get("exit") or 0,
-                                            "duration_ms": t.get("ms"), "network": "isolated"}, [], "sh")  # fmt: skip
+                                            "duration_ms": t.get("ms"), "network": "isolated"}, [], "sh",
+                             runner_kind="private")  # fmt: skip
         card["bg"] = {"id": tid, "status": t["status"]}
         return card
 
@@ -289,7 +290,7 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
         if not ran.get("harvest_error") and not (saved and (saved.sha or saved.skipped or saved.conflicts)):
             del check["unverified"]
         files = [*(saved.changed if saved else []), *(f"−{p}" for p in (saved.removed if saved else []))][:12]
-        card = terminal_card(command, got, files, "sh")
+        card = terminal_card(command, got, files, "sh", runner_kind="private")
         imgs = pictures(saved)
         if imgs:
             card["images"] = imgs
@@ -450,7 +451,8 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
                    if fr else f"{got['url']} — {got['width']}×{got['height']} px · status {info.get('status')} · « {info.get('title') or ''} »")  # fmt: skip
         card = terminal_card(f"bird-shot {got['url']} --width {got['width']}",
                              {"stdout": summary + ("\n" + "\n".join(errs) if errs else ""), "exit_code": 0,
-                              "duration_ms": info.get("ms"), "network": "isolated"}, [], "sh")  # fmt: skip
+                              "duration_ms": info.get("ms"), "network": "isolated"}, [], "sh",
+                             runner_kind="private")  # fmt: skip
         card["images"] = [{"name": name, "mime": "image/png", "data": base64.b64encode(got["png"]).decode("ascii")}]
         last.clear()
         last.update({"runner": {"remote": True}, "widget": card, "work": {"kind": "shot", "ok": not errs}})
@@ -468,7 +470,7 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
                              {"stdout": f"{got['path']} · {got['bytes']} o · {got['tool']}" if fr else
                                         f"{got['path']} · {got['bytes']} B · {got['tool']}",
                               "exit_code": 0, "duration_ms": got.get("ms"), "network": "isolated"},
-                             [got["path"]], "sh")  # fmt: skip
+                             [got["path"]], "sh", runner_kind="private")  # fmt: skip
         imgs = pictures(saved)
         if imgs:
             card["images"] = imgs

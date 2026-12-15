@@ -92,10 +92,11 @@ export function deckSlug(title) {
 
 // Compare possible reissues lazily. Never persist comparison keys.
 const indexed = new WeakMap();
-function deckKey(f) {
+function deckInfo(f) {
   const hit = indexed.get(f);
-  return hit && hit.data === f.data && hit.name === f.name ? hit.key : null;
+  return hit && hit.data === f.data && hit.name === f.name ? hit : null;
 }
+const deckKey = f => deckInfo(f)?.key;
 
 export function indexDecks(files) {
   if (!Array.isArray(files) || files.length < 2) return null;
@@ -111,30 +112,38 @@ export function indexDecks(files) {
   // Bound the optional work on old histories. Never drop files we cannot compare.
   if (!candidates.length || candidates.reduce((n, f) => n + f.data.length, 0) > 12_000_000) return null;
   return import("./deck-reissue.js").then(async mod => {
+    const groups = () => JSON.stringify(deliveryGroups({files}));
+    const before = groups();
     for (const f of candidates) {
       if (deckKey(f)) continue;
       const { name, data } = f;
-      const key = await mod.deckKey({ name, data });
-      if (key && name === f.name && data === f.data) indexed.set(f, { name, data, key });
+      const info = await mod.inspectDeck({ name, data });
+      if (info && name === f.name && data === f.data) indexed.set(f, { name, data, ...info });
     }
+    return groups() !== before;
   }).catch(() => {}); // offline or unable to compare: keep both
 }
 
-// Group only the display. A retry can change speaker notes without changing
-// thumbnails. Preserve every real file and its original index for the editor.
+// Preserve each revision and its index. A number may be part of a title.
+function slideStem(file, files) {
+  const {stem} = officeFamily(file.name);
+  const base = stem.replace(/-(?:[2-9]|[1-9]\d{1,2})$/, "");
+  if (base === stem) return stem;
+  const info = deckInfo(file);
+  if (info?.group) {
+    const roots = files.filter(f => f?.name === base + ".pptx");
+    if (roots.length) return info.slug === base && roots.every(f => deckInfo(f)?.group === info.group) ? base : stem;
+  }
+  return file.preview?.title && deckSlug(file.preview.title) === base ? base : stem;
+}
+
 export function deliveryGroups(turn, excluded = []) {
   const groups = [], decks = new Map();
   (turn.files || []).forEach((file, index) => {
     if (typeof file?.name !== "string" || !file.name || excluded.includes(file.name)) return;
     let key;
     if (/\.pptx$/i.test(file.name)) {
-      // An edit can change the displayed title or drop the preview entirely.
-      // Keep explicit versions together. Only collapse numbered copies with
-      // evidence from the title, so unrelated numbered reports stay separate.
-      const {stem} = officeFamily(file.name);
-      const base = stem.replace(/-(?:[2-9]|[1-9]\d{1,2})$/, "");
-      key = "slides:" + (base !== stem && file.preview?.title && deckSlug(file.preview.title) === base ? base : stem)
-        .normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+      key = "slides:" + slideStem(file, turn.files).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
     } else if (/\.(docx|xlsx)$/i.test(file.name)) {
       key = familyOf(file.name);
     }

@@ -48,6 +48,9 @@
 .cl-create[open] summary .icon { transform: rotate(90deg) }
 .cl-create summary::-webkit-details-marker { display:none }
 .cl-live { font-size: var(--fs-s); color: var(--ink-2) }
+.cl-access:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px }
+.cl-access .btn { padding-inline:10px; font-size:var(--fs-s); color:var(--link) }
+.cl-access + p:empty { display:none }
 .cl-live:empty, .cl-row[hidden] { display: none }
 .ec-code { min-inline-size: 0 }
 .ec-code p { margin-block-start: 6px }

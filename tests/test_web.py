@@ -954,7 +954,11 @@ def test_static_payload_budget():
     assert (STATIC_DIR / "studio-core.js").stat().st_size < 22_000
     assert "studio-core.js" in assets.static_graph("app.js")
     assert studio_editor.name in assets.static_graph("studio.js")
+    # Account inventory and key-policy hints are loaded only in sandbox settings.
+    sandbox_access = STATIC_DIR / "sandbox-access.js"
+    assert sandbox_access.stat().st_size < 5_000
     optional = cloud | center | repositories | footprint | canvas | upgrade | api_controls | {
+        sandbox_access,
         labels, consent, memory_editor, marks_sso, draft_sso, account_settings, studio_editor,
     }
     names = {p.name for p in optional}

@@ -347,6 +347,103 @@ def test_ambiguous_game_actions_are_not_repeated_or_mistaken_for_a_repair(
 
 
 @pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("batch", [False, True])
+def test_adjacent_identical_success_checks_reuse_one_browser_run_then_revalidate_after_edit(
+    store, tmp_path, monkeypatch, batch,
+):
+    seen = script_checks(monkeypatch, [checked()])
+    played = script_accept(monkeypatch, [result(True, True)])
+    check = call("check_page", checks=CHECKS)
+    repeat = [check + "\n" + check] if batch else [check, check]
+    edit = call("project_edit", path="index.html", message="Renomme la liste",
+                edits=[{"old": "<h1>Tâches</h1>", "new": "<h1>Courses</h1>"}])
+    run = new(agent_for(tmp_path, [WRITE, *repeat, edit, say("Fait."), say("Vérifié.")]))
+    steps = [s for s in run.steps if s.tool == "check_page"]
+    assert len(steps) == 3 and steps[1].info["reused"] and "pagecheck" not in steps[1].info
+    assert steps[-1].info["gate"] and steps[-1].info["pagecheck"]["status"] == "verified"
+    assert len(seen) == 2 and played == [acceptance.clean(CHECKS)] * 2
+    assert "Courses" not in seen[0]["code"]["text"] and "Courses" in seen[1]["code"]["text"]
+    assert run.canvas["project"]["head"] == store.open(run.canvas["project"]["id"]).ref()
+    assert "2/2 passent" in run.answer
+
+
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("change", ["scenario", "expectation", "tool", "request", "implicit", "failure", "incomplete"])
+def test_adjacent_checks_are_independent_when_requested_or_not_proven(store, tmp_path, monkeypatch, change):
+    first = dataclasses.replace(checked(), timed_out=True) if change == "incomplete" else checked()
+    seen = script_checks(monkeypatch, [first, checked()])
+    played = script_accept(monkeypatch, [result(change != "failure", True), result(True, True)])
+    check = call("check_page", checks=CHECKS)
+    other = check
+    if change == "scenario":
+        other = call("check_page", checks=[{**CHECKS[0], "page": "liste.html"}, CHECKS[1]])
+    elif change == "expectation":
+        other = call("check_page", checks=[{**CHECKS[0], "expect": {"changed": True}}, CHECKS[1]])
+    elif change == "implicit":
+        other = call("check_page")  # replay the suite from the saved project
+    between = [call("project_read", path="index.html")] if change == "tool" else []
+    words = "Crée la liste et vérifie-la deux fois." if change == "request" else "Crée la liste."
+    run = new(agent_for(tmp_path, [WRITE, check, *between, other, say("Terminé.")]), words=words)
+    assert len(seen) == len(played) == 2
+    assert not any(s.info.get("reused") for s in run.steps if s.tool == "check_page")
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_person_can_ask_for_another_run_after_a_successful_check(store, tmp_path, monkeypatch):
+    from birds.canvas import work
+
+    ctx = Ctx()
+    seen = script_checks(monkeypatch, [checked()])
+    played = []
+
+    def steer(cfg, doc, frame, checks, **kwargs):
+        played.append(checks)
+        if len(played) == 1:
+            key = next(e["run"] for e in ctx.events if e["type"] == "work_steer_open")
+            assert work.STEER.deliver(key, {"id": "test", "text": "Refais la même vérification."})
+        return result(True, True)
+
+    monkeypatch.setattr(acceptance, "run", steer)
+    check = call("check_page", checks=CHECKS)
+    run = new(agent_for(tmp_path, [WRITE, check, check, say("Terminé.")]), ctx)
+    assert len(played) == len(seen) == 2 and played[0] == played[1]
+    assert any("Refais la même" in m["content"] for m in run.messages if m["role"] == "user")
+
+
+@pytest.mark.parametrize("change", ["session", "runner", "vision", "frame", "widths", "branch", "head", "bundle"])
+def test_verified_check_is_local_to_the_browser_and_exact_project(store, tmp_path, monkeypatch, change):
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Liste")
+    seen = script_checks(monkeypatch, [checked()])
+    played = script_accept(monkeypatch, [result(True, True)])
+    agent = agent_for(tmp_path, [])
+    st, ctx = {}, Ctx()
+    monkeypatch.setattr(canvas_web, "page_sees", lambda a: False)
+    tool = canvas_work.check_tool(agent, token, "fr", ctx, st, "Crée la liste", extra={"new": True}, live={})
+    tool.run({"checks": CHECKS})
+    assert "Not rerun" in tool.run({"checks": CHECKS}) and len(seen) == 1
+    if change == "session":
+        agent.cfg.cache_salt = "other"
+    elif change == "runner":
+        agent.cfg.runner_url = "https://other.invalid"
+    elif change == "vision":
+        monkeypatch.setattr(canvas_web, "page_sees", lambda a: True)
+    elif change == "frame":
+        monkeypatch.setattr(canvas_web, "FRAME_CSP", "default-src 'none'")
+    elif change == "bundle":
+        monkeypatch.setattr(pagecheck, "bundler", lambda: {"canvas-code.js": "changed"})
+    elif change == "widths":
+        monkeypatch.setattr(pagecheck, "SHOT_WIDTHS", (390, 1280))
+    elif change == "branch":
+        repo.set_ref("branch", repo.ref())
+        repo.set_head("branch")
+    else:
+        repo.commit({"index.html": PAGE.replace("Tâches", "Courses").encode()}, "Titre")
+    assert "Not rerun" not in tool.run({"checks": CHECKS})
+    assert len(seen) == len(played) == 2 and "verified_page" not in st
+
+
+@pytest.mark.usefixtures("fake_runner")
 def test_an_uncertain_browser_receipt_never_prompts_the_loop_to_replay_the_action(
     store, tmp_path, monkeypatch,
 ):

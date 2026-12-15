@@ -1079,7 +1079,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         if failed and (checks := workmod.failed_checks(out, err)):
             st["last_run"]["failed_checks"] = checks
         last.clear()
-        last.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh"),
+        card = terminal_card(command, got, [], "sh", runner_kind=runner.kind_of(cfg))
+        last.update({"runner": {"remote": True}, "widget": card,
                      "work": {"kind": "run", "ok": not failed, "exit": code}})  # fmt: skip
         whole = out + (f"\n{ERR_MARK}\n{err}" if err.strip() else "")
         rid = save_output(command, whole) if (len(out) > out_n or len(err) > err_n) else ""
@@ -1167,7 +1168,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
 
         t = bgs()[tid]
         card = terminal_card(t["command"], {"stdout": str(t.get("tail") or ""), "exit_code": t.get("exit") or 0,
-                                            "duration_ms": t.get("ms"), "network": "isolated"}, [], "sh")  # fmt: skip
+                                            "duration_ms": t.get("ms"), "network": "isolated"}, [], "sh",
+                             runner_kind=t.get("runner_kind"))  # fmt: skip
         card["bg"] = {"id": tid, "status": t["status"]}
         return card
 
@@ -1197,7 +1199,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         tid = str(got.get("id") or "")
         if not re.fullmatch(r"b[0-9a-f]{8}", tid):
             raise gitrepo.GitError("runner", "the remote computer gave no task id")
-        bgs()[tid] = {"command": command[:300], "status": "running", "exit": None, "read": 0, "size": 0,
+        bgs()[tid] = {"command": command[:300], "runner_kind": runner.kind_of(cfg),
+                      "status": "running", "exit": None, "read": 0, "size": 0,
                       "told": False, "ms": 0, "head": head, "tail": ""}  # fmt: skip
         st["head"] = head
         last.clear()

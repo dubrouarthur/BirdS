@@ -1,9 +1,4 @@
-// The console of Bird's remote computer (terminal.js), its rules: which steps of a turn are runs on Bird Runner,
-// the command line shown for each, the runs of one answer in the order they were launched, and how a program's
-// output is cleaned before it is shown. No DOM and no i18n here, so node can test them (tests/js/terminal.test.mjs).
-// Nothing is invented: a command is the code or the arguments the harness really sent (the step's own event), an
-// output is the runner's.
-
+// Pure console rules. Commands come from harness steps, output from the runner.
 /** The tools that run on Bird Runner, and the word shown after the prompt. */
 export const RUN_BIN = { run_python: "python", file_job: "bird-job", run_command: "sh", project_run: "sh" };
 
@@ -34,6 +29,16 @@ function lastState(line) {
 /** A step of the turn that Bird Runner ran (the harness marks it: info.runner), not a call the harness turned down. */
 export const isRunStep = (s) =>
   !!s && !s.agent && !!RUN_BIN[s.tool] && !!s.info && !!s.info.runner && !s.info.internal;
+
+// An old step.runnerKind could describe a preview. Trust only the command's own receipt.
+export function sandboxOf(step, card) {
+  const saved = isCard(step?.info?.widget) ? step.info.widget : null;
+  if (card?.checked === "syntax" || saved?.checked === "syntax") return null;
+  if (saved?.runner_kind != null && card?.runner_kind != null && saved.runner_kind !== card.runner_kind)
+    return "unknown";
+  const kind = saved?.runner_kind ?? card?.runner_kind;
+  return kind === "private" || kind === "shared" ? kind : "unknown";
+}
 
 const word = (v) => {
   const s = String(v).replace(/\s+/g, " ").trim().slice(0, 60);

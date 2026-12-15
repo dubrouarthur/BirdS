@@ -109,6 +109,11 @@ class _Routed:
         return self._target.token
 
     @property
+    def runner_kind(self) -> str | None:
+        # A fallback is served by Calcul, even when the underlying config requested Atelier.
+        return {"atelier": "private", "calcul": "shared"}.get(self._target.env)
+
+    @property
     def runner_target(self) -> Target:
         return self._target
 

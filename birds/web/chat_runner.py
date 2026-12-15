@@ -73,10 +73,11 @@ def attach(ctx, request, settings, grant, chat, stack, *, preview_only=False):
             project_runner.report(ctx, "private", "unavailable", reason=facts.get("reason", "unavailable"))
             return None
 
+    lease = RunnerLease(session, acquire, runner_kind="private")
     if preview_only:
-        ctx.preview_lease = RunnerLease(session, acquire)
+        ctx.preview_lease = lease
         return
-    ctx.runner_lease = RunnerLease(session, acquire)
+    ctx.runner_lease = lease
     select = getattr(ctx, "project_runner", None)
     if select:
         # A project may have its own VM or no VM. Neither can fall back to the chat's lease.

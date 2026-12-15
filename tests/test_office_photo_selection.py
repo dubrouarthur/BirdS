@@ -149,7 +149,8 @@ def test_second_picture_stays_on_the_cover_after_reopening_and_editing(cfg, tmp_
     for result in (ctx, edit):
         data = (tmp_path / result.files[0]).read_bytes()
         source, manifest = deckcode.embedded(data)
-        assert not manifest["defects"] and result.step_info["deck"]["rendered"]
+        assert not manifest["defects"]
+        assert result.step_info["deck"]["rendered"], getattr(result, "_deck_render_error", "missing slide images")
         assert 'image="img2"' in source and [p["id"] for p in manifest["pictures"]] == ["img2"]
         assert manifest["pictures"][0]["credit"] == tower.credit
         cover = Presentation(io.BytesIO(data)).slides[0]

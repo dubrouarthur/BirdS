@@ -1,7 +1,7 @@
 import { b64ToBytes, h, icon, t } from "./core.js";
 import { shotLabel } from "./pagecheck.js";
 
-// Only bounded JPEG frames, never a URL.
+// Bounded JPEGs only.
 function jpeg(raw) {
   if (typeof raw !== "string" || raw.length > 300000 || raw.length % 4 || !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(raw)) return;
   let b;
@@ -117,7 +117,7 @@ function zoom(shot, back) {
   dialog.addEventListener("close", () => {
     window.removeEventListener("resize", reset);
     dialog.remove();
-    if (back.isConnected) back.focus({ preventScroll: true });
+    if (back.isConnected && document.activeElement === document.body) back.focus({ preventScroll: true });
   });
   dialog.append(h("div", { class: "pc-bar" }, h("span", { text: shot.label }), less, more, close), pane);
   img.addEventListener("load", reset);

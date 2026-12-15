@@ -136,17 +136,17 @@ async function check(browser, lang, width) {
     await send(en ? "Bretagne · Create an app." : "Bretagne · Crée une application.", 2);
     assert.ok(await chip.isHidden());
     await page.evaluate(() => window.feeds[0]([{type:"workspace", kind:"private", state:"unavailable"}]));
-    await expect(workspace("shared","ready"), en ? "Shared environment active" : "Environnement partagé actif", "shared");
+    await expect(workspace("shared","ready"), en ? "Public sandbox active" : "Sandbox publique active", "shared");
     await showSession();
     await checkSession();
     await emit(workspace("other","ready"));
     await badge.waitFor({state:"detached"});
-    await expect(workspace("shared","unavailable"), en ? "Shared environment unavailable" : "Environnement partagé indisponible");
+    await expect(workspace("shared","unavailable"), en ? "Public sandbox unavailable" : "Sandbox publique indisponible");
     await expect({...workspace("private","unavailable"),reason:"cap"}, en ? "Private sandbox unavailable" : "Sandbox privée indisponible");
     await showSession();
     assert.match(await env.innerText(), en ? /Private environment limit reached for this account/ : /Limite d’environnements privés du compte atteinte/);
-    await expect({...workspace("shared","ready",true),reason:"fleet"}, en ? "Sandbox unavailable · shared environment active"
-      : "Sandbox indisponible · environnement partagé actif", "fallback");
+    await expect({...workspace("shared","ready",true),reason:"fleet"}, en ? "Private sandbox unavailable · public sandbox active"
+      : "Sandbox privée indisponible · sandbox publique active", "fallback");
     assert.match(await env.innerText(), en ? /All private environments are busy/ : /Tous les environnements privés/);
     await emit({type:"answer", content:"OK", files:[], stop_reason:"answer"}, {type:"final"}, {type:"done"});
     await page.locator("#conversation:not(.is-busy) .turn-bird", {hasText:"OK"}).waitFor();
@@ -162,7 +162,54 @@ async function check(browser, lang, width) {
     await panel.locator(".sp-close").click();
     await page.click("#btn-stop");
     await badge.waitFor({state:"detached"});
-    assert.doesNotMatch(await chip.getAttribute("aria-label"),/sandbox/i);
+    assert.doesNotMatch(await chip.getAttribute("aria-label"),/sandbox (privée |publique )?(active|indisponible|unavailable)/i);
+    // A live workspace can serve a preview. Only a command's result confirms its own sandbox.
+    await page.click(phone ? "#btn-new-top" : "#btn-new");
+    await send(en ? "Check three commands." : "Vérifie trois commandes.", 3);
+    const step = (index, status) => ({type:"step", tool:"run_command", index, status,
+      arguments:{command:"echo " + index}, info:{runner:{remote:true}}});
+    const card = (run, extra = {}) => ({type:"terminal", v:1, run, lang:"sh", code:"echo " + run,
+      stdout:String(run), stderr:"", exit_code:0, files:[], isolated:true, ...extra});
+    const widgets = [card(0), card(1, {runner_kind:"private"}), card(2, {
+      runner_kind:"shared", packages:true, egress:[{host:"example.org",denied:1}],
+    })];
+    const end = index => ({...step(index,"done"), info:{runner:{remote:true}, widget:widgets[index]}});
+    await emit(ready, step(0,"running"), end(0), step(1,"running"),
+      workspace("shared","ready"), end(1), ready, step(2,"running"), end(2),
+      {type:"widget", index:2, widgets:[widgets[2]]},
+      {type:"answer", content:"OK", widgets, files:[], stop_reason:"answer"}, {type:"final"}, {type:"done"});
+    const reply = page.locator("#conversation:not(.is-busy) .turn-bird").last();
+    await reply.waitFor();
+    assert.equal(await badge.count(), 0);
+    if (await panel.isVisible()) await panel.locator(".sp-close").click();
+    const activate = el => phone ? el.tap() : el.press("Enter");
+    await activate(reply.locator("details.steps > summary").first());
+    const rows = reply.locator(".step-box");
+    const names = en ? ["Sandbox unconfirmed","Private sandbox","Public sandbox"]
+      : ["Sandbox non confirmée","Sandbox privée","Sandbox publique"];
+    assert.deepEqual(await rows.locator(".step-sandbox").allTextContents(), names);
+    for (const [i, name] of names.entries()) {
+      const row = rows.nth(i), toggle = row.locator("summary"), terminal = row.locator(".widget-terminal");
+      await activate(toggle);
+      await terminal.waitFor();
+      assert.equal(await terminal.locator(".term-by").innerText(), name);
+      assert.ok(await terminal.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+        el.querySelector(".term-by").getBoundingClientRect().right <= innerWidth));
+      if (i === 1) assert.match(await terminal.innerText(), /\(VM\)/);
+      if (i === 2) {
+        assert.match(await terminal.innerText(), /exécution isolée|isolated execution/);
+        assert.match(await terminal.innerText(), /Accès réseau refusé|Network access denied/);
+        assert.equal(await terminal.locator(".term-rerun").count(),0);
+        await terminal.scrollIntoViewIfNeeded();
+        if (process.env.SHOTS) await page.screenshot({ animations:"disabled", caret:"hide",
+          path:path.join(process.env.SHOTS, "console-" + lang + "-" + width + ".png") });
+      }
+      await activate(toggle);
+      await terminal.waitFor({state:"detached"});
+    }
+    await showSession();
+    await env.getByText((en ? "Latest command" : "Dernière commande") + " · " + names[2]).waitFor();
+    await panel.locator(".sp-close").click();
     await page.reload({waitUntil:"networkidle"});
     assert.equal(await badge.count(),0);
     assert.deepEqual(errors,[]);

@@ -121,7 +121,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
     await page.close();
     return console.log("OK private workshop", width, lang);
   }
-  assert.match(await block.innerText(), lang === "fr" ? /Machine privée prête/ : /Private computer ready/);
+  assert.match(await block.innerText(), lang === "fr" ? /Sandbox privée prête/ : /Private sandbox ready/);
   const reason = { cap: /compte atteinte \(2\).*agent classique a pris le relais/, fleet: /All Workshops were busy.*classic agent took over/ };
   assert.match(await block.innerText(), reason[capacity] || (lang === "fr" ? /Agent classique avec confirmation/ : /Workshop agent/));
   assert.ok(await block.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
@@ -141,7 +141,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
   });
   await block.getByText(/modèle sélectionné|selected model/).waitFor();
   assert.equal(models.at(-1), "ext-test");
-  assert.doesNotMatch(await block.innerText(), /Machine privée prête|Private computer ready|npm|ext-test|Factory/);
+  assert.doesNotMatch(await block.innerText(), /Sandbox privée prête|Private sandbox ready|npm|ext-test|Factory/);
   assert.ok(await btn.isVisible());
   const automatic = page.waitForResponse(r => r.url().endsWith("/api/session/state") &&
     r.request().postDataJSON().model === "bird-35b-factory");
@@ -159,7 +159,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
     state.health.models[0].id = "bird-35b";
     savePrefs();
   });
-  await block.getByText(/Machine privée prête|Private computer ready/).waitFor();
+  await block.getByText(/Sandbox privée prête|Private sandbox ready/).waitFor();
   assert.equal(models.at(-1), "bird-35b");
   // The chosen repository owns the setting, even with an older canvas and a collapsed Environment section.
   await block.locator("h3 button").click();
@@ -288,7 +288,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
       steps:[{tool:"check_page",status:"running"}]}]};
     document.dispatchEvent(new CustomEvent("bird:turn"));
   });
-  await block.getByText(lang === "fr" ? "Machine privée prête" : "Private computer ready").waitFor();
+  await block.getByText(lang === "fr" ? "Sandbox privée prête" : "Private sandbox ready").waitFor();
   assert.ok(chatReads > 0);
   assert.equal(await btn.count(),0);
   assert.doesNotMatch(await block.innerText(), /partagé|shared|Absent/i);
@@ -311,7 +311,9 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
   const choose = block.locator('[data-key="env-project"]');
   await choose.waitFor();
   assert.match(await block.innerText(), /À la demande|On demand/);
-  assert.doesNotMatch(await block.innerText(), /inconnu|unknown|partagé|shared|privée prête|private computer ready/i);
+  assert.doesNotMatch(await block.innerText(), /inconnu|unknown|partagé|shared|privée prête|private sandbox ready|publique prête|public sandbox ready/i);
+  assert.match(await choose.innerText(), /Web.*API|web.*API/);
+  assert.match(await configure.getAttribute("aria-label"), /Paramètres de la sandbox|Sandbox settings/);
   assert.ok(await configure.isVisible());
   await page.evaluate(async () => {
     const { state } = await import("/static/core.js");

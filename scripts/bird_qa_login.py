@@ -5,8 +5,11 @@ for live probes use qa_session(address, read_code) as a context manager. Never
 log the client, request, response or headers. No real account in offline CI.
 """
 
+import argparse
 import getpass
+import hashlib
 import re
+import secrets
 import ssl
 import sys
 from collections.abc import Callable
@@ -78,12 +81,97 @@ def qa_session(address: str, read_code: Callable[[], str], *, transport=None, al
                 raise ProbeError("logout not confirmed")
 
 
+def sandbox_probe(client):
+    """Test a disposable project on the verified QA account. No real API call, VM or plan change."""
+    header = {}
+
+    def request(path, body=None, status=200):
+        try:
+            response = client.request("GET" if body is None else "POST", "/api/" + path,
+                                      headers=header, **({} if body is None else {"json": body}))
+            if response.status_code != status:
+                raise ProbeError(f"{path} (HTTP {response.status_code})")
+            data = response.json()
+            if not isinstance(data, dict) or sample in response.text:
+                raise ProbeError("unsafe response")
+            return data
+        except (httpx.HTTPError, ValueError):
+            raise ProbeError(path) from None
+
+    sample = secrets.token_urlsafe(27)
+    account = request("auth/me").get("account") or {}
+    email = str(account.get("email") or "").strip().lower()
+    if not _ADDRESS.fullmatch(email) or request("health").get("quota", {}).get("plan", {}).get("id") != "pro":
+        raise ProbeError("verified Premium QA account required")
+    header["X-Bird-Workspace"] = hashlib.sha256(("bird-owner|" + email).encode()).hexdigest()[:16]
+    cloud = request("session/cloud", {})
+    if cloud.get("private_chat") is not True or cloud.get("projects") is not True:
+        raise ProbeError("private projects required")
+    name = "QA sandbox " + secrets.token_hex(10)
+    new = request("code/project/new", {"name": name, "files": [{"path": "README.md", "text": "# " + name}]})
+    project = new.get("project")
+    if not re.fullmatch(r"cp_[0-9a-f]{32}", project or "") or new.get("name") != name:
+        raise ProbeError("creation not confirmed")
+
+    def find():
+        items = request("code/project/list", {"projects": [project]}).get("projects")
+        if not isinstance(items, list):
+            raise ProbeError("inventory")
+        return [r for r in items if r.get("project") == project]
+
+    def owned():
+        rows = find()
+        if len(rows) != 1 or rows[0].get("name") != name or not rows[0].get("ref"):
+            raise ProbeError("cannot confirm disposable project")
+        return rows[0]["ref"]
+
+    def settings(**changes):
+        return request("session/environment", {"project": project, **changes})
+
+    try:
+        owned()
+        initial = settings()
+        if not initial.get("secret_storage") or not initial.get("public_web") or not initial.get("revision"):
+            raise ProbeError("web or key storage unavailable")
+        api = {"url": "https://api.example.org/report", "auth": "x-api-key"}
+        hosts = ["api.example.org"]
+        updated = settings(revision=initial["revision"], mode="hosts", hosts=hosts, packages=False,
+                           secrets={"REPORT": {**api, "value": sample}}, variables={"REGION": "QA"},
+                           ports=[5173], instructions="Verify the report.")
+        expected = {"package_access": False, "ports": [5173], "variables": ["REGION"],
+                    "secrets": [{"name": "REPORT", **api}], "instructions": "Verify the report."}
+        web = updated.get("public_web", {})
+        if (web.get("mode") != "hosts" or web.get("hosts") != hosts or updated != settings()
+                or not updated.get("revision") or any(updated.get(k) != v for k, v in expected.items())):
+            raise ProbeError("sandbox readback")
+        request("session/environment", {"project": project, "revision": initial["revision"], "mode": "off"}, 409)
+        if settings() != updated:
+            raise ProbeError("stale revision accepted")
+        settings(revision=updated["revision"], mode="off", secrets={"REPORT": None},
+                 variables={"REGION": None}, ports=[], instructions="")
+        final = settings()
+        if (final.get("public_web", {}).get("mode") != "off"
+                or any(final.get(k) != [] for k in ("secrets", "ports", "variables"))):
+            raise ProbeError("revocation")
+    finally:
+        # A fresh signed reference covers only this probe's randomly named repository.
+        result = request("code/project/delete", {"ref": owned(), "confirm": True})
+        if result.get("ok") is not True or result.get("archive_removed") is False or find():
+            raise ProbeError("cleanup not confirmed")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sandbox", action="store_true", help="Create, verify and remove one Premium QA project")
+    args = parser.parse_args()
     if not sys.stdin.isatty():
         raise SystemExit("Interactive terminal required")
     try:
-        with qa_session(getpass.getpass("QA email: "), lambda: getpass.getpass("One-time code: ")):
+        with qa_session(getpass.getpass("QA email: "), lambda: getpass.getpass("One-time code: ")) as client:
             print("Bird QA login verified")
+            if args.sandbox:
+                sandbox_probe(client)
+                print("Sandbox settings, stale revision, revocation and cleanup verified")
         print("Bird QA logout verified")
     except ProbeError as exc:
         raise SystemExit(str(exc)) from None

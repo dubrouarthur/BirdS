@@ -1,5 +1,6 @@
 import { mountScripts } from "./env-startup.js";
 import { h, icon } from "./core.js";
+import { explainAccess } from "./sandbox-access.js";
 
 const field = (label, input) => h("label", { class: "ec-field" }, label, input);
 const note = text => h("p", { text });
@@ -20,8 +21,8 @@ export function mount({ dialog, form, error, data, T }) {
       "Use up to 5 different ports from 1024 to 65535, except 3128, 8080 and 47613."),
     invalid_variable: t("Nom en majuscules non réservé, valeur sans secret.",
       "Use a non-reserved uppercase name and no secrets."),
-    invalid_secret: t("Vérifiez le nom en majuscules, l’adresse HTTPS unique et la clé sans espace.",
-      "Check the uppercase name, unique HTTPS address and key without spaces."),
+    invalid_secret: t("Nom en majuscules, URL HTTPS unique et clé sans espace.",
+      "Use an uppercase name, unique HTTPS URL and key without spaces."),
     secret_storage: t("Le stockage sécurisé est indisponible.", "Secure storage is unavailable."),
   };
   function fail(code, input) {
@@ -92,15 +93,15 @@ export function mount({ dialog, form, error, data, T }) {
     const available = !secret || data.secret_storage;
     const list = h("div", { class: "ec-list" });
     const add = h("button", { class: "btn ec-add", type: "button", onclick: () => row() },
-      icon("plus"), secret ? t("Ajouter un secret", "Add secret") : t("Ajouter une variable", "Add variable"));
+      icon("plus"), secret ? t("Ajouter une clé", "Add key") : t("Ajouter une variable", "Add variable"));
     const count = section("ec-" + key, secret ? "shield" : "terminal",
-      secret ? t("Secrets HTTP", "HTTP secrets") : t("Variables d’environnement", "Environment variables"),
-      note(secret ? t("Sur demande, Bird joint la clé aux GET autorisés vers cette URL exacte. Le terminal et le chat n’y ont pas accès.",
-        "On request, Bird adds the key to allowed GETs to this exact URL. It stays outside the terminal and chat.")
+      secret ? t("Clés d’API", "API keys") : t("Variables d’environnement", "Environment variables"),
+      note(secret ? t("Sur demande, Bird joint la clé au GET autorisé sur cette URL exacte. Ni le chat ni la VM ne la reçoivent.",
+        "Bird adds the key to an allowed GET at this exact URL on request. The key stays outside chat and VM.")
         : t("Visibles par les commandes du projet. N’y mettez aucune clé ni aucun mot de passe.",
           "Visible to project commands. Do not enter keys or passwords.")),
-      secret && h("p", { class: "ec-example", text: t("« Lis https://api.example.org/v1/data avec le secret HTTP du projet »",
-        "“Fetch https://api.example.org/v1/data with the project HTTP secret”") }),
+      secret && note(t("« Lis https://api.example.org/v1 avec le secret HTTP du projet »",
+        "“Read https://api.example.org/v1 with the project HTTP secret”")),
       list, available ? add : note(errors.secret_storage));
     const rows = new Set();
     function sync() {
@@ -110,7 +111,7 @@ export function mount({ dialog, form, error, data, T }) {
     }
     function row(saved) {
       const name = saved && (secret ? saved.name : saved);
-      const box = h("div", { class: "ec-row" });
+      const box = h("div", { class: "ec-row", "data-url":saved?.url });
       const entry = { name, saved };
       rows.add(entry);
       list.append(box);
@@ -193,6 +194,7 @@ export function mount({ dialog, form, error, data, T }) {
   }
   const secrets = entries(true), variables = entries(false);
   form.insertBefore(body, error);
+  explainAccess(form);
   if (matchMedia("(min-height: 680px) and (min-width: 650px)").matches) body.querySelector("#ec-network").open = true;
   mode();
   let conflict = false;

@@ -101,6 +101,11 @@ def _shapes(data: bytes) -> list[list[dict]]:
             if sh.has_chart:
                 try:
                     box["points"] = _chart_points(s)
+                    # Axis labels can be General even when the series is scaled or in a currency.
+                    formats = sh.chart._chartSpace.xpath(".//c:numFmt | .//c:numCache/c:formatCode")
+                    box["plain_units"] = bool(formats) and all(
+                        re.fullmatch(r"General|(?:#,##)?0(?:\.0+)?", fmt.get("formatCode") or fmt.text or "")
+                        for fmt in formats)
                 except Exception:  # noqa: BLE001 - unsupported charts do not invalidate the other shape checks
                     pass
             boxes.append(box)
@@ -390,30 +395,35 @@ def _depth_advice(request, manifest, shapes, visible):
                                      "on the page. Keep the requested length and avoid filler.")
 
 
+def _quarterly_pairs(points):
+    """Only native sales and target series with unique quarter labels."""
+    values = {}
+    for key, value in points:
+        if len(key) != 2 or value is None or not math.isfinite(value):
+            return {}
+        name, quarter = (str(k).strip().casefold() for k in key)
+        if not re.fullmatch("[tq][1-4]", quarter):
+            return {}
+        if name in ("sales", "ventes"):
+            field = "sales"
+        elif name in ("target", "targets", "objectif", "objectifs"):
+            field = "target"
+        else:
+            return {}
+        pair = values.setdefault(quarter, {})
+        if field in pair:
+            return {}
+        pair[field] = value
+    return values
+
+
 def _sales_issue(slide: dict, shapes: list[dict]) -> str:
     """Only direct quarterly sales comparisons. A cumulative, conditional or qualified claim is ambiguous."""
     messages = [b.get("text") or "" for b in slide.get("boxes") or [] if b.get("role") == "message"]
     points = next((b["points"] for b in shapes if b.get("points")), [])
     if len(messages) != 1 or not points:
         return ""
-    values = {}
-    for key, value in points:
-        if len(key) != 2 or value is None or not math.isfinite(value):
-            return ""
-        name, quarter = (str(k).strip().casefold() for k in key)
-        if not re.fullmatch("[tq][1-4]", quarter):
-            return ""
-        if name in ("sales", "ventes"):
-            field = "sales"
-        elif name in ("target", "targets", "objectif", "objectifs"):
-            field = "target"
-        else:
-            return ""
-        pair = values.setdefault(quarter, {})
-        if field in pair:
-            return ""
-        pair[field] = value
-
+    values = _quarterly_pairs(points)
     text = " ".join(messages[0].casefold().replace("’", "'").split()).removesuffix(".")
     subject = re.match(r"(?:(?:les )?ventes(?: sont)?|sales(?: are| were)?) ", text)
     if not subject:
@@ -541,8 +551,77 @@ def _kpi_issue(slide, shapes):
     return ""
 
 
+def _workbook_issue(ctx, slides, shapes):
+    """A four-card summary can omit costs. Require both chart series and both totals to identify the data."""
+    charts = [i for i, s in enumerate(slides) if s.get("layout") == "chart"]
+    summaries = [i for i, s in enumerate(slides) if s.get("layout") == "kpis"]
+    if len(charts) != 1 or len(summaries) != 1 or len(shapes) != len(slides):
+        return ""
+    chart, kpi = charts[0], summaries[0]
+    if slides[chart].get("sources") != slides[kpi].get("sources"):
+        return ""
+    series = [b["points"] for b in shapes[chart] if b.get("plain_units") and b.get("points")]
+    if len(series) != 1:
+        return ""
+    periods = _quarterly_pairs(series[0])
+    if (not 2 <= len(periods) <= 4 or len({p[0] for p in periods}) != 1
+            or any(len(pair) != 2 for pair in periods.values())):
+        return ""
+    roles = ("value", "label", "detail")
+    cards = _visible(slides[kpi], shapes[kpi], roles=roles)["boxes"]
+    if ([b["role"] for b in cards] != ["value", "label"] * 4
+            or sum(b.get("role") in roles for b in slides[kpi].get("boxes") or []) != 8):
+        return ""
+    metrics, scopes = {}, set()
+    margin_formula = False
+    for value, label in zip(cards[::2], cards[1::2], strict=True):
+        parts = re.fullmatch(r"([^()]+?)(?: *\(([^()]+)\))?", " ".join(label["text"].casefold().split()))
+        if not parts:
+            return ""
+        name, formula = parts[1], (parts[2] or "").replace(" ", "").replace("−", "-")
+        field, scope = _KPI_FIELDS.get(name, (None, None))
+        if field in ("sales", "target"):
+            if formula or scope not in ("total", "cumulative"):
+                return ""
+        elif field == "profit":
+            if formula:
+                if formula not in ("ventes-coûts", "sales-costs"):
+                    return ""
+            elif scope == "plain":
+                return ""
+        elif field == "margin":
+            if formula and formula not in ("bénéfice/ventes", "profit/sales"):
+                return ""
+            margin_formula = bool(formula) or name in ("profit margin", "marge sur ventes")
+        else:
+            return ""
+        if scope in ("total", "cumulative"):
+            scopes.add(scope)
+        amount = _kpi_amount(value["text"])
+        if not amount or amount[2] != ("%" if field == "margin" else "") or field in metrics:
+            return ""
+        metrics[field] = amount
+    if len(scopes) != 1:
+        return ""
+    from birds.harness.deck_workbook import matching_totals
+
+    totals = matching_totals(ctx, periods)
+    if not totals or any(metrics[f][0] != totals[f] for f in ("sales", "target")):
+        return ""
+    margin = 100 * totals["profit"] / totals["sales"]
+    wrong_profit = abs(metrics["profit"][0] - totals["profit"]) > metrics["profit"][1]
+    wrong_margin = margin_formula and abs(metrics["margin"][0] - margin) > metrics["margin"][1]
+    if not (wrong_profit or wrong_margin):
+        return ""
+    ratio = f" and profit / sales gives {margin:.2f}%" if margin_formula else ""
+    return (f"slide {kpi + 1}: the workbook matches the chart's sales and targets for every quarter. "
+            f"Sales {totals['sales']} minus costs {totals['costs']} gives profit {totals['profit']}{ratio}. "
+            "Correct only the inconsistent KPI values and any repeated figures in "
+            "message= and notes=. Keep the workbook, chart and units unchanged.")
+
+
 def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
-          previous: dict | None = None, attached: bool = False, suggestions: list[str] | None = None) -> list[str]:
+          previous: dict | None = None, attached: bool = False, suggestions: list[str] | None = None, ctx=None) -> list[str]:
     """Inspect the deck. Delivery passes a separate sink for optional design guidance.
     Standalone reviews still include those observations in the complete report.
     """
@@ -597,6 +676,8 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
                 out.append(f"slide {n}: {issue}")
             if slide.get("layout") == "kpis" and (issue := _kpi_issue(slides[n - 1], boxes)):
                 out.append(f"slide {n}: {issue}")
+        if ctx is not None and (issue := _workbook_issue(ctx, slides, shapes)):
+            out.append(issue)
     lays = [(n, s.get("layout")) for n, s in enumerate(slides, 1) if not s.get("continuation")]
     for (first, layout), (_, middle), (last, end) in zip(lays, lays[1:], lays[2:], strict=False):
         if fresh and layout == middle == end and layout != "custom":

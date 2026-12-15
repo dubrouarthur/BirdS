@@ -89,6 +89,16 @@ def configured(cfg) -> bool:
                 or (getattr(cfg, "runner_url", None) and getattr(cfg, "runner_token", None)))
 
 
+def kind_of(cfg) -> str | None:
+    """Route of a completed runner call, without resolving another lease or exposing its address."""
+    if not configured(cfg):
+        return None
+    # Same precedence as endpoint(). A preview-only lease cannot relabel a shell command.
+    target = getattr(cfg, "runner_lease", None) or cfg
+    kind = getattr(target, "runner_kind", None)
+    return kind if kind in ("private", "shared") else None
+
+
 def endpoint(cfg):
     """Resolve only on use. A failed private lease never falls back to deployment credentials."""
     lease = getattr(cfg, "runner_lease", None)

@@ -245,6 +245,42 @@ test("one card per deck even after changing the title or dropping its preview", 
   assert.equal(K.deliveryGroups({files:annual}).length,4);
 });
 
+test("numbered Bird revisions survive reload with and without thumbnails, including the corrected download", async () => {
+  function report(n, {title="Rapport", cover="Titre", heading="Bénéfice", source="ventes.csv"} = {}) {
+    const value = n === 1 ? "135" : "140";
+    const manifest = {title, seconds:n, fp:String(n).repeat(24), slides:[{title}, {title:heading, sources:[source]}]};
+    const bytes = zip([
+      {name:"ppt/presentation.xml", text:"Report"},
+      {name:"ppt/slides/slide1.xml", text:cover},
+      {name:"ppt/slides/slide2.xml", text:value},
+      {name:"customXml/birdDeck.xml", text:'<deck xmlns="urn:bird:deck:1"><script>Deck()</script><manifest>' +
+        JSON.stringify(manifest) + '</manifest></deck>'},
+    ]);
+    return {name:n === 1 ? "rapport.pptx" : "rapport-2.pptx", data:Buffer.from(bytes).toString("base64")};
+  }
+  for (const preview of [undefined, {total:2}, {title:"Rapport", total:2}]) {
+    const files = [report(1), report(2)].map(f => ({...f, preview}));
+    const snapshot = JSON.stringify(files);
+    assert.equal(await K.indexDecks(files), !preview?.title, "only invalidate the card list if grouping changed");
+    const turn = {files:K.uniqueFiles(files)};
+    assert.deepEqual(K.deliveryGroups(turn), [{index:1, indexes:[0,1]}]);
+    turn.ui = {deckPicks:new WeakMap([[files[1], files[0]]])};
+    assert.equal(K.deliveryGroups(turn)[0].index, 0);
+    assert.equal(JSON.stringify(turn.files), snapshot);
+  }
+  for (const opts of [{title:"Rapport 2"}, {cover:"Indépendant"}, {heading:"Prévision"}, {source:"budget.csv"}]) {
+    const files = [report(1), report(2,opts)];
+    await K.indexDecks(files);
+    assert.equal(K.deliveryGroups({files}).length, 2);
+    files[1].preview = {title:"Rapport"};
+    assert.equal(K.deliveryGroups({files}).length, 2, "a thumbnail title cannot override conflicting originals");
+  }
+  const files = [report(1), report(2)];
+  await K.indexDecks(files);
+  files[0].data = "UEsDBA==";
+  assert.equal(K.deliveryGroups({files}).length, 2);
+});
+
 test("only group revisions of the same Office file, keeping the last available bytes", () => {
   const files=["Orion-v3.docx","Orion.xlsx","Orion.docx","Orion-v2.xlsx","Orion.pptx","Orion-2026.docx"]
     .map((name,i)=>({name,data:"data"+i}));

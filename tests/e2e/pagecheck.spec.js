@@ -151,6 +151,17 @@ async function check(browser, previews, lang, width) {
   if (mobile) await dialog.locator(".pc-bar button").last().tap();
   else await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.activeElement?.classList.contains("pc-wide"));
+  // Focus can move between native focus restoration and the queued dialog close event.
+  // The late handler must not take the next Enter key back to the thumbnail.
+  await page.locator(".pc-zoom").waitFor({state:"detached"});
+  await press(button);
+  await dialog.waitFor();
+  await card.locator(".pc-info summary").evaluate(summary => {
+    document.querySelector(".pc-zoom[open]").close();
+    summary.focus();
+  });
+  await page.locator(".pc-zoom").waitFor({state:"detached"});
+  assert.ok(await card.locator(".pc-info summary").evaluate(el=>el===document.activeElement));
   await press(card.locator(".pc-info summary"));
   assert.match(await card.innerText(), /Playwright/);
   assert.ok(spaces(await card.locator(".pc-info").innerText()).includes(label));

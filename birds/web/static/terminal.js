@@ -1,11 +1,7 @@
-// The console of Bird's remote computer (Bird Runner, deploy/runner), under an answer: the commands Bird launched,
-// one after the other as in a console session, each with what the machine printed, how it ended, the pictures and
-// the files it wrote. While a run is in progress its command is already there, with a timer, and its output
-// arrives as the program prints it. Every line comes from the harness's own step events and from the runner's
-// result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
-// Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
-import { button, copyText, elapsed, h, icon, state } from "./core.js";
-import { bgOf, feed, fixStory, isRunStep, networkDenied, onceEach, runCardOf, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
+// Console opened from a run step. Commands, output and sandbox come from the harness and runner.
+// Render program output as plain text with escape sequences stripped.
+import { button, copyText, elapsed, h, icon, state, t } from "./core.js";
+import { bgOf, feed, fixStory, isRunStep, networkDenied, onceEach, runCardOf, runState, sandboxOf, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
@@ -13,10 +9,8 @@ export const TERMINAL_STRINGS = {
   fr: {
     title: "Console de Bird",
     by: "Bird Runner",
-    private: "VM privée",
-    shared: "Sandbox partagée",
     networkDenied: "Accès réseau refusé",
-    networkNote: "Une connexion a été refusée. La commande a pu se terminer sans récupérer les données. Les outils de recherche de Bird ont leur propre accès au Web.",
+    networkNote: "Une connexion a été refusée. La commande a pu se terminer sans récupérer les données. L’accès Web de Bird est distinct.",
     run: "Commande {n}",
     ok: "Terminé",
     error: "Erreur (code {code})",
@@ -43,7 +37,7 @@ export const TERMINAL_STRINGS = {
     rerun: "Relancer",
     rerunTip: "Demander à Bird de relancer cette commande",
     rerunAsk: "Relance la commande `{line}` et montre-moi la sortie.",
-    note: "Exécution isolée avec Bird Runner{net}.",
+    note: "Bird Runner{net}.",
     net: ", sans accès au réseau",
     syntax: "Non lancé : erreur de syntaxe",
     diag: "Erreur repérée ligne {line} : {what}",
@@ -75,10 +69,8 @@ export const TERMINAL_STRINGS = {
   en: {
     title: "Bird's console",
     by: "Bird Runner",
-    private: "Private VM",
-    shared: "Shared sandbox",
     networkDenied: "Network access denied",
-    networkNote: "A connection was denied. The command may have finished without retrieving the data. Bird’s search tools have separate web access.",
+    networkNote: "A connection was denied. The command may have finished without retrieving the data. Bird has separate web access.",
     run: "Command {n}",
     ok: "Done",
     error: "Error (code {code})",
@@ -105,7 +97,7 @@ export const TERMINAL_STRINGS = {
     rerun: "Run again",
     rerunTip: "Ask Bird to run this command again",
     rerunAsk: "Run the command `{line}` again and show me the output.",
-    note: "Isolated execution with Bird Runner{net}.",
+    note: "Bird Runner{net}.",
     net: ", with no network access",
     syntax: "Not run: syntax error",
     diag: "Error found on line {line}: {what}",
@@ -389,7 +381,7 @@ export function rerunText(cmd, line, live) {
   return tt("rerunAsk", { line });
 }
 
-function runNode({ card, cmd, step, folded }, n, many, turn) {
+function runNode({ card, cmd, step, folded }, n, many, turn, sandbox) {
   // a command started in the background (Bird Runner v8): its latest state, from the harness's « bg_task » events
   const bg = bgOf(card, turn);
   const w = bg ? { ...card, stdout: bg.out, exit_code: bg.exit ?? 0, ms: bg.ms, cut: card.cut || bg.out.length >= 3200 } : card;
@@ -404,6 +396,7 @@ function runNode({ card, cmd, step, folded }, n, many, turn) {
   return h(
     "li",
     { class: "term-run", "data-state": st, "data-bg": bg ? bg.status : null, "aria-label": many ? tt("run", { n }) : null },
+    sandbox && h("span", { class: "term-by", text: sandboxLabel(sandbox, true) }),
     h(
       "div",
       { class: "term-cmd" },
@@ -476,14 +469,25 @@ function runNode({ card, cmd, step, folded }, n, many, turn) {
   );
 }
 
-/** The console of one answer: its runs (« terminal » cards, and the runs in progress of the turn) as the
- *  successive commands of one session. */
+function sandboxLabel(kind, detail = false) {
+  const name = t(`sandbox.${kind}`);
+  return detail && kind !== "unknown" ? name + " · " + t(`sandbox.${kind}.detail`) : name;
+}
+
+/** Combine runs only where their sandbox and network attestations agree. */
 export function renderConsole(cards, turn) {
   const runs = sessionRuns(turn, cards);
   if (!runs.length) return null;
   const id = `term-${Math.random().toString(36).slice(2, 8)}`;
-  const kind = runs[0].step?.runnerKind;
-  const by = ["private", "shared"].includes(kind) && runs.every((r) => r.step?.runnerKind === kind) ? kind : "by";
+  const kinds = runs.map(({ step, card }) => sandboxOf(step, card));
+  const common = kinds.every(k => k === kinds[0]) ? kinds[0] : null;
+  const net = runs.every(r => r.card.packages === true) ? tt("netPackages")
+    : runs.every(r => r.card.isolated === true && !r.card.packages) ? tt("net") : "";
+  const note = [
+    common && common !== "unknown" && t(`sandbox.${common}.detail`),
+    kinds.some(Boolean) && (net || common === "unknown") && tt("note", { net }),
+    runs.some(r => networkDenied(r.card)) && tt("networkNote"),
+  ].filter(Boolean).join(" ");
   const busy = runs.some((r) => r.card.live === "running" || bgOf(r.card, turn)?.status === "running");
   return h(
     "section",
@@ -496,16 +500,11 @@ export function renderConsole(cards, turn) {
         { class: "term-bar" },
         icon("terminal"),
         h("h3", { class: "term-title", id, text: tt("title") }),
-        h("span", { class: "term-by", text: tt(by) }),
+        h("span", { class: "term-by", text: common ? sandboxLabel(common) : tt("by") }),
       ),
-      h("ol", { class: "term-runs" }, runs.map((r, i) => runNode(r, i + 1, runs.length > 1, turn))),
+      h("ol", { class: "term-runs" }, runs.map((r, i) => runNode(r, i + 1, runs.length > 1, turn, !common && kinds[i]))),
     ),
-    h("p", {
-      class: "widget-source term-note",
-      text: tt("note", {
-        net: runs.some((r) => r.card.packages) ? tt("netPackages") : runs.some((r) => r.card.isolated) ? tt("net") : "",
-      }) + (runs.some((r) => networkDenied(r.card)) ? " " + tt("networkNote") : ""),
-    }),
+    note && h("p", { class: "widget-source term-note", text: note }),
   );
 }
 
@@ -524,8 +523,7 @@ export function renderRunFigures(w, turn) {
   );
 }
 
-/** The console of ONE run step, for its row in the turn's details (turns.js stepRow): its command, its output (as
- *  it prints while it runs), how it ended. Null when the step is not a run or has nothing to show. */
+/** One command, its streaming output and final status, for turns.js stepRow. */
 export function stepConsole(turn, index) {
   const card = runCardOf(turn, index);
   return card ? renderConsole([card], turn) : null;

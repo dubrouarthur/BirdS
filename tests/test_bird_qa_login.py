@@ -3,7 +3,63 @@ import json
 import httpx
 import pytest
 
-from scripts.bird_qa_login import ProbeError, qa_session
+from scripts.bird_qa_login import ProbeError, qa_session, sandbox_probe
+
+
+@pytest.mark.parametrize("case", ["ok", "not_qa", "free", "public", "unavailable", "mismatch", "leak",
+                                   "conflict", "revocation", "archive"])
+def test_sandbox_probe_is_disposable_and_scoped(case):
+    env = {"revision": "1", "secret_storage": case != "unavailable", "public_web": {"mode": "ask"}}
+    project = "cp_" + "b" * 32
+    active = {}
+    deleted = []
+
+    def serve(r):
+        body = json.loads(r.content or b"{}")
+        route = r.url.path
+        if route == "/api/auth/me":
+            email = "other@example.org" if case == "not_qa" else "member+bird-qa@example.org"
+            return httpx.Response(200, json={"account": {"email": email}})
+        if route == "/api/health":
+            return httpx.Response(200, json={"quota": {"plan": {"id": "free" if case == "free" else "pro"}}})
+        assert r.headers.get("x-bird-workspace")
+        if route == "/api/session/cloud":
+            return httpx.Response(200, json={"private_chat": case != "public", "projects": True})
+        assert case not in ("not_qa", "free", "public")
+        if route == "/api/code/project/new":
+            active.update(project=project, name=body["name"], ref="own")
+            return httpx.Response(200, json=active)
+        if route == "/api/code/project/list":
+            if active and case == "mismatch":
+                active.update(name="Someone else")
+            rows = [{"project": "cp_" + "a" * 32, "name": "Unrelated", "ref": "other"}]
+            return httpx.Response(200, json={"projects": rows + ([active] if active else [])})
+        if route == "/api/code/project/delete":
+            assert body == {"confirm": True, "ref": "own"} and active
+            deleted.append(active.pop("name"))
+            active.clear()
+            return httpx.Response(200, json={"ok": True, "archive_removed": case != "archive"})
+        assert route == "/api/session/environment" and body["project"] == project
+        if "revision" in body:
+            if body["revision"] != env["revision"]:
+                return httpx.Response(200 if case == "conflict" else 409, json={})
+            value = body["secrets"]["REPORT"]
+            if case == "leak":
+                return httpx.Response(200, json={"echo": value})
+            if value or case != "revocation":
+                env.update(revision="2", public_web={"mode": body["mode"], "hosts": body.get("hosts", [])},
+                           variables=list(body["variables"]) if value else [], ports=body["ports"],
+                           instructions=body["instructions"], package_access=False,
+                           secrets=[{"name": "REPORT", "url": value["url"], "auth": value["auth"]}] if value else [])
+        return httpx.Response(200, json=env)
+
+    with httpx.Client(base_url="https://example.org", transport=httpx.MockTransport(serve)) as client:
+        if case == "ok":
+            sandbox_probe(client)
+        else:
+            with pytest.raises(ProbeError):
+                sandbox_probe(client)
+    assert len(deleted) == int(case not in ("not_qa", "free", "public", "mismatch"))
 
 
 def test_rejects_non_test_address_before_start():

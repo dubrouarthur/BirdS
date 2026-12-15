@@ -17,6 +17,16 @@ CLOUD = "/api/session/cloud"
 OWNER = "user:" + UID
 
 
+def test_stale_settings_tab_cannot_change_another_accounts_vm(session):  # noqa: F811
+    client, _, vm, _, _ = session
+    vm.store = store.MemoryStore()
+    headers = {"X-Bird-Workspace": "0" * 16}
+    for payload in ({}, {"packages": False, "previous": True}):
+        response = client.post(CLOUD, headers=headers, json=payload)
+        assert response.status_code == 412 and response.json()["detail"]["code"] == "account_changed"
+    assert not vm.store.policies
+
+
 def test_cloud_policy_lives_in_account_not_on_this_browser(session):  # noqa: F811
     client, _, vm, peeks, probes = session
     vm.store = store.MemoryStore()

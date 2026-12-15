@@ -120,4 +120,6 @@ def test_timeout_failure_and_search_answer_remain_distinct(workshop, command, re
     receipt = loop.project["last_run"]
     assert receipt["complete"] and receipt["ok"] is ok and not receipt.get("unverified")
     assert receipt["timed_out"] is bool(result.get("timed_out"))
-    assert tool.after()["work"]["ok"] is ok
+    result_info = tool.after()
+    assert result_info["work"]["ok"] is ok
+    assert result_info["widget"]["runner_kind"] == "private"

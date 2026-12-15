@@ -21,7 +21,8 @@ async function run(browser, mobile) {
     isMobile: mobile, colorScheme: mobile ? "dark" : "light", serviceWorkers: "block" });
   page.setDefaultTimeout(12000);
   const errors = [], reads = [], boots = [], changes = [];
-  const first = hold(), slow = hold(), draft = hold();
+  const first = hold(), slow = hold(), second = hold(), failed = hold(), canceled = hold(), draft = hold();
+  const sent = [];
   let email = "test@example.test", phase = "first", healthCalls = 0;
   const rows = ["Sauge", "Lilas"].map((title, i) => {
     const id = "ctest00000" + i, updated = Date.now() - 60000 - i;
@@ -40,6 +41,7 @@ async function run(browser, mobile) {
   }, lang);
   await page.route("**/*", async route => {
     const r = route.request(), url = new URL(r.url()), p = url.pathname;
+    if (p === "/api/chat") sent.push(r.postData());
     if (url.origin !== origin || r.method() !== "GET") return route.abort();
     if (p === "/") return route.fulfill({ contentType: "text/html", body: html });
     if (p.startsWith("/static/")) {
@@ -69,6 +71,9 @@ async function run(browser, mobile) {
       const row = rows.find(e => p === body + e.id);
       reads.push(row.meta.title);
       if (phase === "first" && row === rows[0]) await slow.wait;
+      if (phase === "first" && row === rows[1]) await second.wait;
+      if (phase === "fail-open") { await failed.wait; return send({}, 503); }
+      if (phase === "cancel-open") await canceled.wait;
       if (phase === "draft") await draft.wait;
       return send(row);
     }
@@ -77,7 +82,7 @@ async function run(browser, mobile) {
   const shot = async label => {
     if (!process.env.SHOTS) return;
     fs.mkdirSync(process.env.SHOTS, { recursive: true });
-    await page.screenshot({ path: path.join(process.env.SHOTS, "reload-" + width + "-" + label + ".png") });
+    await page.screenshot({ path: path.join(process.env.SHOTS, "reload-" + width + "-" + label + ".png"), animations: "disabled" });
   };
   const nav = { waitUntil: "domcontentloaded" };
   const list = page.locator("#conv-list"), input = page.locator("#composer-input");
@@ -102,12 +107,17 @@ async function run(browser, mobile) {
   await choose(inList("Sauge"));
   await start;
   await choose(inList("Sauge"));
+  const next = page.waitForRequest(r => r.url().endsWith(body + rows[1].id));
   await choose(inList("Lilas"));
-  await answer.waitFor();
-  await marked();
+  await next;
   slow.release();
   await (await finished).finished();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.equal(await input.isEditable(), false, "an older response must not unlock the newer selection");
+  second.release();
+  await answer.waitFor();
+  await marked();
+  assert.ok(await input.isEditable());
   assert.deepEqual(reads, ["Sauge", "Lilas"]);
   assert.equal(await list.locator('[aria-current="page"]').textContent(), "Lilas");
   assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state])),
@@ -119,6 +129,54 @@ async function run(browser, mobile) {
   assert.deepEqual(reads, ["Sauge", "Lilas", "Lilas"]);
   assert.deepEqual(boots, [true, true]);
   await shot("restored");
+  // Keep the open chat's draft on a failed explicit selection, even if a
+  // keyboard shortcut or a form submission bypasses the disabled button.
+  phase = "fail-open";
+  await input.fill("Brouillon de Lilas");
+  await menu();
+  const opening = page.waitForRequest(r => r.url().endsWith(body + rows[0].id));
+  await choose(inList("Sauge"));
+  await opening;
+  if (mobile) await page.locator("#btn-side-close").tap();
+  assert.equal(await input.isEditable(), false);
+  assert.ok(await page.locator("#btn-send").isDisabled());
+  assert.match(await page.locator("#send-why.send-why").innerText(), /Chargement|Loading/);
+  await input.press("Control+Enter");
+  await page.locator("#composer").evaluate(form => form.requestSubmit());
+  await shot("switching");
+  failed.release();
+  await page.locator(".toast").filter({ hasText: /pas pu être chargée|could not be loaded/ }).waitFor();
+  assert.deepEqual(sent, []);
+  assert.ok(await input.isEditable());
+  assert.ok(await page.locator("#btn-send").isEnabled());
+  assert.equal(await input.inputValue(), "Brouillon de Lilas");
+  assert.equal(await list.locator('[aria-current="page"]').textContent(), "Lilas");
+  assert.ok(await answer.isVisible());
+  // Returning to the current chat cancels a pending selection immediately.
+  // Its late response must not replace the draft or reopen the old choice.
+  phase = "cancel-open";
+  await menu();
+  const retrying = page.waitForRequest(r => r.url().endsWith(body + rows[0].id));
+  const late = page.waitForResponse(r => r.url().endsWith(body + rows[0].id));
+  await choose(inList("Sauge"));
+  await retrying;
+  await choose(inList("Lilas"));
+  assert.ok(await input.isEditable());
+  await input.fill("Lilas, suite");
+  canceled.release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await answer.isVisible());
+  assert.equal(await input.inputValue(), "Lilas, suite");
+  await menu();
+  await choose(inList("Sauge"));
+  await page.locator("#conversation").getByText("Texte Sauge", { exact: true }).first().waitFor();
+  assert.equal(await input.inputValue(), "");
+  await menu();
+  await choose(inList("Lilas"));
+  await answer.waitFor();
+  await marked();
+  assert.equal(await input.inputValue(), "Lilas, suite");
   phase = "draft";
   const loading = page.waitForRequest(r => r.url().endsWith(body + rows[1].id));
   await page.reload(nav);
@@ -126,6 +184,7 @@ async function run(browser, mobile) {
   await page.locator("#opening-chat").waitFor();
   assert.equal(await page.locator("#empty").isVisible(), false);
   await shot("opening");
+  assert.ok(await input.isEditable(), "initial restoration still yields to typing");
   await input.fill("Mon brouillon");
   draft.release();
   await settled();
@@ -166,7 +225,7 @@ async function run(browser, mobile) {
   console.log("OK", width, lang, "single boot, last selection, reload, draft, account switch, retry and pagination");
 }
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH || undefined });
   try { for (const mobile of [false, true]) await run(browser, mobile); }
   finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

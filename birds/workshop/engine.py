@@ -514,7 +514,8 @@ class Mapper:
             exit_code = got["exit_code"]
             card = terminal_card(str(args.get("command") or "")[:4000],
                                  {**got, "exit_code": exit_code if exit_code is not None else 1,
-                                  "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh")  # fmt: skip
+                                  "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh",
+                                 runner_kind="private" if exit_code is not None or got["timed_out"] else None)  # fmt: skip
             info.update(runner={"remote": True}, work={"kind": "run", "ok": not failed, "exit": exit_code})
             if self.on_tool_start is not None and not failed and len(compact) > PREVIEW:
                 # The private Atelier adapter strips work metadata before publishing the step. Never

@@ -22,6 +22,7 @@ class RunnerLease:
 
     session: str = field(repr=False)
     acquire: Callable[[], Any] = field(repr=False)
+    runner_kind: str | None = None
 
 
 @dataclass
@@ -168,6 +169,8 @@ class Config:
     runner_lease: RunnerLease | None = field(default=None, repr=False, compare=False)
     # A hosted plan may provide an isolated preview without changing the other tools' execution policy.
     preview_lease: RunnerLease | None = field(default=None, repr=False, compare=False)
+    # Set by the server alongside the endpoint. A bare URL carries no proof of the route.
+    runner_kind: str | None = None
 
 
 # The Bird Documents API's profile (birds/web/api_docs.py): read_file only (plus the vision reading and the data hook

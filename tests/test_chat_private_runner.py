@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from birds.canvas import acceptance, pagecheck
 from birds.harness import runner
-from birds.harness.config import Context, python_on
+from birds.harness.config import Config, Context, RunnerLease, python_on
 from birds.harness.tools import actions, site
 from birds.web import atelier_turn, canvas_work, chat_runner, delivery_previews, project_runner, workspace_access
 from birds.web.backends import HarnessBackend
@@ -85,7 +85,9 @@ def test_first_real_tool_opens_one_machine_until_the_segment_ends(tmp_path, monk
         assert runner.background_offered(cfg) is None and not attempts
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda name: runner.put_file(replace(cfg), session, name, b"secret"), ("a", "b")))
-        runner.execute(cfg, "print(42)")
+        tool = Context(cfg, None)
+        actions.run_python({"code": "print(42)"}, tool)
+        assert tool.step_info["widget"]["runner_kind"] == "private"
         assert runner.get_file(cfg, session, "test.docx") == b"ok"
         runner.background(cfg, session, "list")
         assert [p for p, _ in calls] == ["/v1/files", "/v1/files", "/v1/exec", "/v1/file", "/v1/bg"]
@@ -107,6 +109,58 @@ def test_session_is_bound_to_both_account_and_conversation(tmp_path, machine):  
         assert sid("a") == sid("a")
         assert len({sid("a"), sid("b"), sid(None), sid(None), sid("a", "22222222-2222-4222-8222-222222222222")}) == 5
         assert not machine[3]
+
+
+def test_public_command_sse_keeps_the_route_and_network_receipt(monkeypatch):
+    from birds.web import server
+    from tests.test_web import _tool_call, chat, harness_app, one
+
+    def answer(request):
+        assert request.url.host == "shared.invalid" and request.url.path == "/v1/exec"
+        assert json.loads(request.content)["kind"] == "shell"
+        return httpx.Response(200, json={"ok": True, "exit_code": 0, "stdout": "OK", "packages": True,
+                                        "egress": [{"host": "example.org", "denied": 1}]})
+
+    settings = server.Settings(runner_url="https://shared.invalid", runner_token="shared-token")
+    app, _ = harness_app([_tool_call("run_command", command="echo OK"), "Terminé."],
+                         config=server.harness_config(settings))
+    with httpx.Client(transport=httpx.MockTransport(answer)) as http, TestClient(app) as client:
+        monkeypatch.setattr(runner, "_client", lambda: http)
+        events = chat(client, "Dans le terminal, lance la commande echo OK.")
+    start, end = [e for e in events if e["type"] == "step" and e["tool"] == "run_command"]
+    assert start["status"] == "running" and end["status"] == "done"
+    assert "widget" not in start["info"]
+    for card in (end["info"]["widget"], one(events, "widget")["widgets"][0], one(events, "answer")["widgets"][0]):
+        assert card["type"] == "terminal" and card["runner_kind"] == "shared"
+        assert card["stdout"] == "OK" and card["egress"][0]["denied"] == 1
+    assert settings.runner_token not in str(events) and settings.runner_url not in str(events)
+
+
+def test_shared_terminal_card_ignores_the_preview_lease(tmp_path, monkeypatch):
+    from birds.web import server
+
+    def answer(request):
+        assert request.url.host == "shared.invalid"
+        # A reply cannot attest to the selected endpoint. The web server chose it.
+        return httpx.Response(200, json={"ok": True, "exit_code": 0, "runner_kind": "private",
+                                        "packages": True, "egress": [{"host": "example.org", "denied": 1}]})
+
+    settings = server.Settings(runner_url="https://shared.invalid", runner_token="shared-token")
+    lease = RunnerLease("preview", lambda: pytest.fail("unexpected preview"), runner_kind="private")
+    cfg = Config(workspace=tmp_path, preview_lease=lease, **server.harness_config(settings))
+    with httpx.Client(transport=httpx.MockTransport(answer)) as client:
+        monkeypatch.setattr(runner, "_client", lambda: client)
+        for kind in ("shared", None, "invalid"):
+            tool = Context(replace(cfg, runner_kind=kind), None)
+            actions.run_command({"command": "echo OK"}, tool)
+            card = tool.step_info["widget"]
+            assert card.get("runner_kind") == ("shared" if kind == "shared" else None)
+            assert card["egress"][0]["denied"] == 1
+            assert settings.runner_token not in str(card) and settings.runner_url not in str(card)
+        tool = Context(cfg, None)
+        actions.run_python({"code": "if :"}, tool)
+        card = tool.step_info["widget"]
+        assert card["checked"] == "syntax" and "runner_kind" not in card
 
 
 def test_office_render_and_browser_requests_use_private_credentials(tmp_path, monkeypatch, machine):  # noqa: F811

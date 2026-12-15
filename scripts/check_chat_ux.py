@@ -29,7 +29,7 @@ SUITES = (
     "chat_slice_resume", "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "monthly_badge", "upgrade",
     "admin_access", "admin_model_controls", "cloud_pricing", "admin_accounts", "sso",
     "admin_subscriptions", "admin_quality", "admin_overview", "cloud_center", "account_history_tabs", "chat_reload",
-    "atelier_resume", "atelier_completion", "repo_manager", "chat_compaction",
+    "atelier_resume", "atelier_completion", "repo_manager", "chat_compaction", "workspace_live",
     "factory_notice", "admin_factory", "admin_model_profiles", "admin_image_name", "admin_cloud_pricing", "admin_plan_models",
 )
 
@@ -97,7 +97,11 @@ def run(suites, output, *, exam=None, programme=False, account=False, energy=Fal
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shots", type=Path)
-    parser.add_argument("--academy", action="store_true", help="Check the Academy, exams and programmes instead.")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--academy", action="store_true", help="Check the Academy, exams and programmes instead.")
+    suites = (*SUITES, "workspace_studio", "footprint")
+    group.add_argument("--only", choices=suites, nargs="+", metavar="SUITE",
+                       help="Replay named chat suites on their usual fixtures. Default: all.")
     args = parser.parse_args()
     if args.academy:
         run(ACADEMY, args.shots)
@@ -107,10 +111,15 @@ def main():
             run((name,), args.shots, programme=True)
         print("All Academy UX suites passed.")
     else:
-        run(SUITES, args.shots)
-        run(("workspace_studio",), args.shots, account=True)
-        run(("footprint",), args.shots, energy=True)
-        print(f"All {len(SUITES) + 2} chat UX suites passed.")
+        selected = set(args.only or suites)
+        regular = tuple(name for name in SUITES if name in selected)
+        if regular:
+            run(regular, args.shots)
+        if "workspace_studio" in selected:
+            run(("workspace_studio",), args.shots, account=True)
+        if "footprint" in selected:
+            run(("footprint",), args.shots, energy=True)
+        print(f"Passed {len(selected)} of {len(suites)} chat UX suites selected for this run.")
 
 
 if __name__ == "__main__":

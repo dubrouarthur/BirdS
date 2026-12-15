@@ -1,6 +1,7 @@
 // Session (env-DECISION.md § 5): merge /api/session/state with browser events, never with model text.
 
-import { bgOf } from "./terminal-data.js";
+import { bgOf, isRunStep, runCardOf, sandboxOf } from "./terminal-data.js";
+import { STRINGS } from "./i18n.js";
 import { tr } from "./session-panel-i18n.js";
 import { outputsOf } from "./conversation-data.js";
 import { safeUrl } from "./markdown.js";
@@ -148,12 +149,14 @@ function executionOf(conv) {
   const turn = [...(conv?.turns || [])].reverse().find((x) => x?.role === "assistant");
   if (!turn || turn.copied || turn.shared) return { execution: "" };
   const steps = turn.steps || [];
-  if (steps.some(atelier)) return { execution: "atelier" };
+  const step = steps.findLast(isRunStep);
+  const sandbox = step && sandboxOf(step, runCardOf(turn, step.index));
+  if (steps.some(atelier)) return { execution: "atelier", sandbox };
   const project = steps.find(classic)?.info.studio;
-  if (!project) return { execution: "" };
+  if (!project) return { execution: "", sandbox };
   const reason = project.atelier_fallback, n = project.atelier_limit;
-  if (reason === "cap") return { execution: reason, cap: Number.isInteger(n) && n > 0 && n <= 10 ? n : null };
-  return { execution: ["confirmation", "untrusted", "unavailable", "fleet"].includes(reason) ? reason : "classic" };
+  if (reason === "cap") return { sandbox, execution: reason, cap: Number.isInteger(n) && n > 0 && n <= 10 ? n : null };
+  return { sandbox, execution: ["confirmation", "untrusted", "unavailable", "fleet"].includes(reason) ? reason : "classic" };
 }
 
 // A plain answer being written is not a run.
@@ -285,6 +288,7 @@ function environmentBlock(env, page) {
       env.mode === "online" && !env.fallback && env.state === "ready";
     const rows = [];
     const pair = (icon,key,value) => rows.push({kind:"pair",icon,label:tr(L,key),value,wrap:true});
+    if (active) rows.push({kind:"note", text:STRINGS[L][vm === "ready" ? "sandbox.private.detail" : "sandbox.shared.detail"]});
     if (!["ready","shared"].includes(vm) && ["cap","fleet","starting","unavailable","health","budget"].includes(vmReason))
       rows.push({kind:"note",text:tr(L,"vm."+vmReason)});
     if (page.project) pair("folder","env.project",page.project.name);
@@ -326,10 +330,11 @@ function environmentBlock(env, page) {
     return { id: "environment", title: tr(L, "b.environment"), summary: tr(L, "env.via.atelier"), tone: "idle", state: "unknown", rows: [execution] };
   const state = ["ready", "unavailable", "not_configured", "none"].includes(env.state) ? env.state : "unknown";
   const net = env.network || {};
-  const level = ["none", "packages", "hosts"].includes(net.level) ? net.level : "none";
-  const access = level === "none" && net.declared === "open" ? "open" : level;
+  const level = ["none", "packages", "hosts"].includes(net.level) ? net.level : "unconfirmed";
+  const access = net.declared === "open" ? "open" : level;
   const dedicated = env.kind === "dedicated" && env.mode === "online";
   const ready = dedicated && state === "ready" && !env.fallback;
+  const shared = env.mode === "online" && env.kind === "shared" && state === "ready";
   // Only live registry attestations can establish package access on a dedicated machine.
   const stores = ready && access !== "open" && Array.isArray(net.registries)
     ? ["npm", "PyPI"].filter(name => net.registries.includes(name.toLowerCase())) : [];
@@ -341,6 +346,7 @@ function environmentBlock(env, page) {
   const tools = (env.tools || []).map((k) => tr(L, `env.tool.${k}`)).filter((s) => !s.startsWith("env.tool."));
   const rows = [];
   if (state !== "not_configured") rows.push({ kind: "place", text: str(env.place, 120) }); // no computer: no place to describe
+  if (ready || shared) rows.push({ kind:"note", text:STRINGS[L][ready ? "sandbox.private.detail" : "sandbox.shared.detail"] });
   if (execution) rows.push(execution);
   if (env.mode === "local") rows.push({ kind: "note", text: tr(L, "env.mode.local") });
   if (env.fallback) rows.push({ kind: "warn", text: tr(L, "env.fallback") });
@@ -360,7 +366,6 @@ function environmentBlock(env, page) {
   if (tools.length && state === "ready") rows.push({ kind: "pair", icon: "tools", label: tr(L, "env.tools"), value: tools.join(", "), wrap: true });
   if (env.kind === "dedicated" && int(env.limits?.idle_min)) rows.push({ kind: "note", text: tr(L, "env.idle", { n: int(env.limits.idle_min) }) });
   if (env.kind !== "secure") rows.push({ kind: "note", icon: "key", text: tr(L, "env.keys") });
-  const shared = env.mode === "online" && env.kind === "shared" && state === "ready";
   const summary = ready ? tr(L, "env.machine") : shared ? tr(L, "env.shared") :
     str(env.name, 40) + " · " + tr(L, "env.state." + state);
   return { id: "environment", title: tr(L, "b.environment"), summary,
@@ -467,6 +472,9 @@ export function view(snapshot, page) {
   const short = running ? String(running) : fact;
   const env = made.environment;
   const account = snapshot?.environment;
+  // Availability now and the machine used for the last command can differ.
+  if (env && page.sandbox) env.rows.push({kind:"note", icon:"terminal",
+    text:tr(L,"env.command") + " · " + STRINGS[L][`sandbox.${page.sandbox}`]});
   if (env && !page.project && !account?.project && account?.mode === "online" && account.can_configure_project === true)
     env.rows.push({kind:"setup", setup:true, value:tr(L,"env.choose.note")});
   const dot = running || page.run ? "running" : env?.tone === "warn" ? "warn" : "idle";

@@ -263,7 +263,7 @@ class Tok:
 
 def loop_for(store, token, texts, tmp_path, policy=None, before=None):
     cfg = Config(workspace=tmp_path, audit_file=None, runner_url=RCfg.runner_url, runner_token=RCfg.runner_token,
-                 runner_wall_s=60)  # fmt: skip
+                 runner_wall_s=60, runner_kind="shared")  # fmt: skip
     st: dict = {}
     live: dict = {}
     tools = codegit_tools.work_tools(store, token, lang="fr", cfg=cfg, state=st, live=live)
@@ -287,6 +287,11 @@ def test_the_model_is_told_when_a_task_ends_and_none_outlives_the_turn(project, 
     def settle(i):
         if i == 2:  # the first task has ended by the third generation
             bg_runner.tasks["b00000001"]["p"].wait(timeout=10)
+            # The second process may still be starting when this scripted turn ends.
+            second = bg_runner.tasks["b00000002"]
+            deadline = time.monotonic() + 5
+            while not second["log"].stat().st_size and second["p"].poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
 
     loop, msgs = loop_for(store, token, texts, tmp_path, before=settle)
     run = loop.run(msgs)
@@ -299,6 +304,7 @@ def test_the_model_is_told_when_a_task_ends_and_none_outlives_the_turn(project, 
     assert bg_runner.tasks["b00000002"]["p"].poll() is not None
     cards = [s.info["widget"] for s in run.steps if (s.info.get("widget") or {}).get("bg")]
     assert [c["bg"]["status"] for c in cards] == ["done", "stopped"] and cards[0]["exit_code"] == 3
+    assert [c["runner_kind"] for c in cards] == ["shared", "shared"]
     assert "built" in cards[0]["stdout"] and "serving" in cards[1]["stdout"]
 
 

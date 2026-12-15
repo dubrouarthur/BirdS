@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const root = path.resolve(__dirname,"../../birds/web/static");
 const project = "cp_"+"b".repeat(32);
 const name = "Atelier Boréal";
+const remote = "cp_"+"e".repeat(32);
 const script = "npm ci\nnpm run test";
 const instructions = "Prépare le rapport du mois après les tests.";
 
@@ -37,9 +38,13 @@ async function run(browser, width, lang) {
     if(p==="/api/health") return ok({modes:{server:true},default_mode:"server",model_state:"ready",
       accounts:true,session_panel:"1",limits:{}});
     if(p==="/api/auth/me") return ok({enabled:true,account:{email:user,tier:"pro"}});
-    if(["/api/session/cloud","/api/session/environment","/api/code/project/new"].includes(p)){
+    if(["/api/session/cloud","/api/session/environment","/api/code/project/new","/api/code/project/list"].includes(p)){
       for(const k of ["x-bird-token","x-bird-endpoint","x-bird-model"]) if(k in req.headers()) errors.push(k);
       const body=req.postDataJSON();
+      if(p==="/api/code/project/list") {
+        return ok({projects: projects && user.startsWith("first") ?
+          [{project:remote,name:"Archive distante",branch:"main"},{project,name,branch:"main"}] : []});
+      }
       if(req.method()!=="POST") errors.push(p);
       if(p==="/api/session/cloud"){
         if ("packages" in body){ cloud.push(body); packages=body.packages; }
@@ -51,6 +56,7 @@ async function run(browser, width, lang) {
         assert.equal(body.files[0].path,"README.md");
         return ok({project,name,branch:"main"});
       }
+      if (body.project===remote) return ok({...env,public_web:{mode:"hosts",hosts:["example.org"],max_hosts:8}});
       assert.equal(body.project,project);
       if(body.revision){
         sent.push(body);
@@ -124,6 +130,33 @@ async function run(browser, width, lang) {
   else if(await locate(".set-layout.is-list").count()) await press('[data-set-section="cloud"]');
   await locate("#cl-project").waitFor();
   assert.match(await locate("#cl-project").innerText(),/Atelier Boréal/);
+  await page.waitForFunction(()=>document.querySelector("#cl-project")?.options.length===2);
+  const projectPicker = locate("#cl-project");
+  assert.match(await projectPicker.innerText(),/Archive distante/);
+  await projectPicker.selectOption({label:"Archive distante · main"});
+  await shot("access");
+  const keys = '[data-cloud="secrets"]';
+  await press(keys);
+  const entry = "#ec-secrets";
+  await locate(entry+"[open]").waitFor();
+  await press(entry+" .ec-add");
+  await locate(entry+' input[type=url]').fill("https://api.example.org/report");
+  await locate(entry+' input[type=password]').fill("synthetic-value");
+  await locate(entry+" [role=status]").filter({hasText:"api.example.org"}).waitFor();
+  assert.doesNotMatch(await locate(entry).innerText(),/synthetic-value/);
+  await press(entry+" .ec-example button");
+  await locate("#ec-network[open]").waitFor();
+  await locate("#sp-web-hosts").fill("api.example.org");
+  await press(entry+" summary");
+  assert.ok(await locate(entry+" .ec-example").isHidden());
+  await press(".sp-web-actions button[type=button]");
+  assert.equal(sent.length,2);
+  assert.ok(await locate(keys).evaluate(el=>el===document.activeElement));
+  await press('[data-cloud="network"]');
+  await locate("#ec-network[open]").waitFor();
+  assert.equal(await locate("#sp-web-hosts").inputValue(),"example.org");
+  await press(".sp-web-actions button[type=button]");
+  await projectPicker.selectOption({label:name+" · main"});
   await press("#cl-project + button");
   await press("#ec-scripts summary");
   assert.equal(await setup.inputValue(),script);
@@ -132,7 +165,7 @@ async function run(browser, width, lang) {
   const noDisk=async()=>assert.ok(await page.evaluate(terms=>{
     const text=JSON.stringify([localStorage,sessionStorage]);
     return terms.every(t=>!text.includes(t));
-  },[project,name,"Second project","cp_"+"d".repeat(32),"npm ci",instructions]));
+  },[project,name,"Archive distante",remote,"synthetic-value","Second project","cp_"+"d".repeat(32),"npm ci",instructions]));
   await noDisk();
   user="second@example.test";
   await page.evaluate(async ()=>(await import("/static/account.js")).loadAccount(true));

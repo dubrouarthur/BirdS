@@ -149,9 +149,11 @@ def _limits(cpu_s: int):
 TERMINAL_CODE, TERMINAL_OUT, TERMINAL_ERR = 2400, 3200, 1200  # characters kept on the card (8 kB in all)
 
 
-def terminal_card(code: str, got: dict, files: list[str], lang: str = "python") -> dict:
+def terminal_card(code: str, got: dict, files: list[str], lang: str = "python", *,
+                  runner_kind: str | None = None) -> dict:
     """The « Exécution » card (birds/web/static/terminal.js): what the runner really ran and printed, nothing else.
-    A long output keeps its end (where the result and the error are), and the card says so."""
+    A long output keeps its end (where the result and the error are), and the card says so.
+    Only the caller knows the selected route. Never infer it from output or network access."""
     from birds.harness import pyfix
 
     out, err = str(got.get("stdout") or ""), pyfix.short_paths(str(got.get("stderr") or ""))
@@ -161,7 +163,8 @@ def terminal_card(code: str, got: dict, files: list[str], lang: str = "python") 
             "cut": bool(got.get("truncated")) or len(out) > TERMINAL_OUT or len(err) > TERMINAL_ERR,
             "exit_code": int(got.get("exit_code") or 0), "timed_out": bool(got.get("timed_out")),
             "ms": int(ms) if isinstance(ms, (int, float)) else None, "files": files,
-            "isolated": got.get("network") == "isolated", **_card_network(got)}  # fmt: skip
+            "isolated": got.get("network") == "isolated", **_card_network(got),
+            **({"runner_kind": runner_kind} if runner_kind in ("private", "shared") else {})}  # fmt: skip
 
 
 def _card_network(got: dict) -> dict:
@@ -620,7 +623,8 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
         clean, ctx._py_state = pystate.split(str(got.get("stdout") or ""))
         got = {**got, "stdout": clean}
     if got.get("timed_out"):
-        ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [], lang)}  # what it printed until then
+        card = terminal_card(code, got, [], lang, runner_kind=runner.kind_of(cfg))
+        ctx.step_info = {"runner": {"remote": True}, "widget": card}
         raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
     n_out, n_err = _out_caps(cfg)
     out = str(got.get("stdout") or "")[-n_out:]
@@ -636,7 +640,7 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     # earlier command)
     files = [str(f["name"])[:80] for f in listing if f.get("changed")][:12]
     back = _runner_back(cfg, ctx, session, listing, client, failed=bool(got.get("exit_code")), complete=complete)
-    card = terminal_card(code, got, files, lang)
+    card = terminal_card(code, got, files, lang, runner_kind=runner.kind_of(cfg))
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
     if send is not None and (said := pystate.card(getattr(ctx, "_py_state", None))):
