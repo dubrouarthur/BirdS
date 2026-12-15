@@ -1,6 +1,7 @@
 """Explicit paid illustrations, from /api/chat to the reopened Office package. Local fakes only."""
 
 import base64
+import hashlib
 import io
 import zipfile
 
@@ -131,6 +132,62 @@ def test_chat_generates_once_then_embeds_the_registered_picture(
     with Image.open(io.BytesIO(picture)) as bitmap:
         assert bitmap.size == (640, 400)
         assert bitmap.getpixel((1, 1)) == pytest.approx((200, 120, 40), abs=4)
+
+
+def test_gallery_cover_survives_illustration_and_single_slide_edit(
+    tmp_path, monkeypatch, provider, office_runner,  # noqa: F811
+):
+    from birds.canvas import officemap
+    from tests.test_office_edit_tools import agent_for
+
+    prompt = ("Crée une présentation sur les pigments avec une couverture comme Terres d’ocre de la page À propos. "
+              "Génère une image de jardin pour la troisième diapositive.")
+    build = call("make_deck", code="""from birddeck import Deck
+d = Deck("Terres d’ocre", "Les pigments du Luberon", theme="dune")
+d.cover(kicker="Carnets d’atelier")
+d.big_number("3", "Couleurs proposées", title="Le nuancier")
+d.image_text("Le jardin", "generated", text="Les pigments réchauffent le mur du jardin.")
+d.save(sources_slide=False)""")
+    prompts, receipts, output = _chat(monkeypatch, provider, prompt, [GENERATE, build, "Prêt."],
+                                      runner=office_runner, mode="on")
+    assert 'theme="dune"' in prompts[0]["messages"][-1]["content"]
+    assert len(provider.seen) == len(receipts) == 1 and receipts[0]["images"] == 1
+    answer, = [e for e in output if e["type"] == "answer"]
+    file, = [f for f in answer["files"] if f["name"].endswith(".pptx")]
+    data = base64.b64decode(file["data"])
+    source = tmp_path / file["name"]
+    source.write_bytes(data)
+    deck = Presentation(io.BytesIO(data))
+    assert len(deck.slides) == 3 and any(s.name == "Bird · horizon" for s in deck.slides[0].shapes)
+    picture, = [s.image.blob for s in deck.slides[2].shapes if s._element.tag.endswith("}pic")]
+    with Image.open(io.BytesIO(picture)) as bitmap:
+        assert bitmap.size == (640, 400) and bitmap.getpixel((1, 1)) == pytest.approx((200, 120, 40), abs=4)
+
+    items = officemap.outline(data, source.name, slide=3)["items"]
+    title, = [i["id"] for i in items if i.get("text") == "Le jardin"]
+    updated = f"{source.stem}-v2.pptx"
+    agent, _ = agent_for([
+        call("read_file", path=source.name, slide=3),
+        call("edit_office_file", path=source.name, base_revision="v1-" + hashlib.sha256(data).hexdigest(),
+             operations=[{"op": "set_text", "id": title, "text": "Le jardin d’été"}]),
+        call("read_file", path=source.name, slide=3),
+        call("read_file", path=updated, slide=3),
+        "Le titre de la troisième diapositive est maintenant Le jardin d’été.",
+    ], tmp_path)
+    run = agent.run(f"Remplace uniquement le titre de la page 3 de {source.name} par Le jardin d’été.")
+    assert [s.tool for s in run.steps] == ["read_file", "edit_office_file", "read_file", "read_file"]
+    assert not any(s.error for s in run.steps) and run.files == [f"bird_out/{updated}"]
+    assert source.read_bytes() == data
+    revision = tmp_path / run.files[0]
+    revision_id = "base_revision=v2-" + hashlib.sha256(revision.read_bytes()).hexdigest()
+    reads = [m["content"] for m in run.messages if m["role"] == "tool" and "base_revision=v" in m["content"]]
+    assert len(reads) == 3 and all(revision_id in m and "Le jardin d’été" in m for m in reads[-2:])
+    edited = Presentation(revision)
+    assert len(edited.slides) == 3 and edited.slides[2].shapes.title.text == "Le jardin d’été"
+    assert [s.image.blob for s in edited.slides[2].shapes if s._element.tag.endswith("}pic")] == [picture]
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(revision) as new:
+        for slide in ("ppt/slides/slide1.xml", "ppt/slides/slide2.xml"):
+            assert original.read(slide) == new.read(slide)
 
 
 @pytest.mark.parametrize("request_text,free", [

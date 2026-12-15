@@ -3,11 +3,9 @@
 // VIES) with its result, what the number says (country, bank, company, VAT number), a copy button and the next
 // asks. Data come only from the server's widget (computed by the harness, the company register, VIES), never from
 // model text; built with h() only (text nodes, no innerHTML with data).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
-
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+import { lang, locale, ext } from "./opendata.js";
 
 export const IDENT_STRINGS = {
   fr: {
@@ -249,24 +247,6 @@ export function identifierText(w, markdown = false) {
   if (src) lines.push(`${it("data")}${sep}${src}`);
   return lines.join("\n");
 }
-
-const ext = (href, label) => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        {
-          class: "widget-link",
-          href: url,
-          target: "_blank",
-          rel: "noopener noreferrer",
-          referrerpolicy: "no-referrer",
-        },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 const STATE_ICON = { true: "check", false: "cross", null: "minus" };
 const STATUS_ICON = { valid: "check", invalid: "cross", format_only: "alert" };

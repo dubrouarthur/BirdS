@@ -1388,7 +1388,8 @@ def create_app(
     local_beta_mod.register(app, beta, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                             script_path=lambda kind: Path(__file__).with_name(f"install.{kind}"))  # fmt: skip
     # the owner's console /admin (birds/web/admin.py, docs/ADMIN.md): BIRD_ADMIN_CODE or BIRD_ADMIN_EMAILS, else 404
-    from . import admin as admin_mod, model_energy
+    from . import admin as admin_mod
+    from . import model_energy
 
     auth = getattr(accounts, "auth", None)
     app.state.energy_profiles = model_energy.Profiles(
@@ -2301,13 +2302,28 @@ def create_app(
             raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")
+        from birds.harness.history import BRIEF_MAX_CHARS, project_brief
+
+        earlier = ("", "")
+        extra = user_sent_extra(s)
         if len(body.messages) > s.max_messages or sum(len(m.content) for m in body.messages) > s.max_request_chars:
-            # a long conversation keeps working: the oldest turns go (history.window never showed them to the model
-            # anyway, its summary line stands in), never a « commencez-en une nouvelle » dead end
-            body.messages = keep_tail(body.messages, s.max_messages, s.max_request_chars)
+            # The model's own window only sees the retained tail. Before that cut, extract a bounded
+            # project brief from submitted user turns only, never fetch anything the client omitted.
+            tail = keep_tail(body.messages, s.max_messages, s.max_request_chars)
+            cut = len(body.messages) - len(tail)
+            # Read a contiguous prefix or omit the hint. Sampling only the two ends could
+            # resurrect a project the user explicitly dropped in the middle of the thread.
+            if 2 <= cut <= 512 and len(tail) >= 3:
+                asks = [
+                    m.content if len(m.content) <= s.max_message_chars + extra else ""
+                    for m in body.messages[:cut] if m.role == "user"
+                ]
+                if asks and all(asks):
+                    earlier = await asyncio.to_thread(project_brief, asks)
+                del asks
+            body.messages = tail
         # earlier user turns come back as the exact text the model received (image transcriptions and attachment
         # notes included), so they may exceed the raw limit by USER_SENT_EXTRA, derived from the code's own caps
-        extra = user_sent_extra(s)
         if any(len(m.content) > s.max_message_chars + (extra if m.role == "user" else 0) for m in body.messages):
             raise ApiError(413, "message_too_long", f"a message is longer than {s.max_message_chars} characters")
         if (body.images or body.attachments) and len(body.messages[-1].content) > s.max_message_chars:
@@ -2343,6 +2359,8 @@ def create_app(
         total += body.knowledge.chars() if body.knowledge else 0
         if total > s.max_request_chars:
             raise ApiError(413, "request_too_large", "the conversation is too long: start a new one")
+        if earlier[0] and total + BRIEF_MAX_CHARS > s.max_request_chars:
+            earlier = ("", "")  # the actual request and its attachments always have priority
         if body.approved and body.denied:
             raise ApiError(422, "invalid_request", "approve or deny, not both")
 
@@ -2474,6 +2492,7 @@ def create_app(
         conv = tokens.digest(
             {
                 "m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in messages],
+                **({"earlier": earlier} if earlier[0] else {}),
                 "a": [[a["name"], tokens.digest(a["content"])] for a in attachments],
                 "cid": body.conversation_id,
                 "lang": pin_lang(body.conv_lang, messages, body.lang, body.conv_lang_src),  # decided, not the UI's
@@ -2689,6 +2708,7 @@ def create_app(
             conv_lang=body.conv_lang,
             conv_lang_src=body.conv_lang_src,
             conversation_id=body.conversation_id,
+            history_brief=earlier,
             tz=str(widgets_mod.tz_or_default(body.tz)),
             agent=agent_mode,
             agent_flow=body.agent_flow,

@@ -369,6 +369,14 @@ def _match_file(path: str, files: list[str]) -> str | None:
     same = [f for f in files if _fold(Path(f).name) == want]
     if len(same) == 1:
         return same[0]
+    # Explicit Office revisions are resolved by the native reader, including
+    # bird_out and earlier turns omitted from workspace_files. A missing vN
+    # must not turn into the original or a neighbouring version by proximity.
+    from birds.harness import officetools
+
+    stem, suffix, _ = officetools.family(path)
+    if suffix in officetools.OFFICE_EXT and stem != Path(path).stem:
+        return None
     stems = {f: _fold(Path(f).stem) for f in files}
     close = difflib.get_close_matches(_fold(Path(path).stem), list(stems.values()), n=2, cutoff=0.8)
     hits = [f for f, s in stems.items() if s in close]
@@ -471,6 +479,26 @@ def repair_args(tool: str, args, *, request: str = "", workspace: Path | None = 
 # that differ only by « print("A") » / « print("a") » or by an indented line are two programs (unsloth2 lot A, 10/12/2026)
 EXACT_KEYS = frozenset({"code", "command", "path", "content", "search", "replace", "body", "source", "script"})
 EXACT_TOOLS = frozenset({"run_python", "run_command", "project_run", "project_edit", "file_job"})
+
+
+def invalidate_latest_reads(seen: set[str], path: str) -> None:
+    """An unversioned Office name follows the newest edit. Pinned versions and other files stay put."""
+    from birds.harness import officetools
+
+    stem, suffix, _ = officetools.family(str(path).replace("\\", "/"))
+    if suffix not in officetools.OFFICE_EXT:
+        return
+    for key in tuple(seen):
+        if not key.startswith("read_file "):
+            continue
+        try:
+            args = json.loads(key.removeprefix("read_file "))
+        except ValueError:
+            continue
+        if isinstance(args, dict) and isinstance(args.get("path"), str):
+            name = Path(args["path"].replace("\\", "/")).name
+            if name.lower() == stem.lower() + suffix:
+                seen.discard(key)
 
 
 def canonical(tool: str, args) -> str:

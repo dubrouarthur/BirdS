@@ -10,7 +10,8 @@
 //     a typed message stays in the box and Send focuses the email field;
 //   - the code step (one-time-code, paste of « 123 456 »), a wrong code, then the right one: signed in, a toast,
 //     the kept message goes at once, the card leaves;
-//   - the sidebar entry and the panel (address, tier, today's use), sign out, delete (confirmed);
+//   - the sidebar entry and panel, cancel/accept sign-out with unsynced work, confirmed deletion;
+//   - account history enabled, sync unavailable on this fixture: no chat copy left on the device.
 // No CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
 const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
@@ -30,7 +31,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const CONFIGS = [
   { name: "desk-light", lang: "fr", viewport: { width: 1440, height: 900 }, colorScheme: "light" },
   { name: "desk-dark", lang: "en", viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
-  { name: "m360-light", lang: "fr", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
+  { name: "m360-light", lang: "en", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
   { name: "m360-dark", lang: "fr", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "dark", isMobile: true, hasTouch: true },
 ].filter((c) => !ONLY || c.name === ONLY);
 
@@ -40,7 +41,7 @@ const TEXT = {
     line: "Encore 3 messages sans compte · Créer un compte gratuit",
     one: "Encore 1 message sans compte",
     title: "Continuez avec un compte gratuit",
-    benefits: ["100 messages par jour", "10 missions du Mode Agent par jour", "Vos conversations restent sur cet appareil"],
+    benefits: ["100 messages par jour", "10 missions du Mode Agent par jour", "Conversations limitées à cet onglet"],
     send: "Recevoir mon code",
     sent: "Un code à 6 chiffres vient de partir vers",
     wrong: "Ce code ne fonctionne pas ou a expiré",
@@ -48,13 +49,14 @@ const TEXT = {
     kept: "Votre message partira dès la connexion",
     short: "100 messages par jour et 10 missions du Mode Agent, gratuitement.",
     what: "Ce que Bird garde",
-    fine: "ni adresse IP, ni conversation",
+    fine: "Ces relevés ne contiennent ni adresse IP ni conversation.",
     tier: "Free",
     logout: "Se déconnecter",
-    out: "Vous êtes déconnecté.",
+    unsaved: "les éléments non synchronisés seront perdus",
+    cancel: "Annuler",
     del: "Supprimer mon compte",
     delGo: "Supprimer définitivement",
-    deleted: "Votre compte est supprimé.",
+    closed: "Les conversations ouvertes sont fermées.",
     join: "Se connecter",
   },
   en: {
@@ -62,7 +64,7 @@ const TEXT = {
     line: "3 messages left without an account · Create a free account",
     one: "1 message left without an account",
     title: "Keep going with a free account",
-    benefits: ["100 messages a day", "10 Agent Mode missions a day", "Your conversations stay on this device"],
+    benefits: ["100 messages a day", "10 Agent Mode missions a day", "Chats stay in this tab"],
     send: "Get my code",
     sent: "A 6-digit code is on its way to",
     wrong: "This code does not work or has expired",
@@ -70,13 +72,14 @@ const TEXT = {
     kept: "Your message goes as soon as you are signed in",
     short: "100 messages a day and 10 Agent Mode missions, free.",
     what: "What Bird keeps",
-    fine: "no IP address, no conversation",
+    fine: "These totals exclude your IP address and conversations.",
     tier: "Free",
     logout: "Sign out",
-    out: "You are signed out.",
+    unsaved: "Unsynced changes will be lost",
+    cancel: "Cancel",
     del: "Delete my account",
     delGo: "Delete for good",
-    deleted: "Your account is deleted.",
+    closed: "Open chats are closed.",
     join: "Sign in",
   },
 };
@@ -98,11 +101,12 @@ async function open(browser, cfg) {
   const { name, lang, ...options } = cfg;
   const context = await browser.newContext(options);
   const page = await context.newPage();
-  const seen = { chats: 0, errors: [], third: [] };
+  const seen = { chats: 0, exits: 0, errors: [], third: [] };
   page.on("console", (m) => m.type() === "error" && !/status of (4\d\d)/.test(m.text()) && seen.errors.push(m.text()));
   page.on("pageerror", (e) => seen.errors.push(String(e)));
   page.on("request", (r) => {
     if (r.url().includes("/api/chat")) seen.chats += 1;
+    if (r.method() === "POST" && [URL + "api/auth/logout", URL + "api/auth/delete"].includes(r.url())) seen.exits++;
     if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url()) && !r.url().startsWith("http://127.0.0.1:8765")) seen.third.push(r.url());
   });
   await page.addInitScript((l) => localStorage.setItem("bird.prefs", JSON.stringify({ lang: l, welcomed: true })), lang);
@@ -131,7 +135,7 @@ const noScroll = (page) =>
     document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
     [...document.querySelectorAll("#account-wall:not([hidden]), #account-wall:not([hidden]) *, #account-panel[open] *")].every((el) => el.getBoundingClientRect().right <= window.innerWidth + 0.5),
   );
-const shot = (page, file) => page.screenshot({ path: path.join(OUT, file) });
+const shot = (page, file) => page.screenshot({ path: path.join(OUT, file), scale: "css" });
 const toastText = (page) => page.evaluate(() => [...document.querySelectorAll("#toasts .toast")].map((t) => t.textContent.replace(/[\u00a0\u202f]/g, " ")).join(" | "));
 
 async function openSide(s) {
@@ -144,11 +148,76 @@ async function openSide(s) {
   await sleep(300);
 }
 
+async function noChatCopy(page) {
+  return page.evaluate(async () => {
+    const stores = [localStorage, sessionStorage];
+    return !JSON.stringify(stores).includes("Mon message important") &&
+      !stores.some(store => Object.keys(store).some(key => /^bird\.(?:conv\.|draft\.|convs$|current$|sync$|reopen$|resend$|signin\.draft$)/.test(key))) &&
+      !(await indexedDB.databases()).some(db => db.name === "bird-files");
+  });
+}
+
+async function signOut(page, T, accept) {
+  // Playwright dismisses native dialogs by default. Check the risk warning before answering it.
+  await Promise.all([
+    page.waitForEvent("dialog", { timeout: 5000 }).then(async dialog => {
+      check(dialog.type() === "confirm" && dialog.message().includes(T.unsaved), "sign-out warns about unsynced changes");
+      if (accept) await dialog.accept();
+      else await dialog.dismiss();
+    }),
+    page.locator("#account-panel").getByRole("button", { name: T.logout, exact: true }).click(),
+  ]);
+}
+
+async function leave(s, deleting) {
+  const { page, T, seen } = s;
+  const panel = page.locator("#account-panel");
+  check((await panel.innerText()).includes(T.closed), "deletion warns that open conversations close");
+  const cancel = panel.getByRole("button", { name: T.cancel, exact: true });
+  check(await cancel.evaluate(el => el.matches(".acct-delete-cancel:focus")), "Cancel has initial focus, not permanent deletion");
+  await page.keyboard.press("Enter");
+  check(seen.exits === 0 && await panel.locator(".acct-delete:focus").isVisible(),
+    "Enter cancels deletion and returns focus to the button that opened the warning");
+  if (deleting) {
+    await panel.locator(".acct-delete").click();
+    check(await cancel.evaluate(el => el.matches(".acct-delete-cancel:focus")), "reopening keeps Cancel as the safe default");
+  } else {
+    await signOut(page, T, false);
+    check(seen.exits === 0 && await panel.isVisible(), "cancelling both actions makes no logout or deletion request");
+    check(!await page.locator("#ws-out-remove").count(), "the account cannot leave a copy on this device");
+    check((await page.locator("#conversation").innerText()).includes("Mon message important"), "cancellation preserves the open chat");
+    check((await panel.locator(".acct-email").innerText()).includes(`${s.name}@example.org`), "cancellation keeps the same account");
+  }
+
+  // expire() replaces the document at the clean pathname. A transient toast or a hidden panel is
+  // insufficient evidence that the chat is gone. Start with a query to distinguish a simple reload.
+  const length = await page.evaluate(() => {
+    history.replaceState(history.state, "", "?account-test=1");
+    return history.length;
+  });
+  const endpoint = URL + (deleting ? "api/auth/delete" : "api/auth/logout");
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === endpoint && r.request().method() === "POST", { timeout: 10000 }),
+    page.waitForEvent("domcontentloaded", { timeout: 10000 }),
+    deleting ? panel.locator(".acct-delete-go").and(panel.getByRole("button", { name: T.delGo, exact: true })).click() : signOut(page, T, true),
+  ]);
+  check(response.ok() && seen.exits === 1, "exactly one successful " + (deleting ? "account deletion" : "logout"));
+  if (deleting) check(response.request().postDataJSON().confirm === true, "deletion carries explicit confirmation");
+  await page.waitForSelector("#nav-account:not(.is-member)", { state: "attached" });
+  check(page.url() === URL && await page.evaluate(() => history.length) === length, "the new document replaces the old URL without a history entry");
+  check(!(await page.locator("#account-panel[open], #conv-list .conv-title, .turn-user").count()), "no open panel, sidebar history or retained turns");
+  const body = await page.locator("body").textContent();
+  check(!(await page.inputValue("#composer-input")) && !body.includes("Mon message important") && !body.includes(`${s.name}@example.org`),
+    "the new document contains no previous message, draft or email");
+  check(await noChatCopy(page), "no chat content, index or file cache left in browser storage");
+}
+
 async function journey(browser, cfg) {
   const s = await open(browser, cfg);
   const { page, T, name, seen } = s;
   const email = `${name}@example.org`;
   console.log(`\n[${name}] approach, the wall, the code, the panel`);
+  check(await page.locator("html[data-account-history]").count(), "account history applies from first paint");
   check(T.caution.test(await note(page)), "before any message: the usual note");
   for (let i = 1; i <= 6; i++) await say(page, `Message ${i}`);
   check(T.caution.test(await note(page)), "4 left of 10: still nothing");
@@ -178,7 +247,7 @@ async function journey(browser, cfg) {
     });
     check(fits.h < fits.vh * 0.85, `the card fits on a phone screen (${fits.h} px for ${fits.vh})`);
     check(fits.top >= fits.bar - 1, `its title is not under the top bar (${fits.top} ≥ ${fits.bar})`);
-  } else check(T.benefits.every((b) => words.includes(b)), "the benefits are the server's offer (100 messages, 10 missions, this device)");
+  } else check(T.benefits.every((b) => words.includes(b)), "the server offers 100 messages, 10 missions and tab-only chats");
   check(await page.evaluate(() => getComputedStyle(document.getElementById("btn-jump")).visibility === "hidden"), "« Aller à la fin » steps aside while the card is up");
   check(!words.includes(T.fine) && words.includes(T.what), `the privacy text folded under « ${T.what} »`);
   await page.click("#account-wall .acct-what summary");
@@ -243,6 +312,7 @@ async function journey(browser, cfg) {
   const toasts = await toastText(page);
   check(toasts.includes(T.welcome), `« ${T.welcome} » (${toasts})`);
   check(T.caution.test(await note(page)), "a member far from the limit: the usual note");
+  check(await noChatCopy(page), "the member's open chat is not copied to browser storage");
   await shot(page, `account-signed-in-${name}.png`);
   // --- the sidebar entry and the panel
   if (s.mobile) await page.evaluate(() => document.querySelector(".toasts")?.replaceChildren());
@@ -256,23 +326,15 @@ async function journey(browser, cfg) {
   await shot(page, `account-panel-${name}.png`);
   await page.click(`#account-panel button:has-text("${T.del}")`);
   await sleep(200);
+  const cancelBox = await panel.locator(".acct-delete-cancel").boundingBox();
+  const deleteBox = await panel.locator(".acct-delete-go").boundingBox();
+  check(cancelBox && deleteBox && (deleteBox.x >= cancelBox.x + cancelBox.width + 8 ||
+    deleteBox.y >= cancelBox.y + cancelBox.height + 8), "separate targets for cancel and permanent deletion");
+  check(await noScroll(page), "the deletion actions fit the viewport");
   await shot(page, `account-delete-${name}.png`);
-  check(await page.evaluate(() => document.activeElement?.classList.contains("acct-delete-go")), "the confirmation is focused");
-  if (name.includes("dark")) {
-    await page.click(`#account-panel button:has-text("${T.delGo}")`);
-    await page.waitForFunction(() => !document.querySelector("#account-panel[open]"));
-    await sleep(300);
-    check((await toastText(page)).includes(T.deleted), `deleted: « ${T.deleted} »`);
-  } else {
-    await page.click(`#account-panel button:has-text("${T.delGo === "Delete for good" ? "Cancel" : "Annuler"}")`);
-    await sleep(150);
-    await page.click(`#account-panel button:has-text("${T.logout}")`);
-    await page.waitForFunction(() => !document.querySelector("#account-panel[open]"));
-    await sleep(300);
-    check((await toastText(page)).includes(T.out), `signed out: « ${T.out} »`);
-  }
+  await leave(s, name.includes("dark"));
   check(await page.evaluate(() => fetch("/api/auth/me").then((r) => r.json()).then((m) => m.account === null)), "nobody is signed in any more");
-  await sleep(300);
+  await page.waitForSelector("#account-wall:visible", { timeout: 8000 });
   check(await wallShown(page), "back without an account at the limit: the card again");
   if (s.mobile) {
     await page.click("#btn-menu");

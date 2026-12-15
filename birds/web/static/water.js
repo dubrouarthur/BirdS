@@ -3,11 +3,11 @@
 // supports it), its conclusion quoted word for word, the key results with their limit, the twelve months of samples,
 // the network and its operator. Data come only from the server's widget (the tool's result), never from model text;
 // built with h() only (text nodes, no innerHTML with data).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
+import { lang, locale, cardText, ext, cardDay as fmtDay } from "./opendata.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+export { fmtDay };
 
 export const WATER_STRINGS = {
   fr: {
@@ -112,19 +112,9 @@ export const WATER_STRINGS = {
   },
 };
 
-const wt = (key, vars = {}) =>
-  String(WATER_STRINGS[lang()][key] ?? WATER_STRINGS.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) =>
-    vars[k] ?? "",
-  );
+const wt = cardText(WATER_STRINGS);
 const VERDICTS = ["ok", "refs", "bad", "unknown"];
 const verdictOf = (v) => (VERDICTS.includes(v) ? v : "unknown");
-
-export function fmtDay(iso) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
-  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${iso}T12:00:00Z`),
-  );
-}
 
 /** A result as the lab wrote it (« <0,5 », « 7,6 »), or its number in the reader's locale. */
 export function resultText(p) {
@@ -193,18 +183,6 @@ export function waterText(w, markdown = false) {
   if (src) lines.push(`${wt("data")}${sep}${src}`);
   return lines.join("\n");
 }
-
-const ext = (href, label) => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        { class: "widget-link", href: url, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 const SHOWN = 5; // bacteria, nitrates, pesticides, hardness first; the rest one click away (an uncluttered card)
 const VERDICT_ICON = { ok: "check", refs: "alert", bad: "cross", unknown: "minus" };

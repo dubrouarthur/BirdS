@@ -6,8 +6,8 @@ import { button, copyText, download, h, icon, state } from "./core.js";
 import { buildIcsCalendar, icsName } from "./ics.js";
 import { safeUrl } from "./markdown.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+export const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
+export const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
 const nf = (o) => new Intl.NumberFormat(locale(), o);
 const IMG_SRC = /^\/api\/img\?u=[^"'\s<>]+$/;
 const MAP_SRC =
@@ -291,7 +291,18 @@ export function tt(key, vars) {
   return s;
 }
 
-const ext = (href, label, cls = "widget-link") => {
+// The data cards show the day as published, without the calendar grid’s French ordinal.
+export function cardDay(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
+  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${iso}T12:00:00Z`),
+  );
+}
+
+export const cardText = (strings) => (key, vars = {}) =>
+  String(strings[lang()][key] ?? strings.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+
+export const ext = (href, label, cls = "widget-link") => {
   const url = safeUrl(href || "");
   return url
     ? h(

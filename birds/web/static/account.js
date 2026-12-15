@@ -841,8 +841,12 @@ function paintPanel() {
       h("p", { class: "acct-lead", text: t("account.delete.body") }),
       h(
         "div",
-        { class: "modal-actions" },
-        button("btn-outline", "", t("account.cancel"), () => ((panelView = "main"), paintPanel())),
+        { class: "acct-actions" },
+        button("btn-outline acct-delete-cancel", "", t("account.cancel"), () => {
+          panelView = "main";
+          paintPanel();
+          dlg.querySelector(".acct-delete")?.focus();
+        }),
         button("btn-danger btn-outline acct-delete-go", "trash", t("account.delete.confirm"), deleteAccount),
       ),
     ];
@@ -872,5 +876,5 @@ function paintPanel() {
     ]; // prettier-ignore
   }
   dlg.replaceChildren(h("div", { class: "modal-body acct-body" }, body));
-  if (panelView === "delete") dlg.querySelector(".acct-delete-go")?.focus();
+  if (panelView === "delete") dlg.querySelector(".acct-delete-cancel")?.focus();
 }

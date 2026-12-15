@@ -3,11 +3,10 @@
 // OpenStreetMap link, a copy button and « Pour continuer » asks (other modes, the way back, the weather there).
 // Data come only from the server's widget (the IGN route service's answer, never model text); built with h() only
 // (text nodes, no innerHTML with data); the line is an SVG path positioned by the map frame (no style attribute).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
+import { lang, locale, ext } from "./opendata.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
 const nf = (o) => new Intl.NumberFormat(locale(), o);
 const MAP_SRC =
   /^(\/api\/map\?t=[A-Za-z0-9_\-.]+|\/static\/demo\/[0-9a-f]{16}\.webp)$/;
@@ -123,24 +122,6 @@ let mapFrameFn = null;
 export function useRouteMap(fn) {
   mapFrameFn = fn;
 }
-
-const ext = (href, label) => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        {
-          class: "widget-link",
-          href: url,
-          target: "_blank",
-          rel: "noopener noreferrer",
-          referrerpolicy: "no-referrer",
-        },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 function tile(label, value, sub, cls = "") {
   return h(

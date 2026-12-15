@@ -30,7 +30,7 @@ function place(node,b) {
   Object.assign(node.style,{left:b.x*100+"%",top:b.y*100+"%",width:b.w*100+"%",height:b.h*100+"%"});
 }
 
-export function mount({ box, stage, conv, turn, source, file, slides, L, status, draft, pages, activePage, go, ready, onSave, prepare }) {
+export function mount({ box, stage, created, conv, turn, source, file, slides, L, status, draft, pages, activePage, go, ready, onSave, prepare }) {
   const {blocks,sha256} = source, data = file.data;
   const byId = new Map(blocks.map(b=>[b.id,b]));
   const edits = draft.sha === sha256 ? draft.edits : new Map();
@@ -217,7 +217,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     if (download) download.disabled = dirty || saving;
     back.disabled = !undo.length;
     forward.disabled = !redo.length;
-    status.textContent = dirty ? L("Non enregistré","Unsaved") : "";
+    status.textContent = dirty ? L("Non enregistré","Unsaved") : created ? L("Version créée","Version created") : "";
     const b = selected && selectedStyle();
     layout(b);
     structureState(b);
@@ -488,9 +488,10 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
         ...(result.preview ? {preview:result.preview} : {})};
       await saveRevision({conv,turn,file,next,L,valid,commit(kept) {
         edits.clear();
-        const stored = onSave(next,result,afterStructure(draft.notes,op,page));
-        toast((!kept || stored === false) && !conv.temp ? L("Stockage indisponible. Téléchargez cette version avant de quitter.","Storage unavailable. Download this version before leaving.") :
-          L("Version créée · ","Version created · ")+next.name,"info",{key:"office-save"});
+        const stored = onSave(next,result,afterStructure(draft.notes,op,page),kept);
+        if ((!kept || stored === false) && !conv.temp)
+          toast(L("Stockage indisponible. Téléchargez cette version avant de quitter.",
+            "Storage unavailable. Download this version before leaving."),"error",{key:"office-save"});
       }});
       if (ready()) info.textContent = "";
     } catch (e) {

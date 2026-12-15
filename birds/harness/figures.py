@@ -528,7 +528,7 @@ def _direct(a: Figure, e: Figure) -> str:
             # the same scale, or the evidence's number brought to the answer's scale (1 234 567 → « 1,2 million »)
             for target in {ev, ev * e.scale / a.scale}:
                 exact = abs(av - target) <= 1e-9 * max(1.0, abs(target))
-                near = abs(abs(av) - abs(target)) <= tol + 1e-9 * max(1.0, abs(target))
+                near = abs(av - target) <= tol + 1e-9 * max(1.0, abs(target))
                 if not (exact or (near and (not weak or a.decimals < e.decimals or a.scale != e.scale or a.approx))):
                     continue
                 if not exact and a.digits <= 1 and a.scale == e.scale and not a.approx:
@@ -538,7 +538,7 @@ def _direct(a: Figure, e: Figure) -> str:
                     continue  # « 2 % » is not the « 2 » of a list number
                 return "exact" if exact else "rounded"
             if a.kind == "percent" and e.kind == "number" and 0 < abs(ev) <= 1.5 and e.decimals >= 2:
-                if abs(abs(av) - abs(ev) * 100) <= tol + 1e-9:
+                if abs(av - ev * 100) <= tol + 1e-9:
                     return "rounded"  # a share written 0,153 in a result → « 15,3 % »
     return ""
 
@@ -759,10 +759,12 @@ def _ops(evidence: list[Evidence], per_ev: int = OPS_PER_EVIDENCE) -> list[_Op]:
             a, b = _full_line(text, f.start)
             line = text[a:b]
             col = text.count("|", a, f.start) if "|" in line else -1
-            words = _words(line)
+            seg = _line_of(text, f.start)
+            # In a long inline list « Ventes : … ; … ; … », the heading names every amount.
+            # Only the local field can tie an operand to a particular calculation.
+            words = _words(seg if col < 0 and line.count(";") >= 5 else line)
             if col >= 0:
                 words |= _words(_header_cell(text, a, col))
-            seg = _line_of(text, f.start)
             own = _words(seg) | (_words(_header_cell(text, a, col)) if col >= 0 else set())
             out.append(_Op(f, i, v, _family(f), abs(v) == top or bool(_TOTAL_LINE.search(seg)),
                            bool(_CUT_LINE.search(seg)), bool(_RATE_LINE.search(seg)),
@@ -818,7 +820,7 @@ class _Cand:
     """A value Bird can recompute from numbers of one result (a difference, a sum, a share, a change, a rate applied,
     a total), with its formula."""
 
-    value: float  # absolute, scaled
+    value: float  # signed, scaled
     kind: str  # pair, share, change, pts, rate, total
     family: str  # the unit family of its operands
     ops: tuple
@@ -887,10 +889,10 @@ def _pool(ops: list[_Op]) -> tuple[list[float], list[_Cand]]:
                     add(_Cand(abs(hi - lo), "pair", x.family, (x, y), near, ("diff", hi, lo)))
                     add(_Cand(abs(hi - lo), "pts", x.family, (x, y), near, ("pts", hi, lo)))
                 if x.family not in _NO_SUM:
-                    add(_Cand(abs(x.value + y.value), "pair", x.family, (x, y), near, ("sum", x.value, y.value)))
+                    add(_Cand(x.value + y.value, "pair", x.family, (x, y), near, ("sum", x.value, y.value)))
                 for p, q in ((x, y), (y, x)):
                     if q.value:
-                        add(_Cand(abs((p.value - q.value) / q.value * 100), "change", "%", (p, q), near,
+                        add(_Cand((p.value - q.value) / q.value * 100, "change", "%", (p, q), near,
                                   ("change", p.value, q.value)))  # fmt: skip
         for k, x in enumerate(pct):
             for y in pct[k + 1 :]:
@@ -899,14 +901,14 @@ def _pool(ops: list[_Op]) -> tuple[list[float], list[_Cand]]:
                 add(_Cand(hi - lo, "pts", "%", (x, y), near, ("pts", hi, lo)))
                 for p, q in ((x, y), (y, x)):
                     if q.value:
-                        add(_Cand(abs((p.value - q.value) / q.value * 100), "change", "%", (p, q), near,
+                        add(_Cand((p.value - q.value) / q.value * 100, "change", "%", (p, q), near,
                                   ("change", p.value, q.value)))  # fmt: skip
         for y in plain:
             if not y.total or not y.value:
                 continue
             for x in plain:
                 if x is not y and x.family == y.family and abs(x.value) < abs(y.value):
-                    add(_Cand(abs(x.value / y.value * 100), "share", "%", (x, y), _near(x, y),
+                    add(_Cand(x.value / y.value * 100, "share", "%", (x, y), _near(x, y),
                               ("share", x.value, y.value)))  # fmt: skip
         for x in plain:
             if x.family and not x.family.startswith("cur:"):
@@ -915,12 +917,13 @@ def _pool(ops: list[_Op]) -> tuple[list[float], list[_Cand]]:
                 if not p.rate:
                     continue
                 close = _close(x, p)
-                vals = [("of", x.value * p.value / 100), ("up", x.value * (1 + p.value / 100)),
-                        ("back", x.value / (1 + p.value / 100))]  # fmt: skip
+                vals = [("of", x.value * p.value / 100), ("up", x.value * (1 + p.value / 100))]
+                if p.value != -100:  # no unique starting amount after a complete loss
+                    vals.append(("back", x.value / (1 + p.value / 100)))
                 if p.cut:  # « remise : 8 % »: the rate applied downwards
                     vals.append(("down", x.value * (1 - p.value / 100)))
                 for how, v in vals:
-                    add(_Cand(abs(v), "rate", x.family, (x, p), close, ("rate_" + how, x.value, p.value, v)))
+                    add(_Cand(v, "rate", x.family, (x, p), close, ("rate_" + how, x.value, p.value, v)))
         # a total: every number of one result with one unit, added up (a column, the lines of an invoice)
         fams: dict[str, list[_Op]] = {}
         for x in plain:
@@ -929,11 +932,12 @@ def _pool(ops: list[_Op]) -> tuple[list[float], list[_Cand]]:
         for fam, members in fams.items():
             if 3 <= len(members) <= 40 and fam not in _NO_SUM:
                 vals = tuple(v.value for v in members)
-                add(_Cand(abs(sum(vals)), "total", fam, tuple(members), False, ("total", vals)))
+                add(_Cand(sum(vals), "total", fam, tuple(members), False, ("total", vals)))
         if len(out) > MAX_CANDS:
             break
-    out.sort(key=lambda c: c.value)
-    return [c.value for c in out], out
+    # Magnitudes for the chance estimate, signed values for the proof itself.
+    out.sort(key=lambda c: abs(c.value))
+    return [abs(c.value) for c in out], out
 
 
 def _fits(a: Figure, c: _Cand) -> bool:
@@ -977,7 +981,11 @@ def _derive(a: Figure, pool: tuple[list[float], list[_Cand]], answer: str, quote
     tol = _tolerance(a) * a.scale + 1e-9 * max(1.0, av)
     values, cands = pool
     lo, hi = bisect.bisect_left(values, av - tol), bisect.bisect_right(values, av + tol)
-    hits = [c for c in cands[lo:hi] if _fits(a, c)]
+    # « en baisse de 4,4 % » states a negative change without writing a minus sign.
+    down = a.kind == "percent" and not a.raw.startswith("+") and re.search(
+        r"\b(?:(?:baisse(?:nt)?|recul(?:e|ent)?|diminution|chute) de|down|fell by|decreased by)\s*(?:\*\*)?$",
+        answer[max(0, a.start - 48) : a.start], re.I)
+    hits = [c for c in cands[lo:hi] if _fits(a, c) and (c.value < 0) == (a.value < 0 or bool(down))]
     if not hits:
         return None
     chance = _chance(av, tol, values, cands, a)
@@ -1018,6 +1026,8 @@ def _answer_pair(text: str, a: Figure, figs: list[Figure], items: list[dict],
     if len(ops) < 2:
         return None
     av = abs(a.value) * a.scale
+    if av == 0:
+        return None
     tol = _tolerance(a) * a.scale + 1e-9 * max(1.0, av)
     vals = []
     for i, (k, x) in enumerate(ops):
@@ -1025,27 +1035,83 @@ def _answer_pair(text: str, a: Figure, figs: list[Figure], items: list[dict],
             xv, yv = x.value * x.scale, y.value * y.scale
             vals.append((abs(xv - yv), k, j, max(xv, yv), min(xv, yv), "-"))
             if fa not in _NO_SUM:
-                vals.append((abs(xv + yv), k, j, xv, yv, "+"))
-    band = sum(1 for v in vals if av * 0.5 <= v[0] <= av * 1.5)
+                vals.append((xv + yv, k, j, xv, yv, "+"))
+    band = sum(1 for v in vals if av * 0.5 <= abs(v[0]) <= av * 1.5)
     if band * 2 * tol / av > CHANCE_TIED:
         return None
     for v, k, j, p, q, op in vals:
-        if v and abs(v - av) <= tol:
+        if v and abs(v - a.value * a.scale) <= tol:
             if op == "-":
                 return f"{_fmt(p, lang)} − {_fmt(q, lang)} = {_fmt(p - q, lang)}", k, j
             return f"{_fmt(p, lang)} + {_fmt(q, lang)} = {_fmt(p + q, lang)}", k, j
     return None
 
 
-def _written_calc(text: str, f: Figure, lang: str) -> tuple[str, int]:
+def _stated_changes(text: str, figs: list[Figure], items: list[dict], exact: set[int], lang: str) -> None:
+    """Recompute « gap (target − current), soit +… % » and « before → after, soit −… % ».
+
+    The operands may come from separate results. Only adjacent, explicitly linked figures with exact
+    individual evidence qualify. Never chain a calculated result back into the evidence.
+    """
+    label = "Calcul écrit dans la réponse" if lang != "en" else "Calculation in the answer"
+    for k in range(len(items) - 1):
+        if k not in exact or k + 1 not in exact:
+            continue
+        x, y = figs[k : k + 2]
+        if (y.start - x.end > 12 or _family(x) != _family(y) or x.kind not in ("number", "amount")
+                or x.value <= 0 or y.value <= 0):
+            continue
+        op = text[x.end : y.start].strip()
+        if op not in ("→", "−", "-") or "\n" in text[x.end : y.start]:
+            continue
+        left, right = x.value * x.scale, y.value * y.scale
+        new, old = (right, left) if op == "→" else (left, right)
+        if new == old:
+            continue
+        # « 9 857,5 (100 000 − 90 142,5) » or « perte : 3 535 (50 752,5 → 47 217,5) ».
+        enclosed = (k > 0 and x.start - figs[k - 1].end <= 12
+                    and re.fullmatch(r"[^\S\n]*\([^\S\n]*", text[figs[k - 1].end : x.start])
+                    and re.match(r"[^\S\n]*\)", text[y.end : y.end + 12]))
+        if enclosed and items[k - 1]["status"] == "unverified":
+            gap = figs[k - 1]
+            loss = left > right and re.search(r"\b(?:perte|profit perdu|baisse|loss)\s*:\s*$",
+                                              text[max(0, gap.start - 32) : gap.start], re.I)
+            if ((op != "→" or loss) and _operand(gap) and _family(gap) == _family(x) and len(gap.readings) == 1
+                    and abs(gap.value * gap.scale - (left - right)) <= 0.5 * 10 ** (-gap.decimals) * gap.scale + 1e-9):
+                items[k - 1].update(status="computed", formula=_render(("diff", left, right), lang),
+                                    origin="answer", label=label)
+        if k + 2 >= len(items) or (op != "→" and not enclosed):
+            continue
+        rate = figs[k + 2]
+        if (rate.kind != "percent" or not rate.value or not rate.raw.startswith(("+", "-", "−"))
+                or rate.start - y.end > 32 or "\n" in text[y.end : rate.start]
+                or not re.fullmatch(r"\)?\s*,\s*soit\s*(?:\*\*)?", text[y.end : rate.start], re.I)):
+            continue
+        # A subtraction alone does not say which amount is the baseline.
+        if op != "→" and not re.match(r"\s+d(?:u|e la|es) [\w’' -]{1,24} (?:actuel|initial)(?:le)?s?\b",
+                                     text[rate.end : rate.end + 52], re.I):
+            continue
+        pct = (new - old) / old * 100
+        if abs(pct - rate.value) <= 0.5 * 10 ** (-rate.decimals) + 1e-9:
+            if items[k + 2]["status"] == "unverified":
+                items[k + 2].update(status="computed", formula=_render(("change", new, old), lang),
+                                    origin="answer", label=label)
+        elif items[k + 2]["status"] == "computed":
+            # An unrelated pair or the reverse change in one result cannot back the stated arithmetic.
+            items[k + 2] = dict(raw=rate.raw, start=rate.start, end=rate.end, kind=rate.kind, status="unverified")
+
+
+def _written_calc(text: str, f: Figure, lang: str) -> tuple[str | None, int]:
     """« a × b = c » written in the answer just before the figure c, when Bird's own arithmetic gives c (the same
     reading as Mode Réflexion's calculation check, reflexion.calc_errors): (the expression, where it starts in
-    ``text``), or ("", -1)."""
+    ``text``), ("", -1) if absent or unreadable, (None, -1) if it gives a different answer."""
     from birds.harness import reflexion as R
 
     lo = max(0, f.start - 160)
     head = text[lo : f.start].replace("−", "-").replace("–", "-")
     head = re.sub(r"\*\*|__", "", head)
+    if not head.rstrip().endswith("="):
+        return "", -1
     m = _CALC_BEFORE.search(head)
     if not m or f.value is None:
         return "", -1
@@ -1063,10 +1129,10 @@ def _written_calc(text: str, f: Figure, lang: str) -> tuple[str, int]:
         return "", -1
     if f.kind == "percent" and not re.search(r"[×*]\s*100\s*\)?\s*$", expr):
         right *= 100
-    shown = abs(f.value) * f.scale
+    shown = f.value * f.scale
     tol = max(0.5 * 10 ** (-f.decimals) * f.scale + 1e-9, abs(right) * 0.001)
-    if abs(abs(right) - shown) > tol:
-        return "", -1
+    if abs(right - shown) > tol:
+        return None, -1
     removed = len(text[lo : f.start]) - len(head)  # the « ** » taken out before the expression, at most
     return f"{' '.join(expr.split())} = {f.raw}", max(lo, f.start - (len(head) - m.start()) - removed)
 
@@ -1138,6 +1204,7 @@ def reconcile(text: str, evidence: list[Evidence], lang: str = "fr", *, today: d
     index = _Index(evidence, order)
     pool = None
     items: list[dict] = []
+    exact: set[int] = set()
     partial = False
     for f in figs:
         if time.monotonic() - t0 > budget:
@@ -1170,10 +1237,19 @@ def reconcile(text: str, evidence: list[Evidence], lang: str = "fr", *, today: d
                 if _date_match(as_year, e):
                     hit = (order[r], e)
                     break
+        written, at = "", -1
         if hit:
             i, e = hit
             item.update(status="found", **_where(evidence[i], e))
+            if (_operand(f) and _operand(e) and len(f.readings) == len(e.readings) == 1
+                    and _family(f) == _family(e) and f.value * f.scale == e.value * e.scale):
+                exact.add(len(items))
         elif f.kind not in _DATEISH:
+            written, at = _written_calc(text, f, lang)
+            if written is None:
+                # « A − B = C » cannot be justified by a different expression, in particular « B − A ».
+                items.append(item)
+                continue
             if pool is None:
                 pool = _pool(_ops([evidence[i] for i in order]))
             sent = max((m.end() for m in _SENTENCE_END.finditer(text, max(0, f.start - 400), f.start)),
@@ -1194,22 +1270,21 @@ def reconcile(text: str, evidence: list[Evidence], lang: str = "fr", *, today: d
                                if key in items[k]})  # fmt: skip
                 item["label"] = " + ".join(dict.fromkeys(x for x in (items[k].get("label"), items[j].get("label"))
                                                          if x))[:80]  # fmt: skip
-        if item["status"] == "unverified" and f.kind not in _DATEISH:
-            written, at = _written_calc(text, f, lang)
-            if written:
-                # « 14,90 € × 24 = 357,60 € »: the answer's own calculation, done again here and right. It is
-                # « calculé » only when each figure it starts from is found or computed; on figures found nowhere,
-                # the arithmetic is right but the result is no more verified than its data
-                operands = [it for it in items if it["start"] >= at and it["end"] <= f.start
-                            and it["kind"] not in _DATEISH]  # fmt: skip
-                if all(it["status"] in ("found", "computed") for it in operands):
-                    item.update(status="computed", formula=written, origin="answer",
-                                label="Calcul écrit dans la réponse" if lang != "en" else "Calculation in the answer")
-                else:
-                    item.update(formula=written, note="arith")
+        if item["status"] == "unverified" and written:
+            # « 14,90 € × 24 = 357,60 € »: the answer's own calculation, done again here and right. It is
+            # « calculé » only when each figure it starts from is found or computed; on figures found nowhere,
+            # the arithmetic is right but the result is no more verified than its data
+            operands = [it for it in items if it["start"] >= at and it["end"] <= f.start
+                        and it["kind"] not in _DATEISH]  # fmt: skip
+            if all(it["status"] in ("found", "computed") for it in operands):
+                item.update(status="computed", formula=written, origin="answer",
+                            label="Calcul écrit dans la réponse" if lang != "en" else "Calculation in the answer")
+            else:
+                item.update(formula=written, note="arith")
         if item["status"] == "unverified" and _known(text, f, today):
             item["status"] = "known"
         items.append(item)
+    _stated_changes(text, figs, items, exact, lang)
     counts = {k: sum(1 for i in items if i["status"] == k) for k in ("found", "computed", "known", "unverified")}
     return {"total": len(items), **counts, "checked": counts["found"] + counts["computed"] + counts["unverified"],
             "omitted": n_all - len(items), "partial": partial, "items": items}  # fmt: skip

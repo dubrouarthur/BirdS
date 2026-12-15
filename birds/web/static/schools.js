@@ -3,11 +3,12 @@
 // the establishments asked for: name, nature in the directory's words, address, telephone and website when given.
 // A directory: no ranking, no opinion, and not the catchment area. Data come only from the server's widget (the
 // tool's result), never from model text; built with h() only (text nodes, no innerHTML with data).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
+import { lang, locale, cardText, ext, cardDay as fmtDay } from "./opendata.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+export { fmtDay };
+
 const FIRST = 6; // establishments shown before « show the others »
 
 export const SCHOOLS_STRINGS = {
@@ -107,18 +108,10 @@ export const SCHOOLS_STRINGS = {
   },
 };
 
-const st = (key, vars = {}) =>
-  String(SCHOOLS_STRINGS[lang()][key] ?? SCHOOLS_STRINGS.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+const st = cardText(SCHOOLS_STRINGS);
 const num = (n) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 0 }).format(n);
 const BUCKETS = ["ecole", "college", "lycee", "other"];
 const KINDS = ["", "ecole", "maternelle", "elementaire", "college", "lycee"];
-
-export function fmtDay(iso) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
-  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${iso}T12:00:00Z`),
-  );
-}
 
 /** « Roubaix », or « Code postal 59100 ». */
 export function placeTitle(w) {
@@ -196,18 +189,6 @@ export function schoolsText(w, markdown = false) {
   if (src) lines.push(`${st("data")}${sep}${[src, st("asof", { date: fmtDay(w.asof) })].join(" · ")}`);
   return lines.join("\n");
 }
-
-const ext = (href, label, cls = "widget-link") => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        { class: cls, href: url, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 function row(s) {
   const contact = [

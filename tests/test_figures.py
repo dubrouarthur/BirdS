@@ -172,6 +172,13 @@ def test_the_adversarial_set_passes_its_gate():
     assert len(out) >= 100 and green / len(out) <= 0.01
 
 
+def test_inline_list_heading_does_not_link_two_arbitrary_sales_to_a_total():
+    amounts = [3011 + 133 * i for i in range(24)] + [9606, 9631]
+    ev = F.Evidence("Ventes : " + " ; ".join(f"{v} €" for v in amounts))
+    rep = F.reconcile("Le montant des ventes retenu est de 19 237 €.", [ev], today=TODAY)
+    assert rep["unverified"] == 1
+
+
 def test_figures_of_the_persons_message_need_the_same_subject():
     ev = [F.Evidence("J'ai 45 ans et je gagne 3 200 € par mois", origin="request"),
           F.Evidence("météo : 12 °C", origin="tool")]  # fmt: skip
@@ -251,6 +258,56 @@ def test_a_gap_between_two_figures_found_in_one_sentence_is_computed():
         "340 €"] == "unverified"
     # the operands must be in the same sentence as the result
     assert status(F.reconcile("B : 3 950 €. A : 4 280 €. Écart : 330 €.", [a, b], today=TODAY))["330 €"] == "unverified"
+
+
+def test_kpi_explicit_calculations_across_results_use_the_stated_baseline():
+    ev = [F.Evidence("Ventes : 90 142,5", origin="table"),
+          F.Evidence("Montant de ventes pour atteindre 100 000 au total", origin="request")]
+    ans = "Ventes manquantes : 9 857,5 (100 000 − 90 142,5), soit +10,9 % du volume actuel."
+    rep = F.reconcile(ans, ev, today=TODAY)
+    assert rep["found"] == rep["computed"] == 2
+    assert rep["items"][0]["formula"] == "100 000 − 90 142,5 = 9 857,5"
+    assert rep["items"][-1]["formula"] == "(100 000 − 90 142,5) / 90 142,5 = 10,94 %"
+    assert F.reconcile(ans.replace("actuel", "visé"), ev, today=TODAY)["unverified"] == 1
+    assert F.reconcile(ans.replace("9 857,5", "9 857,4"), ev, today=TODAY)["unverified"] == 1
+
+    ev = [F.Evidence("Profit : 50 752,5", origin="table"), F.Evidence("Projection : 47 217,5", origin="calc")]
+    ans = "Profit perdu : 3 535,0 (50 752,5 → 47 217,5), soit −7,0 % de la marge initiale"
+    rep = F.reconcile(ans, ev, today=TODAY)
+    assert rep["found"] == rep["computed"] == 2
+    assert rep["items"][0]["formula"] == "50 752,5 − 47 217,5 = 3 535"
+    assert rep["items"][-1]["formula"] == "(47 217,5 − 50 752,5) / 50 752,5 = -6,97 %"
+    assert F.reconcile(ans.replace("perdu", "projeté"), ev, today=TODAY)["unverified"] == 1
+    assert F.reconcile(ans.replace("−7,0", "+7,0"), ev, today=TODAY)["unverified"] == 1
+    assert F.reconcile(ans.replace("−7,0", "−7,1"), ev, today=TODAY)["unverified"] == 1
+    assert F.reconcile(ans.replace("→", "et"), ev, today=TODAY)["unverified"] == 2
+
+
+def test_kpi_changes_need_exact_independent_operands_with_matching_units():
+    ans = "Profit perdu : 3 535,0 € (50 752,5 € → 47 217,5 €), soit −7,0 %."
+    before = F.Evidence("Profit : 50 752,5 €")
+    for after in ["Aucune projection.", "Projection : 47 217,54 €", "Projection : 47 217,5 USD"]:
+        assert F.reconcile(ans, [before, F.Evidence(after)], today=TODAY)["computed"] == 0
+    mixed = ans.replace("47 217,5 €", "47 217,5 USD")
+    ev = [before, F.Evidence("Projection : 47 217,5 USD")]
+    assert F.reconcile(mixed, ev, today=TODAY)["computed"] == 0
+    # A reverse change is mathematically plausible if the arrow is ignored.
+    assert F.reconcile(ans.replace("−7,0", "+7,5"), [F.Evidence("Profit : 50 752,5 € → 47 217,5 €")],
+                       today=TODAY)["items"][-1]["status"] == "unverified"
+
+
+@pytest.mark.parametrize("answer, source", [
+    ("Écart de −3 535,0", "Écart de 3535.0"),
+    ("Taux +10,9 %", "Taux −10,94 %"),
+    ("Taux −10,94 %", "Taux 0.1094"),
+    ("Variation : +7,0 %", "Profit : 50 752,5 → 47 217,5"),
+    ("47 217,5 − 50 752,5 = +3 535,0", "Profits 47 217,5 et 50 752,5"),
+    ("478,80 € × 2 = −957,60 €", "Prix : 478,80 €"),
+    ("Montant de 82,65 €", "Prix 143 € taux de -100 %"),
+])
+def test_a_sign_flip_or_undefined_inverse_is_not_a_proof(answer, source):
+    rep = F.reconcile(answer, [F.Evidence(source)], today=TODAY)
+    assert rep["items"][-1]["status"] == "unverified"
 
 
 def test_the_browser_fixture_is_what_the_module_computes():

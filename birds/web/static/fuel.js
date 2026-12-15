@@ -3,11 +3,11 @@
 // day that price was declared (an old price is said in words, never by a colour alone), its address and its distance.
 // The feed publishes no brand and no station name: none is shown. Data come only from the server's widget (the
 // tool's result), never from model text; built with h() only (text nodes, no innerHTML with data).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
+import { lang, locale, cardText, ext, cardDay as fmtDay } from "./opendata.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+export { fmtDay };
 
 export const FUEL_STRINGS = {
   fr: {
@@ -84,8 +84,7 @@ export const FUEL_STRINGS = {
   },
 };
 
-const ft = (key, vars = {}) =>
-  String(FUEL_STRINGS[lang()][key] ?? FUEL_STRINGS.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+const ft = cardText(FUEL_STRINGS);
 const num = (n, digits = 0) =>
   new Intl.NumberFormat(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
 // the other fuels of the feed, in the order the pumps show them (next asks; the pump's own short names, which the
@@ -100,13 +99,6 @@ const KEYS = ["gazole", "e10", "sp95", "sp98", "e85", "gplc"];
 
 /** The fuel's name in the reader's language (« Gazole », "Diesel (gazole)"); the server's label for an unknown key. */
 export const fuelName = (w) => (KEYS.includes(w?.fuel?.key) ? ft(`fuel.${w.fuel.key}`) : String(w?.fuel?.label || ""));
-
-export function fmtDay(iso) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
-  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${iso}T12:00:00Z`),
-  );
-}
 
 /** « 1,699 » (three decimals, as on the pump). */
 export const priceText = (p) => num(Number(p) || 0, 3);
@@ -173,18 +165,6 @@ export function fuelText(w, markdown = false) {
   if (src) lines.push(`${ft("data")}${sep}${[src, ft("asof", { date: fmtDay(w.asof) })].join(" · ")}`);
   return lines.join("\n");
 }
-
-const ext = (href, label, cls = "widget-link") => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        { class: cls, href: url, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 function row(s, i) {
   return h(

@@ -1696,11 +1696,31 @@ function showSettingsAt(hash) {
   else engine().then(go, needEngine);
 }
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
+function canCompareKpi(docs, imgs) {
+  return !imgs.length && docs.length === 2 && docs.every(doc => doc.content && /\.csv$/i.test(doc.name));
+}
+
+// Only adjust an unchanged KPI suggestion after adding or removing a CSV.
+// Never take focus from the tray or rewrite a custom request.
+function syncKpiSuggestion(docs) {
+  const el = input();
+  if (!el.value || pending.images.length) return;
+  if (canCompareKpi(docs, pending.images) && el.value === t("qa.kpi.tpl")) {
+    el.value = t("qa.kpi.compare.tpl");
+  } else if (docs.length === 1 && el.value === t("qa.kpi.compare.tpl")) {
+    el.value = t("qa.kpi.tpl");
+  } else return;
+  autosize();
+}
+
 function kpiPrompt() {
   if (state.view !== "chat") showView("chat");
   const el = input();
-  if (!el.value.trim() || /^\/[^\s]*$/.test(el.value)) {
-    el.value = t("qa.kpi.tpl");
+  const compare = canCompareKpi(contextDocs(state.conv?.attachments).pending, pending.images);
+  const standard = t("qa.kpi.tpl"), comparison = t("qa.kpi.compare.tpl");
+  // A second attachment can change the suggestion. Keep the person's own draft intact.
+  if (!el.value.trim() || /^\/[^\s]*$/.test(el.value) || [standard, comparison].includes(el.value)) {
+    el.value = compare ? comparison : standard;
     autosize();
     updateComposer();
   }
@@ -2459,9 +2479,20 @@ function drawAttachments(box) {
     if (i < 0) return;
     announce(t(said, { name: doc.name }));
     all.splice(i, 1);
+    syncKpiSuggestion(contextDocs(all).pending);
     rerender();
     renderEmpty();
     saveIfStarted();
+  };
+  const compare = canCompareKpi(docs, imgs);
+  const swapPeriods = () => {
+    const [first, second] = docs.map(doc => all.indexOf(doc));
+    if (first < 0 || second < 0 || !canCompareKpi(contextDocs(all).pending, pending.images)) return;
+    [all[first], all[second]] = [all[second], all[first]];
+    rerender();
+    saveIfStarted();
+    box.querySelector(".att-swap")?.focus({preventScroll:true});
+    announce(t("qa.kpi.order", {first:all[first].name, second:all[second].name}));
   };
   const tray = (docs.length || imgs.length) && [
     h(
@@ -2478,10 +2509,11 @@ function drawAttachments(box) {
           }),
         ),
       ),
-      docs.map((doc) =>
+      docs.map((doc, i) =>
         h(
           "li",
           { class: `att-in${isNew(doc.name) ? " att-new" : ""}` },
+          compare && h("span", {class:"att-period"}, t(i ? "qa.kpi.current" : "qa.kpi.base")),
           docCard(
             {
               ...doc,
@@ -2493,14 +2525,19 @@ function drawAttachments(box) {
               status: { kind: "ok", text: t("att.ready") },
             },
           ),
-          doc.content && /\.(csv|tsv|xlsx|zip)$/i.test(doc.name) && h("button", {
+          !compare && doc.content && /\.(csv|tsv|xlsx|zip)$/i.test(doc.name) && h("button", {
             type: "button", class: "btn btn-quiet att-kpi",
             "aria-label": t("qa.kpi") + " · " + doc.name, onclick: kpiPrompt,
           }, icon("dashboard"), t("qa.kpi")),
         ),
       ),
     ),
-    h(
+    compare ? h("div", {class:"att-compare"},
+      h("button", {type:"button", class:"btn btn-quiet att-kpi", onclick:kpiPrompt},
+        icon("dashboard"), t("qa.kpi.compare")),
+      h("button", {type:"button", class:"btn btn-quiet att-swap", onclick:swapPeriods,
+        "aria-label":t("qa.kpi.reverse"), title:t("qa.kpi.reverse")}, icon("swap"), t("qa.kpi.swap")),
+    ) : h(
       "p",
       { class: "att-note" },
       icon("info"),
@@ -2562,6 +2599,7 @@ function addAttachment(name, content, encoding = "text", size = 0) {
       size: size || content.length,
     });
   announce(t("att.added", { name: safe }));
+  syncKpiSuggestion(contextDocs(list).pending);
   renderAttachments();
   updateComposer();
   renderEmpty();

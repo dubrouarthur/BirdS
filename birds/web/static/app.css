@@ -13747,6 +13747,27 @@ html[data-first] #btn-new {
 .about-brand .lockup {block-size:78px;inline-size:auto}
 
 }
+.att-period {
+  display: block;
+  margin: 0 0 6px 4px;
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-weight: 550;
+}
+.att-compare {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.att-compare .btn {
+  min-block-size: 40px;
+  padding-inline: 9px;
+  font-size: var(--fs-s);
+}
+.att-compare .att-kpi { background: var(--eco-soft); }
+.att-swap { color: var(--muted); }
+.att-swap .icon { transform: rotate(90deg); }
 .att-kpi {
   color: var(--eco);
   font-size: var(--fs-s);

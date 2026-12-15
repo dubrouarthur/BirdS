@@ -2,11 +2,9 @@
 // its pollutants and the pollens (Open-Meteo Air Quality API, CAMS / Copernicus forecasts). The band is always said
 // in words with an icon and its place on the scale (colour only supports it). Data come only from the server's
 // widget (the tool's result), never from model text; built with h() only (text nodes, no innerHTML with data).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
-
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+import { lang, locale, cardText, ext } from "./opendata.js";
 
 export const AIR_STRINGS = {
   fr: {
@@ -97,8 +95,7 @@ export const AIR_STRINGS = {
   },
 };
 
-const at = (key, vars = {}) =>
-  String(AIR_STRINGS[lang()][key] ?? AIR_STRINGS.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+const at = cardText(AIR_STRINGS);
 export const AIR_BANDS = ["good", "fair", "moderate", "poor", "very_poor", "extreme"];
 const BAND_TOPS = ["0–20", "20–40", "40–60", "60–80", "80–100", "100+"];
 const BAND_ICON = { good: "check", fair: "check", moderate: "alert", poor: "alert", very_poor: "cross", extreme: "cross" };
@@ -170,18 +167,6 @@ export function airText(w, markdown = false) {
   if (src) lines.push(`${at("data")}${sep}${src}`);
   return lines.join("\n");
 }
-
-const ext = (href, label) => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        { class: "widget-link", href: url, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 /** The six bands as a strip, the current one raised and named: position without relying on colour. */
 function scale(band) {

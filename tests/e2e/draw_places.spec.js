@@ -6,7 +6,7 @@
 // Checks, on a laptop and a 360 px phone, light and dark:
 //   1. « Dessine un chat »: one drawing card (an SVG with its accessible name), SVG and PNG downloads, the source and
 //      licence line, 2-3 next steps;
-//   2. a next step clicked: the new version is drawn (« Version 2 », the sun in the picture's description), the
+//   2. a next step clicked: the new version is drawn (« Version 2 », the hat in the picture's description), the
 //      versions list opens (aria-expanded) and offers version 1 back, new next steps (continuity rule, CLAUDE.md);
 //   3. « il me faut une pizza »: no world search, the « Où chercher des pizzerias ? » card with a labelled field,
 //      « Utiliser ma position » and its privacy line; a place typed and « Chercher » sends « Pizzerias à Lyon »;
@@ -89,22 +89,22 @@ async function run(browser, { name, phone, scheme }) {
   await page.screenshot({ path: path.join(SHOTS, `draw-v1-${name}.png`) });
 
   // ---- 2. a next step: the new version is shown, the history kept
-  const sun = steps1.findIndex((s) => /soleil/i.test(s));
-  check(sun >= 0, `${name}: « Ajoute un soleil » is offered`);
+  const hat = steps1.findIndex((s) => /chapeau/i.test(s));
+  check(hat >= 0, `${name}: « Ajoute un chapeau de fête » is offered`);
   const before = await page.locator(".turn-user").count();
-  await turn.locator(".chips-row:not(.chips-ghost) .mchip").nth(sun).click();
+  await turn.locator(".chips-row:not(.chips-ghost) .mchip").nth(hat).click();
   await answered(page, before);
   turn = page.locator(".turn-bird").last();
   const card2 = turn.locator('[data-widget="draw"]');
   check((await card2.locator("svg.dr-svg").count()) === 1, `${name}: the new version is drawn in the answer`);
   check(/Version 2/.test(await card2.locator(".draw-badge").innerText()), `${name}: « Version 2 » on the card`);
-  check(/soleil/i.test(await card2.locator("p.sr-only").first().textContent()), `${name}: the sun is in the new drawing`);
+  check(/chapeau/i.test(await card2.locator("p.sr-only").first().textContent()), `${name}: the hat is in the new drawing`);
   const toggle = card2.locator('[data-act="draw-versions"]');
   await toggle.click();
   check((await toggle.getAttribute("aria-expanded")) === "true" && (await card2.locator(".draw-versions").isVisible()), `${name}: the versions open`);
   check((await card2.locator('.draw-versions [data-act="draw-restore"]').count()) >= 1, `${name}: version 1 can be brought back`);
   const steps2 = await chips(turn);
-  check(steps2.length >= 2 && steps2.length <= 3 && !steps2.some((s) => /soleil/i.test(s)), `${name}: new next steps, not the one done (${steps2.join(" | ")})`);
+  check(steps2.length >= 2 && steps2.length <= 3 && !steps2.some((s) => /chapeau/i.test(s)), `${name}: new next steps, not the one done (${steps2.join(" | ")})`);
   await card2.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS, `draw-v2-${name}.png`) });
 

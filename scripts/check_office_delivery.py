@@ -113,6 +113,49 @@ def slides(client):
     return {"edits": 2, "slides": 3, "preserved_parts": len(parts)}
 
 
+def illustrated_revision(client):
+    """Edit only slide 3 of a synthetic illustrated deck. Reopen the actual exported revision."""
+    from PIL import Image
+
+    from birds.canvas.birddeck import Deck
+
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        Image.new("RGB", (640, 400), "#c47b42").save(root / "ochre.png")
+        (root / "images.json").write_text(json.dumps([
+            {"id": "img1", "file": "ochre.png", "ratio": 1.6, "alt": "Ocre", "credit": "Essai"}
+        ]))
+        deck = Deck("Terres d’ocre", "Les pigments du Luberon", theme="dune", folder=root)
+        deck.cover(kicker="Carnets d’atelier")
+        deck.chart("Nuancier", "column", ["Février", "Mars"], {"Essais": [7, 12]})
+        deck.image_text("Le jardin", "img1", text="L’ocre réchauffe le mur.", notes="Notes du jardin")
+        deck.save(sources_slide=False)
+        raw, state = _native(client, (root / "out.pptx").read_bytes(), "pptx")
+    with ZipFile(io.BytesIO(raw)) as z:
+        parts = {n: z.read(n) for n in z.namelist() if n.startswith(
+            ("ppt/media/", "ppt/notesSlides/", "ppt/embeddings/", "ppt/charts/",
+             "ppt/slides/slide1.xml", "ppt/slides/slide2.xml"))}
+    assert any(n.startswith("ppt/media/") for n in parts)
+    assert any(n.startswith("ppt/embeddings/") for n in parts)
+    source = Presentation(io.BytesIO(raw)).slides
+    assert any(shape.name == "Bird · horizon" for shape in source[0].shapes)
+    notes = source[2].notes_slide.notes_text_frame.text
+    assert "Notes du jardin" in notes
+    for before, after in (("Le jardin", "Le jardin d’été"), ("Le jardin d’été", "Le jardin en juin")):
+        block, = [b for b in state["blocks"] if b.get("text") == before]
+        raw, state = _native(client, raw, "pptx", {"id": block["id"], "text": after})
+        raw, state = _native(client, raw, "pptx")
+        with ZipFile(io.BytesIO(raw)) as z:
+            assert all(z.read(n) == content for n, content in parts.items())
+        pages = Presentation(io.BytesIO(raw)).slides
+        assert len(pages) == 3 and any(s.has_text_frame and s.text == after for s in pages[2].shapes)
+        chart, = [s.chart for s in pages[1].shapes if s.has_chart]
+        assert tuple(chart.series[0].values) == (7, 12)
+        assert pages[2].notes_slide.notes_text_frame.text == notes
+        assert any(s._element.tag.endswith("}pic") for s in pages[2].shapes)
+    return {"edits": 2, "reopens": 2, "slide": 3, "preserved_parts": len(parts)}
+
+
 def dashboard(client):
     book = Workbook()
     book.active.append(["Note de cadrage"])
@@ -209,6 +252,32 @@ def workbook(client):
     return {"edits": len(ops), "total": cached["Bilan"]["B1"].value, "values": [v.v for v in series.numCache.pt]}
 
 
+def comparison_revision(client):
+    """Build a two-period fixture locally, then exercise the target server's workbook exporter twice."""
+    from birds.web import kpi_compare
+
+    pairs = [("janvier.csv", "Région;Ventes (€)\nNord;100\nSud;80\nOuest;40"),
+             ("fevrier.csv", "Région;Ventes (€)\nSud;120\nEst;50\nNord;90")]
+    data = kpi_compare.compare([(name, csv.encode()) for name, csv in pairs], lang="fr")
+    raw = kpi_compare.workbook(data, lang="fr")
+    for ops in ([{"op": "insert_rows", "sheet": "Comparaison", "at": 1, "count": 1}],
+                [{"op": "set_values", "range": "Comparaison!C6", "values": [[110]]},
+                 {"op": "rename_sheet", "name": "Comparaison", "new_name": "Ventes d’hiver"}]):
+        body = {"name": "Comparaison.xlsx", "content": base64.b64encode(raw).decode(),
+                "lang": "fr", "encoding": "base64", "patches": [{"ops": ops}]}
+        raw = client.post("/api/workbook/export", json=body).raise_for_status().content
+        formulas = load_workbook(io.BytesIO(raw)).active
+        assert formulas["B10"].value == "=SUM(B6:B9)" and formulas["C11"].value == "=SUM(C6:C7)"
+        cached = load_workbook(io.BytesIO(raw), data_only=True).active
+        assert cached["D8"].value in (None, "") and cached["D9"].value in (None, "")
+        ref = cached._charts[0].series[1].val.numRef
+        assert ref.f.endswith("!$C$6:$C$7")
+        assert [v.v for v in ref.numCache.pt] == [cached["C6"].value, 120]
+    assert cached.title == "Ventes d’hiver" and "Ventes d’hiver" in ref.f
+    assert cached["D10"].value == 60 and cached["D11"].value == 50
+    return {"exports": 2, "overall_change": 60, "matched_change": 50, "chart": [v.v for v in ref.numCache.pt]}
+
+
 def annual(client):
     """Include a second metric and a unit that only appears in the workbook's number format."""
     book = Workbook()
@@ -258,7 +327,7 @@ def main():
     with client:
         version = client.get("/api/health").raise_for_status().json()["version"]
         print(json.dumps({"version": version, "production": args.production}), flush=True)
-        for probe in (document, slides, dashboard, workbook, annual, archived_sales):
+        for probe in (document, slides, dashboard, workbook, annual, archived_sales, illustrated_revision, comparison_revision):
             try:
                 result = probe(client)
             except (AssertionError, KeyError, ValueError, httpx.HTTPError) as exc:

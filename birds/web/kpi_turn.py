@@ -1,4 +1,4 @@
-"""Serve simple KPI requests from a single user table without a model round trip."""
+"""Serve simple one-table KPI requests and explicit two-CSV comparisons without inference."""
 
 from __future__ import annotations
 
@@ -60,8 +60,8 @@ def _formats(instruction: str) -> tuple[bool, bool]:
     return wants_slides or not wants_book, wants_book
 
 
-def _source(request: ChatRequest) -> tuple[str, bytes] | None:
-    if (
+def _eligible(request: ChatRequest) -> bool:
+    return not (
         request.resume is not None
         or request.agent_slice is not None
         or request.agent_plan is not None
@@ -73,7 +73,42 @@ def _source(request: ChatRequest) -> tuple[str, bytes] | None:
         # user's actual instructions can take this simple file task online.
         or request.agent_notes
         or request.work_steer
-    ):
+    )
+
+
+def _csv_pair(request: ChatRequest):
+    # Operate on newly uploaded CSVs only, in the order shown in the composer.
+    # A named metric, requested filter, named period or additional task belongs to the agent.
+    if len(request.attachments) < 2 or not _eligible(request):
+        return None
+    from birds.harness.analysis.cells import plain
+
+    prompt = request.messages[-1]["content"].strip()
+    if "\n" in prompt or len(prompt) > 220:
+        return None
+    words = plain(re.sub(r"[-’'.,!?\s:]+", " ", prompt))
+    match = re.fullmatch(
+        r"(?:please |peux tu |pouvez vous |can you )?compare(?:r|z)? "
+        r"(?:(?:les|mes|the|my) )?kpis? "
+        r"(?:(?:de|des|entre|from|of|between|for|in) )?"
+        r"(?:(?:ces|les|mes|the|these|my) )?(?:(?:deux|two|2) )?"
+        r"(?:fichiers(?: csv)?|csv(?: files?)?|files|periodes|periods)"
+        r"(?: (?:joints|attached))?"
+        r"(?P<slides> (?:et|and) (?:(?:prepare|cree|genere|make|create|generate) )?"
+        r"(?:(?:les|une|des|a|the) )?(?:diapositives|diapos|presentation|slides|deck|pptx))?",
+        words,
+    )
+    if not match:
+        return None
+    fresh = [a for a in request.attachments if a.get("fresh")]
+    if len(fresh) != 2 or any(a.get("selection") or a.get("patches") or not a["name"].lower().endswith(".csv")
+                              for a in fresh):
+        return None
+    return fresh, bool(match["slides"])
+
+
+def _source(request: ChatRequest) -> tuple[str, bytes] | None:
+    if not _eligible(request):
         return None
     prompt = request.messages[-1]["content"].strip()
     instruction, _, pasted = prompt.partition("\n")
@@ -102,14 +137,16 @@ def _source(request: ChatRequest) -> tuple[str, bytes] | None:
     name = source["name"]
     if source.get("selection") or source.get("patches") or not name.lower().endswith((".csv", ".tsv", ".xlsx", ".zip")):
         return None
+    try:
+        return name, _raw(source)
+    except (ValueError, binascii.Error):
+        return None
+
+
+def _raw(source):
     if source.get("encoding") == "base64":
-        try:
-            raw = base64.b64decode(source["content"], validate=True)
-        except (ValueError, binascii.Error):
-            return None
-    else:
-        raw = source["content"].encode("utf-8")
-    return name, raw
+        return base64.b64decode(source["content"], validate=True)
+    return source["content"].encode("utf-8")
 
 
 def _summary(data: dict, name: str, en: bool) -> str:
@@ -126,6 +163,29 @@ def _summary(data: dict, name: str, en: bool) -> str:
         return fmt(pct.normalize()) + ("%" if en else "\u00a0%")
 
     value, group = label(data["value"]), label(data["group"])
+    if data.get("periods"):
+        left, right = map(label, data["periods"])
+        first, second = data["totals"]
+        delta = second - first
+        change = ("+" if delta > 0 else "") + fmt(delta)
+        if first > 0:
+            change += " (" + percent(delta, first) + ")"
+        n, total = data["shared"], len(data["items"])
+        equivalent = ""
+        if n < total:
+            diff = data["matched"][1] - data["matched"][0]
+            comparable = ("+" if diff > 0 else "") + fmt(diff)
+            equivalent = (f" Like-for-like change **{comparable}**." if en else
+                          f" À périmètre constant, l’écart est de **{comparable}**.")
+        if en:
+            return (f"The total for {value} went from **{fmt(first)}** to **{fmt(second)}**, a change of **{change}**.\n\n"
+                    f"Baseline {left} → comparison {right}.\n\n"
+                    f"Summed by {group}. The chart compares {n} of {total} groups present in both files. "
+                    f"Totals include all groups.{equivalent}")
+        return (f"Le total de la colonne {value} passe de **{fmt(first)}** à **{fmt(second)}**, soit **{change}**.\n\n"
+                f"Référence {left} → comparaison {right}.\n\n"
+                f"Sommes par {group}. Le graphique compare les groupes communs aux deux fichiers "
+                f"({n} sur {total}). Les totaux incluent tous les groupes.{equivalent}")
     source = label(name) if name else ("the pasted table" if en else "le tableau collé")
     if data["sheet"]:
         source += " · " + label(data["sheet"])
@@ -168,10 +228,10 @@ def _summary(data: dict, name: str, en: bool) -> str:
 
 
 def try_run(request: ChatRequest, ctx: RunContext) -> bool:
-    source = _source(request)
-    if not source:
+    pair = _csv_pair(request)
+    source = _source(request) if pair is None else None
+    if not source and not pair:
         return False
-    name, raw = source
     from birds.harness.lang import guess
 
     from .kpi_data import _Error, analyze
@@ -192,6 +252,36 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         return True
 
     instruction = request.messages[-1]["content"].strip().splitlines()[0]
+    if pair:
+        from . import kpi_compare
+
+        sources, include_slides = pair
+        en = lang == "en"
+        files = []
+        try:
+            comparison = kpi_compare.compare([(a["name"], _raw(a)) for a in sources], lang=lang)
+            text = _summary(comparison, "", en)
+            formats = [(".xlsx", kpi_compare.workbook)]
+            if include_slides:
+                formats.append((".pptx", deck))
+            for ext, render in formats:
+                ctx.check()
+                blob = render(comparison, lang=lang)
+                if len(blob) > ctx.max_inline_file_bytes:
+                    raise ValueError("size")
+                files.append({"name": "Bird-Comparaison" + ext, "mime": MIME[ext], "size": len(blob),
+                              "data": base64.b64encode(blob).decode("ascii"), "preview": {}})
+        except _Error as exc:
+            return done(str(exc), [])
+        except ValueError:
+            if files:
+                message = ("The presentation export failed. The workbook is attached." if en
+                           else "La présentation n’a pas pu être exportée. Le tableur est joint.")
+                return done(text + "\n\n" + message, files)
+            return done("Check the two CSV files. The workbook export failed." if en
+                        else "Le tableur n’a pas pu être exporté. Vérifiez les deux CSV.", [])
+        return done(text, files)
+    name, raw = source
     slides, workbook = _formats(instruction)
     book_only = not slides
     # Once a single table was explicitly requested, a validation error must

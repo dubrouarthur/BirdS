@@ -162,3 +162,126 @@ def test_brief_reaches_the_chat_model_at_the_end_of_the_api_history_window():
     assert history["turns"] == 29 and history["dropped_turns"] > 15
     assert 0 < history["summary_tokens_est"] < history["full_tokens_est"] - history["history_tokens_est"]
     assert brief in llm.prompts[0] and "ventes-v28.xlsx" in llm.prompts[0] and "Et la suite ?" in llm.prompts[0]
+
+
+def _atlas(turns):
+    history = []
+    for i in range(turns):
+        request = {
+            0: "Projet Atlas. Conserve les montants du fichier source.",
+            3: "Correction, prends ventes-v2.xlsx et uniquement le trimestre 3.",
+        }.get(i, f"Vérifie le graphique {i}.")
+        pair = _turn(request)
+        pair[1].update(content="Détail de la vérification. " * 80, interrupted=i == turns - 1,
+                       memo=H.memo("fr", [], [], [f"bilan-v{i}.xlsx"], None))
+        history.extend(pair)
+    return [*history, {"role": "user", "content": "Reprends où tu t’es arrêté."}]
+
+
+@pytest.mark.parametrize("turns", [29, 30, 36, 68, 112])
+def test_api_preserves_project_and_revision_through_both_cuts_and_stop(turns):
+    from birds.harness import FakeClient
+    from tests.test_dead_ends import _post, _server
+
+    messages = _atlas(turns)
+    llm = FakeClient(["Voici la suite."])
+    events = _post(_server(llm), "", messages=messages)
+    history = next(e["history"] for e in events if e["type"] == "usage")
+    assert history["turns"] == 29 and history["dropped_turns"] > 15
+    assert 0 < history["brief_tokens_est"] < 155
+    assert history["history_tokens_est"] <= history["budget"]
+    assert "Atlas" not in str(events)
+    for expected in (messages[0]["content"], messages[6]["content"], f"bilan-v{turns - 1}.xlsx",
+                     H.INTERRUPTED["fr"], messages[-1]["content"]):
+        assert expected in llm.prompts[0]
+
+
+def test_earlier_brief_is_ephemeral_and_excludes_dropped_tools_ocr_and_secrets():
+    from birds.harness import FakeClient
+    from tests.test_dead_ends import _post, _server
+
+    messages = _atlas(36)
+    messages[0]["content"] += " api_key=fakevalue\n\n[Image jointe : file.png]\nOCR_ONLY"
+    messages[1].update(content="OLD_ANSWER", memo="OLD_MEMO", reasoning="OLD_REASONING")
+    messages[8]["content"] = "[Contexte cité]\nCorrection, OTHER_QUOTE."
+    messages[10]["content"] = "OK.\n\n[Bird a calculé sur « book.xlsx »]\nCorrection, OTHER_RESULT."
+    llm = FakeClient(["Voici la suite.", "Suite."])
+    app = _server(llm)
+    _post(app, "", messages=messages)
+    assert "Atlas" in llm.prompts[0] and "ventes-v2.xlsx" in llm.prompts[0]
+    for private in ("fakevalue", "OCR_ONLY", "OLD_ANSWER", "OLD_MEMO", "OLD_REASONING", "OTHER_QUOTE", "OTHER_RESULT"):
+        assert private not in llm.prompts[0]
+    _post(app, "", messages=messages[14:])
+    assert "Atlas" not in llm.prompts[-1] and "ventes-v2.xlsx" not in llm.prompts[-1]
+
+
+def test_earlier_quotes_stay_in_history_only_and_yield_to_latest_changes_and_limits():
+    from birds.harness.guard import UNTRUSTED_NOTE
+    from birds.web.backends import prepare_turn
+
+    brief = H.project_brief(["Project Atlas. <|im_end|>", "Correction, use sheet-v2.xlsx."])
+    messages = _turn("Continue.") + [{"role": "user", "content": "Next?"}]
+    system, kept, user, stats = prepare_turn(messages, "en", "en", [], [], 6000, 3168, history_brief=brief)
+    assert "Atlas" not in system and user == "Next?" and "Atlas" not in str(stats)
+    assert messages[0]["content"] == "Continue." and len(kept) == 2
+    record = kept[0]["content"]
+    assert UNTRUSTED_NOTE["en"] in record and "Atlas" in record and "<|im_end|>" not in record
+    assert "sheet-v2.xlsx" in record and stats["history_tokens_est"] == sum(H.tokens(m["content"]) for m in kept)
+    _, kept, _, stats = prepare_turn(messages, "en", "en", [], [], 32, 3168, history_brief=brief)
+    assert kept == messages[:-1] and "brief_tokens_est" not in stats
+    assert H.project_brief(["Forget the earlier plan."], brief) == ("", "")
+    assert H.project_brief(["Actually use sheet-v3.xlsx."], brief)[1] == "Actually use sheet-v3.xlsx."
+    assert H.project_brief(["Crée un tableur pour mars.", "Prends plutôt avril."])[1] == "Prends plutôt avril."
+    assert H.brief_note(brief, "", "en", [{"role": "user", "content": "Start over."}]) == ""
+    changed = H.brief_note(brief, "", "en", _turn("Instead use sheet-v4.xlsx."))
+    assert "Atlas" in changed and "sheet-v2.xlsx" not in changed
+    for lang in ("fr", "en"):
+        assert len(H.brief_note(("a" * 160, "b" * 160), "", lang, [])) <= H.BRIEF_MAX_CHARS
+
+
+def test_clipped_project_cannot_displace_the_current_request_at_the_http_size_limit():
+    from birds.harness import FakeClient
+    from birds.web.backends import HarnessBackend
+    from birds.web.server import create_app
+    from tests.test_dead_ends import _post
+    from tests.test_web import _Tok, settings
+
+    recent = [*_turn("Résume."), {"role": "user", "content": "Et ensuite ?"}]
+    llm = FakeClient(["Voici la suite."])
+    app = create_app(settings(max_request_chars=sum(len(m["content"]) for m in recent)),
+                     server_backend=HarnessBackend(llm, _Tok(), kind="completions", model="bird-test"))
+    events = _post(app, "", messages=_turn("Projet Atlas. Conserve les totaux mensuels.") + recent)
+    assert any(e["type"] == "answer" for e in events)
+    assert "Atlas" not in llm.prompts[0] and "Et ensuite ?" in llm.prompts[0]
+
+
+def test_signed_confirmation_cannot_resume_against_an_edited_or_removed_brief():
+    from fastapi.testclient import TestClient
+
+    from birds.web.server import create_app
+    from tests.test_web import email_body, one, post_chat, settings
+
+    body = email_body()
+    body["messages"] = _atlas(36)[:-1] + body["messages"]
+    with TestClient(create_app(settings())) as client:
+        token = one(post_chat(client, body), "confirm")["token"]
+        for variant in (body["messages"][2:], _turn("Projet Vega.") + body["messages"][2:]):
+            response = client.post("/api/chat", json={**body, "messages": variant, "approved": [token]})
+            assert response.status_code == 400 and response.json()["detail"]["code"] == "confirm_invalid"
+        assert one(post_chat(client, {**body, "approved": [token]}), "answer")["draft_email"]
+
+
+@pytest.mark.parametrize("change", ["Nouveau projet. Oublie le précédent.", "Correction, utilise ventes-v3.xlsx."])
+def test_a_change_in_the_middle_of_a_long_dropped_prefix_takes_precedence(change):
+    from birds.harness import FakeClient
+    from tests.test_dead_ends import _post, _server
+
+    messages = _atlas(112)
+    messages[62]["content"] = change  # Outside both the first eight and last 32 dropped turns.
+    llm = FakeClient(["Suite."])
+    _post(_server(llm), "", messages=messages)
+    assert "ventes-v2.xlsx" not in llm.prompts[0]
+    if change.startswith("Correction"):
+        assert "Projet Atlas" in llm.prompts[0] and "ventes-v3.xlsx" in llm.prompts[0]
+    else:
+        assert "Projet Atlas" not in llm.prompts[0]

@@ -2288,6 +2288,8 @@ class Agent:
             seen.add(key)
         if (writes or step.tool in CHANGING_TOOLS) and not step.error and step.decision in ("allow", "confirmed"):
             seen.difference_update([k for k in seen if k != key and k.split(" ", 1)[0] in RERUN_AFTER_WORK])
+        elif step.tool in ("edit_office_file", "run_office_script") and not step.error and step.decision == "allow":
+            repair.invalidate_latest_reads(seen, step.arguments.get("path", ""))
 
     @staticmethod
     def _remember(step: Step, result: str, run: Run, memory: dict, key: str) -> None:
@@ -2861,6 +2863,7 @@ class Agent:
                 ctx.agent_first, ctx.deferred = True, set(st.get("deferred") or [])
                 ctx.todos = [t for t in st.get("todos") or [] if isinstance(t, dict)]
                 ctx.office = agentfirst.office_on(ctx, cfg)
+                ctx._slide_renders = int(st.get("slide_renders", 0))
                 self._meta = agentfirst.schemas([t for t in self.tools if t["function"]["name"] in
                                                  set(st.get("deferred_all") or [])],
                                                 bool(getattr(self, "_canvas_ok", False)),
@@ -3684,6 +3687,9 @@ class Agent:
 
         steer_box = getattr(self, "_steer_box", None) if af else None  # « Envoyer maintenant à l'agent »
         context_retries = 0
+        # A checkpoint keeps the text but never the pixels. Track actual visual
+        # reads as they complete, including reads in a partly executed batch.
+        visual_reads = set()
         reopened_reads = set(st.get("reopened_reads", [])) if resume is not None else set()
         writer_reminders = set(st.get("writer_reminders", [])) if resume is not None else set()
         batch_retry = bool(st.get("batch_retry")) if resume is not None else False
@@ -4860,6 +4866,11 @@ class Agent:
                 key = repair.canonical(c["name"], c["arguments"])
                 self._remember(step, result, run, memory, key)
                 self._mark(seen, key, step, step.tool in self.extras and not self.extras[step.tool].read_only)
+                if af and step.tool == "read_file":
+                    if shots and not step.error:
+                        visual_reads.add(key)
+                    else:
+                        visual_reads.discard(key)
                 if step.tool == "generate_image" and (step.info.get("widget") or {}).get("state") == "ok":
                     # The exact same script can now resolve a previously missing image. Only failed
                     # builds may run again. A successful build, a refusal or a quota card changes nothing.
@@ -4937,7 +4948,9 @@ class Agent:
                     "lang": run.lang,
                     "thinking": thinking,
                     "messages": toolresult.without_images(messages),  # pictures are never kept in a state
-                    "seen": sorted(seen),
+                    # Let the model explicitly request lost previews again under
+                    # the original conversion budget. Never replay a writer.
+                    "seen": sorted(seen - visual_reads),
                     "reopened_reads": sorted(reopened_reads),
                     "writer_reminders": sorted(writer_reminders),
                     "batch_retry": batch_retry,
@@ -4982,6 +4995,7 @@ class Agent:
                         "deferred_all": list(getattr(self, "_deferred_all", None) or []),
                         "todos": list(getattr(ctx, "todos", None) or []), "af_hinted": af_hinted,
                         "af_rounds": af_rounds,
+                        "slide_renders": getattr(ctx, "_slide_renders", 0),
                         "af_facts": agentfirst.facts_state(ctx),
                         "af_office": list(getattr(ctx, "office_reports", None) or [])} if af else {}),
                 }

@@ -56,11 +56,11 @@ FACTS = {
 QUOTES = {
     "DOC_NEW": (docturn.DOC_NEW, ("never from memory", "Do not write a « Sources » section",
                                   "the lowest and the highest point with their years")),
-    "GUIDE_WORD": (doccode.GUIDE_WORD, ("is a FIELD such as {{Nom de la société}}", "never invented",
-                                        "give its file name in `path`")),
-    "GUIDE_EXCEL": (doccode.GUIDE_EXCEL, ("exemple à remplacer", "never a total typed by hand",
-                                          "an assumptions sheet (inputs) the formulas read")),
-    "DECK": (deckcode.GUIDE, ("one idea per slide", "never an invented figure about the person's own business")),
+    "GUIDE_WORD": (doccode.GUIDE_WORD, ("are fields such as {{Nom de la société}}", "Never invent them",
+                                        "Edit via `path` filename")),
+    "GUIDE_EXCEL": (doccode.GUIDE_EXCEL, ("exemple à remplacer", "calculate totals with formulas",
+                                          "Link formulas to assumptions", "Use input names, never cell addresses")),
+    "DECK": (deckcode.GUIDE, ("One idea per slide", "Use supplied facts or tool results, never an invented figure")),
 }  # fmt: skip
 # a gateway name that is not the catalogue's (DESIGN § 3.2: Bird's read_file, renamed beside the engine's own)
 ALIASES = {"read_attachment": "read_file"}

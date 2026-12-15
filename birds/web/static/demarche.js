@@ -4,11 +4,11 @@
 // writes, the competent body, and « Mis à jour le … · Source : Service-Public.gouv.fr (DILA) · Licence Ouverte ».
 // Everything comes from the server's widget (the harness read it from the fiche's XML), never from model text;
 // built with h() only (text nodes, no innerHTML with data). The fiche's own text stays French (lang="fr").
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
+import { lang, cardText, ext, cardDay as fmtDay } from "./opendata.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+export { fmtDay };
 
 export const DEMARCHE_STRINGS = {
   fr: {
@@ -73,15 +73,7 @@ export const DEMARCHE_STRINGS = {
   },
 };
 
-const dt = (key, vars = {}) =>
-  String(DEMARCHE_STRINGS[lang()][key] ?? DEMARCHE_STRINGS.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
-
-export function fmtDay(iso) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
-  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${iso}T12:00:00Z`),
-  );
-}
+const dt = cardText(DEMARCHE_STRINGS);
 
 const SHOWN = 3; // paragraphs of a section shown before « Lire la suite »: an uncluttered card
 
@@ -131,18 +123,6 @@ export function demarcheText(w, markdown = false) {
   out.push(markdown && url ? `${sourceLine(w)} — [service-public.fr](${url})` : `${sourceLine(w)}${url ? ` — ${url}` : ""}`);
   return out.join("\n");
 }
-
-const ext = (href, label, cls = "widget-link") => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        { class: cls, href: url, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 /** One section's paragraphs as nodes: lists grouped, notes labelled, a service as a link. */
 export function lineNodes(lines) {

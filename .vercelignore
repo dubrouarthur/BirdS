@@ -49,3 +49,7 @@ deploy/atelier/*
 engine/*
 !engine/NOTICE
 !engine/LICENSE
+# One pinned browser driver for the fresh-VM upgrade, no runner service or work files.
+!deploy/runner/
+deploy/runner/*
+!deploy/runner/check_page.cjs

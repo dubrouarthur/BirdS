@@ -3,11 +3,11 @@
 // figure at all under the minimum count. Each bar carries its letter, its share and its count in text; the official
 // label colours only support them. Data come only from the server's widget (the tool's result), never from model
 // text; built with h() only (text nodes, no innerHTML with data).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
+import { lang, locale, cardText, ext, cardDay as fmtDay } from "./opendata.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+export { fmtDay };
 
 export const DPE_STRINGS = {
   fr: {
@@ -76,19 +76,11 @@ export const DPE_STRINGS = {
   },
 };
 
-const dt = (key, vars = {}) =>
-  String(DPE_STRINGS[lang()][key] ?? DPE_STRINGS.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+const dt = cardText(DPE_STRINGS);
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G"];
 const num = (n, digits = 0) =>
   new Intl.NumberFormat(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
 const pct = (v) => num(Number(v) || 0, 1);
-
-export function fmtDay(iso) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
-  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${iso}T12:00:00Z`),
-  );
-}
 
 /** « Roubaix », or « Code postal 75011 ». */
 export function placeTitle(w) {
@@ -151,18 +143,6 @@ export function dpeText(w, markdown = false) {
   if (src) lines.push(`${dt("data")}${sep}${[src, dt("asof", { date: fmtDay(w.asof) })].join(" · ")}`);
   return lines.join("\n");
 }
-
-const ext = (href, label, cls = "widget-link") => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        { class: cls, href: url, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 function bar(r, max) {
   // the bar's length is the label's share of the largest one; the share and the count are written beside it

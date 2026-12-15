@@ -13,6 +13,12 @@ from tests.test_deck_decisions import _jpeg_url, _render
 from tests.test_office_edit_tools import RUNNER, Scripted, call
 
 
+def _preview_urls(prompt):
+    messages = chatroute.openai_messages(getattr(prompt, "chat", {}).get("messages", []))
+    return [p["image_url"]["url"] for m in messages if m["role"] == "tool" and isinstance(m["content"], list)
+            for p in m["content"] if p["type"] == "image_url"]
+
+
 def model_turn(tmp_path, profile, action, *, route="chat", switched=False, ask=False, chat_ok=True):
     llm = Scripted(["</think>" + action, "</think>Terminé."])
     llm.route, llm.switched, llm.chat_ok = route, switched, chat_ok
@@ -21,10 +27,7 @@ def model_turn(tmp_path, profile, action, *, route="chat", switched=False, ask=F
     run = A.Agent(llm, tok, cfg).run("Vérifie la présentation, diapositive 3.", lang="fr")
     assert run.steps and not run.steps[0].error
     # Check the payload of the NEXT model generation, not just the UI preview.
-    chat = getattr(llm.prompts[1], "chat", {})
-    messages = chatroute.openai_messages(chat.get("messages", []))
-    urls = [p["image_url"]["url"] for m in messages if m["role"] == "tool" and isinstance(m["content"], list)
-            for p in m["content"] if p["type"] == "image_url"]
+    urls = _preview_urls(llm.prompts[1])
     assert "data:image/" not in str(toolresult.without_images(run.messages))
     return run, urls
 
@@ -67,6 +70,90 @@ def _pdf(colours):
     pages = [Image.new("RGB", (300, 200), c) for c in colours]
     pages[0].save(out, "PDF", save_all=True, append_images=pages[1:])
     return out.getvalue()
+
+
+@pytest.mark.parametrize("ext", ["pptx", "docx", "xlsx"])
+def test_missing_revision_cannot_silently_read_the_original(tmp_path, ext):
+    from birds.harness import repair
+
+    (tmp_path / f"rapport-trimestriel.{ext}").touch()
+    target = {"path": f"rapport-trimestriel-v2.{ext}"}
+    assert repair.repair_args("read_file", target.copy(), workspace=tmp_path) == (target, [])
+
+
+@pytest.mark.parametrize("tool", ["edit_office_file", "run_office_script"])
+def test_native_edit_only_reopens_reads_of_the_changed_family(tool):
+    from birds.harness import repair
+
+    args = {"path": "rapport-v2.pptx"}
+    edit = repair.canonical(tool, args)
+    latest = repair.canonical("read_file", {"path": "rapport.pptx", "slide": 3})
+    locked = {edit, repair.canonical("run_command", {"command": "date"})}
+    locked.update(repair.canonical("read_file", {"path": name, "slide": 3}) for name in
+                  ["rapport-v1.pptx", "rapport-v2.pptx", "rapport.docx", "autre.pptx"])
+    seen = locked | {latest}
+    step = A.Step(generation=1, tool=tool, arguments=args, decision="allow", error="stale revision")
+    A.Agent._mark(seen, edit, step)
+    assert seen == locked | {latest}
+    step.error = None
+    A.Agent._mark(seen, edit, step)
+    assert seen == locked
+
+
+@pytest.mark.parametrize("mode", ["separate", "batch", "map", "twice"])
+def test_confirmation_reopens_only_lost_slide_pixels(tmp_path, monkeypatch, mode):
+    from birds.harness import office_capture, repair
+    from tests.test_office_edit_tools import pptx_bytes
+
+    name = "plan.pptx"
+    (tmp_path / name).write_bytes(pptx_bytes())
+    conversions = []
+
+    def convert(ctx, data, key):
+        conversions.append(key)
+        if mode != "map":
+            colour = "red" if len(conversions) == 1 else "lime"
+            return _pdf(["black", "blue", colour])
+
+    monkeypatch.setattr(office_capture, "_convert", convert)
+    read = call("read_file", path=name, slide=3)
+    draft = call("draft_email", to=["team@example.org"], subject="Budget", body="Bonjour, voici le bilan.")
+    first = [read + "\n" + draft] if mode == "batch" else [read, draft]
+    next_read = call("read_file", path=name, slide=1)
+    more = [draft.replace("Budget", "Réunion"), next_read, next_read] if mode == "twice" else [read]
+    llm = Scripted(["</think>" + text for text in [*first, read, *more, "Terminé."]])
+    llm.route, llm.switched, llm.chat_ok = "chat", False, True
+    profile = models.BIRD_35B
+    tok = models.tokenizer_for(TemplateTokenizer(), profile, own=models.template_of(profile)).bound(llm)
+    cfg = Config(workspace=tmp_path, agent_first=True, runner_ask=False, audit_file=None,
+                 confirm_deliverables=True, **RUNNER)
+    paused = A.Agent(llm, tok, cfg, confirm=lambda *_: A.PAUSE).run(
+        "Vérifie la diapositive 3 de plan.pptx puis prépare un brouillon.", lang="fr")
+    assert paused.stop_reason == "confirm" and paused.pending["tool"] == "draft_email"
+    saved = json.dumps(paused.state)
+    assert "data:image/" not in saved and paused.state["slide_renders"] == 1
+    key = repair.canonical("read_file", {"path": name, "slide": 3})
+    assert (key in paused.state["seen"]) == (mode == "map")
+    before = [u for msg in paused.messages for u in msg.get("images", [])]
+    resumed = A.Agent(llm, tok, cfg, confirm=lambda *_: A.PAUSE).run(resume=json.loads(saved), decision=False)
+    assert not resumed.files and not resumed.drafts
+    assert resumed.steps[1].decision == "denied_unconfirmed"
+    assert not _preview_urls(llm.prompts[len(first)])
+    if mode == "map":
+        assert not before and len(conversions) == 1 and len(resumed.steps) == 2
+    else:
+        # A fresh request gets a new preview. A duplicate immediately after it stays blocked.
+        assert len(before) == 1 and len(conversions) == 2 and conversions[0] == conversions[1]
+        assert [s.tool for s in resumed.steps] == ["read_file", "draft_email", "read_file"]
+        after, = _preview_urls(llm.prompts[len(first) + 1])
+        assert after != before[0]
+    if mode == "twice":
+        assert resumed.stop_reason == "confirm" and resumed.state["slide_renders"] == 2
+        resumed = A.Agent(llm, tok, cfg).run(resume=json.loads(json.dumps(resumed.state)), decision=False)
+        assert len(conversions) == 2 and not resumed.drafts
+        assert any("Map only" in m.get("content", "") for m in resumed.messages if m["role"] == "tool")
+        assert not _preview_urls(llm.prompts[-1])
+    assert any("already called with these exact arguments" in m.get("content", "") for m in resumed.messages)
 
 
 @pytest.mark.parametrize("mode", ["target", "blind", "raw", "fallback", "ask", "unfocused", "missing", "hidden"])

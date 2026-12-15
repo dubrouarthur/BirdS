@@ -323,6 +323,49 @@ def _trend(new, labels, values, value, group, number, percent, en, sheet):
               12, MUTED)
 
 
+def _comparison(new, data, labels, number, percent, en):
+    """Totals cover all groups. The chart compares only groups observed in both files."""
+    first, second = data["totals"]
+    shared = data["shared"]
+    items = data["items"]
+    start, end = ("Baseline", "Comparison period") if en else ("Référence", "Période comparée")
+    change = "Change" if en else "Écart"
+
+    def signed(v):
+        return ("+" if v > 0 else "") + number(v, 8)
+
+    slide = new(_clean(data["value"]) + "   /   " + _clean(data["group"]), overview=True)
+    _metrics(slide, [
+        (start, number(first, 8), _clean(data["periods"][0])),
+        (end, number(second, 8), _clean(data["periods"][1])),
+        (("Total change" if en else "Écart total"), signed(second - first), percent(second - first, first)),
+    ])
+    ids = [f"{i:02}" for i in range(1, len(items) + 1)]
+    indexed = any(text_width(label, 12) > 9.5 / shared for label in labels[:shared])
+    _plot(slide, (ids if indexed else labels)[:shared], [
+        (start, [float(r["before"]) for r in items[:shared]]),
+        (end, [float(r["after"]) for r in items[:shared]]),
+    ])
+    comparable = signed(data["matched"][1] - data["matched"][0])
+    _text(slide, M, 7.04, W - 2 * M, .28,
+          f"Matched groups only in chart. Like-for-like change {comparable}. Totals include all groups." if en else
+          f"Graphique des groupes communs. Écart à périmètre constant {comparable}. Les totaux incluent tous les groupes.",
+          11, MUTED)
+    for a, b in _chunks(len(items)):
+        slide = new("Breakdown by group" if en else "Détail par groupe")
+        rows = [[_clean(data["group"]), start, end, change, "Growth" if en else "Variation"]]
+        for i, r in enumerate(items[a:b], a):
+            label = f"{ids[i]}   {labels[i]}" if indexed else labels[i]
+            delta = r["delta"]
+            rows.append([label, *(number(r[k], 8) if r[k] is not None else "—" for k in ("before", "after")),
+                         signed(delta) if delta is not None else "—",
+                         percent(delta, r["before"]) if delta is not None else "—"])
+        _table(slide, rows)
+        _text(slide, M, 7.04, W - 2 * M, .28,
+              "A dash indicates an absent group or undefined change." if en else
+              "Un tiret indique un groupe absent ou une variation non calculable.", 11, MUTED)
+
+
 def value_label(data):
     """Human-readable label only. The input column name stays intact for reuse."""
     label = data["value"]
@@ -375,6 +418,14 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
         output = BytesIO()
         prs.save(output)
         return output.getvalue()
+
+    if data.get("periods"):
+        notes = [value, *map(_clean, data["periods"])]
+        notes.extend(f"{label}   /   " + "   /   ".join(str(row[k]) if row[k] is not None else "—"
+                                                        for k in ("before", "after", "delta"))
+                     for label, row in zip(labels, items, strict=True))
+        _comparison(new, data, labels, number, percent, en)
+        return save()
 
     if data.get("trend") is True:
         if len(items) < 2:

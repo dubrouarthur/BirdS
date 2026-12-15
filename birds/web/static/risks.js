@@ -3,11 +3,11 @@
 // never a colour alone), the link to the full official report, and what this is: information, not the regulatory
 // « état des risques ». Data come only from the server's widget (the tool's result), never from model text; built
 // with h() only (text nodes, no innerHTML with data).
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, h, icon } from "./core.js";
 import { safeUrl } from "./markdown.js";
+import { lang, cardText, ext, cardDay as fmtDay } from "./opendata.js";
 
-const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
-const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
+export { fmtDay };
 
 export const RISKS_STRINGS = {
   fr: {
@@ -100,18 +100,10 @@ export const RISK_NAMES_EN = {
   risqueMinier: "Mining risks",
 };
 
-const rt = (key, vars = {}) =>
-  String(RISKS_STRINGS[lang()][key] ?? RISKS_STRINGS.fr[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+const rt = cardText(RISKS_STRINGS);
 const STATES = ["present", "concerned", "not_concerned", "not_known", "unknown"];
 const LEVELS = { low: 1, moderate: 2, high: 3 };
 const MARK = { present: "alert", concerned: "alert", not_concerned: "minus", not_known: "info", unknown: "info", other: "info" };
-
-export function fmtDay(iso) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
-  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${iso}T12:00:00Z`),
-  );
-}
 
 /** The risk's name: Géorisques' own label in French, Bird's English name for the report's known keys. */
 export function riskName(r) {
@@ -174,18 +166,6 @@ export function risksText(w, markdown = false) {
   if (src) lines.push(`${rt("data")}${sep}${[src, rt("asof", { date: fmtDay(w.asof) })].join(" · ")}`);
   return lines.join("\n");
 }
-
-const ext = (href, label, cls = "widget-link") => {
-  const url = safeUrl(href || "");
-  return url
-    ? h(
-        "a",
-        { class: cls, href: url, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
-        h("span", { text: label }),
-        icon("mail", "ext"),
-      )
-    : h("span", { text: label });
-};
 
 /** Three small steps, as many filled as the level (low 1, moderate 2, high 3): the word beside it says the same. */
 function levelMark(level) {

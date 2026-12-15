@@ -19,7 +19,7 @@ export function reviewPages(p, slides) {
   }).filter(x => x.url);
 }
 
-export async function openReview(file, save, conv, hooks = {}, inspected = null) {
+export async function openReview(file, save, conv, hooks = {}, inspected = null, created = false) {
   if (conv !== state.conv) return;
   const opener = document.activeElement;
   const active = document.querySelector("dialog.dr[open]");
@@ -290,13 +290,13 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     const source = inspected || await m.inspect(file);
     if (!ready()) return;
     if (slides) stage.style.setProperty("--dr-aspect",String(source.aspect || 16/9));
-    editor = m.mount({ box, stage, file, conv, turn, source, slides, L, status, draft, pages, ready, prepare,
-      activePage:()=>pages[at], go, onSave:(next, result,nextDraft)=>{
+    editor = m.mount({ box, stage, file, created, conv, turn, source, slides, L, status, draft, pages, ready, prepare,
+      activePage:()=>pages[at], go, onSave:(next,result,nextDraft,kept)=>{
         drafts.set(next,nextDraft);
         drafts.delete(file);
         slot.close(false);
         const persisted = hooks.onChange(turn);
-        openReview(next, hooks.download(next), conv, {...hooks,upload:null,full}, result);
+        openReview(next, hooks.download(next), conv, {...hooks,upload:null,full}, result, conv.temp || (kept && persisted !== false));
         return persisted;
       } });
   } catch {

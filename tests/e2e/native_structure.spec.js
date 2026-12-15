@@ -124,6 +124,10 @@ async function check(browser, width, ext, data) {
     await panel.locator(".dr-title strong").filter({hasText:versionName()}).waitFor();
     await panel.locator(".ne-save:disabled").waitFor();
     assert.equal(await page.locator("dialog.dr[open]").count(), 1);
+    const status = panel.locator(".ne-status");
+    assert.equal(await status.textContent(), mobile ? "Version créée" : "Version created");
+    assert.ok(await status.isVisible());
+    assert.equal(await page.locator('#toasts [data-key="office-save"]').count(), 0);
     assert.equal(writes.length, version - 1, "one request per saved revision");
     assert.equal(sent.length, 1, "manual save must not invoke the model");
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));

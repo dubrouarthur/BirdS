@@ -440,6 +440,8 @@ class ChatRequest:
     # « + Outils » › Recherche: {"sources": "public"|"academic"|"web", "depth": "fast"|"deep"}, checked again by
     # birds/harness/tools/scope.parse; None: the whole web, quick (as before)
     search: dict | None = None
+    # Per-request only. The API may trim a project before history.window has a chance to summarise it.
+    history_brief: tuple[str, str] = field(default=("", ""), repr=False)
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -3833,6 +3835,7 @@ def prepare_turn(
     facts_for=None,
     keep_reasoning: int = 0,
     repo_note: str | None = None,
+    history_brief: tuple[str, str] = ("", ""),
 ):
     """Pure (``facts_for`` aside: birds.harness.compaction.facts_for, the model's facts of the turns the window
     drops, cached per block): (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
@@ -3852,8 +3855,8 @@ def prepare_turn(
     from birds.harness import guard
     from birds.harness import personal as personal_mod
     from birds.harness import redo as redo_mod
+    from birds.harness.history import CHARS_PER_TOKEN, brief_note, project_brief, window
     from birds.harness.history import tokens as est_tokens
-    from birds.harness.history import window
     from birds.sources.identity import DEFAULT_SYSTEM
 
     *history, last = messages
@@ -3877,6 +3880,18 @@ def prepare_turn(
     # ``keep_reasoning``: the « keepthink » arm of the 35B's code turns (birds/harness/codearms.py), 0 otherwise
     kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for,
                                   keep_reasoning=keep_reasoning)  # fmt: skip
+    if kept and kept[0]["role"] == "user" and (history_brief[0] or stats["dropped_turns"]):
+        # A second cut may have folded a more recent correction into filenames alone. Attach the
+        # missing quotes once, after extraction, outside the system, current user text and signed tools.
+        gone = history[:-len(kept)]
+        brief = project_brief([m["content"] for m in gone if m["role"] == "user"], history_brief)
+        note = brief_note(brief, summary, conv, [*kept, last])
+        size = stats["history_tokens_est"] + stats.get("reasoning_tokens_est", 0)
+        first = kept[0]["content"]
+        if note and size + est_tokens(note) <= budget and len(first + note) <= msg_cap_tokens * CHARS_PER_TOKEN:
+            kept[0] = {**kept[0], "content": first + note}
+            stats["brief_tokens_est"] = est_tokens(first + note) - est_tokens(first)
+            stats["history_tokens_est"] += stats["brief_tokens_est"]
     stats["personal_tokens_est"] = prefs_tokens
     stats["personal_applied"] = personal_mod.applied(personal, conv) if prefs else None
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
@@ -4495,6 +4510,7 @@ class HarnessBackend:
                     search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
                     facts_for=facts_for,
                     keep_reasoning=codearms.KEEP_TOKENS if codearms.on("keepthink") and codearms.free_model(agent.llm) else 0,
+                    history_brief=getattr(request, "history_brief", ("", "")),
                     repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
                                                         project_tools),
                 )

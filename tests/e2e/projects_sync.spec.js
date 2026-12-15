@@ -259,26 +259,19 @@ async function addIt(browser) {
 async function projectLogout({page, mobile}, finish) {
   await navTo(page, "#nav-account");
   const logout = page.locator('#account-panel [data-act="logout"]');
-  await logout.click();
-  const prompt = page.locator("#ws-out[open]");
-  await prompt.waitFor({timeout:5000});
-  check(await page.isChecked("#ws-out-remove") && (mobile ? /projects/ : /projets/).test(await prompt.innerText()),
-    "projects without conversations get the shared-device prompt, removal checked");
-  check(await noScroll(page), "no overflow during sign-out");
-  await prompt.screenshot({path:path.join(OUT, mobile ? "project-logout-en.png" : "project-logout-fr.png")});
-  await page.keyboard.press("Escape");
-  await prompt.waitFor({state:"detached"});
-  check((await projects(page)).some(p=>p.own), "cancelling keeps the project");
-  await logout.click();
+  // Fully synced projects leave with the account. There is no choice to leave a copy.
+  // A native confirmation for unsaved chat work is covered by monthly_badge.
   await page.route("**/api/auth/logout", r => r.fulfill({status:200,json:{ok:false}}), {times:1});
-  await page.click('[data-act="ws-out-go"]');
+  await logout.click();
   await page.locator("#account-panel .acct-error[role=alert]").waitFor({timeout:5000});
   await page.locator("#account-panel").screenshot({path:path.join(OUT, mobile ? "logout-failed-en.png" : "logout-failed-fr.png")});
+  check(await noScroll(page), "no overflow on failed sign-out");
   check(await logout.isVisible() && (await projects(page)).some(p=>p.own), "unconfirmed logout keeps the account open and the local copy");
   if (finish) {
-    await logout.tap();
-    await page.tap('[data-act="ws-out-go"]');
-    await logout.waitFor({state:"hidden"});
+    await Promise.all([page.waitForEvent("framenavigated", frame => frame === page.mainFrame()), logout.tap()]);
+    await page.waitForSelector("#composer-input");
+    check(await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).account === null),
+      "sign-out confirmed by the server");
     check(!(await projects(page)).some(p=>p.own), "confirmed logout removes synced projects");
     await page.reload();
     await page.waitForSelector("#composer-input");

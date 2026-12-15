@@ -654,6 +654,71 @@ def _opening_brief(turn: list[dict], lang: str) -> str:
     return f"- {label} « {_quoted(ask, 160)} »"
 
 
+_PROJECT = re.compile(
+    r"\b(?:projet|project|dossier|rapport|report|budget|présentation|presentation|dashboard|tableau de bord|"
+    r"kpi|tableur|classeur|spreadsheet|workbook|excel|diaporama|diapo(?:sitive)?s?|slides?|powerpoint|"
+    r"site|website|application|jeu|game)\b|\.(?:pptx|xlsx|csv|docx|zip|html|pdf)\b",
+    re.I,
+)
+_REVISED = re.compile(
+    r"\b(?:correction|rectification|finalement|désormais|au lieu de|plutôt|remplace|instead|actually|"
+    r"revised|updated|replace)\b", re.I
+)
+_RESET = re.compile(r"^(?:oublie|nouveau projet|autre sujet|repars de zéro|forget|new project|start over)\b", re.I)
+BRIEF_MAX_CHARS = 480  # two quotes of 160 characters plus the external-data warning and their label
+
+
+def _historical_text(raw: str) -> str:
+    text = before_transcript(raw[:2048]).split("\n[", 1)[0].strip()
+    return "" if text.startswith(("[", ">", "```")) else text
+
+
+def project_brief(asks: list[str], previous: tuple[str, str] = ("", "")) -> tuple[str, str]:
+    """Two short quotes from user turns still submitted, before the HTTP or model cut. No model or store.
+    Limit both the scan and the work on discarded, not yet validated text. Ignore generated context,
+    including image transcriptions, file notices and shared quotes. Redact before reducing to a sentence."""
+    from birds.harness.guard import redact
+
+    def quote(text: str) -> str:
+        return _quoted(_ask({"content": redact(text)})[0], 160)
+
+    opening, revision = previous
+    latest = ""
+    for i, raw in enumerate(asks):
+        text = _historical_text(raw)
+        if _RESET.match(text) and (i or opening):
+            return "", ""
+        if not opening:
+            if i or not _PROJECT.search(text):
+                return "", ""
+            opening = quote(text)
+        elif _REVISED.search(text):
+            latest = text
+    return opening, quote(latest) if latest else revision
+
+
+def brief_note(brief: tuple[str, str], summary: str, lang: str, recent: list[dict]) -> str:
+    """Only missing quotes, as data on a past user turn. Never append these to the system or current request."""
+    from birds.harness.guard import wrap_untrusted
+
+    opening, revision = brief
+    if not opening:
+        return ""
+    for message in recent:
+        if message.get("role") == "user":
+            text = _historical_text(message.get("content") or "")
+            if _RESET.match(text):
+                return ""
+            if _REVISED.search(text):
+                revision = ""
+    quotes = [f"« {q} »" for q in (opening, revision) if q and q not in summary]
+    if not quotes:
+        return ""
+    label = ("Earlier requests. Later changes take precedence." if lang == "en"
+             else "Demandes antérieures. Les corrections ultérieures priment.")
+    return "\n\n" + wrap_untrusted(label + "\n" + "\n".join(quotes), lang)
+
+
 def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -> str:
     """The note of the dropped turns: the person's standing instructions first (birds.harness.standing), then one
     line per turn, numbered from the conversation's start. Within SUMMARY_CAP, the NEWEST lines stay whole and the
