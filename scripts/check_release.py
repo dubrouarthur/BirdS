@@ -89,6 +89,7 @@ def check(output):
          "tests/test_birddeck.py::test_decision_does_not_mask_missing_values",
          "tests/test_office_design_guidance.py::test_native_deck_limits_and_revision_target_match_the_writer",
          "tests/test_native_covers.py", "tests/test_native_chart_edit.py", "tests/test_deck_heritage.py",
+         "tests/test_pptx_charts.py", "tests/test_mirror_notes.py", "tests/test_office_receipt.py",
          "tests/test_native_cover_metrics.py", "tests/test_live_turns.py", "tests/test_atelier_resume.py",
          "tests/test_direct_page_repair.py", "tests/test_atelier_relay_gate.py", "tests/test_browser_boot.py"],
         [*python, "scripts/bird_benchmark.py", "--run", "all", "--json", str(output)],

@@ -177,9 +177,7 @@ export function autoTitle(text) {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 24))}…`;
 }
 
-/** Whether the conversation's title was typed by the user (a rename), so editing the first question keeps it.
- * `first` is the first question as it was. A title saved before `userTitled` existed counts as typed unless it is
- * the start of that question or the title Bird proposed: in doubt, the user's words are kept. */
+/** Keep manual titles. Compare legacy titles to Bird’s suggestion or the first question before editing. */
 export function userTitled(conv, first) {
   if (!conv || conv.userTitled) return !!conv;
   if (!conv.titled || !conv.title) return false;
@@ -187,10 +185,7 @@ export function userTitled(conv, first) {
   return conv.title !== autoTitle(first?.content || "");
 }
 
-// ------------------------------------------------------------------ documents in context
-
-/** The conversation's documents split as the composer shows them: to send with the next message, already in context
- * (sent with an earlier message), and lost (to attach again: a reload without their content). */
+/** Lost files must be attached again after reload. */
 export function contextDocs(attachments) {
   const list = Array.isArray(attachments) ? attachments : [];
   return {
@@ -200,17 +195,7 @@ export function contextDocs(attachments) {
   };
 }
 
-// ------------------------------------------------------------------ the conversation's language
-//
-// The server reads the language the person writes in (birds/harness/lang.py) and says it in the « user » event
-// (`conv_lang`, with `conv_lang_src`: "text" when read in the person's words, "ui" while the text has said nothing and
-// the interface's language stands in); the app keeps both on the conversation (`lang`, `langFrom`) and sends them back
-// (`conv_lang`, `conv_lang_src`), so the persona never changes once decided and a provisional choice does not follow
-// later interface toggles. Before 02/12/2026 the app pinned the interface's language without reading the text
-// (owner's report: an English interface, a French request, English harness sentences): such a pin is dropped, and
-// the server decides again from the person's messages.
-
-/** The `conv_lang` / `conv_lang_src` to send for this conversation (empty: the server decides), a legacy pin removed. */
+// Preserve the server's language across UI switches. A legacy pin without a source must be redetected.
 export function convLangToSend(conv) {
   if (!conv) return {};
   if (conv.lang && conv.langFrom !== "text" && conv.langFrom !== "ui") delete conv.lang; // pinned by an older app
@@ -218,8 +203,7 @@ export function convLangToSend(conv) {
   return { conv_lang: conv.lang, conv_lang_src: conv.langFrom };
 }
 
-/** Keeps the language the server gave (`conv_lang`, `conv_lang_src` of the « user » event); true when it was one.
- * An event without `conv_lang_src` (a server older than the app) means a decision read in the text. */
+// Older servers omitted the source for text-based decisions.
 export function keepConvLang(conv, lang, src) {
   if (!conv || (lang !== "fr" && lang !== "en")) return false;
   conv.lang = lang;
@@ -227,8 +211,7 @@ export function keepConvLang(conv, lang, src) {
   return true;
 }
 
-/** The title of the deck or document an answer made (its artifact in the conversation), or "": the conversation's
- * title then needs no model call (POST /api/title takes it as « subject », like a mail's subject). */
+/** Use the document title as /api/title subject, avoiding a model call. */
 export function deliverableTitle(conv, turn) {
   const ref = turn?.answer?.canvas;
   if (!ref?.aid) return "";
@@ -283,6 +266,31 @@ export function interruptedCode(c) {
   return { turn, a };
 }
 
+// Only group script downloads tied to a successful edit in this turn.
+export function deliveryView(turn, question, excluded = []) {
+  const files = turn.files || [], scripts = [];
+  if (files.some(f => f?.name?.endsWith?.(".script.txt")) &&
+      !/\b(?:scripts?|code source|source code)\b|\.txt\b/i.test(
+        String(question?.content || "").replace(/\b(?:sans|pas de|without|no) (?:les? |de |the )?scripts?\b/gi, ""))) {
+    const associated = new Set();
+    const link = edit => {
+      if (edit?.how !== "script" || typeof edit.file !== "string" ||
+          !/-v[1-9]\d?\.(?:pptx|docx|xlsx)$/i.test(edit.file)) return;
+      const name = edit.file.slice(0, -5) + ".script.txt";
+      if (edit.script && edit.script !== name) return;
+      if (files.some(f => f?.name === edit.file && f.data)) associated.add(name);
+    };
+    for (const step of turn.steps || [])
+      if (step?.tool === "run_office_script" && step.status === "done") link(step.info?.office);
+    for (const w of turn.answer?.widgets || []) if (w?.type === "officeedit") link(w);
+    for (const name of associated) {
+      const copies = files.filter(f => f?.name === name);
+      if (copies.length === 1 && copies[0].data) scripts.push(copies[0]);
+    }
+  }
+  return { groups: deliveryGroups(turn, [...excluded, ...scripts.map(f => f.name)]), scripts };
+}
+
 // Keep file bytes and mail recipients out of the shared inventory.
 const OUTPUT_KIND = new Map([
   ["doc", "document"], ["document", "document"], ["slides", "deck"], ["deck", "deck"],
@@ -316,7 +324,7 @@ export function outputsOf(conv, countOnly = false) {
     if (!turn.files?.length) continue;
     const ref = turn.answer?.canvas;
     const inCanvas = twins.has(ref?.aid) ? [] : ref?.files || [];
-    for (const {index, indexes} of deliveryGroups(turn, inCanvas)) {
+    for (const {index, indexes} of deliveryView(turn, turns[i - 1], inCanvas).groups) {
       count++;
       if (countOnly) continue;
       const f = turn.files[index];

@@ -195,13 +195,25 @@ function chip(text, cls = "") {
 
 function downloadMenu(att, lang, sheet) {
   const w = L(lang);
+  const choose = fmt => {
+    menu.open = false;
+    const trigger = menu.firstElementChild;
+    trigger.focus({ preventScroll: true });
+    // Touch and keyboard navigation can scroll the menu item into view, clipping its trigger.
+    const sc = menu.closest("#scroll");
+    if (sc) {
+      const clipped = trigger.getBoundingClientRect().bottom - sc.getBoundingClientRect().bottom;
+      if (clipped > 0) sc.scrollTop += clipped + 8;
+    }
+    download(att, lang, fmt, fmt === "csv" ? sheet : undefined);
+  };
   const menu = h("details", { class: "wb-dl" },
     h("summary", { class: "btn btn-quiet wb-btn", "aria-label": w.download, title: w.download }, icon("download"), h("span", { text: w.download })),
     h("div", { class: "wb-dl-menu", role: "menu" },
       h("button", { type: "button", role: "menuitem", class: "wb-dl-item", text: w.xlsx,
-        onclick: () => { menu.open = false; download(att, lang, "xlsx"); } }),
+        onclick: () => choose("xlsx") }),
       h("button", { type: "button", role: "menuitem", class: "wb-dl-item", text: w.csv,
-        onclick: () => { menu.open = false; download(att, lang, "csv", sheet); } }))); // prettier-ignore
+        onclick: () => choose("csv") }))); // prettier-ignore
   menu.addEventListener("toggle", () => {
     const scroll = menu.closest("#scroll");
     if (!menu.open || !scroll) return;

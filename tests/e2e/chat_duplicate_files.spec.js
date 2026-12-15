@@ -87,6 +87,8 @@ async function check(browser, [file, second, third, revised, buses], lang, mobil
   const errors = [];
   let posts = 0, indexReady;
   const cards = page.locator("#conversation .file-card");
+  const code = {name:"comite-de-direction-2025-v3.script.txt",mime:"text/plain",data:Buffer.from("# edit").toString("base64")};
+  const finalDeck = {...buses[2],name:"comite-de-direction-2025-v3.pptx"};
   const content = lang === "fr" ? "Voici la présentation." : "Here is the presentation.";
   page.on("pageerror", e => errors.push(e.message));
   await page.addInitScript(({lang,mobile}) => {
@@ -116,9 +118,12 @@ async function check(browser, [file, second, third, revised, buses], lang, mobil
     const latest = {...revised, preview:file.preview};
     const files = [[file, file, ...copies], [file, ...copies, latest],
       [file, {...latest, name:"la-tour-eiffel-v2.pptx"}],
-      [file, {...latest, name:"annexe.pptx"}], buses, [{...file, preview:undefined}, revised]][posts++];
+      [file, {...latest, name:"annexe.pptx"}], buses, [{...file, preview:undefined}, revised],
+      [{...buses[0],name:"comite-de-direction-2025-v2.pptx"},finalDeck,code]][posts++];
     const answer = {type:"answer", content, files, stop_reason:"answer"};
     const events = [answer, {type:"final"}, {type:"done"}];
+    if (posts === 7) events.unshift({type:"step", index:1, tool:"run_office_script", status:"done",
+      info:{office:{file:finalDeck.name,how:"script",version:3}},arguments:{},summary:"OK"});
     if (lang === "en" && posts <= 2) events.unshift({...answer, files:[file]});
     return route.fulfill({contentType:"text/event-stream",
       body:events.map(e => "data: " + JSON.stringify(e) + "\n\n").join("")});
@@ -271,7 +276,23 @@ async function check(browser, [file, second, third, revised, buses], lang, mobil
     await verifyDownload(file, restored);
   }
   assert.ok(!await page.locator("#chat-unsaved").isVisible());
-  assert.equal(posts, 6);
+  const before = Number(await page.locator("#deliverables-n").innerText());
+  await send(lang === "fr" ? "Corrige la présentation du comité" : "Update the committee slides");
+  const edited = page.locator("#conversation .turn-bird").last();
+  const info = edited.locator(".edit-scripts");
+  await info.waitFor();
+  assert.equal(await edited.locator(".file-card").count(), 1);
+  assert.equal(await edited.locator("select.deck-versions option").count(), 2);
+  assert.equal(Number(await page.locator("#deliverables-n").innerText()), before + 1);
+  assert.equal(await info.locator("button").isVisible(), false);
+  await activate(info.locator("summary"));
+  assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const [script] = await Promise.all([page.waitForEvent("download"), activate(info.locator("button"))]);
+  assert.equal(script.suggestedFilename(), code.name);
+  assert.equal(await fs.readFile(await script.path(),"utf8"), "# edit");
+  if (process.env.SHOTS)
+    await edited.screenshot({path:path.join(process.env.SHOTS,lang+(mobile?"-mobile":"")+"-edit-script.png")});
+  assert.equal(posts, 7);
   assert.deepEqual(errors, []);
   await page.context().close();
   console.log(lang, mobile ? "mobile quota" : "desktop", "PPTX deduplication, reload and download passed");

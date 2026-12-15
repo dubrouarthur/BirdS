@@ -1521,6 +1521,11 @@ def process(data: bytes, edits: list[dict], *, backgrounds=None) -> tuple[bytes,
     """Read or edit the inspected file, returning native bytes and updated blocks."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            return _process(z, data, edits, backgrounds)
+            updated, blocks = _process(z, data, edits, backgrounds)
+            if any("chartValues" in e or "text" in e for e in edits):
+                from birds.canvas.mirror_notes import sync_notes
+
+                updated = sync_notes(data, updated)
+            return updated, blocks
     except (TypeError, KeyError, OverflowError, ET.XMLSyntaxError, zipfile.BadZipFile) as exc:
         raise ValueError("invalid presentation or edit") from exc

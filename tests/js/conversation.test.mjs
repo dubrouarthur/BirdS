@@ -190,6 +190,35 @@ test("« Livrables »: every file of the conversation, newest first", () => {
   );
 });
 
+test("Office edit scripts stay downloadable without adding cards or inflating the inventory", () => {
+  const files = ["budget-v2.xlsx", "budget-v2.pptx", "budget-v3.pptx", "budget-v3.script.txt",
+    "budget-v4.pptx", "budget-v4.script.txt"].map((name, i) => ({name, data: "bytes"+i}));
+  const step = {tool:"run_office_script",status:"done",info:{office:{how:"script",file:files[2].name}}};
+  const widget = {type:"officeedit",how:"script",file:files[4].name,script:files[5].name};
+  const turn = a("edited", {files, steps:[step], answer:{widgets:[widget]}});
+  const question = u("Livre uniquement les deux versions corrigées");
+  const conv = {turns:[question,turn]};
+  assert.deepEqual(C.deliveryView(turn,question).scripts, [files[3],files[5]]);
+  assert.deepEqual(C.outputsOf(conv).map(d=>d.index), [0,4]);
+  assert.equal(C.outputsOf(conv,true), 2);
+  assert.equal(C.outputsOf(conv)[1].version, 3);
+  assert.deepEqual(C.deliveryView(turn,question,[files[0].name]).groups[0].indexes,[1,2,4]);
+  assert.equal(files.length, 6);
+  for (const q of ["Livre aussi les scripts", "Include the source code", "Joins budget-v4.script.txt"]) {
+    assert.equal(C.outputsOf({turns:[u(q),turn]},true), 4);
+  }
+  for (const q of ["Livre sans les scripts", "No script, just the two files"]) {
+    assert.equal(C.outputsOf({turns:[u(q),turn]},true), 2);
+  }
+  assert.equal(C.outputsOf({turns:[a("other",{files})]},true), 4);
+  step.status = "error";
+  widget.script = "other.script.txt";
+  assert.equal(C.outputsOf(conv,true), 4);
+  step.status = "done";
+  delete files[2].data;
+  assert.equal(C.outputsOf(conv,true), 4, "keep a script on its own if the matching document is missing");
+});
+
 test("PPTX reissues share a card, keeping the exact index of the selected file", () => {
   const deck = (name, title = "Coût 2026") => ({name, preview:{title}, data:"bytes"});
   const original = deck("cout-2026.pptx"), last = deck("cout-2026-2.pptx");

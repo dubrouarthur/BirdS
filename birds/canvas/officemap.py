@@ -362,6 +362,7 @@ def _pptx_items(data: bytes, slide: int | None = None) -> list[dict]:
 
     prs = Presentation(io.BytesIO(data))
     items: list[dict] = []
+    points = None
     if slide is not None:
         if type(slide) is not int or not 1 <= slide <= len(prs.slides):
             raise ValueError(f"slide must be a whole number from 1 to {len(prs.slides)}")
@@ -398,7 +399,11 @@ def _pptx_items(data: bytes, slide: int | None = None) -> list[dict]:
             elif getattr(sh, "has_chart", False) and sh.has_chart:
                 ch = sh.chart
                 title = ch.chart_title.text_frame.text if ch.has_title and ch.chart_title.has_text_frame else ""
-                items.append({**base, "type": "chart", "text": title})
+                if points is None:
+                    from birds.canvas import pptx_charts
+
+                    points = pptx_charts.values(data, slide)
+                items.append({**base, "type": "chart", "text": title, "points": points.get(base["id"], {})})
             elif sh.has_text_frame:
                 ph = _ph(sh) if sh.is_placeholder else ""
                 kind = "title" if ph in _TITLES else "text"
@@ -657,6 +662,11 @@ def _xlsx_items(data: bytes) -> list[dict]:
                 if c.data_type == "f" and text.startswith("="):
                     formulas += 1
                     v = values.get((c.row, c.column))
+                    # XLSX stores 15 significant decimal digits. A cache written by
+                    # another calculator can differ only in the last binary bit.
+                    # Normalise the display of formula results, never source cells.
+                    if isinstance(v, float) and not v.is_integer():
+                        v = format(v, ".15g")
                     if v is None and computed:  # written by openpyxl (no cached value): Bird's engine computes it
                         key = (ws.title, c.row, c.column)
                         v = _value_text(computed.value(*key))
@@ -733,6 +743,10 @@ def _line(it: dict) -> str | None:
     if t == "row":
         return f"{pad}[{i}] {' | '.join(_short(c, 80) or '(empty)' for c in it['cells'])}" if "cells" in it else \
             f"[{i}] {_short(it['text'], 600)}"  # fmt: skip
+    if t == "chart" and it.get("points"):
+        cells = " | ".join(f"[{i}!{cell}] {value}" for cell, value in it["points"].items())
+        return (f"{pad}[{i}] chart {_short(it['text'], 100)} (set_value on these point ids changes the "
+                f"chart and embedded sheet together, text edits do not): {_short(cells, 1500)}")
     if t == "notes":
         return f"[{i}] notes: {_short(it['text'], 400) if it['text'].strip() else '(vides)'}"
     if t == "group":
@@ -1606,8 +1620,15 @@ def _fill_slide(prs, new, heading, bullets):
 def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> bytes:
     from pptx import Presentation
 
-    from birds.canvas import pptx_style
+    from birds.canvas import pptx_charts, pptx_style
     from birds.harness import office_deck
+
+    # Resolve chart cells against the input map before a move can renumber a slide.
+    if updates := [op for op in ops if op["op"] == "set_value"]:
+        data = pptx_charts.edit(data, updates, log)
+        ops = [op for op in ops if op["op"] != "set_value"]
+        if not ops:
+            return data
 
     def set_text(frame, op):
         if _set_frame(frame, op["text"]):
@@ -2484,6 +2505,18 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                 item.update(type="picture", text=", ".join(item["pictures"]))
             elif item.get("charts") and not item.get("text"):
                 item.update(type="chart", text=", ".join(item["charts"]))
+    if kind == "pptx":
+        # A chart title alone misses every data-only edit. Keep a single readable
+        # diff per chart, starting with the actual series and categories changed.
+        originals = {x["id"]: x for x in a if x.get("points")}
+        for new in b:
+            old = originals.get(new["id"])
+            if old and new.get("points"):
+                keys = [k for k in old["points"] if k in new["points"] and old["points"][k] != new["points"][k]]
+                if keys:
+                    for item in (old, new):
+                        delta = " | ".join(item["points"][k] for k in keys)
+                        item["text"] = delta + (" | " + item["text"] if item["text"] else "")
     sa, sb = [_sig(x) for x in a], [_sig(x) for x in b]
     changes: list[dict] = []
     counts = {"changed": 0, "added": 0, "removed": 0}

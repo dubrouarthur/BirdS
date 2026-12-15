@@ -121,6 +121,10 @@ async function run(name, options, { scheme = "light" } = {}) {
   await page.waitForSelector("#canvas:not([hidden]) [data-k='tab-project']", { timeout: 20000 });
 
   // 1. the project, made by itself (canvas-autogit.js): the chip says its branch and first commit, no click asked
+  // On compact screens the preview toolbar gives priority to the device controls.
+  if (page.viewportSize().width <= 400) {
+    await page.locator('#canvas [data-k="tab-code"]').tap();
+  }
   await page.waitForSelector('#canvas [data-k="git-chip"]', { timeout: 15000 });
   const chip = await page.locator('#canvas [data-k="git-chip"]').textContent();
   check(/^[0-9a-f]{7}$/.test(chip.trim()), `the project was made by itself: « ${chip.trim()} »`);

@@ -18,7 +18,7 @@ async function shot(locator, name) {
   await locator.screenshot({ path: path.join(process.env.SHOTS, name + ".png") });
 }
 
-async function test(browser) {
+async function test(browser, { background = false } = {}) {
   const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1400, height: 900 } });
   context.setDefaultTimeout(7500); // below the fallback poll interval
   const errors = [], forbidden = [], docs = new Map(), resumed = [];
@@ -36,15 +36,17 @@ async function test(browser) {
     window.fetch = async (input, init) => {
       if (new URL(input, location.href).pathname !== "/api/chat") return original(input, init);
       const live = init.body.includes("Cobalt 2") ? "resume-lost" : "resume-cobalt";
+      window.sentCanvas = JSON.parse(init.body).canvas;
       return new Response(new ReadableStream({
         start(c) {
-          window.finish = () => {
+          window.finish = frames => {
             const pdf = lang => ({ name: "brochure-" + lang + ".pdf", mime: "application/pdf", size: 765000,
               data: "JVBERi0x" + btoa(lang + "!").repeat(254998) });
             const files = init.body.includes("Cobalt limite") ? [pdf("xx")] :
               init.body.includes("Cobalt duo") ? [pdf("fr"), pdf("es")] :
               init.body.includes("Cobalt anglais") ? [pdf("en")] : [];
-            for (const event of [{ type: "answer", content: "Fichier Cobalt", files }, { type: "final" }, { type: "done" }])
+            const result = frames || [{ type: "answer", content: "Fichier Cobalt", files }];
+            for (const event of [...result, { type: "final" }, { type: "done" }])
               c.enqueue(new TextEncoder().encode("data: " + JSON.stringify(event) + "\n\n"));
             c.close();
             delete window.finish;
@@ -114,6 +116,39 @@ async function test(browser) {
     await page.waitForFunction(() => !!window.finish);
   }
   const row = (page, word) => page.locator("#conv-list .conv-open").filter({ hasText: word }).first();
+  if (background) {
+    const first = await tab();
+    await send(first, "Budget trimestriel");
+    await first.click("#btn-new");
+    await first.fill("#composer-input", "Autre brouillon");
+    const aid = "ab123456789ab", project = { id: "cp_" + "1".repeat(32), head: "a".repeat(40) };
+    const doc = { v: 1, title: "Budget", kind: "code", lang: "fr",
+      code: { lang: "html", text: "<h1>Budget par région</h1>" } };
+    const saved = first.waitForResponse(r => r.ok() && r.request().method() === "PUT" &&
+      r.url().includes("/api/workspace/convs/") && r.request().postDataJSON().conv.turns.at(-1)?.status === "done");
+    await first.evaluate(frames => window.finish(frames), [
+      { type: "canvas", phase: "final", aid, kind: "code", open: true, project, doc },
+      { type: "answer", content: "Budget prêt", canvas: { aid, version: 1, kind: "code" } },
+    ]);
+    await saved;
+    assert.equal(await first.inputValue("#composer-input"), "Autre brouillon");
+    assert.equal(await first.locator("#canvas:visible").count(), 0);
+    const peer = await tab();
+    await row(peer, "Budget trimestriel").click();
+    await peer.locator("#conversation .cv-card-open").first().waitFor();
+    await send(peer, "Ajoute un filtre par région.");
+    const canvas = await peer.evaluate(() => window.sentCanvas);
+    assert.equal(canvas?.aid, aid);
+    assert.equal(canvas.open, false);
+    assert.deepEqual(canvas.project, project);
+    assert.deepEqual(canvas.doc, doc);
+    await peer.evaluate(() => window.finish());
+    await peer.locator("#conversation").getByText("Fichier Cobalt", { exact: true }).first().waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log("Account-only history: background code delivery and follow-up in another tab OK");
+    return;
+  }
   const a = await tab(), b = await tab();
   await send(a, "Dossier Cobalt");
   await row(b, "Dossier Cobalt").click();
@@ -628,5 +663,5 @@ async function localServer(browser) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || process.env.BROWSER_PATH || undefined });
-  try { await test(browser); await localServer(browser); } finally { await browser.close(); }
+  try { await test(browser, { background: true }); await test(browser); await localServer(browser); } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

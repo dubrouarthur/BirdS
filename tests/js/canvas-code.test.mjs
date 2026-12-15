@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import * as cc from "../../birds/web/static/canvas-code.js";
 import { finishCode, onAnswer, onEvent, payload } from "../../birds/web/static/canvas.js";
+import { accountCopy } from "../../birds/web/static/sync-data.js";
 
 const page = {
   kind: "code",
@@ -33,6 +34,50 @@ function linkedCanvas() {
   const stream = { type: "canvas", phase: "stream", aid: a.aid, base: 1, project, doc };
   return { a, c, stream };
 }
+
+test("a background project is available to the first follow-up after account reload, without opening its card", () => {
+  for (const previous of [false, true]) {
+    const { c, stream } = linkedCanvas();
+    if (!previous) delete c.canvas;
+    const turn = { id: "reply", role: "assistant", status: "running" };
+    c.turns = [{ role: "user", content: "Fais une application de budget" }, turn];
+    payload(c);
+    const aid = "budget", project = { ...stream.project, id: "cp_" + "2".repeat(32) };
+    onEvent(c, turn, { type: "canvas", phase: "final", aid, project, doc: structuredClone(page), open: true });
+    const ref = { aid, version: 1, kind: "code" };
+    turn.answer = { content: "Budget", canvas: ref };
+    onAnswer(c, turn, ref);
+    turn.status = "done";
+    const saved = structuredClone(accountCopy(c).conv);
+    saved.turns.push({ role: "user", content: "Ajoute un filtre par région" }, { role: "assistant", status: "running" });
+    const { canvas } = payload(saved);
+    assert.equal(canvas?.aid, aid);
+    assert.equal(canvas.open, false);
+    assert.deepEqual(canvas.doc, page);
+    assert.deepEqual(canvas.project, { id: project.id, head: project.head });
+  }
+});
+
+test("a late background delivery respects a newer selection, edit, explicit repository or later question", () => {
+  for (const reason of ["selection", "edit", "repo", "later", "closed", "draft", "shared", "hidden"]) {
+    const { c, a, stream } = linkedCanvas();
+    const turn = { id: "reply", role: "assistant", status: "running" };
+    c.turns = [{ role: "user" }, turn];
+    payload(c);
+    if (reason === "selection") {
+      c.canvas.list.other = { ...a, aid: "other" };
+      c.canvas.active = "other";
+    }
+    if (reason === "edit") a.cur = a.versions.push({ n: 2, doc: structuredClone(page) }) - 1;
+    if (reason === "repo") c.repo = { id: a.project.id };
+    if (reason === "later") c.turns.push({ role: "user" });
+    if (reason === "shared" || reason === "hidden") turn[reason] = true;
+    const project = { ...stream.project, id: "cp_" + "2".repeat(32) };
+    onEvent(c, turn, { type: "canvas", phase: reason === "draft" ? "stream" : "final", aid: "budget",
+      project, doc: structuredClone(page), open: reason !== "closed" });
+    assert.equal(c.canvas.active, reason === "selection" ? "other" : "a1", reason);
+  }
+});
 
 test("a failed continuation cannot substitute another version or an unrelated project", () => {
   const { c, a } = linkedCanvas();

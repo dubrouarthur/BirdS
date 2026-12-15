@@ -411,31 +411,33 @@ async function toJpeg(bmp, side, quality) {
   return { data: btoa(bin), w, h: hh };
 }
 
-function pushVersion(a, doc, label, changes = null, opts = {}) {
+function pushVersion(a, doc, label, changes = null, { owner = conv, ...opts } = {}) {
   const prev = a.versions.at(-1)?.doc;
   if (!changes && prev && doc.kind === "code") changes = cc.diffFiles(prev, doc);
   const out = addVersion(a, doc, label, { changes, ...opts });
-  // a code project (docs/CODE_PROJECTS.md): every new version is a commit of its repository, a moment later; a
-  // page without one becomes one by itself, its first commit this version (canvas-autogit.js)
+  // Commit each code version, creating its repository on first use (docs/CODE_PROJECTS.md).
   if (doc.kind === "code" && !gitQuiet) {
-    if (a.project?.id) gitSync(a, opts.manual ? "manual" : "bird", prev, doc);
-    else if (out?.v) autoProject.onVersion(a, out.v, lastWords());
+    if (a.project?.id) gitSync(a, owner, opts.manual ? "manual" : "bird", prev, doc);
+    else if (out?.v) {
+      gitOwners.set(a, owner);
+      autoProject.onVersion(a, out.v, lastWords(owner));
+    }
   }
   return out;
 }
 
 // — code projects (git), canvas-git.js
 
-let git = null; // canvas-git.js, once loaded
-let gitQuiet = false; // a version that comes from the repository itself: nothing to commit
+let git = null;
+let gitQuiet = false; // Already committed.
 const gitTimers = new Map();
 const gitWriting = new WeakSet();
-const gitPending = new Map(); // aid → the files changed since the last commit (only those are sent: a file the
-// model changed in the repository with its tools, open here unchanged, is never written back over its new text)
+const gitOwners = new WeakMap(); // artifact → originating chat
+const gitPending = new Map(); // Only send changed files to preserve remote edits.
 const loadGit = () => (git ? Promise.resolve(git) : import("./canvas-git.js").then((m) => (git = m)));
 const lastWords = (c = conv) =>
   String((c?.turns || []).filter((x) => x.role === "user").at(-1)?.content || "").slice(0, 2000);
-const gitFlushes = new Map(); // aid → the commit waiting for its timer, to send now (« Annuler » before it fires)
+const gitFlushes = new Map(); // Undo flushes pending commits.
 
 const autoProject = autoGit({
   config: () =>
@@ -445,13 +447,12 @@ const autoProject = autoGit({
       body: "{}",
     }).then((r) => (r.ok ? r.json() : null)),
   loadGit,
-  ctxFor: (a, files) => gitCtx(a, conv, files),
+  ctxFor: (a, files) => gitCtx(a, gitOwners.get(a), files),
   filesOf: (doc) => cc.filesOf(doc),
-  save: () => handlers.save(conv),
+  save: a => handlers.save(gitOwners.get(a)),
 });
 
-function gitSync(a, source, prev, doc) {
-  const c = conv;
+function gitSync(a, c, source, prev, doc) {
   const before = new Map(prev ? cc.filesOf(prev).map((f) => [f.name, f.text]) : []);
   const names = gitPending.get(a.aid) || new Set();
   for (const f of cc.filesOf(doc)) if (before.get(f.name) !== f.text) names.add(f.name);
@@ -701,7 +702,7 @@ function deliver(c, ev) {
   let a = s.list[ev.aid];
   if (!a?.versions?.length && ev.doc && typeof ev.doc === "object") {
     a = s.list[ev.aid] ||= { aid: ev.aid, kind: ev.kind || ev.doc.kind, versions: [], cur: 0, draft: null };
-    pushVersion(a, ev.doc, t("cv.label.created"));
+    pushVersion(a, ev.doc, t("cv.label.created"), null, { owner: c });
   }
   if (!a?.versions?.length) {
     if (c === conv) toast(t("cv.deliver.missing"), "error");
@@ -732,6 +733,16 @@ export function pendingDeliver(c) {
 
 const codeDrafts = new WeakMap(); // draft document → its turn's live marker (never persisted)
 const commits = new WeakMap();
+const sentSelection = new WeakMap();
+
+// Retain the background project for follow-ups unless the selection changed since Send.
+function rememberBackgroundCode(c, turn, a) {
+  if (a.kind !== "code" || turn.hidden || turn.shared || c.turns?.at(-1) !== turn ||
+      (c.repo && c.repo.id !== a.project?.id)) return;
+  const s = store(c), before = sentSelection.get(turn), selected = s.list[s.active];
+  if (s.active && (s.active !== before?.aid || selected?.draft || selected?.versions[selected.cur]?.n !== before.n)) return;
+  s.active = a.aid;
+}
 
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
@@ -784,7 +795,7 @@ export function onEvent(c, turn, ev) {
   }
   if (ev.phase === "restore") {
     // « annule », « reviens à la v2 »: that version becomes the newest one (as the « Restaurer » button does)
-    const old = restoreVersion(a, ev.to);
+    const old = restoreVersion(a, ev.to, c);
     if (old && c === conv) {
       s.active = ev.aid;
       if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
@@ -822,8 +833,7 @@ export function onEvent(c, turn, ev) {
     a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
     // a page: where its new version added lines (the preview scrolls there, the Code tab opens on them)
     a.changedCode = prev && ev.doc.kind === "code" ? cc.firstAdded(prev, ev.doc) : null;
-    // a project Bird built (canvas_work.run_new): the page is bound to its repository, which already holds these
-    // files (nothing to commit back); later turns send the project and Bird works in it again
+    // Bind the existing project for follow-ups without committing its files again.
     const bind = projectOf(ev);
     if (bind) {
       if (!a.project || a.project.id === bind.id) a.project = bind;
@@ -835,6 +845,7 @@ export function onEvent(c, turn, ev) {
         ev.doc,
         ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
         Array.isArray(ev.changes) ? ev.changes : null,
+        { owner: c },
       );
     } finally {
       if (bind) gitQuiet = false;
@@ -850,6 +861,7 @@ export function onEvent(c, turn, ev) {
     if (ev.doc.kind === "doc" && Array.isArray(ev.steps) && ev.steps.length && a.versions.length > 1)
       acting.set(a, { steps: ev.steps.slice(0, 12), n: a.versions.at(-1).n, prev: a.versions.at(-2).n });
     else acting.delete(a);
+    if (c !== conv && ev.open !== false) rememberBackgroundCode(c, turn, a);
   }
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
@@ -872,7 +884,7 @@ export function onEvent(c, turn, ev) {
 
 /** Version ``n`` of an artifact made the newest one again (a copy: the history keeps every step); the version
  * restored, or null when it is not held or already the newest. */
-export function restoreVersion(a, n) {
+export function restoreVersion(a, n, c = conv) {
   const old = a?.versions?.find((x) => x.n === n);
   if (!old || old === a.versions.at(-1)) return null;
   a.changed = changedBlock(a.versions.at(-1).doc, old.doc);
@@ -887,7 +899,6 @@ export function restoreVersion(a, n) {
       gitQuiet = false;
     }
     const v = a.versions.at(-1);
-    const c = conv;
     autoProject.queue(a.aid, () =>
       loadGit()
         .then((m) => m.restoreTo(gitCtx(a, c), old.sha))
@@ -898,7 +909,7 @@ export function restoreVersion(a, n) {
     );
     return old;
   }
-  pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }));
+  pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }), null, { owner: c });
   return old;
 }
 
@@ -1108,18 +1119,19 @@ export function onAnswer(c, turn, ref) {
         cur: 0,
         draft: null,
       };
-      pushVersion(s.list[ref.aid], ref.doc, t("cv.label.created"));
+      pushVersion(s.list[ref.aid], ref.doc, t("cv.label.created"), null, { owner: c });
       madeBy(turn, s.list[ref.aid], null);
     } else if (Number.isInteger(ref.base) && turn.canvasMade?.aid !== ref.aid) {
       // the file tool remade the deliverable open in the canvas (« ajoute une ligne Total »): its next version, in
       // the same history, never a second deliverable of the same name
       had.changed = had.versions.length ? changedBlock(had.versions.at(-1).doc, ref.doc) : null;
-      pushVersion(had, ref.doc, t("cv.edited"));
+      pushVersion(had, ref.doc, t("cv.edited"), null, { owner: c });
       madeBy(turn, had, ref.base);
       if (turn.answer?.canvas?.aid === ref.aid) turn.answer.canvas.version = had.versions.at(-1).n;
       edited = true;
     }
     // a Word-like document made by the trained tool: the canvas opens on it at once (one deliverable, one card)
+    if (ref.open && c !== conv && (!had || edited)) rememberBackgroundCode(c, turn, s.list[ref.aid]);
     if (ref.open && c === conv && !excelTwin(turn, s.list[ref.aid])) {
       s.active = ref.aid;
       const shown = panel && !panel.hidden && view.aid === ref.aid;
@@ -1142,6 +1154,8 @@ export function payload(c) {
   target = null;
   if (!a || !a.versions.length) return {};
   const v = a.versions[a.cur];
+  const turn = c.turns?.at(-1);
+  if (turn?.role === "assistant" && turn.status === "running") sentSelection.set(turn, { aid: a.aid, n: v.n });
   // Keep the deck while Bird waits for the user's figures.
   const waiting = (v.doc.blocks || []).some((b) =>
     (b.parts || []).some(
@@ -1548,7 +1562,7 @@ export function openCode(c, lang, code, title = "") {
   };
   const s = store(c);
   s.list[aid] = { aid, kind: "code", versions: [], cur: 0, draft: null };
-  pushVersion(s.list[aid], doc, t("cv.label.created"));
+  pushVersion(s.list[aid], doc, t("cv.label.created"), null, { owner: c });
   s.active = aid;
   handlers.save(c);
   open(aid, { focus: true });

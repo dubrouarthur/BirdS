@@ -130,10 +130,52 @@ test("sameFiles compares names and texts", () => {
   assert.ok(!sameFiles([], [{ name: "a", text: "1" }]));
 });
 
+test("a background page's automatic repository is saved only with the chat that created it", async t => {
+  const cv = await import("../../birds/web/static/canvas.js");
+  const dom = { window: globalThis.window, document: globalThis.document };
+  t.after(() => {
+    for (const [k, v] of Object.entries(dom)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  });
+  globalThis.window = { addEventListener() {}, setTimeout };
+  globalThis.document = { addEventListener() {}, getElementById: () => ({}) };
+  const project = "cp_" + "a".repeat(32);
+  let release, started, done;
+  const creating = new Promise(resolve => { started = resolve; });
+  const response = new Promise(resolve => { release = resolve; });
+  const saved = new Promise(resolve => { done = resolve; });
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path === "/api/code/project/config") return Response.json({ auto: true });
+    if (path !== "/api/code/project/new") throw new Error("unexpected request");
+    started();
+    await response;
+    return Response.json({ project, head: SHA, branch: "main" });
+  });
+  const turn = { role: "assistant", status: "running" };
+  const origin = { id: "origin", turns: [{ role: "user", content: "Fais un budget" }, turn] };
+  const writes = [];
+  cv.setup({ save(c) {
+    writes.push(structuredClone(c));
+    if (writes.length === 2) done();
+  } });
+  cv.setConversation({ id: "second" });
+  cv.onEvent(origin, turn, { type: "canvas", phase: "final", aid: "a1", doc: page("<h1>Budget</h1>") });
+  await creating;
+  cv.setConversation({ id: "third" });
+  release();
+  await saved;
+  assert.deepEqual(writes.map(c => c.id), ["origin", "origin"]);
+  const restored = writes.at(-1);
+  assert.equal(restored.canvas.list.a1.versions[0].sha, SHA);
+  assert.deepEqual(cv.payload(restored).canvas.project, { id: project, head: SHA, auto: true });
+});
+
 test("canvas.js makes the project, restores a version's own commit and tells the server which project is auto", async () => {
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("../../birds/web/static/canvas.js", import.meta.url), "utf8");
-  assert.match(src, /else if \(out\?\.v\) autoProject\.onVersion\(a, out\.v, lastWords\(\)\)/);
+  assert.match(src, /autoProject\.onVersion\(a, out\.v, lastWords\(owner\)\)/);
   assert.match(src, /m\.restoreTo\(gitCtx\(a, c\), old\.sha\)/);
   assert.match(src, /\.\.\.\(a\.project\.auto \? \{ auto: true \} : \{\}\)/);
   const git = fs.readFileSync(new URL("../../birds/web/static/canvas-git.js", import.meta.url), "utf8");

@@ -41,11 +41,11 @@ import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, sheetChoices, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
-import { deliveryGroups, KEEP_FILE_B64 } from "./keep.js";
+import { KEEP_FILE_B64 } from "./keep.js";
 import { accountFile } from "./sync-data.js";
 import { accountHistory } from "./chat-memory.js";
 import { fileHistoryListeners, fileInTab } from "./workspace.js";
-import { outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
+import { deliveryView, outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
@@ -1265,13 +1265,15 @@ fileHistoryListeners.add(() => {
 });
 
 function renderFiles(turn) {
+  if (!turn.files?.length) return null;
   const inCanvas = turn.answer?.canvas?.files || []; // a Word document is one card: the canvas card
   // one spreadsheet (workbook/made.py): a workbook Bird made is one card too, the Classeur's (workbook.js)
   const inClasseur = turnCards(turn, state.conv)
     .filter((w) => w?.type === "workbook" && typeof w.made?.file === "string")
     .map((w) => w.made.file);
-  const groups = deliveryGroups(turn, [...inCanvas, ...inClasseur]);
-  if (!groups.length) return null;
+  const turns = state.conv.turns;
+  const { groups, scripts } = deliveryView(turn, turns[turns.indexOf(turn) - 1], [...inCanvas, ...inClasseur]);
+  if (!groups.length && !scripts.length) return null;
   const files = groups.map(g => turn.files[g.index]);
   lazy.sheet("delivery.css");
   turn.ui.fileOpen = turn.ui.fileOpen || {};
@@ -1409,6 +1411,11 @@ function renderFiles(turn) {
       if (file===openFile) card.classList.add("file-current");
       return card;
     }),
+    scripts.length > 0 && details("card-preview edit-scripts", turn.ui.scriptsOpen ?? false,
+      open => (turn.ui.scriptsOpen = open),
+      [icon("chevron", "chev"), (state.prefs.lang === "en" ? "Edit scripts" : "Scripts de modification") + ` (${scripts.length})`],
+      scripts.map(file => button("btn-quiet btn-small", "download", file.name,
+        fileActions(file, state.conv).save, { title: file.name, "aria-label": t("files.download") + " · " + file.name }))),
   );
 }
 

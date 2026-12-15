@@ -40,6 +40,8 @@
 .card-preview > :not(summary) {
   margin: 0 14px 14px;
 }
+.edit-scripts > .btn {display:flex; min-block-size:40px; max-inline-size:calc(100% - 28px)}
+.edit-scripts .btn-label {overflow-wrap:anywhere; text-align:start}
 .file-card {container:delivery / inline-size}
 .file-card .card-head {flex-wrap:wrap; gap:9px}
 .file-card .card-icon {border-radius:10px; background:var(--accent-soft); color:var(--accent)}

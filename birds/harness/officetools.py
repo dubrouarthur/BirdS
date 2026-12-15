@@ -358,6 +358,8 @@ EDIT_DESC = (
     "first_row?, last_row?} (.docx: after p1 or t1; .pptx: NEW slide after s2). Supply the real source table id "
     "(t1 or s2.3). Row 1 headers, 1–12 data rows, columns [1,2,3] = labels then two series. Use only existing "
     "numbers. Exclude totals. Separate call after edits. Editable snapshot, not linked to future changes. "
+    "For an existing .pptx chart use set_value {id: « s2.4!B3 » from read_file, value: number} for each "
+    "changed point in the same call as text edits. This updates both the chart and its embedded workbook. "
     "add_slide {id: the slide it follows, title, bullets, notes?, layout?}; move_slide {id: « s3 »,"
     "position: its new number, 1 = first} (the slide and everything on it moves, the others keep their order); "
     "format_text {id: a paragraph « p1 » or a shape « s2.3 », bold?, italic?, align?: left|center|right|justify} "
@@ -478,6 +480,18 @@ def deliver(ctx, src: Path, version: int, got: dict[int, Path], before: bytes, a
             how: str, lang: str, script: str = "", *, asked: str | None = None) -> tuple[dict, str]:  # fmt: skip
     """The edited file written as the next version, opened again and compared with the version it came from: (the
     report entry kept on the turn, the text the model reads)."""
+    if how == "script" and src.suffix.lower() == ".pptx":
+        from birds.canvas import pptx_charts
+
+        try:
+            after = pptx_charts.reconcile(before, after)
+        except ValueError as exc:
+            raise guard.ToolError(f"The script's chart data could not be verified ({exc}). Nothing saved. "
+                                  "Use read_file and edit_office_file with set_value on the chart point ids.") from None
+    if how != "restore" and src.suffix.lower() == ".pptx" and before != after:
+        from birds.canvas.mirror_notes import sync_notes
+
+        after = sync_notes(before, after)
     rep = officemap.report(before, after, src.name, log)
     restored = how == "restore"
     if rep["same"] and not restored:
@@ -516,7 +530,13 @@ def deliver(ctx, src: Path, version: int, got: dict[int, Path], before: bytes, a
     ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
                      "office": {"file": path.name, "version": n, "how": how, **rep["counts"],
                                 "refused": len(rep["refused"])}}  # fmt: skip
-    return entry, model_text(entry)
+    text = model_text(entry)
+    if rep["kind"] == "pptx" and rep["facts"].get("charts") and not restored and not any(
+        item["type"] == "chart" for item in rep["changes"]
+    ):
+        text += ("\nNo chart change verified. If values must change too, read_file on this version, "
+                 "then edit_office_file with set_value on the chart point ids. Text and notes do not change a chart.")
+    return entry, text
 
 
 def _keep(ctx, entry: dict) -> None:
@@ -1173,6 +1193,69 @@ def unsupported(agent, answer: str, said: str, deadline: float | None = None) ->
     return sorted({int(n) for n in got if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(sents)})
 
 
+def _numeric_edit(change: dict, lang: str) -> tuple[int, str] | None:
+    """Prefer a changed input over recalculated totals in a multi-file receipt."""
+    before, after = change["before"], change["after"]
+    if "…" in before or "…" in after:
+        return None  # truncated rows cannot reliably be aligned
+    old, new = before.split("|"), after.split("|")
+    if len(old) != len(new):
+        return None
+    for a, b in zip(old, new, strict=True):
+        a, b = a.strip(), b.strip()
+        if a == b:
+            continue
+        left, right = a.rpartition(" (= "), b.rpartition(" (= ")
+        formula = a.startswith("=") and left[:2] == right[:2] and left[1] and a.endswith(")") and b.endswith(")")
+        if formula:
+            a, b = left[2][:-1], right[2][:-1]
+        if not all(re.fullmatch(r"-?(?:0|[1-9]\d{0,14})(?:\.\d+)?", x) for x in (a, b)):
+            return None
+        if a == b:
+            return None
+        key = old[0].strip()
+        label = f" · {key}" if old[0] == new[0] and 0 < len(key) <= 24 and not key.startswith("=") else ""
+        sheet = change["where"].removeprefix("sheet ")
+
+        def display(value: str) -> str:
+            whole, _, digits = value.partition(".")
+            grouped = f"{int(whole):,}" if whole != "-0" else whole
+            if lang != "en":
+                grouped = grouped.replace(",", " ")
+            return grouped + (("." if lang == "en" else ",") + digits if digits else "")
+
+        return (2 if formula else 0), f"{sheet}{label} · {display(a)} → {display(b)}"
+    return None
+
+
+def _highlights(entry: dict, lang: str) -> str | None:
+    """Give the reader a few concrete examples, retaining full evidence for the claims check."""
+    rep = entry["report"]
+    if (not entry["delivered"] or entry["how"] == "restore" or rep["refused"]
+            or any(not p["kept"] for p in rep["preserved"])
+            or rep["counts"]["added"] or rep["counts"]["removed"] or rep["counts"]["changed"] < 4):
+        return None
+    examples = []
+    for change in rep["changes"]:
+        typ = change["type"]
+        if typ == "row" and rep["kind"] == "xlsx":
+            if edited := _numeric_edit(change, lang):
+                examples.append(edited)
+        elif typ in ("chart", "title", "text") and rep["kind"] == "pptx":
+            left, right = _window(change["before"], change["after"], around=16, short=56)
+            if left and right and left != right:
+                w = _W["en" if lang == "en" else "fr"]
+                examples.append((0 if typ == "chart" else 1, f"{_where(change, w)} · {left} → {right}"))
+    if not examples:
+        return None
+    head = f"**{entry['file']}** · version {entry['version']}"
+    count = rep["counts"]["changed"]
+    note = (f"Highlights from {count} changes found on reopening" if lang == "en"
+            else f"Aperçu des {count} modifications relevées à la réouverture")
+    lines = [text for _, text in sorted(examples, key=lambda x: x[0])[:3]]
+    return "\n".join([head, note, *(f"- {line}" for line in lines)])
+
+
 def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None = None) -> tuple[str, dict]:
     """The final answer of a turn that edited office files: the harness's statement of each edit (applied, refused,
     preserved), then the model's own words, each sentence kept only if the reports support it (``unsupported``). No
@@ -1191,16 +1274,18 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
         if e["delivered"] or key not in last or not last[key]["delivered"]:
             last[key] = e
         refused[key] += [r for r in e["report"]["refused"] if r not in refused[key]]
-    blocks = []
+    blocks, evidence = [], []
     for key, e in last.items():
         rep = {**e["report"], "refused": refused[key]}
-        blocks.append(statement(_whole_turn(ctx, [x for x in reports if x["name"].lower() == key], {**e, "report": rep}),
-                                lang))  # fmt: skip
+        item = _whole_turn(ctx, [x for x in reports if x["name"].lower() == key], {**e, "report": rep})
+        full = statement(item, lang)
+        evidence.append(full)
+        blocks.append((_highlights(item, lang) if len(last) > 1 else None) or full)
     said = "\n\n".join(blocks)
     content = _without_copy(content)
     sents = sentences(content)
     info = {"checked": False, "kept": 0, "removed": 0}
-    bad = unsupported(agent, content, said, deadline) if sents else []
+    bad = unsupported(agent, content, "\n\n".join(evidence), deadline) if sents else []
     if bad is None:
         return said, {**info, "removed": len(sents)}
     info["checked"] = True

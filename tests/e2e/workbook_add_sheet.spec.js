@@ -16,9 +16,14 @@ async function exercise(browser, phone) {
   page.setDefaultTimeout(10000);
   page.on("pageerror", e => errors.push(e.message));
   await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true })), lang);
-  await page.route("**/*", route => {
+  await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin !== root.origin) return route.abort();
+    // A rollout during the mobile export used to cover the Open button with the update line.
+    if (phone && url.pathname === "/api/workbook/export" && request.postDataJSON().fmt === "csv") {
+      const response = await route.fetch();
+      return route.fulfill({ response, headers: { ...response.headers(), "x-bird-version": "0123456789ab" } });
+    }
     if (url.pathname === "/api/chat") {
       sent.push(request.postDataJSON());
       const report = phone ? "Sales report.xlsx" : "Suivi des ventes.xlsx";
@@ -180,17 +185,23 @@ async function exercise(browser, phone) {
       node.contains(document.elementFromPoint(x, y))));
   })), [true, true]);
   const download = page.waitForEvent("download");
+  // The download menu is open above its trigger. Reproduce the scroll caused by moving
+  // focus to the CSV item on a touch device, leaving the item itself visible.
+  if (phone) await menu.evaluate(el => el.closest("#scroll").scrollTop -= 64);
   await activate(phone ? items.last() : items.first());
   assert.ok((await download).suggestedFilename().endsWith(phone ? ".csv" : ".xlsx"));
   assert.equal(await menu.evaluate(el => el.open), false);
+  if (phone) await page.locator("#update-line").waitFor();
   // Click where the jump arrow used to steal the workbook button (not a locator's auto-scroll).
   const open = page.locator(".wb-card .wb-open");
   const point = await open.evaluate((el, phone) => {
     const r = el.getBoundingClientRect(), dock = document.querySelector("#dock").getBoundingClientRect();
     const x = phone ? r.x + r.width / 2 : dock.x + dock.width / 2, y = r.y + r.height / 2;
-    return { x, y, hit: el.contains(document.elementFromPoint(x, y)) };
+    const target = document.elementFromPoint(x, y);
+    return { x, y, hit: el.contains(target), overlay: target?.className };
   }, phone);
-  assert.ok(point.hit, "the jump arrow must yield to the workbook action");
+  assert.ok(point.hit, "workbook action blocked by " + point.overlay);
+  if (phone && process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "mobile-update.png") });
   if (phone) await page.touchscreen.tap(point.x, point.y);
   else await page.mouse.click(point.x, point.y);
   await page.locator(".wb-viewer .wb-close").click();

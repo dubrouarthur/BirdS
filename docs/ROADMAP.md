@@ -2,6 +2,42 @@
 
 ## Suivi du 15 décembre 2026
 
+### Révision d’un bilan trimestriel et reprise du projet actif
+
+Sur www.askbird.io, version `055611f21f2c`, deux tours Premium avec Bird35B et un ZIP de données
+fictives ont pris 74,4 s puis 54,5 s. Le premier tour a livré trois diapositives et un classeur de
+26 formules. Au second, les ventes T2 sont passées de 135 000 à 145 000 € HT dans le tableur.
+Le graphique continuait à afficher 135 000 € malgré les 145 000 € du classeur incorporé.
+Les notes indiquaient encore un écart de −15 000 € au lieu de −5 000 €. L’éditeur ouvrait le
+graphique en lecture seule. La sonde de VM privée a repris sa session et détecté l’erreur JavaScript
+de contrôle aux formats 360 et 1 280 px. La suppression de la VM a été confirmée.
+
+Contrôles de régression sur les fichiers et conversations de test
+
+- L’éditeur et le chat vérifient les deux copies des points d’un graphique natif à catégories.
+  Le rejeu local donne 620 000 € de ventes, 226 500 € de marge, soit 36,53 %, et 20 000 € au-dessus
+  de l’objectif annuel. Les 26 références et résultats sont contrôlés, ainsi que les deux séries.
+  Les sources externes, protégées ou à formules ne permettent pas cette édition directe.
+- Trois éditions successives du même point ont donné 145 000, 148 000 et 152 000 dans les notes
+  automatiques après réouverture. Seules les lignes dont on peut vérifier l’origine sont reprises.
+  Les personnalisations et les notes ambiguës restent intactes.
+- `chat_duplicate_files` garde un sélecteur de versions par livrable et replie les scripts
+  intermédiaires. L’API conserve les révisions. `account_history_tabs` vérifie la livraison de code
+  en arrière-plan, le changement de conversation et l’envoi du projet depuis un autre onglet.
+- Sur 100 parcours locaux, 97 ont réussi au premier passage. `home_stability` et `native_image`
+  ont réussi à la reprise. `workbook_add_sheet` reproduit le décalage tactile de 64 px suivi de
+  l’apparition du bandeau de mise à jour pendant l’export CSV. Deux passages consécutifs avec ces
+  conditions ont permis d’ouvrir le tableur après correction.
+- Au second passage complet sur la version stabilisée, les 100 noms attendus ont réussi sans reprise.
+  Les tests supplémentaires sur le changement de version et l’historique Git ont aussi réussi.
+  La connexion à GitHub était simulée. La vérification avant publication a validé 1 630 tests
+  JavaScript, 1 983 tests Python avec 32 ignorés, et 409 scénarios hors ligne sur 409.
+
+La première tentative de reprise du mini-site en ligne a rencontré une expiration de session, puis
+une limite d’envoi de codes par e-mail. Les parcours locaux utilisent un serveur de démonstration.
+
+### Connecteurs du brief
+
 Les connecteurs du [brief personnel](BRIEF-PERSONNEL.md) restent masqués par défaut. L’administration
 peut publier Google Agenda, Gmail ou les deux, indépendamment de la saisie des identifiants. Le serveur
 ne propose que les sources publiées sur le domaine configuré. Chaque personne les autorise séparément

@@ -30,9 +30,10 @@ export function seen(ver, now = false) {
   if (!U.isStale(BAKED, ver)) return false;
   const first = state.stale !== ver;
   state.stale = ver;
-  if (first) hooks.redraw(); // a step or a card waiting for the new version says so now
   if (now && !document.hidden && moment()) return true;
   offer();
+  // Measure the visible controls before the redraw temporarily removes lazy workbook cards.
+  if (first) hooks.redraw();
   return true;
 }
 
@@ -115,8 +116,22 @@ export function offer() {
       closeGlyph(),
     ),
   );
+  const sc = $("scroll");
+  const bottom = sc?.getBoundingClientRect().bottom;
+  const top = sc?.scrollTop;
   form.before(line);
-  hooks.grew(); // the dock grew: the end of the conversation stays in view (app.js keeps it there if it was)
+  hooks.grew();
+  // When reading an earlier answer, keep its visible actions clear of the taller dock.
+  const edge = sc?.getBoundingClientRect().bottom;
+  if (edge < bottom && sc.scrollTop === top) {
+    for (const el of sc.querySelectorAll("button,summary,a[href],input,select,[role=button]")) {
+      const r = el.getBoundingClientRect();
+      if (r.height && r.bottom > edge && r.bottom <= bottom + 1) {
+        sc.scrollTop += bottom - edge;
+        break;
+      }
+    }
+  }
 }
 
 /** « · Recharger », kept together on one line (a phone wraps before it, never between the dot and the word). */

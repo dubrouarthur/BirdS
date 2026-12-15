@@ -7,6 +7,7 @@ import re
 import zipfile
 from collections import Counter
 from copy import copy
+from dataclasses import dataclass
 from decimal import Decimal
 from urllib.parse import unquote
 
@@ -67,7 +68,7 @@ def _bounds(root, spec):
     _check(not spec.get("percent") and not spec.get("format"))
     unit = spec.get("unit")
     if unit is not None:
-        _check(re.fullmatch(r"[^\W\d_]+|[A-Za-z]*[€$£]", unit) and len(unit) <= 16)
+        _check(re.fullmatch(r"[^\W\d_]+|[A-Za-z]*[€$£](?: HT| TTC)?", unit) and len(unit) <= 16)
     for name in ("pivotSource", "pivotFmts", "extLst", "dateAx", "logBase", "dispUnits", "trendline", "errBars"):
         _check(root.find(".//" + C + name) is None)
     for node in root.iter(C + "numFmt", C + "formatCode"):
@@ -96,6 +97,10 @@ def _worksheet(book, unit=None):
         _check(len({n.get("Id") for n in group if n.get("Id")}) == len(group))
     expected = {"worksheet": SHEET, "styles": "xl/styles.xml", "sharedStrings": "xl/sharedStrings.xml"}
     for kind, path in expected.items():
+        # openpyxl stores string cells inline. It omits both the part and its relationship.
+        if kind == "sharedStrings" and path not in book.NameToInfo:
+            _check(not any(n.get("Type") == R[1:-1] + "/sharedStrings" for n in links))
+            continue
         link, = [n for n in links if n.get("Type") == R[1:-1] + "/" + kind]
         _check(link.get("Target") in (path[3:], "/" + path))
     wb = _xml(book, WORKBOOK)
@@ -114,7 +119,9 @@ def _worksheet(book, unit=None):
         formats[key] = fmt.get("formatCode", "")
     numeric = [n.get("numFmtId") in {"0", "1", "2", "3", "4"} or _simple(formats.get(n.get("numFmtId"), ""), unit)
                for n in _one(styles, S + "cellXfs").iterfind(S + "xf")]
-    shared = [_one(item, S + "t").text for item in _xml(book, "xl/sharedStrings.xml").iterfind(S + "si")]
+    shared = []
+    if "xl/sharedStrings.xml" in book.NameToInfo:
+        shared = [_one(item, S + "t").text for item in _xml(book, "xl/sharedStrings.xml").iterfind(S + "si")]
     xml = _xml(book, SHEET)
     _check(xml.tag == S + "worksheet")
     _check(all(xml.find(".//" + S + tag) is None for tag in (
@@ -128,6 +135,12 @@ def _worksheet(book, unit=None):
         for cell in row.iterfind(S + "c"):
             key = cell.get("r", "")
             _check(re.fullmatch("[A-I]" + index, key) and key not in cells)
+            if cell.get("t") == "inlineStr":
+                inline = _one(cell, S + "is")
+                text = _one(inline, S + "t")
+                _check(len(cell) == len(inline) == 1 and not len(text) and text.text)
+                cells[key] = text.text
+                continue
             v = _one(cell, S + "v")
             _check(len(cell) == 1 and not len(v) and v.text)
             if cell.get("t") == "s":
@@ -153,7 +166,7 @@ def _cache(node, kind, sheet, address, count):
     return values
 
 
-def _pairs(root, spec, sheet, cells):
+def _pairs(root, spec, sheet, cells, *, compare=False):
     # Restrict to A2:A<n> categories and B2:B<n>, C2:C<n>, ... data. Display
     # order is c:order, not the physical order of XML elements or worksheet columns.
     series = spec["series"]
@@ -176,8 +189,10 @@ def _pairs(root, spec, sheet, cells):
         row = []
         for j, (pt, old) in enumerate(zip(values, data["values"], strict=True), 2):
             cell = cells[f"{col}{j}"]
-            _check(not isinstance(cell, str) and _valid(old) and _number(cell.text) == old)
-            _check(Decimal(cell.text) == Decimal(pt.text) == Decimal(str(old)))
+            _check(not isinstance(cell, str) and _valid(old) and Decimal(pt.text) == Decimal(str(old)))
+            value = _number(cell.text)
+            _check(_valid(value) and Decimal(cell.text) == Decimal(str(value)))
+            _check(compare or value == old)
             row.append((pt, cell))
         rows.append(row)
     return rows
@@ -219,6 +234,42 @@ def _rewrite(book, sheet):
     return out.getvalue()
 
 
+@dataclass
+class Source:
+    """A plot with a unique, local worksheet and verified references for every point."""
+
+    path: str
+    book_path: str
+    data: bytes
+    root: object
+    xml: object
+    rows: list
+    spec: dict
+    bounds: dict
+
+    def write(self, matrix, changes):
+        from .native_slides import _bytes
+
+        validate_matrix(matrix)
+        if not _fits(matrix, self.spec, self.bounds):
+            raise ChartValues
+        cache = sheet = False
+        for series, values, row in zip(self.spec["series"], matrix, self.rows, strict=True):
+            for (pt, cell), value in zip(row, values, strict=True):
+                if _number(pt.text) != value:
+                    pt.text = str(value)
+                    cache = True
+                if _number(cell.text) != value:
+                    cell.text = str(value)
+                    sheet = True
+            series["values"] = values
+        if cache:
+            changes[self.path] = _bytes(self.root)
+        if sheet:
+            with zipfile.ZipFile(io.BytesIO(self.data)) as book:
+                changes[self.book_path] = _rewrite(book, self.xml)
+
+
 class ChartEdits:
     """Budget all extra reads per presentation. Unsupported previews remain read-only."""
 
@@ -227,10 +278,11 @@ class ChartEdits:
         self.owners = None
         self.remaining = [1000, 8_000_000]
 
-    def offer(self, name, shape, link, block):
+    def source(self, name, shape, link, spec=None, *, compare=False):
         from lxml.etree import XMLSyntaxError
 
-        from .native_slides import TYPES, _bytes, _chart_parts, _xml
+        from .native_chart import chart_spec
+        from .native_slides import TYPES, _chart_parts, _xml
 
         try:
             if self.owners is None:
@@ -242,30 +294,22 @@ class ChartEdits:
             _check(sum(node.get(R + "id") == link.get("Id") for node in slide.iter(C + "chart")) == 1)
             path, root, _, book_path, data = _chart_parts(self.z, name, link, self.types, self.remaining)
             _check(self.owners[path.casefold()] == self.owners[book_path.casefold()] == 1)
-            spec = block["chart"]
+            spec = spec or chart_spec(root, {})
+            _check(spec is not None)
             bounds = _bounds(root, spec)
             with zipfile.ZipFile(io.BytesIO(data)) as book:
                 xml, sheet, cells = _worksheet(book, spec.get("unit"))
-                rows = _pairs(root, spec, sheet, cells)
-                old = [s["values"] for s in spec["series"]]
-                _check(_fits(old, spec, bounds))
-                if block["id"] in self.pending:
-                    matrix = self.pending[block["id"]]
-                    validate_matrix(matrix)
-                    if not _fits(matrix, spec, bounds):
-                        raise ChartValues
-                    if old != matrix:
-                        for series, values, row in zip(spec["series"], matrix, rows, strict=True):
-                            for pair, before, value in zip(row, series["values"], values, strict=True):
-                                if before != value:
-                                    pair[0].text = pair[1].text = str(value)
-                            series["values"] = values
-                        self.changes[path] = _bytes(root)
-                        self.changes[book_path] = _rewrite(book, xml)
-                    del self.pending[block["id"]]
-            block.update(chartEditable=True, **bounds)
-        except ChartValues:
-            raise
+                rows = _pairs(root, spec, sheet, cells, compare=compare)
+                # Reconciliation must still see invalid script edits. Source.write checks the final bounds.
+                _check(compare or _fits([s["values"] for s in spec["series"]], spec, bounds))
+            return Source(path, book_path, data, root, xml, rows, spec, bounds)
         except (ValueError, KeyError, TypeError, IndexError, ArithmeticError, XMLSyntaxError, zipfile.BadZipFile):
             # Leave any requested edit pending so the entire save fails, not just this chart.
-            return
+            return None
+
+    def offer(self, name, shape, link, block):
+        source = self.source(name, shape, link, block["chart"])
+        if source is not None:
+            if block["id"] in self.pending:
+                source.write(self.pending.pop(block["id"]), self.changes)
+            block.update(chartEditable=True, **source.bounds)
