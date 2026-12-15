@@ -11,7 +11,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
-.upgrade .modal-head {
+.upgrade .upgrade-head {
   position: sticky;
   inset-block-start: calc(-1 * var(--pad));
   margin-block: calc(-1 * var(--pad)) -8px;
@@ -19,7 +19,7 @@
   background: var(--surface);
   z-index: 1;
 }
-.upgrade .modal-head h2 {
+.upgrade .upgrade-head h2 {
   font-size: clamp(1.25rem, 3vw, 1.5rem);
 }
 #upgrade-note,

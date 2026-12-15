@@ -19,6 +19,7 @@ from lxml import etree
 
 from birds.harness.tools.files import ZIP_MAX_BYTES, ZIP_MAX_RATIO
 
+from .native_chart_edit import ChartReadOnly, ChartValues, validate_matrix
 from .office_edit import MAX_FILE_B64, MAX_TEXT, NativeBody, _err
 
 _MAX_PARTS = 2_000
@@ -180,12 +181,19 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
         raise _err(415, "bad_file", "Choose a DOCX or PPTX file." if lang else "Choisissez un fichier DOCX ou PPTX.")
     limit = min(MAX_FILE_B64 * 3 // 4, settings.max_inline_file_bytes)
     try:
+        chart_edit = False
+        for edit in body.edits:
+            if "chartValues" in edit:
+                if ext != "pptx":
+                    raise ValueError
+                chart_edit = True
+                validate_matrix(edit["chartValues"])
         raw = base64.b64decode(body.data, validate=True)
         if len(raw) > limit or _bytes(body.edits) > MAX_TEXT * 4:
             raise OverflowError
         ids = [e.get("id") for e in body.edits]
         if (any(not isinstance(i, str) or not i or len(i) > 160 for i in ids) or len(set(ids)) != len(ids)
-                or any(isinstance(v, (list, dict)) for e in body.edits for k, v in e.items() if k != "inline")):
+                or any(isinstance(v, (list, dict)) for e in body.edits for k, v in e.items() if k not in ("inline", "chartValues"))):
             raise ValueError
         inline_count = 0
         for edit in body.edits:
@@ -200,6 +208,8 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
         digest = hashlib.sha256(raw).hexdigest()
     except OverflowError:
         raise _too_large(lang) from None
+    except ChartValues:
+        raise _bad_chart_values(lang) from None
     except (ValueError, TypeError, RecursionError):
         raise _invalid(lang) from None
     if (body.edits or body.sha256) and digest != (body.sha256 or "").lower():
@@ -210,7 +220,12 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
     else:
         from . import native_word as handler
     try:
-        _check_package(raw, ext)
+        try:
+            _check_package(raw, ext)
+        except ValueError:
+            if chart_edit:
+                raise ChartReadOnly from None
+            raise
         backgrounds = {}
         if ext == "pptx":
             data, blocks = handler.process(raw, body.edits, backgrounds=backgrounds)
@@ -243,12 +258,19 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
             response_size = _bytes(result)
         if response_size > _MAX_RESPONSE and any("chart" in b for b in blocks):
             for block in blocks:
-                block.pop("chart", None)
+                for key in ("chart", "chartEditable", "chartMin", "chartMax"):
+                    block.pop(key, None)
             response_size = _bytes(result)
         if response_size > _MAX_RESPONSE:
             raise OverflowError
     except OverflowError:
         raise _too_large(lang) from None
+    except ChartReadOnly:
+        raise _err(422, "chart_read_only",
+                   "This chart cannot be edited safely. Use a simple chart with its own local worksheet." if lang else
+                   "Ce graphique est en lecture seule. Utilisez un graphique simple avec son propre classeur intégré.") from None
+    except ChartValues:
+        raise _bad_chart_values(lang) from None
     except Exception:  # noqa: BLE001 - malformed package, unsupported edit or library error, no reflected content
         raise _invalid(lang) from None
     if body.edits:
@@ -260,6 +282,11 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
         except Exception:  # noqa: BLE001 - a failed optional render never invalidates the verified download
             pass
     return result
+
+
+def _bad_chart_values(en):
+    return _err(422, "chart_values", "Keep the original number of points and check the values and axis limits." if en else
+                "Conservez le nombre de points initial et vérifiez les valeurs et les limites des axes.")
 
 
 def _invalid(en):

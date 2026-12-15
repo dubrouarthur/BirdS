@@ -428,6 +428,7 @@ export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
   }
   function go(i) {
     at = Math.max(0, Math.min(last, i));
+    root.slideIndex = at;
     const s = slides[at] || { n: `${slides.length + 1}–${total}`, title: moreText() };
     stage.replaceChildren(
       slides[at] ? h("div", { class: "slide-frame" }, slideCanvas(s, true, p.media)) : endCard(),
@@ -505,7 +506,7 @@ export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
         button("btn-ghost btn-small office-edit-btn", "edit", t("files.edit"), onEdit),
       !full &&
         button("btn-icon btn-ghost", "expand", t("files.deck.full"), () =>
-          openFull(p, at, onDownload),
+          openFull(p, at, onDownload, go),
         ),
       onDownload &&
         button(
@@ -526,7 +527,7 @@ export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
 // landscape where the browser allows it), so it is never smaller than the slide in the chat
 const SMALL = "(max-width: 700px), (max-height: 500px)";
 
-async function openFull(p, at, onDownload) {
+async function openFull(p, at, onDownload, resume) {
   const deck = deckPreview(p, { onDownload, full: true });
   const close = button(
     "btn-icon btn-ghost deck-close",
@@ -567,6 +568,7 @@ async function openFull(p, at, onDownload) {
       /* not supported */
     }
     dlg.remove();
+    if (deck.slideIndex !== at) resume(deck.slideIndex);
   });
   dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
   document.body.append(dlg);

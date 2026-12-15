@@ -66,6 +66,8 @@ def check(output):
          "tests/test_subscription_quote.py", "tests/test_subscription_routes.py",
          "tests/test_project_startup.py", "tests/test_account_vm.py", "tests/test_credit_catalogue_preview.py",
          "tests/test_credit_pricing.py", "tests/test_agent_reasoning_resume.py", "tests/test_code_project_reservations.py",
+         "tests/test_native_image.py", "tests/test_office_photo_selection.py",
+         "tests/test_native_covers.py", "tests/test_native_chart_edit.py", "tests/test_deck_heritage.py",
          "tests/test_native_cover_metrics.py", "tests/test_live_turns.py", "tests/test_atelier_resume.py",
          "tests/test_direct_page_repair.py", "tests/test_atelier_relay_gate.py", "tests/test_browser_boot.py"],
         [*python, "scripts/bird_benchmark.py", "--run", "all", "--json", str(output)],

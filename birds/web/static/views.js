@@ -34,7 +34,6 @@ import { fmtDay } from "./footprint-data.js"; // « 10/12/2026 » / « 10 Dec 20
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
-import { API_KEYS_STRINGS } from "./api-keys-i18n.js";
 import { startersFor } from "./quick-actions.js"; // the one catalogue of quick actions
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { availableChoices, isLimited } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
@@ -49,7 +48,6 @@ import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Vot
 
 import { STRINGS } from "./i18n.js";
 
-for (const [lang, strings] of Object.entries(API_KEYS_STRINGS)) Object.assign(STRINGS[lang], strings);
 import { HISTORY_IMPORT_STRINGS } from "./history-import-i18n.js"; // « Importer depuis ChatGPT ou Claude » (Données)
 
 for (const [lang, strings] of Object.entries(HISTORY_IMPORT_STRINGS)) Object.assign(STRINGS[lang], strings);

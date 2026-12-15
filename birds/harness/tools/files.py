@@ -547,7 +547,12 @@ def file_media(ctx, topic: str, *, web: bool = True) -> list:
     http = getattr(ctx, "http", None)
     fetch = om.Fetcher(http, ctx.config) if http is not None and web else None
     if fetch is not None and getattr(ctx, "images", None):
-        media += om.web_images(ctx.images, fetch, topic, limit=3, deadline=t0 + MEDIA_SECONDS)
+        from urllib.parse import unquote
+
+        prefix = "https://commons.wikimedia.org/wiki/File:"
+        existing = {unquote(m.source[len(prefix):]).replace(" ", "_") for m in getattr(ctx, "office_photos", None) or []
+                    if getattr(m, "source", "").startswith(prefix)}
+        media += om.web_images(ctx.images, fetch, topic, limit=3, deadline=t0 + MEDIA_SECONDS, exclude=existing)
     places = getattr(ctx, "places", None) or []
     if fetch is not None and places and time.monotonic() - t0 < MEDIA_SECONDS:
         m = om.map_image(places, fetch, "m1", title=str(places[0].get("near") or ""))

@@ -15,6 +15,7 @@
 .nd-tools i:nth-child(2) {height:68%; width:4px}
 .nd-y span {transform:rotate(90deg)}
 .ne-slide .na-hit[aria-pressed=true] {cursor:grab; touch-action:none}
+.ne-slide .na-hit[aria-pressed=true][data-first]::after {content:"1"}
 .ne-slide .na-hit.nd-drag {cursor:grabbing}
 @container office (max-width:510px) {
   .dr .nd-tools {padding-inline-start:2px; gap:0}

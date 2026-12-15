@@ -812,7 +812,17 @@ def test_static_payload_budget():
     # The multi-selection controls are only loaded with the native editor.
     # Include the editor's undo/redo wiring in the same budget as the controls.
     alignment = {STATIC_DIR / name for name in ("native-alignment.js", "native-alignment.css")}
-    assert sum(p.stat().st_size for p in direct | alignment) < 63_000
+    # The inline command is part of the editor. Load its data grid only on request.
+    assert sum(p.stat().st_size for p in direct | alignment) < 64_000
+    grid = {STATIC_DIR / name for name in ("native-values.js", "native-values.css")}
+    assert sum(p.stat().st_size for p in grid) < 7_200
+    assert "native-values.js" not in assets.static_graph("native-editor.js")
+    replacement = STATIC_DIR / "native-image.js"
+    assert replacement.stat().st_size < 3_000
+    assert replacement.name not in assets.static_graph("native-editor.js")
+    assert (STATIC_DIR / "native-save.js").stat().st_size < 4_000
+    revisions.add(replacement)
+    revisions |= grid
     revisions |= alignment
     target = {STATIC_DIR / name for name in ("native-target.js", "native-target.css")}
     assert sum(p.stat().st_size for p in target) < 5_800
@@ -842,6 +852,10 @@ def test_static_payload_budget():
     for entry in ("app.js", "native-editor.js", *assets.ENGINE):
         assert plots.name not in assets.static_graph(entry)
     revisions.add(plots)
+    preview = STATIC_DIR / "attachment-slides.js"
+    assert preview.stat().st_size < 5_500
+    assert preview.name not in assets.static_graph("app.js")
+    revisions.add(preview)
     actions = STATIC_DIR / "session-actions.js"
     assert actions.stat().st_size < 7_500
     assert actions.name not in assets.static_graph("app.js")
@@ -930,8 +944,8 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in upgrade) <= 16_000
     account = (STATIC_DIR / "account.js").read_text()
     assert 'import("./account-marks.js")' in account and 'import("./upgrade.js")' in account
-    api_controls = {STATIC_DIR / name for name in ("api-keys.js", "api-keys-data.js")}
-    assert sum(p.stat().st_size for p in api_controls) < 14_500
+    api_controls = {STATIC_DIR / name for name in ("api-keys.js", "api-keys-data.js", "api-keys-i18n.js")}
+    assert sum(p.stat().st_size for p in api_controls) < 22_500
     assert {p.name for p in api_controls}.isdisjoint(assets.static_graph("views.js"))
     optional = cloud | center | repositories | footprint | canvas | upgrade | api_controls | {
         labels, consent, memory_editor, marks_sso, draft_sso, account_settings,
@@ -1409,9 +1423,9 @@ def test_static_payload_budget():
     # Move the original 454,940 bytes of canvas and charts and 39,241 bytes of translations
     # into the deferred budgets above. No extra headroom for the first screen.
     # Move the 54 kB receipt and energy labels out of the first-screen budget.
-    # Defer the 14.5 kB API controls. After adding account isolation and the
-    # personalised greeting, reduce the initial budget by 4 kB.
-    assert total < 4_459_819, f"static payload is {total} bytes"
+    # Both the API controls and their translations load on demand.
+    # Keep an extra 6 kB out of the initial page after the file sync update.
+    assert total < 4_453_819, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1455,7 +1469,7 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     for name in ("studio-i18n.js", "studio-chip-i18n.js", "studio-connectors-i18n.js"):
         sd = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
-    # the Bird API: Réglages' block, the console's title and sidebar entry (api-keys-i18n.js, loaded with the app) and the
+    # the Bird API: Réglages' block, the console's title and sidebar entry (i18n.js, loaded with the app) and the
     # console (api-console-i18n.js, merged when it opens); parity in tests/js/api-keys.test.mjs, api-console.test.mjs
     for name, prefix in (("api-keys-i18n.js", "apikeys"), ("api-console-i18n.js", "apic")):
         ak = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]

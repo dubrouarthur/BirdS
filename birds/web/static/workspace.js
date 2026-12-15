@@ -502,12 +502,28 @@ async function sendOne(id) {
 async function putConv(entry, conv, base, depth) {
   const id = entry.id;
   const version = mutations.get(id);
-  const body = { base_rev: base, updated: entry.updated || Date.now(), meta: D.metaOf(entry, conv), conv: D.slimForSync(hooks.slim(conv)) };
-  if (!syncOn()) { delete body.conv.project; delete body.meta.project; }
-  const keepalive = (accountHistory || document.hidden) && JSON.stringify(body).length < 15000;
-  const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}`, { method: "PUT", body, keepalive });
-  if (!historyOn()) return "ok";
+  const slimmed = hooks.slim(conv);
+  const packed = accountHistory && hasHistory(ws.info) ? D.accountCopy(slimmed) : { conv: D.slimForSync(slimmed) };
+  const epoch = ws.st, currentOwner = ws.owner;
+  const sameAccount = () => historyOn() && ws.st === epoch && ws.owner === currentOwner;
+  function save(copy) {
+    const body = { base_rev: base, updated: entry.updated || Date.now(), meta: D.metaOf(entry, conv), conv: copy };
+    if (!syncOn()) { delete body.conv.project; delete body.meta.project; }
+    const keepalive = (accountHistory || document.hidden) && JSON.stringify(body).length < 15000;
+    return api(`/api/workspace/convs/${encodeURIComponent(id)}`, { method: "PUT", body, keepalive });
+  }
+  let r = await save(packed.conv);
+  // A definite size or quota refusal wrote nothing. Never replay a timeout
+  // or use another account's credentials after an intervening sign-out.
+  if (r.status === 413 && packed.smaller && sameAccount() && mutations.get(id) === version &&
+      ws.st.pending[id] === "put" && eligibleEntry(entry, conv)) {
+    packed.partial = true;
+    r = await save(packed.smaller());
+  }
+  if (!sameAccount()) return "ok";
   if (r.ok) {
+    if (packed.partial && mutations.get(id) === version && !hooks.runningIds?.().includes(id))
+      toast(t("ws.history.partial"), "error", { ms: 12000 });
     setEntry(id, { rev: r.data.rev, own: ws.owner, remote: false });
     if (mutations.get(id) === version) delete ws.st.pending[id];
     else schedule(0);

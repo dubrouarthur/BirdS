@@ -530,32 +530,61 @@ class Fetcher:
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 
 
+def _rank_photos(candidates, topic, deadline, exclude):
+    """Prioritise a specific Commons filename over mentions in the parent article. Stable on ties."""
+    from birds.canvas.images import clean_title, relevant
+
+    query = re.sub(r"\b(?:fais|cr[ée]e[rz]?|pr[ée]pare[rz]?|make|prepare|create|build|pr[ée]sentation|"
+                   r"diaporama|slides?|diapo(?:sitive)?s?|pptx?|powerpoint|deck|photos?|images?|pictures?)\b",
+                   " ", str(topic or "")[:600], flags=re.I)
+    wanted = words(query)
+    if not wanted:
+        return []
+    matches = []
+    for candidate in candidates or []:
+        if deadline is not None and time.monotonic() > deadline:
+            break
+        if not isinstance(candidate, dict):
+            continue
+        try:
+            name = (commons_file(str(candidate.get("src") or "")) or "").replace(" ", "_")
+        except ValueError:
+            continue
+        if not name or name in exclude or re.search(r"\.(svg|tiff?|pdf|djvu)$", name, re.I):
+            continue
+        stem = clean_title(Path(name).stem.replace("_", " "))
+        label = " ".join(str(candidate.get(k) or "")[:400] for k in ("title", "alt"))
+        score = len(words(stem) & wanted), len(words(label) & wanted)
+        if not any(score) or not relevant(query, stem + " " + label):
+            continue
+        # A specific filename that names a different landmark beats an incidental
+        # mention in the article. Neutral filenames can still use the caption.
+        if len(wanted) == 2 and score[0] and not relevant(query, stem):
+            continue
+        matches.append((score, name, candidate))
+    return sorted(matches, key=lambda match: match[0], reverse=True)
+
+
 def web_images(candidates: list[dict], fetch, topic: str, limit: int = 4, start: int = 1,
-               deadline: float | None = None) -> list[Media]:  # fmt: skip
-    """Free-licence pictures among the research step's candidates: Commons files only (Wikipedia thumbnails),
-    relevant to ``topic`` (a content word in common), licence checked on Commons, credit captured. Page images
-    (og:image) carry no licence: they are skipped."""
+               deadline: float | None = None, *, exclude=()) -> list[Media]:  # fmt: skip
+    """Rank the research step's Commons candidates locally. Check each file's rights before fetching it."""
     if fetch is None:
         return []
-    topic_w = words(topic)
     out, seen = [], set()
-    for c in candidates or []:
-        if len(out) >= limit or not isinstance(c, dict) or (deadline is not None and time.monotonic() > deadline):
+    for _, name, c in _rank_photos(candidates, topic, deadline, exclude):
+        if len(out) >= limit or (deadline is not None and time.monotonic() > deadline):
             break
-        name = commons_file(str(c.get("src") or ""))
-        if not name or name in seen or re.search(r"\.(svg|tiff?|pdf|djvu)$", name, re.I):
-            continue  # logos, maps and scans are SVG/TIFF/PDF: not photographs to illustrate a slide
-        seen.add(name)
-        label = " ".join(str(c.get(k) or "") for k in ("title", "alt"))
-        if topic_w and not (words(label + " " + name.replace("_", " ")) & topic_w):
+        if name in seen:
             continue
+        seen.add(name)
         try:
             q = (f"{COMMONS_API}?action=query&format=json&formatversion=2&prop=imageinfo"
                  f"&iiprop=url|extmetadata|size&iiurlwidth=1280&titles={quote('File:' + name)}")  # fmt: skip
             pages = (fetch.json(q).get("query") or {}).get("pages") or []
             info = ((pages[0] if pages else {}).get("imageinfo") or [{}])[0]
             lic = commons_licence(info)
-            if not lic or not lic["thumb"].startswith("https://upload.wikimedia.org/"):
+            if (not lic or not lic["thumb"].startswith("https://upload.wikimedia.org/")
+                    or (commons_file(lic["thumb"]) or "").replace(" ", "_") != name):
                 continue
             raw = fetch.image(lic["thumb"])
             title = str(c.get("title") or "").strip() or Path(name).stem.replace("_", " ")

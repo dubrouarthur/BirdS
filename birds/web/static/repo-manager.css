@@ -26,7 +26,7 @@
 .rm-line>div {flex:1;min-width:0}
 .rm-meta {margin-top:3px}
 .rm .btn {min-height:40px;padding-inline:10px;font-size:var(--fs-s)}
-.rm .btn-icon {flex:none;min-width:40px;color:var(--ink-2)}
+.rm .rm-tool {flex:none;min-width:40px;color:var(--ink-2)}
 .rm-actions {flex-wrap:wrap;margin-top:8px}
 .rm-actions input {min-width:10rem}
 .rm-actions p,.rm-actions input {flex-basis:100%}
@@ -43,7 +43,7 @@
   .rm-body,.rm-top {padding-inline:14px}
   .rm-line {flex-wrap:wrap;gap:4px}
   .rm-line>div {flex:1 0 100%;min-width:0}
-  .rm-line .btn-outline {flex:1}
+  .rm-line .rm-open {flex:1}
   .rm .btn {min-height:44px;min-width:44px}
   .rm-line .btn,.rm-check .btn {padding-inline:7px}
   .rm-actions {gap:4px}

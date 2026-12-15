@@ -24,6 +24,12 @@ _STYLE = re.compile(
     r"black|white|blue|red|green|pink|purple|minimal\w*|epure\w*|sobre|motif|identite visuelle)\b|#[0-9a-f]{3,8}\b"
 )
 
+_LANDMARK = (
+    r"chateaux?|tour eiffel|eiffel tower|castles?|patrimoine gothique|gothic heritage|"
+    r"(?:architecture|art|cathedrales?|eglises?|rosaces?) gothiques?|gothic (?:architecture|art|cathedrals?|"
+    r"church(?:es)?|rose windows?)|vitraux (?:de|des) (?:la )?cathedrales?|cathedral stained glass"
+)
+
 # Ordered by specificity of the brief. Layout methods are for the native writer only.
 _DIRECTIONS = (
     (r"gantt|feuille de route|roadmaps?|planning|jalons?|calendrier|milestones?|project plan", "copper", "roadmap",
@@ -49,8 +55,8 @@ _DIRECTIONS = (
      "tide", "chart",
      "Ouvre sur l’écart le plus utile. Graphique pour la tendance, tableau pour les montants exacts. Garde unités et périodes.",
      "Lead with the most useful variance. Chart the trend and tabulate exact amounts. Keep units and periods visible."),
-    (r"chateaux?|tour eiffel|eiffel tower|castles?", "print", "timeline",
-     "Conserve le nom du monument dans le titre. Relie les dates aux tournants.",
+    (_LANDMARK, "print", "timeline",
+     "Garde le nom du monument dans le titre. Relie dates et tournants.",
      "Keep the landmark in the title. Pair dates with turning points."),
     (r"fleurs?|floral\w*|flowers?|pollen\w*|pollini\w*|botan\w*|abeilles?|bees?", "orchid", "custom",
      "Passe de la plante au détail. Utilise un schéma légendé pour montrer le mécanisme étudié.",
@@ -150,6 +156,23 @@ def _normal(words: str) -> str:
     return " ".join(unicodedata.normalize("NFKD", words).encode("ascii", "ignore").decode().lower().split())
 
 
+def open_landmark(words: str, title: str) -> bool:
+    """Only a bare creation brief whose complete subject matches the generated headline."""
+    text, heading = _normal(words).rstrip(".!?"), _normal(title)
+    if (not heading or len(words) > 400 or not re.search(rf"\b(?:{_LANDMARK})\b", heading)
+            or _EDIT.search(text) or _STYLE.search(text) or _GALLERY.search(text)
+            or re.search(r"\b(?:image\w*|photos?|illustr\w*|cover|couverture|dessin\w*|sans|without|"
+                         r"chateaux? (?:d'eau|de (?:cartes|sable))|sand castles?)\b", text)):
+        return False
+    lead = re.match(r"^(?:(?:fais|cree[rz]?|prepare[rz]?|genere[rz]?|make|prepare|create|build)(?:[ -]moi)? )?"
+                    r"(?:(?:un|une|des|a) )?(?:presentation|diaporama|slides?|diapositives?|deck|powerpoint|pptx?) "
+                    r"(?:(?:de|en|of) [1-9]\d? (?:diapositives?|diapos?|slides?) )?(?:sur|on|about) ", text)
+    if not lead:
+        return False
+    article = r"^(?:(?:les?|la|the) |l')"
+    return re.sub(article, "", text[lead.end():]) == re.sub(article, "", heading)
+
+
 def requested_cover(words: str) -> str:
     """An unambiguous gallery example requested for a new file, never an inferred style."""
     theme, text = _gallery_cover(_normal(words))
@@ -176,6 +199,8 @@ def suggest(words: str, lang: str, *, native: bool = False) -> str:
             options = f'theme="{theme}"'
             if theme == "print":
                 options += ', motif="auto", d.cover(layout="auto")'
+                notes.append("Sans photo pertinente et autorisée, garde l’illustration native. Pas de génération par défaut."
+                             if fr else "Without a relevant licensed photo, keep the native illustration. Do not generate by default.")
             notes.append(f'Exemple possible avec {options} et d.{method}.' if fr else
                          f'Possible example with {options} and d.{method}.')
     if cover:

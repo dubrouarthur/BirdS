@@ -155,15 +155,15 @@ export function previewDialog(doc) {
   const close = h("button", { class: "btn btn-quiet btn-icon btn-small cx-dialog-x", type: "button", "aria-label": t("cx.ctx.close"), title: t("cx.ctx.close"), onclick: () => dialog.close() }, icon("cross"));
   dialog.append(
     h("header", { class: "cx-dialog-head" }, h("h2", { class: "cx-dialog-title", text: doc.name }), close),
-    text
-      ? h("p", { class: "cx-dialog-sub", text: t("cx.ctx.preview.chars", { n: text.length.toLocaleString() }) })
-      : null,
+    ...(text ? [h("p", { class: "cx-dialog-sub", text: t("cx.ctx.preview.chars", { n: text.length.toLocaleString() }) })] : []),
     text ? h("pre", { class: "cx-preview-text", tabindex: "0", text: text.slice(0, 20000) + (text.length > 20000 ? "\n…" : "") }) : h("p", { class: "cx-dialog-text", text: t("cx.ctx.preview.none") }),
   );
   dialog.returnTo = document.activeElement;
   document.body.append(dialog);
   dialog.showModal();
   close.focus();
+  if (doc.encoding === "base64" && !doc.sent && /\.pptx$/i.test(doc.name))
+    import("./attachment-slides.js").then(m=>m.offer(dialog,doc)).catch(()=>{});
   return dialog;
 }
 

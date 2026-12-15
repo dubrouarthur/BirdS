@@ -42,6 +42,7 @@ import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Z�
 import { renderChips, sheetChoices, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { deliveryGroups, KEEP_FILE_B64 } from "./keep.js";
+import { accountFile } from "./sync-data.js";
 import { accountHistory } from "./chat-memory.js";
 import { outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
@@ -1283,7 +1284,9 @@ function renderFiles(turn) {
           if (next == null || next === index) return;
           (turn.ui.deckPicks ||= new WeakMap()).set(turn.files[indexes.at(-1)], turn.files[next]);
           const replacement = renderCard({index: next, indexes}, i);
+          const slide = card.querySelector(".deck")?.slideIndex;
           card.replaceWith(replacement);
+          if (slide) replacement.querySelector(".deck")?.go(slide);
           replacement.querySelector(".deck-versions").focus({preventScroll:true});
           announce(t("cx.ver.shown", {at:indexes.indexOf(next)+1, n:indexes.length}));
         },
@@ -1363,8 +1366,11 @@ function renderFiles(turn) {
             icon("info"), t(handlers.fileState.get(file))) :
         accountHistory && file.data?.length > KEEP_FILE_B64 ?
           h("p", { class:"card-note", role:"status", "data-local-only":"" }, icon("info"),
-            en ? "Download this file before leaving. It exceeds the 300 kB history limit." :
-              "Téléchargez ce fichier avant de quitter la page. Il dépasse la limite de 300 ko de l’historique.") :
+            accountFile(turn, file)
+              ? (en ? "Download a copy. Large files share the 3 MB limit per chat." :
+                  "Téléchargez une copie. Les fichiers volumineux partagent la limite de 3 Mo par conversation.")
+              : (en ? "Download this file before leaving. It exceeds the 300 kB history limit." :
+                  "Téléchargez ce fichier avant de quitter la page. Il dépasse la limite de 300 ko de l’historique.")) :
         !file.data &&
           h(
             "p",

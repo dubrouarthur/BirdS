@@ -256,7 +256,7 @@ def test_short_statements_and_long_dates_use_their_own_measure(tmp_path, theme):
     deck.save()
     prs, manifest = _read(tmp_path)
     _, stat, dates, years, comparison, end = manifest["slides"]
-    assert manifest["art_version"] == 11
+    assert manifest["art_version"] == 12
     metric, = _roles(stat, "value")
     assert metric["pt"] >= 158 and metric["y"] + metric["h"] <= _roles(stat, "label")[0]["y"]
     date_rows = _roles(dates, "date")
@@ -295,7 +295,8 @@ def test_portrait_spans_the_cover_without_cropping_or_obscuring_the_credit(tmp_p
 
 def test_replaying_a_previously_delivered_file_keeps_its_layout(monkeypatch, tmp_path):
     script = "from birddeck import Deck"
-    assert deckcode._runnable(script) == deckcode._runnable(script, {"art_version": 11})
+    assert deckcode._runnable(script) == deckcode._runnable(script, {"art_version": 12})
+    assert "_m.ART_VERSION = 11;" in deckcode._runnable(script, {"art_version": 11})
     assert "_m.ART_VERSION = 10;" in deckcode._runnable(script, {"art_version": 10})
     assert "_m.ART_VERSION = 9;" in deckcode._runnable(script, {"art_version": 9})
     assert "_m.ART_VERSION = 8;" in deckcode._runnable(script, {"art_version": 8})

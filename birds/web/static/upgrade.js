@@ -110,7 +110,7 @@ export async function show(owner, email, current) {
   const body = h("div", { class: "upgrade-body" });
   const dlg = h("dialog", { class: "modal upgrade", id: "upgrade-panel", "aria-labelledby": "upgrade-title",
     "aria-describedby": "upgrade-note" },
-    h("div", { class: "modal-head" },
+    h("div", { class: "modal-head upgrade-head" },
       h("h2", { id: "upgrade-title", text: en ? "Compare plans" : "Comparer les offres" }), close),
     h("p", { id: "upgrade-note" }, icon("info"),
       h("span", { text: en ? "Subscriptions are coming soon. Prices for new subscriptions. Your plan stays the same." :

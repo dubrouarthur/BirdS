@@ -12,25 +12,27 @@ export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,
     }});
   const group=(label,offset,labels)=>h("optgroup",{label},
     labels.map((text,i)=>h("option",{value:actions[offset+i],text})));
-  const menu=h("select",{class:"na-align",hidden:true,"aria-label":L("Aligner les objets","Align objects"),
+  const menu=h("select",{class:"na-align",hidden:true,"aria-label":L("Aligner ou dimensionner","Align or resize"),
     onchange:()=>{
       const ids=[...chosen];
       apply(ids,alignObjects(ids.map(current),menu.value));
       menu.value="";
       update();
-    }},h("option",{value:"",disabled:true,selected:true,text:L("Aligner","Align")}),
+    }},h("option",{value:"",disabled:true,selected:true,text:L("Objets","Arrange")}),
     group(L("Horizontalement","Horizontally"),0,L(["À gauche","Au centre","À droite"],["Left","Center","Right"])),
     group(L("Verticalement","Vertically"),3,L(["En haut","Au milieu","En bas"],["Top","Middle","Bottom"])));
   controls.append(toggle,menu);
   const events=new AbortController();
-  const layout=arrange({h,L,controls,nodes,current,place,geometry,apply,chosen,hits,update,signal:events.signal});
+  const layout=arrange({h,L,menu,group,controls,nodes,current,place,geometry,apply,chosen,hits,update,signal:events.signal});
   function update() {
     layout.refresh();
     menu.disabled=chosen.size<2;
     info.textContent=menu.disabled ?
       L("Sélectionnez au moins deux objets.","Select at least two objects.") :
       chosen.size+L(" objets · Glissez pour les déplacer ensemble"," objects · Drag to move together");
+    const first=chosen.values().next().value;
     for (const [id,hit] of hits) {
+      hit.toggleAttribute("data-first",id===first);
       hit.setAttribute("aria-pressed",String(chosen.has(id)));
       place(hit,current(id));
     }
@@ -39,8 +41,7 @@ export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,
     if(chosen.has(id)) chosen.delete(id); else chosen.add(id);
     update();
   }
-  // Keep the text, tables and resize handles intact but inert. Real buttons support Tab and Space
-  // and a touch gesture can't accidentally edit a cell or drag a neighbouring shape.
+  // Use keyboard-accessible buttons over inert cells and resize handles.
   function start(ids) {
     const slide=stage.querySelector(".ne-slide");
     if(!slide || hits.size || toggle.hidden) return;

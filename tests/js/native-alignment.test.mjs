@@ -28,3 +28,36 @@ test("never move individual cells, mixed pages, duplicates or invalid shapes",()
     assert.deepEqual(alignObjects(rows,"center"),[]);
   assert.deepEqual(alignObjects([a,b],"unknown"),[]);
 });
+
+test("center a selection as a whole, independently of object count or dimensions",()=>{
+  const rows=[a,b,c];
+  for(const [cmd,dy] of [["gx",0],["gy",.025],["gxy",.025]]){
+    const changes=alignObjects(rows,cmd);
+    assert.equal(changes.length,dy ? 3 : 0);
+    const next=rows.map((r,i)=>{
+      const patch=changes[i];
+      if(!patch) return r;
+      assert.deepEqual(Object.keys(patch),["id","y"]);
+      assert.ok(Math.abs(patch.y-r.y-dy)<1e-8);
+      return {...r,...patch};
+    });
+    assert.deepEqual(alignObjects(next,cmd),[]);
+  }
+  const both=alignObjects([a,c],"gxy");
+  assert.equal(both.length,2);
+  assert.ok(Math.abs(both[0].x-a.x-.125)<1e-8);
+  assert.ok(Math.abs(both[1].y-c.y+.075)<1e-8);
+});
+
+test("match width, height or both to the first pick without changing position",()=>{
+  const first={...b,kind:"shape",preset:"rect"}, next={...a,kind:"text"};
+  for(const cmd of ["w","h","wh"]){
+    const [patch]=alignObjects([first,next],cmd);
+    assert.deepEqual(patch,{id:next.id,...Object.fromEntries([...cmd].map(k=>[k,first[k]]))});
+    assert.deepEqual(alignObjects([first,{...next,...patch}],cmd),[]);
+  }
+  assert.deepEqual(alignObjects([next,first],"wh"),[{id:first.id,w:next.w,h:next.h}]);
+  for(const bad of [{...c,kind:"shape"},{...c,kind:"image"},{...next,id:"edge",x:.8},
+    {...next,id:"cell",table:"table"},{...next,id:"other",page:3}])
+    assert.deepEqual(alignObjects([first,next,bad],"wh"),[]);
+});

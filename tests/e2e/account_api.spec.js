@@ -1,6 +1,6 @@
 // Réglages' « Bird API » block across a change of person, end to end (docs/API.md, docs/QUOTAS.md § Comptes gratuits):
 // tests/fixtures/account_server.py --api (the real app, a Supabase in memory, the memory key store and wallet).
-//   node tests/e2e/account_api.spec.js         (starts and stops the server itself; port 9468, or API_PORT)
+//   node tests/e2e/account_api.spec.js         (starts and stops the server itself; isolated port, or API_PORT)
 //   SHOTS=/tmp/shots ONLY=m360-dark node tests/e2e/account_api.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks, at 360 px and 1440 px, light and dark, French and English:
@@ -20,8 +20,7 @@ const http = require("http");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
-const PORT = Number(process.env.API_PORT || 9468);
-const URL = `http://127.0.0.1:${PORT}/`;
+let URL;
 const OUT = process.env.SHOTS || path.join(__dirname, "shots");
 const ONLY = process.env.ONLY || "";
 fs.mkdirSync(OUT, { recursive: true });
@@ -167,8 +166,11 @@ async function journey(browser, cfg) {
 }
 
 (async () => {
+  // Parallel campaigns must never grant the same simulated wallet twice.
+  const PORT = Number(process.env.API_PORT) || await require("./test-port")();
+  URL = `http://127.0.0.1:${PORT}/`;
   let server = null;
-  if (!(await up())) {
+  if (!process.env.API_PORT || !(await up())) {
     server = spawn(PY, [path.join(ROOT, "tests", "fixtures", "account_server.py"), "--port", String(PORT), "--api"], { cwd: ROOT, stdio: "inherit" });
     for (let i = 0; i < 80 && !(await up()); i++) await sleep(150);
   }

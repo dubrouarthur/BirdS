@@ -725,6 +725,30 @@ def _gallery_source(code, ctor, cover, theme):
     return updated
 
 
+def _cover_photo(photos, ctor) -> int | None:
+    """Match verified entry titles to the actual heading, without renumbering imgN for later use."""
+    from birds.harness.office_media import words
+
+    title = next(iter(ctor.args), None) or next((k.value for k in ctor.keywords if k.arg == "title"), None)
+    if not isinstance(title, ast.Constant) or not isinstance(title.value, str):
+        return None
+
+    def terms(text):
+        # Keep short numbers too: Apollo 11 is not Apollo 12.
+        return words(text) | set(re.findall(r"\b[0-9]+\b", text))
+
+    heading = terms(title.value)
+    choices = []
+    for i, photo in enumerate(photos, 1):
+        subject = terms(getattr(photo, "title", "") or "")
+        if subject and subject <= heading and (subject == heading or len(subject) >= 2):
+            choices.append((len(subject), i))
+    choices.sort(reverse=True)
+    if not choices or len(choices) > 1 and choices[0][0] == choices[1][0]:
+        return None
+    return choices[0][1]
+
+
 def finish_draft(ctx, code: str, *, word=False) -> str:
     """Complete only straightforward new scripts, before validation. Keep the executable source for revision."""
     try:
@@ -755,12 +779,26 @@ def finish_draft(ctx, code: str, *, word=False) -> str:
     request = str(getattr(ctx, "request", ""))
     generated = getattr(ctx, "office_illustration", False) and len(ctx.generated_pictures) == 1
     if not word and not generated and "cover" in calls:
-        from birds.canvas.deck_directions import requested_cover
+        from birds.canvas.deck_directions import open_landmark, requested_cover
 
         if theme := requested_cover(request):
             return _gallery_source(code, ctor.value, calls["cover"], theme)
-    if not generated and (not photos or len(photos) != 1):
-        return code
+        # A plain subject brief can elicit a paper-only cover even with a
+        # suitable native illustration. Never replace a chosen picture or logo.
+        title = next(iter(ctor.value.args), None)
+        if (isinstance(title, ast.Constant) and isinstance(title.value, str) and not photos
+                and not any(getattr(ctx, key, None) for key in ("office", "active_draft", "office_illustration",
+                                                               "generated_pictures", "images"))
+                and calls.keys().isdisjoint({"custom", "image_text", "photo"})
+                and open_landmark(request, title.value)):
+            return _gallery_source(code, ctor.value, calls["cover"], "print")
+    photo = None
+    if not generated:
+        if not photos or word and len(photos) != 1:
+            return code
+        photo = 1 if word else _cover_photo(photos, ctor.value)
+        if not photo:
+            return code
     if generated and re.search(r"\b(?:(?:slide|diapo(?:sitive)?|page) (?:n° ?)?\d+|conclusion|"
                                r"derni[èe]re (?:slide|diapo|page)|last (?:slide|page))\b", request, re.I):
         return code
@@ -783,7 +821,7 @@ def finish_draft(ctx, code: str, *, word=False) -> str:
     if raw[offset:offset + 1] != b")":
         return code
     prefix = b"" if raw[:offset].rstrip().endswith((b"(", b",")) else b", "
-    image = b'image="generated"' if generated else b'image="img1"'
+    image = b'image="generated"' if generated else f'image="img{photo}"'.encode()
     updated = (raw[:offset] + prefix + image + raw[offset:]).decode()
     try:
         ast.parse(updated)
@@ -874,9 +912,9 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
     # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
     head = HEAD
-    if previous is not None and previous.get("art_version") != 11:
+    if previous is not None and previous.get("art_version") != 12:
         prior = previous.get("art_version")
-        version = prior if type(prior) is int and 2 <= prior <= 10 else 1
+        version = prior if type(prior) is int and 2 <= prior <= 11 else 1
         head = _LOAD + f"_m.ART_VERSION = {version}; del _s, _t, _m; "
     try:
         ast.parse(head + code)

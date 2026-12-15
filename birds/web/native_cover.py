@@ -27,7 +27,7 @@ class _Cover(birddeck.Deck):
         pass
 
     def _city_cover(self, *args, **kwargs):
-        return self.legacy not in (9, 10) and super()._city_cover(*args, **kwargs)
+        return self.legacy not in (9, 10) and super()._city_cover(*args, legacy_city=self.legacy == 11, **kwargs)
 
     def _automatic_cover(self, *args, **kwargs):
         return self.legacy != 9 and super()._automatic_cover(*args, **kwargs)
@@ -50,7 +50,7 @@ def _manifest(z, data, names, title, subtitle, theme):
             or len(descriptor[1]) or not descriptor[1].text or len(descriptor[1].text) > 1_000_000):
         return None
     meta = json.loads(descriptor[1].text)
-    if (not isinstance(meta, dict) or meta.get("art_version") not in (9, 10, 11)
+    if (not isinstance(meta, dict) or meta.get("art_version") not in (9, 10, 11, 12)
             or meta.get("theme") != theme or meta.get("title") != title or meta.get("subtitle") != subtitle
             or meta.get("lang") not in ("fr", "en") or meta.get("motif") not in birddeck.MOTIF_CHOICES
             or not isinstance(meta.get("slides"), list) or len(meta["slides"]) != len(names)

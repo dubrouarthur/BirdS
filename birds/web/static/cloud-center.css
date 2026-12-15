@@ -19,9 +19,9 @@
 .cl-root p { margin: 0 }
 .cl-setting { justify-content: space-between }
 .cl-setting strong { font: 550 var(--fs-s)/1.4 var(--sans) }
-.cl-setting .hint { margin-block-start: 4px }
+.cl-setting #cl-effect { margin-block-start: 4px }
 .cl-divider { height: 1px; background: var(--line); margin-block: 4px }
-.cl-row :is(input, select), .ec-field textarea {
+.cl-row :is(input, select), .ec-code textarea {
   min-inline-size: 0;
   width: 100%;
   min-block-size: 44px;
@@ -52,17 +52,15 @@
 .ec-code { min-inline-size: 0 }
 .ec-code p { margin-block-start: 6px }
 .ec-count { color: var(--muted); font: 400 var(--fs-xs)/1.25 var(--sans); text-align: end }
-.ec-field textarea {
+.ec-code textarea {
   resize: vertical;
   font: 400 1rem/1.45 var(--sans);
 }
-.ec-field textarea[dir=ltr] { font-family: var(--mono) }
-.ec-box { min-inline-size: 0 }
-.ec-box summary :is(strong,span) { min-inline-size: 0; overflow-wrap: anywhere }
+.ec-code textarea[dir=ltr] { font-family: var(--mono) }
 @container (max-width: 430px) {
   .cl-row { align-items: stretch; flex-direction: column; gap: 8px }
   .cl-note, .cl-setting { align-items: flex-start }
 }
 @media (max-width: 480px) {
-  .panel.cl-root { padding: 14px }
+  section.cl-root { padding: 14px }
 }

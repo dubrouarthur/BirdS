@@ -8,18 +8,26 @@ function valid(rows) {
       b.x+b.w<=1+EPS && b.y+b.h<=1+EPS);
 }
 
-export const actions = ["left","center","right","top","middle","bottom"];
-export function alignObjects(items, action) {
+export const actions = ["left","center","right","top","middle","bottom","gx","gy","gxy","w","h","wh"];
+export function alignObjects(rows, action) {
   const i=actions.indexOf(action);
-  if(i<0 || items.length<2 || items.some(b=>b.table || b.page!==items[0].page) ||
-     new Set(items.map(b=>b.id)).size!==items.length) return [];
-  const [axis,size]=i<3 ? ["x","w"] : ["y","h"];
-  const lo=Math.min(...items.map(b=>b[axis]));
-  const hi=Math.max(...items.map(b=>b[axis]+b[size]));
+  if(i<0 || !valid(rows)) return [];
+  if(i>=9) {
+    if(rows.some(b=>b.kind!=="text" && !(b.kind==="shape" && b.preset))) return [];
+    const ref=rows[0], keys=[...action];
+    const patch=Object.fromEntries(keys.map(k=>[k,ref[k]]));
+    if(!valid(rows.map(b=>({...b,...patch})))) return [];
+    return rows.filter(b=>keys.some(k=>Math.abs(b[k]-ref[k])>EPS)).map(b=>({id:b.id,...patch}));
+  }
+  const low=k=>Math.min(...rows.map(b=>b[k]));
+  const high=(k,s)=>Math.max(...rows.map(b=>b[k]+b[s]));
+  const delta=(k,s)=>(1-low(k)-high(k,s))/2;
+  if(i>=6) return translate(rows,i===7?0:delta("x","w"),i===6?0:delta("y","h"));
+  const [axis,size]=i<3 ? "xw" : "yh";
+  const lo=low(axis),hi=high(axis,size);
   const changes=[];
-  for(const b of items) {
+  for(const b of rows) {
     const at=lo+(hi-lo-b[size])*(i%3)/2;
-    if(!Number.isFinite(at) || b[size]<=0 || at < -1e-8 || at+b[size]>1+1e-8) return [];
     if(Math.abs(at-b[axis])>1e-10) changes.push({id:b.id,[axis]:Math.min(1-b[size],Math.max(0,at))});
   }
   return changes;
@@ -55,8 +63,11 @@ export function translate(rows,dx,dy) {
   return !x && !y ? [] : rows.map(b=>({id:b.id,...(x?{x:b.x+dx}:{}),...(y?{y:b.y+dy}:{})}));
 }
 
-export function arrange({h,L,controls,nodes,current,place,geometry,apply,chosen,hits,update,signal}) {
+export function arrange({h,L,menu,group,controls,nodes,current,place,geometry,apply,chosen,hits,update,signal}) {
   sheet("native-arrange.css").catch(()=>{});
+  menu.append(
+    group(L("Centrer sur la diapo","Center on slide"),6,L(["En largeur","En hauteur","Les deux axes"],["Horizontally","Vertically","Both axes"])),
+    group(L("Comme l’objet nº 1","Match object 1"),9,L(["Largeur","Hauteur","Dimensions"],["Width","Height","Size"])));
   const rows=()=>Array.from(chosen,current);
   const commit=changes=>{
     if (changes.length) apply([...chosen],changes);
@@ -148,6 +159,7 @@ export function arrange({h,L,controls,nodes,current,place,geometry,apply,chosen,
       };
     },
     refresh() {
+      for(const opt of Array.from(menu.options).slice(7)) opt.disabled=!alignObjects(rows(),opt.value).length;
       tools.hidden=chosen.size<3;
       if (tools.hidden) return;
       across.disabled=!distribute(rows(),"x").length;

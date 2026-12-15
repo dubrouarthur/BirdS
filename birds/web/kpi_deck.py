@@ -10,7 +10,13 @@ from math import ceil, floor
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
+from pptx.enum.chart import (
+    XL_CHART_TYPE,
+    XL_LABEL_POSITION,
+    XL_LEGEND_POSITION,
+    XL_MARKER_STYLE,
+    XL_TICK_LABEL_POSITION,
+)
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
@@ -99,7 +105,34 @@ def _rect(slide, x, y, w, h, color):
         effect.set("idx", "0")
 
 
-def _plot(slide, labels, series, *, trend=False):
+def _column_scale(chart, series, locale):
+    """Keep lengths proportional across all series, leaving nonzero bounds editable and automatic."""
+    values = [v for _, points in series for v in points]
+    axis = chart.value_axis
+    axis.crosses_at = 0
+    if min(values) >= 0:
+        axis.minimum_scale = 0
+        if max(values) == 0:
+            axis.maximum_scale = 1
+    elif max(values) <= 0:
+        axis.maximum_scale = 0
+
+    # Show exact values only where there is room between adjacent columns.
+    plot = chart.plots[0]
+    digits = max(0, *(-Decimal(str(v)).normalize().as_tuple().exponent for v in values))
+    available = 10 / (len(series[0][1]) * (len(series) + plot.gap_width / 100))
+    if digits > 4 or any(text_width(f"{v:,.{digits}f}", 12, True) > available for v in values):
+        return
+    plot.has_data_labels = True
+    labels = plot.data_labels
+    labels.show_value = True
+    labels.position = XL_LABEL_POSITION.OUTSIDE_END
+    labels.number_format = locale + "#,##0" + ("." + "0" * digits if digits else "")
+    labels.font.size, labels.font.bold = Pt(12), True
+    labels.font.color.rgb = RGBColor.from_string(PINE)
+
+
+def _plot(slide, labels, series, *, trend=False, en=False):
     data = _Data()
     data.categories = labels
     if trend and all(re.fullmatch(r"(?:19|20)\d{2}", label) for label in labels):
@@ -113,6 +146,8 @@ def _plot(slide, labels, series, *, trend=False):
     kind = XL_CHART_TYPE.LINE_MARKERS if trend else XL_CHART_TYPE.COLUMN_CLUSTERED
     area = (4.24, 1.58, W - 4.24 - M, 5.18) if trend else (M - .1, 2.96, W - 2 * M + .2, 4.12)
     chart = slide.shapes.add_chart(kind, *map(Inches, area), data).chart
+    # Office locale codes keep numeric chart labels consistent with the slide text.
+    locale = "" if trend else ("[$-409]" if en else "[$-40C]")
     chart.has_title = False
     chart.font.name = "Arial"
     chart.font.size = Pt(12)
@@ -143,6 +178,7 @@ def _plot(slide, labels, series, *, trend=False):
             cat.insert_element_before(skip, "c:tickMarkSkip", "c:noMultiLvlLbl", "c:extLst")
     else:
         chart.plots[0].gap_width = 85 if len(labels) >= 4 else 200
+        _column_scale(chart, series, locale)
         for item, color in zip(chart.series, (TEAL, "D6993A"), strict=False):
             item.invert_if_negative = False
             item.format.fill.solid()
@@ -167,7 +203,7 @@ def _plot(slide, labels, series, *, trend=False):
             axis.major_unit = step
             digits = max(0, -Decimal(str(step)).adjusted())
             fmt = "#,##0" + ("." + "0" * digits if digits else "")
-    axis.tick_labels.number_format = fmt
+    axis.tick_labels.number_format = locale + fmt
     axis.tick_labels.number_format_is_linked = False
 
 
@@ -203,6 +239,27 @@ def _table(slide, rows, *, top=1.56, widths=None):
             cell.margin_top = cell.margin_bottom = 0
             _line(cell.text_frame, value, table.columns[c].width.inches - .22, 13 if not r else 14,
                   PAPER if not r else PINE, bold=not r or c == 1, right=bool(c))
+
+
+def _range_note(slide, items, labels, value, number, percent, en):
+    """Highlight one verifiable spread below a short table. No ranking of tied groups."""
+    amounts = [Decimal(str(item["value"])) for item in items]
+    low, high = min(amounts), max(amounts)
+    span = high - low
+    if not span:
+        text = "All groups have the same value." if en else "Tous les groupes affichent la même valeur."
+    else:
+        first, last = labels[amounts.index(high)], labels[amounts.index(low)]
+        rate = f" (+{percent(span, low)})" if low > 0 else ""
+        text = (f"“{first}” exceeds “{last}” by {number(span)}{rate}." if en else
+                f"« {first} » dépasse « {last} » de {number(span)}{rate}.")
+        if amounts.count(high) > 1 or amounts.count(low) > 1 or text_width(text, 17, True) > W - 2 * M - 1:
+            text = (f"The gap between the highest and lowest values is {number(span)}." if en else
+                    f"L’écart entre le maximum et le minimum est de {number(span)}.")
+    y = (1.56 + .72 * (len(items) + 1) + H - 1.15) / 2
+    _rect(slide, M, y, .06, 1.15, TEAL)
+    _text(slide, M + .28, y, W - 2 * M - .28, .36, value, 15, MUTED)
+    _text(slide, M + .28, y + .42, W - 2 * M - .28, .69, text, 24, PINE, bold=True)
 
 
 def _metrics(slide, metrics):
@@ -345,7 +402,7 @@ def _comparison(new, data, labels, number, percent, en):
     _plot(slide, (ids if indexed else labels)[:shared], [
         (start, [float(r["before"]) for r in items[:shared]]),
         (end, [float(r["after"]) for r in items[:shared]]),
-    ])
+    ], en=en)
     comparable = signed(data["matched"][1] - data["matched"][0])
     _text(slide, M, 7.04, W - 2 * M, .28,
           f"Matched groups only in chart. Like-for-like change {comparable}. Totals include all groups." if en else
@@ -497,7 +554,7 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
     series = [(_fit(value, 4.6, 12)[0], [item["value"] for item in items])]
     if target is not None:
         series.append((_fit(names[-1], 4.6, 12)[0], [item["target"] for item in items]))
-    _plot(slide, ids if indexed else labels, series)
+    _plot(slide, ids if indexed else labels, series, en=en)
     if combined:
         _text(slide, M, 7.04, W - 2 * M, .28,
               f"The last bar combines groups under “{labels[-1]}”. See the following slides for the breakdown." if en else
@@ -523,6 +580,8 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
                 row.append("—" if aggregate else percent(Decimal(str(item["value"])) - Decimal(str(item["cost"])), item["value"]))
             rows.append(row)
         _table(slide, rows)
+        if 2 <= len(items) <= 4 and not combined:
+            _range_note(slide, items, labels, value, number, percent, en)
     if review:
         slide = new("Variance review" if en else "Revue des écarts", overview=True)
         _review(slide, data, changes, number, percent, en)

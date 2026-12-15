@@ -1,4 +1,5 @@
 import { accountHistory } from "./chat-memory.js";
+import { accountFile } from "./sync-data.js";
 // Bird chat (ES modules).
 import { placePayload } from "./brief-place.js"; // the morning brief's place
 import {
@@ -526,7 +527,10 @@ function slimTurn(turn) {
   return {
     ...rest,
     files: (rest.files || []).map((f) =>
-      f.data && f.data.length > kept.KEEP_FILE_B64 ? { ...f, data: null } : f,
+      // Hosted chat bodies stay in RAM. Keep the originals until the account
+      // save can budget them together. Never raise the on-disk threshold.
+      f.data && f.data.length > kept.KEEP_FILE_B64 && !(accountHistory && accountFile(turn, f))
+        ? { ...f, data: null } : f,
     ),
   };
 }

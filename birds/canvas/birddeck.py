@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 11  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 12  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -297,9 +297,18 @@ def _copy_key(text: str) -> str:
     return " ".join(str(text or "").casefold().split()).rstrip(".")
 
 
+_GOTHIC = re.compile(
+    r"\b(?:(?:patrimoine|art|architecture|cath[ée]drales?|[ée]glises?|rosaces?) gothiques?|"
+    r"gothic (?:heritage|art|architecture|cathedrals?|church(?:es)?|rose windows?)|"
+    r"vitraux (?:de|des) (?:la )?cath[ée]drales?|cathedral stained glass)\b"
+)
+
+
 def _subject_palette(title: str) -> str:
     """Resolve the opt-in automatic theme from the title, never from a later slide's data."""
     key = _copy_key(title)
+    if ART_VERSION >= 12 and _GOTHIC.search(key):
+        return "print"
     for name, subjects in (
         ("print", r"tour eiffel|eiffel tower|ch[âa]teaux?|castles?"),
         ("lagoon", r"oc[ée]ans?|mers?|littora\w*|coast\w*|seas?|maritime\w*|plages?"),
@@ -1234,11 +1243,46 @@ class Deck:
                 leaf(u, v, 177, -10)
             paint([(337, 697), (656, 310), (355, 698)], edge)
 
-    def _gallery_cover(self, e, m, kicker, subtitle, *, food=None):
+    def _rose_window(self, e, x, y, w, h):
+        """A symbolic rose window. Twelve lancets and concentric leads, all native shapes."""
+        side = min(w, h)
+        frame = x + (w - side) / 2, y + (h - side) / 2, side, side
+        group = e["_slide"].shapes.add_group_shape()
+        group.name = "Bird · rosette"
+        e["illustration"] = "rose-window"
+        e["boxes"].append(dict(zip(("x", "y", "w", "h"), frame, strict=True), role="motif"))
+        c = self.c
+        ink, paper = c["dark"], c["bg"]
+        blue, amber = c["chart"].split(",")[2:4]
+        glass = [_blend(blue, paper, .39), c["accent2"], _blend(amber, paper, .41), _blend(blue, paper, .09)]
+
+        def disc(r, color):
+            k = .5523 * r
+            self._silhouette(group, frame, [(500, 500-r), (500+k, 500-r, 500+r, 500-k, 500+r, 500),
+                                            (500+r, 500+k, 500+k, 500+r, 500, 500+r),
+                                            (500-k, 500+r, 500-r, 500+k, 500-r, 500),
+                                            (500-r, 500-k, 500-k, 500-r, 500, 500-r)], color)
+
+        for r, color in [(477, glass[2]), (470, ink), (453, glass[0]), (450, ink)]:
+            disc(r, color)
+        for i in range(12):
+            angle = i * math.tau / 12
+            def p(u, v, angle=angle):
+                return 500 + u * math.cos(angle) - v * math.sin(angle), 500 + u * math.sin(angle) + v * math.cos(angle)
+            # Pairs of cusps flank a narrow central mullion, in the dark of the page.
+            self._silhouette(group, frame, [
+                p(119, -6), p(138, -27), p(282, -60), (*p(335, -101), *p(379, -77), *p(373, -52)),
+                (*p(409, -45), *p(421, -22), *p(439, 0)), (*p(421, 22), *p(409, 45), *p(373, 52)),
+                (*p(379, 77), *p(335, 101), *p(282, 60)), p(138, 27), p(119, 6), p(367, 0)
+            ], glass[i % len(glass)])
+        for r, color in [(112, glass[2]), (104, ink), (86, c["accent"]), (52, paper)]:
+            disc(r, color)
+
+    def _gallery_cover(self, e, m, kicker, subtitle, *, food=None, tracery=False):
         """A mounted print and a suspended title. Fit the copy before framing the artwork."""
         label = str(kicker or "").upper()
         cap = str(m.get("credit") or "") if m else ""
-        if not m and not food and self.motif == "none":
+        if not m and not food and not tracery and self.motif == "none":
             return self._frontispiece(e, kicker, subtitle, layout="editorial")
         for art_w in (5.95, 5.2, 4.55):
             x = art_w + M * 2
@@ -1261,7 +1305,9 @@ class Deck:
             self._picture(e, m, M, M, art_w, H - 2 * M)
         else:
             self._fill(slide, M, M, art_w, H - 2 * M, c["dark"], e, role="panel")
-            if not food or not self._automatic_art:
+            if tracery:
+                self._rose_window(e, M, M, art_w, H - 2 * M)
+            elif not food or not self._automatic_art:
                 self._motif(e, M, M, art_w, H - 2 * M)
             if food:
                 self._place_setting(e, M, M, art_w, H - 2 * M, food == "pasta")
@@ -1457,11 +1503,22 @@ class Deck:
         self._strokes(group, frame, [[(i, v-19), (i, v)] for v, r in ledges
                                      for i in range(503-r, 500+r, 12)], ink, h * .25)
 
-    def _city_cover(self, e, kicker, subtitle):
+    def _city_cover(self, e, kicker, subtitle, *, legacy_city=False):
         """Full-bleed skyline, with a clear rectangle for live title, kicker and subtitle."""
         if not self._automatic_art or self.theme not in ("print", "linen", "corporate", "modern", "warm", "atlas"):
             return False
         subject = _copy_key(self.title)
+        if not legacy_city and ART_VERSION >= 12:
+            if _GOTHIC.search(subject):
+                return self._gallery_cover(e, None, kicker, subtitle, tracery=True)
+            # The headline can be an editorial hook. Only trust a named building at
+            # the start of the subtitle, never a comparison or an incidental mention.
+            building = r"(?:tour eiffel|eiffel tower|ch[âa]teaux?|castles?)\b"
+            if (not re.search(r"\b" + building, subject)
+                    and re.match(r"^(?:(?:la|les?|un|une|the) )?" + building, _copy_key(subtitle))):
+                subject = _copy_key(subtitle)
+            if re.search(r"\b(?:ch[âa]teaux? (?:d['’]eau|de (?:cartes|sable))|sand castles?)\b", subject):
+                return False
         if re.search(r"\b(?:tour eiffel|eiffel tower)\b", subject):
             city = "eiffel"
         elif re.search(r"\b(?:ch[âa]teaux?|castles?)\b", subject):
@@ -1472,13 +1529,21 @@ class Deck:
         w = 7.18
         pt = _headline_size(self.title, w, 2.83, range(94, 37, -2))
         sub = _whole_words([subtitle], w - .45, 1.52, (28, 26, 24, 22, 20))
+        if not legacy_city and ART_VERSION >= 12 and not sub:
+            sub = _whole_words([subtitle], w - .45, 1.86, (22, 20, 19, 18))
         if not pt or not sub or text_width(label, 15, True) > w - .10:
             return False
         # A one-line name gives the illustrated poster a wide, quiet margin.
         pt = next((p for p in range(pt, 57, -2) if text_width(self.title, p, True) < w - .12), pt)
         th = text_height([self.title], w - .10, pt, True) + .08
         sh = text_height([subtitle], w - .55, sub) + .08 if subtitle else 0
-        y = (5.5 - th - sh - (.27 if subtitle else 0) - (.54 if label else 0)) / 2
+        room = 5.5 - sh - (.27 if subtitle else 0) - (.54 if label else 0)
+        if not legacy_city and ART_VERSION >= 12 and room - th < .52:
+            pt = _headline_size(self.title, w, room - .60, range(pt - 2, 37, -2))
+            if not pt:
+                return False
+            th = text_height([self.title], w - .10, pt, True) + .08
+        y = (room - th) / 2
         if y < .26:
             return False
         self._city = e["illustration"] = city

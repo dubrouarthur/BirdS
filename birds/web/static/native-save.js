@@ -47,3 +47,13 @@ export function saveRevision({conv,turn,file,next,L,valid,commit}) {
   if (conv.temp || !navigator.locks) return save();
   return navigator.locks.request("bird.office." + conv.id,save);
 }
+
+export function saveError(e,op,edits,L) {
+  return e.status===422 && op ? L("Cette opération est indisponible sur ce contenu. Vos modifications restent ici.","This action is unavailable on this content. Your edits are still here.") :
+    [...edits.values()].some(e=>e.imageData) && [413,422].includes(e.status) ?
+      L("Essayez une image PNG ou JPEG plus petite. Vos modifications restent ici.","Try a smaller PNG or JPEG. Your edits are still here.") :
+    e.status===422 && [...edits.values()].some(e=>e.chartValues) ?
+      L("Vérifiez les données du graphique. Vos modifications restent ici.","Check the chart values. Your changes are still here.") :
+    e.status===422 ? L("Modification non prise en charge. Vérifiez le texte ajouté.","Unsupported edit. Check the inserted text.") :
+    L("Enregistrement impossible. Vos modifications restent ici.","Could not save. Your edits are still here.");
+}

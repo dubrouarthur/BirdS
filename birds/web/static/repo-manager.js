@@ -14,7 +14,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
   const search=h("input",{type:"search",placeholder:hint,"aria-label":hint,autocomplete:"off"});
   const body=row("body"), usage=row("progress");
   const live=h("p",{class:"rm-live",role:"status"});
-  const xbtn=(ic,text,fn)=>button("btn-quiet btn-icon",ic,text,fn);
+  const xbtn=(ic,text,fn)=>button("btn-quiet btn-icon rm-tool",ic,text,fn);
   const refresh=xbtn("retry",l("Actualiser","Refresh"),reload);
   const dlg=h("dialog",{class:"modal rm",id:"repo-manager","aria-labelledby":"rm-heading"},
     row("top",row("head",h("h2",{id:"rm-heading",text:title}),refresh,
@@ -144,7 +144,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
       return ask?confirmDelete(found):replace(found);
     });
     if (!r.name) {
-      summary.append(action("",l("Identifier","Identify"),()=>identify(false),"btn-outline"),remove);
+      summary.append(action("",l("Identifier","Identify"),()=>identify(false),"btn-outline rm-open"),remove);
       return box;
     }
     if (!entry) box.append(h("small",{text:l("Export disponible. Pour modifier ce dépôt, rouvrez la conversation d’origine.",
@@ -170,7 +170,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
     });
     if(entry && (!visible || configure)) {
       const label=visible?l("Configurer","Configure"):l("Ouvrir","Open");
-      const open=button("btn-outline","",label,()=>{
+      const open=button("btn-outline rm-open","",label,()=>{
         if(visible || !state.conv?.repo || chosen || !state.conv.turns?.length) return withChat();
         const back=action("",l("Annuler","Cancel"),()=>{changeView();open.focus();});
         changeView(row("actions",h("p",{text:l("Utiliser ce dépôt pour la suite de cette conversation ?",

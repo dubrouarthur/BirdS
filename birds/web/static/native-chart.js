@@ -14,7 +14,8 @@ function element(parent,tag,attrs={},value) {
 }
 
 export function plot(button,b,aspect,lang) {
-  const {kind,series,labels,title,format,unit,stacked,percent} = b.chart;
+  const {kind,labels,title,format,unit,stacked,percent} = b.chart;
+  const series=b.chartValues ? b.chart.series.map((s,j)=>({...s,values:b.chartValues[j]})) : b.chart.series;
   if (!series.length) return;
   const W=640, H=Math.max(245,Math.min(550,Math.round(W*b.h/b.w/(aspect || 16/9))));
   const svg = element(null,"svg",{viewBox:[0,0,W,H].join(" "),width:"100%",height:"100%","aria-hidden":"true",
@@ -28,8 +29,7 @@ export function plot(button,b,aspect,lang) {
   const amounts=new Intl.NumberFormat(lang,{maximumFractionDigits:4});
   const fmt=(v,axis=false)=>format==="percent" ? nf.format(v*100)+" %" :
     (axis || Math.abs(v)<1 ? nf : amounts).format(v)+(unit?" "+unit:"");
-  const parts=[button.textContent, title].filter(Boolean);
-  parts[0]=lang==="fr"?"Graphique":"Chart";
+  const parts=[lang==="fr"?"Graphique":"Chart",title].filter(Boolean);
   const point=(tag,attrs,s,i,fill)=>{
     const v=s.values[i], name=[s.name,labels[i] || s.x?.[i],fmt(v)].filter(x=>x!=null && x!=="").join(" · ");
     const node=element(svg,tag,{...attrs,fill,"data-point":i,"data-value":v});
@@ -169,4 +169,35 @@ export function plot(button,b,aspect,lang) {
   button.classList.add("ne-chart");
   button.setAttribute("aria-label",parts.join(" · "));
   button.replaceChildren(svg);
+  if (b.chartEditable && button.tagName==="BUTTON") {
+    button.title=lang==="fr"?"Double-clic ou Entrée pour modifier les données":"Double-click or press Enter to edit data";
+    button.setAttribute("aria-haspopup","dialog");
+    button.onclick=e=>{
+      if (e.detail===2 || e.detail===0) button.closest(".dr")?.querySelector(".ne-values")?.click();
+    };
+  }
+}
+
+export function controls({info,currentChart,btn,L,toast,change}) {
+  const block=currentChart();
+  if (!block.chartEditable) {
+    info.textContent=L("Données en lecture seule. Vous pouvez déplacer et redimensionner ce graphique.",
+      "Read-only data. You can move and resize this chart.");
+    return;
+  }
+  if (info.firstElementChild?.dataset.chart===block.id) return;
+  const action=btn(L("Modifier les données","Edit data"),async()=>{
+    if (action.disabled) return;
+    action.disabled=true;
+    try {
+      const m=await import("./native-values.js");
+      const b=currentChart();
+      if (b) await m.editValues(b,L,values=>{
+        if (currentChart()) change({chartValues:values});
+      },action);
+    } catch {toast(L("Éditeur indisponible.","Editor unavailable."));}
+    finally {action.disabled=false;}
+  },"ne-values");
+  action.dataset.chart=block.id;
+  info.replaceChildren(action);
 }

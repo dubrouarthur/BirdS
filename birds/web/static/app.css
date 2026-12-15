@@ -13782,7 +13782,7 @@ html[data-first] #btn-new {
 }
 /* Keep both periods visible while typing on a phone. */
 @media (max-width:640px) and (max-height:520px) {
-  .cx-tray:has(.att-period) { display:grid; grid-template-columns:minmax(0,1fr); padding:4px; gap:4px }
+  .att-tray:has(.att-period) { display:grid; grid-template-columns:minmax(0,1fr); padding:4px; gap:4px }
   .att-in:has(.att-period) { display:grid; grid-template-columns:35% 1fr; align-items:center }
   .att-in .att-period { margin:0; overflow-wrap:anywhere }
   .att-period + .att-card { padding-block:3px; gap:4px }

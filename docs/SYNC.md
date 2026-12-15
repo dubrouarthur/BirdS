@@ -39,7 +39,7 @@ messages ne fait jamais partie de ces totaux.
 
 | Élément | Synchronisé |
 |---|---|
-| Conversations (tours, versions ‹1/2›, `canvas` et toutes ses versions, pièces jointes texte, fichiers produits ≤ 400 ko base64) | Avec l’historique seul ou la synchronisation étendue. Chiffrées, 3 Mo de JSON au plus par conversation |
+| Conversations (tours, versions ‹1/2›, `canvas` et toutes ses versions, pièces jointes texte, fichiers produits ≤ 400 ko base64 et originaux plus grands si la place le permet) | Avec l’historique seul ou la synchronisation étendue. Chiffrées, 3 Mo de JSON au plus par conversation |
 | Index (titre chiffré, dates, `n`, `att`, épinglage, archivage en clair) | Avec l’historique seul ou la synchronisation étendue |
 | PDF et fichiers bureautiques joints, vignettes d’images | Non. Sur le service avec comptes, les copies de la conversation restent en mémoire dans l’onglet. Après rechargement, il faut joindre de nouveau ces fichiers. |
 | Réglages autorisés, dont la langue, le thème et les instructions personnalisées | Avec la synchronisation étendue |
@@ -50,6 +50,14 @@ messages ne fait jamais partie de ces totaux.
 | Page servie par Bird local / mode sécurisé | **Jamais** (`/api/health` y annonce `workspace: {sync: false, memory: false}`) |
 | Projets (nom, icône, couleur, consignes, fichiers texte, appartenance des conversations dans la `meta` scellée) | Avec la synchronisation étendue, chiffrés, table `bird.ws_projects` (`0013_projects.sql`, `docs/PROJECTS.md`). Leurs PDF et fichiers bureautiques restent sur l’appareil. |
 | Agents du Studio enregistrés sur cet appareil | Copie facultative vers le compte avec les compétences liées. Les connecteurs, sources, brouillons et anciennes versions restent sur l’appareil. |
+
+Le compte réserve la place aux messages, aux points de reprise et aux petits fichiers.
+Pour les livrables générés de plus de 300 ko, Bird conserve les octets complets des
+PPTX, DOCX, XLSX, PNG, JPEG et WebP qui tiennent encore dans les 3 Mo de JSON.
+Le calcul inclut le codage base64. Les aperçus Office reproductibles viennent ensuite.
+Après un refus HTTP 413, Bird peut refaire une seule tentative allégée sur le même
+compte si la conversation n’a pas changé. Un message invite à télécharger les fichiers
+qui n’ont pas pu être sauvegardés. Les anciens fichiers déjà écartés ne sont pas récupérés.
 
 ## Historique de compte et options de synchronisation
 

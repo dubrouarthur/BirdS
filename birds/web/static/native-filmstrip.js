@@ -6,7 +6,7 @@ import { sheet } from "./lazy.js";
 function sketch(items,pictures,width) {
   const part=document.createDocumentFragment();
   for (const b of items) {
-    const thumb=b.thumb || b.thumbnail;
+    const thumb=b.imageData || b.thumb || b.thumbnail;
     let el;
     if (thumb && /^data:image\/(?:png|jpeg);base64,/.test(thumb)) {
       if (!pictures.has(thumb)) {
@@ -14,6 +14,7 @@ function sketch(items,pictures,width) {
         pictures.set(thumb,URL.createObjectURL(new Blob([bytes],{type:thumb.slice(5,thumb.indexOf(";"))})));
       }
       el=h("img",{src:pictures.get(thumb),alt:"",loading:"lazy"});
+      if (b.imageData) el.style.objectFit="cover";
     } else {
       el=h("i",{text:b.text?.slice(0,300)});
       Object.assign(el.style,{backgroundColor:b.fill || "",color:b.color || "#182536",

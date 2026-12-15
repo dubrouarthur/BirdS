@@ -1,6 +1,6 @@
 // Sign-in with Google / Microsoft, end to end (docs/SSO.md), against the real server path:
 // tests/fixtures/account_server.py --sso google,azure (1 message a day without an account, Supabase in memory).
-//   node tests/e2e/sso.spec.js                 (starts and stops the servers itself; ports 9466 and 9467)
+//   node tests/e2e/sso.spec.js                 (starts and stops the servers itself; isolated ports, or SSO_PORT and SSO_PORT+1)
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/sso.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks, at 360 px and 1440 px, light and dark, French and English:
@@ -25,8 +25,7 @@ const http = require("http");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
-const PORT = Number(process.env.SSO_PORT || 9466);
-const PORT_BOTH = PORT + 1;
+let PORT, PORT_BOTH;
 const base = (port) => `http://127.0.0.1:${port}/`;
 const SUPABASE = "https://fake-project.supabase.co";
 const OUT = process.env.SHOTS || path.join(__dirname, "shots");
@@ -391,8 +390,10 @@ async function officeDraft(browser, cfg, mismatch) {
 
 (async () => {
   const servers = [];
+  PORT = Number(process.env.SSO_PORT) || await require("./test-port")();
+  PORT_BOTH = process.env.SSO_PORT ? PORT+1 : await require("./test-port")(PORT);
   for (const [port, extra] of [[PORT, []], [PORT_BOTH, ["--email", "on"]]]) {
-    if (await up(port)) continue;
+    if (process.env.SSO_PORT && await up(port)) continue;
     servers.push(spawn(PY, [path.join(ROOT, "tests", "fixtures", "account_server.py"), "--port", String(port), "--messages", "1", "--account-history", "--sso", "google,azure", ...extra], { cwd: ROOT, stdio: "inherit" }));
     for (let i = 0; i < 80 && !(await up(port)); i++) await sleep(150);
   }

@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import pytest
 from openpyxl import load_workbook
 from pptx import Presentation
-from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
 
 from birds.web.kpi_data import analyze
 from birds.web.kpi_deck import deck
@@ -28,6 +28,59 @@ def _xlsx(blob):
     with ZipFile(BytesIO(blob)) as file:
         sheet, = [path for path in file.namelist() if path.endswith(".xlsx")]
         return load_workbook(BytesIO(file.read(sheet))).active
+
+
+def test_close_revenues_have_zero_based_columns_exact_labels_and_an_editable_comparison():
+    raw = b"Region;Total Revenue;Total Cost\nEurope;44625;19500\nAsia;45517.5;19890"
+    data = analyze("sales.csv", raw)
+    blob = deck(data)
+    overview, detail = Presentation(BytesIO(blob)).slides
+    chart, = [s.chart for s in overview.shapes if s.has_chart]
+    assert chart.value_axis.minimum_scale == 0
+    assert chart.value_axis.maximum_scale is None
+    labels = chart.plots[0].data_labels
+    assert labels.show_value and labels.position == XL_LABEL_POSITION.OUTSIDE_END
+    assert labels.number_format == "[$-40C]#,##0.0" and not labels.number_format_is_linked
+    assert chart.value_axis.tick_labels.number_format == "[$-40C]#,##0"
+    assert list(_xlsx(blob).values) == [(None, "Total Revenue"), ("Europe", 44625), ("Asia", 45517.5)]
+    assert "« Asia » dépasse « Europe » de 892,5 (+2 %)." in _texts(detail)
+    overview, detail = Presentation(BytesIO(deck(data, lang="en"))).slides
+    chart, = [s.chart for s in overview.shapes if s.has_chart]
+    assert chart.plots[0].data_labels.number_format == "[$-409]#,##0.0"
+    assert "“Asia” exceeds “Europe” by 892.5 (+2%)." in _texts(detail)
+
+
+@pytest.mark.parametrize(("samples", "bounds"), [
+    ("A;-44625\nB;-45517.5", (None, 0)),
+    ("A;0\nB;0", (0, 1)),
+    ("A;-10\nB;12", (None, None)),
+    ("A;4;-6\nB;12;-8", (None, None)),
+])
+def test_columns_cross_at_zero_without_clipping_negative_values_or_targets(samples, bounds):
+    headers = "Group;Sales;Target" if samples.splitlines()[0].count(";") == 2 else "Group;Sales"
+    data = analyze("sales.csv", (headers + "\n" + samples).encode(), lang="en")
+    overview, detail = Presentation(BytesIO(deck(data, lang="en"))).slides
+    chart, = [s.chart for s in overview.shapes if s.has_chart]
+    axis = chart.value_axis
+    assert axis.crosses_at == 0 and (axis.minimum_scale, axis.maximum_scale) == bounds
+    assert all(list(s.values) == [r[key] for r in data["items"]]
+               for s, key in zip(chart.series, ("value", "target"), strict=False))
+    if data["total_target"] is None:
+        assert "%" not in "".join(_texts(detail))
+    if data["total"] == 0:
+        assert "All groups have the same value." in _texts(detail)
+
+
+def test_group_ties_have_no_fake_winner_in_detail_and_crowded_charts_keep_the_table():
+    data = analyze("sales.csv", b"Region;Sales\nA;100\nB;101\nC;101", lang="en")
+    _, detail = Presentation(BytesIO(deck(data, lang="en"))).slides
+    assert "The gap between the highest and lowest values is 1." in _texts(detail)
+    raw = "Region;Sales\n" + "\n".join(f"Site {i};{123456789+i}" for i in range(24))
+    overview, first, *_ = Presentation(BytesIO(deck(analyze("sales.csv", raw.encode())))).slides
+    chart, = [s.chart for s in overview.shapes if s.has_chart]
+    assert not chart.plots[0].has_data_labels
+    table, = [s.table for s in first.shapes if s.has_table]
+    assert table.cell(1, 1).text == "123\u00a0456\u00a0789"
 
 
 def test_csv_dashboard_matches_chat_and_contains_native_chart_and_table():

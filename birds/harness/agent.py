@@ -5052,11 +5052,16 @@ class Agent:
                 if (af and step.tool == "lookup_entity" and not step.error and getattr(ctx, "office_subject", "")
                         and (step.info.get("widget") or {}).get("type") == "entity"):
                     # Append trusted directions after the wrapped external article. No article text enters this note.
-                    photo = bool(getattr(ctx, "office_photos", None))
+                    image = step.info["widget"].get("image")
+                    page = image.get("page") if isinstance(image, dict) else None
+                    photos = getattr(ctx, "office_photos", None) or []
+                    photo = next((f"img{i}" for i, m in enumerate(photos, 1)
+                                  if page and getattr(m, "source", "") == page), "")
                     if ctx.office_subject == "make_deck":
                         result += ("\n(Bird: check which requested points this source actually supports. "
                                    "If evidence is missing, consult permitted sources before calling make_deck. "
-                                   + ('Use d.cover(image="img1") if the photo fits the subject. ' if photo else "")
+                                   + (f'Use d.cover(image="{photo}") only if this entry is the cover subject. '
+                                      if photo else "")
                                    + "Match the requested depth. Show evidence under each finding, such as a "
                                    "documented example or figures in context, and explain its significance. "
                                    "Do not invent missing facts. Include source= on factual slides, "
@@ -5068,7 +5073,8 @@ class Agent:
                         short = docrender.pages_asked(req) == 1
                         result += ("\n(Bird: make_word. Answer the requested question. "
                                    + ("One page with sources, kind='memo', 120–180 words. " if short else "")
-                                   + ('Use d.lead(text, image="img1") for the introduction. ' if photo else "")
+                                   + (f'Use d.lead(text, image="{photo}") if this entry fits the introduction. '
+                                      if photo else "")
                                    + "Use source= for references. Avoid copying or repeating facts. End with d.save().)")
                 if rkey and reps.note(rkey):  # 3-7 identical calls in a row: it ran, the ladder's reminder follows
                     result += "\n\n" + reps.note(rkey)

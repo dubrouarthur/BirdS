@@ -70,7 +70,7 @@ def test_explicit_picture_keeps_priority_and_credit(tmp_path, layout):
 
 
 def test_only_requested_illustrations_override_a_typographic_cover():
-    ctx = SimpleNamespace(office_photos=["photo"], request="Fais les diapositives.")
+    ctx = SimpleNamespace(office_photos=[SimpleNamespace(title="Les jardins")], request="Fais les diapositives.")
     for layout in birddeck.COVER_LAYOUTS:
         assert layout in deckcode.GUIDE
         code = f'from birddeck import Deck\nd=Deck("Les jardins")\nd.cover(layout="{layout}")\nd.save()'

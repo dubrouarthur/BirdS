@@ -64,7 +64,7 @@ print(json.dumps([revision(0, "Evening sessions are the leading preference"),
 async function check(browser, versions, lang) {
   const mobile = lang === "fr";
   const page = await browser.newPage({serviceWorkers:"block", hasTouch:mobile, isMobile:mobile,
-    viewport:{width:mobile ? 360 : 1366, height:mobile ? 800 : 850}, reducedMotion:"reduce",
+    viewport:{width:mobile ? 360 : 1280, height:mobile ? 800 : 850}, reducedMotion:"reduce",
     colorScheme:mobile ? "dark" : "light"});
   page.setDefaultTimeout(30000);
   const errors = [];
@@ -76,7 +76,8 @@ async function check(browser, versions, lang) {
     if (url.origin !== root.origin) return route.abort();
     if (url.pathname !== "/api/chat") return route.continue();
     const content = mobile ? "Voici la présentation." : "Here is the presentation.";
-    const events = [{type:"answer", content, files:[versions[posts++].file], stop_reason:"answer"},
+    const files = versions.slice(0, ++posts).map(v => v.file);
+    const events = [{type:"answer", content, files, stop_reason:"answer"},
       {type:"final"}, {type:"done"}];
     return route.fulfill({contentType:"text/event-stream",
       body:events.map(e => "data: " + JSON.stringify(e) + "\n\n").join("")});
@@ -171,6 +172,20 @@ async function check(browser, versions, lang) {
   await verify(dialog,1,"fullscreen");
   await activate(dialog.locator(".deck-close"));
   await dialog.waitFor({state:"detached"});
+  const card = cards.last();
+  await verify(card,1,"after-close");
+  const picker = card.locator(".deck-versions");
+  assert.equal(await picker.locator("option").count(), 2);
+  for (const index of [0,1]) {
+    if (mobile) await picker.selectOption({index});
+    else await picker.press(index ? "ArrowDown" : "ArrowUp");
+    assert.ok(await picker.evaluate(el => el === document.activeElement));
+    await verify(card,index,"compare-"+index);
+    assert.ok(await card.locator('.deck-thumb[aria-current="true"]').evaluate(el => {
+      const box = el.getBoundingClientRect(), film = el.closest(".deck-film").getBoundingClientRect();
+      return box.left >= film.left && box.right <= film.right;
+    }), "Current thumbnail must stay visible");
+  }
   await page.reload({waitUntil:"domcontentloaded"});
   await cards.nth(1).locator(".deck-stage img").waitFor();
   assert.equal(await cards.count(), 2);

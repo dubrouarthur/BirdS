@@ -2,7 +2,7 @@
 
 The API validates the archive limits and the digest of the inspected file. No
 embedded script runs here. For a cover change Bird builds just one new page. Only
-affected slide parts are reserialized, leaving charts, media and notes intact.
+affected slide and chart parts are reserialized, leaving other media and notes intact.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ from lxml import etree as ET
 from PIL import Image, ImageDraw
 
 from birds.canvas import native_runs
+
+from .native_chart_edit import ChartEdits, ChartReadOnly
 
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -220,10 +222,24 @@ def _curves(group, tf):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
+def _picture(shape, path):
+    """Only plain embedded photos, never a linked image, a movie poster or a tiled fill."""
+    fill = shape.find(P + "blipFill")
+    blip = shape.find(f"{P}blipFill/{A}blip")
+    props = shape.find(f"{P}nvPicPr/{P}nvPr")
+    return bool(shape.tag == P + "pic" and blip is not None and blip.get(R + "embed")
+                and len(fill.findall(A + "blip")) == 1 and not blip.get(R + "link")
+                and all(child.tag == A + "extLst" for child in blip)
+                and props is not None and not len(props)
+                and fill.find(A + "stretch") is not None and fill.find(A + "tile") is None
+                and re.fullmatch(r"ppt/media/[^/]+\.(?:png|jpe?g)", path, re.I))
+
+
 class _Thumbnails:
     """Optional object previews. Limit total output, decoded pixels and compressed input independently."""
 
-    def __init__(self, z):
+    def __init__(self, z, changes, chart_edits):
+        self.writer = ChartEdits(z, changes, chart_edits)
         self.z = z
         self.remaining = THUMB_BUDGET
         self.pixels = 24_000_000
@@ -300,6 +316,8 @@ class _Thumbnails:
                         self.chart_output -= cost
             except (ValueError, TypeError, KeyError, ArithmeticError, ET.XMLSyntaxError):
                 continue  # A malformed optional preview must not prevent editing the slide.
+            if "chart" in block:
+                self.writer.offer(name, shape, rel, block)
 
     def attach(self, name, objects, palette):
         if self.chart_output and any(block.get("label") == "chart" for _, _, block in objects):
@@ -348,6 +366,8 @@ class _Thumbnails:
             if url and len(url) <= self.remaining:
                 block["thumb"] = url
                 self.remaining -= len(url)
+                if _picture(shape, path):
+                    block["imageEditable"] = True
 
 
 def _rgb(node):
@@ -1139,8 +1159,8 @@ def _blank_layout(z, source, types, changes):
     return layout
 
 
-def _duplicate_chart(z, source, rel, types, changes, remaining):
-    """Clone a classic chart whose only dependency is its own embedded XLSX."""
+def _chart_parts(z, source, rel, types, remaining):
+    """Validate a classic chart whose only dependency is its own embedded XLSX."""
     from .native_office import _check_package
 
     def local(owner, link):
@@ -1178,16 +1198,24 @@ def _duplicate_chart(z, source, rel, types, changes, remaining):
         raise ValueError("chart copies exceed the package budget")
     workbook = z.read(book)
     _check_package(workbook, "xlsx", remaining)
-    used = {name.casefold() for name in (*z.NameToInfo, *changes)}
-    used.update(node.get("PartName", "").lstrip("/").casefold() for node in types)
-
-    def reserve(original, stem, extension, mime):
+    prefix = "application/vnd.openxmlformats-officedocument."
+    for original, extension, mime in ((chart, "xml", prefix + "drawingml.chart+xml"),
+                                      (book, "xlsx", prefix + "spreadsheetml.sheet")):
         overrides = [t.get("ContentType") for t in types if t.tag == CT + "Override"
                      and t.get("PartName") == "/" + original]
         defaults = [t.get("ContentType") for t in types if t.tag == CT + "Default"
                     and t.get("Extension", "").lower() == extension]
         if (overrides or defaults) != [mime]:
             raise ValueError("unsupported chart content type")
+    return chart, root, links, book, workbook
+
+
+def _duplicate_chart(z, source, rel, types, changes, remaining):
+    chart, _, links, _, workbook = _chart_parts(z, source, rel, types, remaining)
+    used = {name.casefold() for name in (*z.NameToInfo, *changes)}
+    used.update(node.get("PartName", "").lstrip("/").casefold() for node in types)
+
+    def reserve(stem, extension, mime):
         for i in range(1, len(used) + 2):
             name = f"ppt/{stem}{i}.{extension}"
             if name.casefold() not in used and _relationships(name).casefold() not in used:
@@ -1196,8 +1224,8 @@ def _duplicate_chart(z, source, rel, types, changes, remaining):
         raise ValueError("no available chart part name")
 
     prefix = "application/vnd.openxmlformats-officedocument."
-    new_chart = reserve(chart, "charts/chart", "xml", prefix + "drawingml.chart+xml")
-    new_book = reserve(book, "embeddings/Microsoft_Excel_Sheet", "xlsx", prefix + "spreadsheetml.sheet")
+    new_chart = reserve("charts/chart", "xml", prefix + "drawingml.chart+xml")
+    new_book = reserve("embeddings/Microsoft_Excel_Sheet", "xlsx", prefix + "spreadsheetml.sheet")
     links[0].set("Target", posixpath.relpath(new_book, posixpath.dirname(new_chart)))
     changes[new_book] = workbook
     changes[new_chart] = z.read(chart)
@@ -1332,7 +1360,7 @@ def _save(z, changes):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
         for item in z.infolist():
-            if item.filename != SOURCE:
+            if item.filename != SOURCE and changes.get(item.filename, b"") is not None:
                 dst.writestr(copy(item), changes[item.filename] if item.filename in changes else z.read(item))
         for name in sorted(changes.keys() - z.NameToInfo.keys()):
             dst.writestr(zipfile.ZipInfo(name), changes[name], compress_type=zipfile.ZIP_DEFLATED)
@@ -1393,7 +1421,10 @@ def _process(z, data, edits, backgrounds):
             additions.setdefault(e["page"], []).append(e)
         else:
             pending[key] = e
+    chart_edits = {e["id"]: e["chartValues"] for e in edits if "chartValues" in e}
     operation = pending.pop("deck", None)
+    if chart_edits and operation:
+        raise ChartReadOnly
     if operation and "cover" in operation:
         from . import native_cover
 
@@ -1408,8 +1439,15 @@ def _process(z, data, edits, backgrounds):
         return process(_recolour(z, names, edits, operation), [], backgrounds=backgrounds)
     changes = {}
     blocks = []
+    pictures = None
+    if image_count := sum("imageData" in e for e in edits):
+        from .native_picture import PictureEdits
+
+        if image_count > 4 or operation:
+            raise ValueError("invalid picture batch")
+        pictures = PictureEdits(z, changes)
     layouts = {}
-    thumbs = _Thumbnails(z)
+    thumbs = _Thumbnails(z, changes, chart_edits)
     managed = None
     for page, name in enumerate(names, 1):
         # Structural saves re-read the final order. Only inspect the affected original pages twice.
@@ -1431,6 +1469,19 @@ def _process(z, data, edits, backgrounds):
             if (e := pending.pop(block["id"], None)) is not None:
                 if e.get("page", page) != page:
                     raise ValueError("stale page")
+                if "chartValues" in e:
+                    if block.get("label") != "chart":
+                        raise ChartReadOnly
+                    e = {k: v for k, v in e.items() if k != "chartValues"}
+                    if not e.keys() - {"id", "page"}:
+                        continue  # Keep the original slide bytes for a chart-only update.
+                if "imageData" in e:
+                    if block["kind"] != "image":
+                        raise ValueError("not a picture")
+                    _patch(shape, {k: v for k, v in e.items() if k != "imageData"}, tf, dims, block, "image")
+                    pictures.replace(name, slide, shape, e["imageData"])
+                    dirty = True
+                    continue
                 _patch(shape, e, tf, dims, block, block["kind"])
                 if ("text" in e and e["text"] != block.get("text") and e.keys() <= {"id", "page", "text"}
                         and shape.find(f"{P}nvSpPr/{P}nvPr/{P}ph[@type='title']") is not None):
@@ -1453,8 +1504,13 @@ def _process(z, data, edits, backgrounds):
         blocks.extend(b for _, _, b in objects)
         if len(blocks) > 4000:
             raise ValueError("too many objects")
+    if chart_edits:
+        raise ChartReadOnly
     if pending:
         raise ValueError("unknown object")
+    if pictures:
+        pictures.finish()
+        return process(_save(z, changes), [], backgrounds=backgrounds)
     if operation:
         _structure(z, names, changes, operation)
         return process(_save(z, changes) if changes else data, [], backgrounds=backgrounds)

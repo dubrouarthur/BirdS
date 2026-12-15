@@ -116,7 +116,7 @@ def test_word_brief_is_not_an_encyclopedia_card():
 
 
 def test_first_draft_binds_verified_photo_and_missing_save_to_the_editable_script():
-    ctx = SimpleNamespace(office_photos=[object()], request=ASK)
+    ctx = SimpleNamespace(office_photos=[SimpleNamespace(title="Le musée")], request="Fais une présentation sur le musée")
     deck = 'from birddeck import Deck\nd = Deck("Le musée")\nd.cover(kicker="Été")\nd.steps("Plan", [])'
     finished = deckcode.finish_draft(ctx, deck)
     assert 'd.cover(kicker="Été", image="img1")' in finished

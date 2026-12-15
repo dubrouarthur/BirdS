@@ -13,7 +13,7 @@ const values = [57, 115, 276];
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
 // Check the chart cache and the embedded workbook independently of Bird's block model.
-function presentation(bytes = undefined) {
+function presentation(bytes = undefined, expectedValues = values) {
   const script = `
 import base64, io, json, sys
 from zipfile import ZipFile
@@ -74,7 +74,7 @@ else:
         assert [(None, "Total"), *zip(regions, amounts)] in sheets
 `;
   return execFileSync(path.resolve(__dirname, "../../.venv/bin/python"),
-    ["-IB", "-c", script, cover, original, revised, caption, JSON.stringify(values)],
+    ["-IB", "-c", script, cover, original, revised, caption, JSON.stringify(expectedValues)],
     { input:bytes || "", encoding:"utf8", env:{ PATH:process.env.PATH, LANG:"C.UTF-8" } }).trim();
 }
 
@@ -121,7 +121,8 @@ async function check(browser, width, data) {
     assert.equal(source.blocks.filter(b => b.page === 3 && b.label === "chart" && b.chart).length, 1);
     await inspect(original);
     await shot("before");
-    await act(chart);
+    if (mobile) await chart.tap();
+    else await chart.focus();
     assert.ok(await panel.locator(".ne-save").isDisabled(), "selecting the chart does not edit it");
     if (mobile) await title.tap();
     else await title.focus();
@@ -154,9 +155,64 @@ async function check(browser, width, data) {
     assert.equal(digest(bytes), saved.sha256);
     presentation(bytes);
     assert.equal(writes.length, 1);
+    // On the exported V2 change only one source value. Editing and cancelling,
+    // undo and redo must neither generate a file nor post a new model turn.
+    if (mobile) await chart.tap();
+    else await chart.focus();
+    const command=panel.locator(".ne-values");
+    await act(command);
+    const grid=page.locator("dialog.nv-grid[open]");
+    const cell=grid.locator("input").nth(1);
+    const paste=(field,text)=>field.evaluate((el,text)=>{
+      const clipboardData=new DataTransfer();
+      clipboardData.setData("text/plain",text);
+      el.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData}));
+    },text);
+    await paste(cell,"71\n22\n13");
+    assert.equal(await cell.inputValue(),"115");
+    assert.ok(await grid.locator("[role=alert]").textContent());
+    await paste(cell,"71\n22\n");
+    assert.equal(await cell.inputValue(),"71");
+    assert.equal(await grid.locator("input").last().inputValue(),"22");
+    await page.keyboard.press("Escape");
+    await grid.waitFor({state:"hidden"});
+    assert.ok(await panel.locator(".ne-save").isDisabled());
+    if (mobile) await act(command);
+    else await chart.press("Enter");
+    assert.equal(await cell.inputValue(),"115");
+    await cell.fill("");
+    const submit=grid.locator("button[type=submit]");
+    await act(submit);
+    await grid.locator('[aria-invalid=true]').waitFor();
+    assert.equal(await grid.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+    await cell.fill(lang==="fr"?"116,5":"116.5");
+    await shot("edit");
+    await act(submit);
+    const changed=[57,116.5,276];
+    const point=value=>chart.locator('[data-value="'+value+'"]').waitFor({state:"attached"});
+    await point(116.5);
+    await act(panel.getByRole("button",{name:lang==="fr"?"Annuler":"Undo",exact:true}).first());
+    await point(115);
+    await act(panel.getByRole("button",{name:lang==="fr"?"Rétablir":"Redo",exact:true}).first());
+    await point(116.5);
+    assert.equal(writes.length,1);
+    await act(panel.locator(".ne-save"));
+    await panel.locator(".dr-title strong").filter({hasText:"Rapport-v3.pptx"}).waitFor();
+    await panel.locator(".ne-save:disabled").waitFor();
+    assert.equal(writes.length,2);
+    assert.deepEqual(writes[1].edits,[{id:saved.blocks.find(b=>b.page===3 && b.chart).id,chartValues:[changed]}]);
+    await act(panel.locator(".ne-close"));
+    await panel.waitFor({state:"hidden"});
+    assert.equal(await file.count(),1);
+    assert.equal(await file.locator(".deck-versions option").count(),3);
+    await act(file.locator('[data-act="open-office"]'));
+    await act(panel.locator(".nf-strip button").nth(2));
+    await point(116.5);
+    const [exported]=await Promise.all([page.waitForEvent("download"),act(panel.locator(".dr-download"))]);
+    presentation(fs.readFileSync(await exported.path()),changed);
     assert.equal(sent.length, 1);
     assert.deepEqual(errors, []);
-    console.log("native chart", lang, width, "slide 3, one revision, SVG and embedded workbook verified");
+    console.log("native chart", lang, width, "slide 3, title and series revisions, SVG and embedded workbook verified");
   } catch (error) {
     await shot("failure");
     throw error;

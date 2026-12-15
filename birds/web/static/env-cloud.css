@@ -24,11 +24,13 @@
   overscroll-behavior: contain;
 }
 .ec-box {
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 .ec-box[open] { border-color: var(--line-strong) }
 .ec-box summary {
+  overflow-wrap: anywhere;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -41,8 +43,8 @@
 .ec-box summary::-webkit-details-marker { display: none }
 .ec-box summary:hover { background: var(--hover) }
 .ec-box summary:focus-visible { outline-offset: -2px }
-.ec-box summary strong { flex: 1; font-weight: 600 }
-.ec-box summary span { color: var(--ink-2); max-inline-size: 33%; text-align: end; font-variant-numeric: tabular-nums }
+.ec-box summary strong { flex:1; min-width:0; font-weight:600 }
+.ec-box summary span { min-width:0; color:var(--ink-2); max-inline-size:33%; text-align:end; font-variant-numeric:tabular-nums }
 .ec-box summary .icon:first-child { color: var(--link); inline-size: 20px; block-size: 20px }
 .ec-box summary .icon:last-child { color: var(--muted) }
 .ec-box[open] summary .icon:last-child { transform: rotate(90deg) }

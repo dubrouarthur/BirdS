@@ -5,7 +5,7 @@
 
 export const SETTINGS_KEYS = ["lang", "theme", "thinking", "reflexion", "custom", "agent", "brief_city", "footprint", "voice", "defaults", "requests"];
 export const LOCAL_MODES = ["local", "user"]; // Bird local's and one's own endpoint's turns never leave the device
-export const KEEP_FILE_B64 = 400_000; // app.js: larger generated files are not kept, here either
+export const KEEP_FILE_B64 = 400_000; // standalone history limit, hosted deliverables share the conversation budget
 export const MAX_CONV_BYTES = 3_000_000; // the server's cap on one conversation (JSON)
 export const MAX_EXCERPT = { messages: 30, chars: 6000 };
 export const MEMORY_MIN_NEW = 5; // new messages of the person before a memory run is worth it
@@ -42,30 +42,90 @@ export function eligible(conv, entry, ctx) {
   return true;
 }
 
-/** The conversation as it is sent: the browser's own stored form (app.js slim), minus what cannot travel (files
- * lost on reload, the large generated ones), minus what belongs to this device (thumbnails, temp flags). */
-export function slimForSync(slimmed) {
+// Never recover a missing original by name or local key.
+export function accountFile(turn, file) {
+  return turn?.role === "assistant" && !turn.shared && !turn.hidden && !LOCAL_MODES.includes(turn.mode) &&
+    typeof file?.name === "string" && /^[^/\\]+\.(pptx|docx|xlsx|png|jpe?g|webp)$/i.test(file.name) &&
+    typeof file.data === "string" && file.data.length <= MAX_CONV_BYTES;
+}
+
+/** Pack small files first, collecting other originals only for hosted saves. */
+export function slimForSync(slimmed, extras) {
   const conv = { ...slimmed };
   delete conv.device;
   delete conv.temp;
-  delete conv.queue; // the messages waiting for this device's answer (chatux.js): they stay on this device
+  delete conv.queue;
   delete conv.queuePaused;
-  conv.attachments = (conv.attachments || []).filter((a) => !a.lost && a.content !== null);
-  const walk = (list) =>
-    (list || []).map((t) => {
-      if (!t || typeof t !== "object") return t;
-      const out = { ...t };
-      if (Array.isArray(out.files))
-        out.files = out.files.filter((f) => !(f && f.data === null)).map((f) => {
-          if (f?.localPreview) { f = { ...f }; delete f.localPreview; }
-          return f && typeof f.data === "string" && f.data.length > KEEP_FILE_B64 ? { ...f, data: null } : f;
-        });
-      if (Array.isArray(out.images)) out.images = out.images.map(({ thumb, ...img }) => img);
-      if (out.alts?.list) out.alts = { ...out.alts, list: out.alts.list.map((tail) => (Array.isArray(tail) ? walk(tail) : tail)) };
-      return out;
-    });
+  conv.attachments = (conv.attachments || []).filter((a) => !a.lost && a.content !== null && a.encoding !== "base64");
+  const walk = list => (list || []).map(t => {
+    if (!t || typeof t !== "object") return t;
+    const out = { ...t };
+    if (Array.isArray(t.files)) {
+      const files = [];
+      for (const f of t.files) {
+        if (f?.data === null) continue;
+        const clean = { ...f };
+        delete clean.localPreview;
+        delete clean.localRevision;
+        if (typeof f?.data !== "string" || f.data.length <= KEEP_FILE_B64) files.push(clean);
+        else if (!extras) files.push({ ...clean, data: null });
+        else if (accountFile(t, f) && f.data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(f.data))
+          extras.push({ files, at: files.length, file: clean });
+      }
+      out.files = files;
+    }
+    if (Array.isArray(out.images)) out.images = out.images.map(({ thumb, ...img }) => img);
+    if (out.alts?.list) out.alts = { ...out.alts, list: out.alts.list.map(tail => Array.isArray(tail) ? walk(tail) : tail) };
+    return out;
+  });
   conv.turns = walk(conv.turns);
   return conv;
+}
+
+/** Spend only the remaining UTF-8 bytes on complete deliverables. Reserve
+ * messages, checkpoints and smaller files first. Prefer the latest work.
+ * Native Office previews are reproducible from the exact original bytes. */
+export function accountCopy(slimmed) {
+  const extra = [];
+  const conv = slimForSync(slimmed, extra);
+  if (!extra.length || slimmed.temp || deviceOnly(slimmed)) return { conv };
+  const enc = new TextEncoder();
+  const bytes = x => enc.encode(JSON.stringify(x)).byteLength;
+  let left = MAX_CONV_BYTES - bytes(conv);
+  const previews = [];
+  let kept = 0;
+  // Turns are chronological, saveRevision prepends edits. Reinsert in source order.
+  const groups = new Map();
+  for (const item of extra) {
+    if (!groups.has(item.files)) groups.set(item.files, []);
+    groups.get(item.files).push(item);
+  }
+  const order = Array.from(groups.values()).reverse().flatMap(list => [
+    ...list.filter(i => i.file.nativeEdit), ...list.filter(i => !i.file.nativeEdit).reverse()
+  ]);
+  const used = new Set();
+  for (const item of order) {
+    const { files, file } = item;
+    if (file.data.length > left) continue;
+    const p = file.preview;
+    const compact = p?.media && p.rendered && /\.(pptx|docx)$/i.test(file.name)
+      ? { ...file, preview: { title: p.title, total: p.total } } : file;
+    const cost = bytes(compact) + (files.length || used.has(files) ? 1 : 0);
+    if (cost > left) continue;
+    used.add(files);
+    item.kept = compact;
+    kept++;
+    left -= cost;
+    if (compact !== file) previews.push([compact, p]);
+  }
+  for (const { files, at, kept } of extra.reverse()) if (kept) files.splice(at, 0, kept);
+  for (const [file, preview] of previews) {
+    const cost = bytes(preview) - bytes(file.preview);
+    if (cost > left) continue;
+    file.preview = preview;
+    left -= cost;
+  }
+  return { conv, partial: kept < extra.length, smaller: kept ? () => slimForSync(slimmed, []) : null };
 }
 
 /** The index meta that travels (in clear: dates, counts, flags; sealed by the server: the title). */

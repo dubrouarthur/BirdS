@@ -140,3 +140,28 @@ def test_editor_without_system_fonts_matches_the_runners_serif_cover(client, tmp
     assert "gallery" in saved["covers"]
     raw = base64.b64decode(saved["data"])
     assert _request(client, raw, {"id": "deck", "cover": "gallery"}).status_code == 200
+
+
+@pytest.mark.parametrize("title,subtitle", [
+    ("La tour Eiffel", "Histoire et construction"),
+    ("Les vitraux de la cathédrale", "Lire la lumière à travers le verre"),
+    ("Paris à l’aube", "La tour Eiffel dans l’histoire du paysage parisien"),
+])
+@pytest.mark.parametrize("version", [11, birddeck.ART_VERSION])
+def test_illustrated_cover_menu_survives_new_art_and_preserves_other_pages(
+    client, tmp_path, monkeypatch, title, subtitle, version,
+):
+    with monkeypatch.context() as patch:
+        patch.setattr(birddeck, "ART_VERSION", version)
+        deck = birddeck.Deck(title, subtitle, theme="auto", folder=tmp_path)
+        deck.cover(kicker="Patrimoine")
+        deck.bullets("Lire une façade", [("La forme", "Observer le contour."), ("Le détail", "Les matériaux.")])
+        deck.save(sources_slide=False)
+    raw = _embed((tmp_path / "out.pptx").read_bytes(), json.loads((tmp_path / "deck.json").read_text()))
+    styles = _request(client, raw).json()["covers"]
+    assert styles
+    style = next(k for k in styles if k != "auto")
+    result = _request(client, raw, {"id": "deck", "cover": style}).json()
+    new = base64.b64decode(result["data"])
+    assert _parts(raw)["ppt/slides/slide2.xml"] == _parts(new)["ppt/slides/slide2.xml"]
+    assert "auto" in _request(client, new).json()["covers"]

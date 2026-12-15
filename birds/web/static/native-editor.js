@@ -1,7 +1,7 @@
 import { h, state, activeMode, toast, button, icon, b64ToBytes } from "./core.js";
 import { runAskPayload } from "./chatux.js";
 import { nextOfficeName } from "./made-data.js";
-import { saveRevision, verifiedSize } from "./native-save.js";
+import { saveRevision, verifiedSize, saveError } from "./native-save.js";
 import { wordOrder, reordered, attachGrip } from "./native-order.js";
 import { selection, highlight, paintText, rebase, slices, cellParent } from "./native-text.js";
 import { layoutTools, paragraph, textLook, navigatorFor } from "./native-layout.js";
@@ -181,7 +181,7 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
     const surface = stage.querySelector(".ne-slide"), image = surface?.querySelector(":scope > img");
     if (!image) return;
     image.hidden = dragging || Array.from(edits).some(([id,b]) =>
-      byId.get(id)?.page===page && ["x","y","w","h","fill"].some(k=>k in b));
+      byId.get(id)?.page===page && ["x","y","w","h","fill","chartValues","imageData"].some(k=>k in b));
     surface.classList.toggle("ne-shot",!image.hidden);
   }
   function restore(snapshot) {
@@ -236,7 +236,17 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       slides ? L("Sélectionnez un objet pour le modifier ou le déplacer.","Select an object to edit or move it.") :
         L("Vue simplifiée · Sélectionnez un paragraphe pour le modifier ou le déplacer.",
           "Simplified view · Select a paragraph to edit or move it.");
-    if(info.textContent!==hint) info.textContent=hint;
+    if (b?.imageEditable && b.thumb && !saving) {
+      const active=()=>selected===b.id && editing && !saving && ready();
+      import("./native-image.js").then(m=>{
+        if(active()) m.pictureAction({info,L,b,active,change,edits,pictures});
+      }).catch(()=>{info.textContent=hint});
+    } else if (b?.chart && !saving) {
+      const currentChart=()=>selected===b.id && editing && !saving && ready() && current(b.id);
+      import("./native-chart.js").then(m=>{
+        if (currentChart()) m.controls({info,currentChart,btn,L,toast,change});
+      }).catch(()=>{});
+    } else if(info.textContent!==hint) info.textContent=hint;
   }
   function setPatch(id,patch,typingText=false){
     const base=original(id), next={...edits.get(id),...patch};
@@ -275,6 +285,12 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       place(node,{x:(b.x-parent.x)/parent.w,y:(b.y-parent.y)/parent.h,w:b.w/parent.w,h:b.h/parent.h});
     } else if (slides) place(node,b);
     node.classList.toggle("ne-changed",edits.has(b.id));
+    const photo=b.imageEditable && node.querySelector(".ne-thumbnail");
+    if (photo) {
+      photo.src=pictures.get(b.imageData || b.thumb);
+      photo.style.objectFit=b.imageData ? "cover" : "";
+    }
+    if (b.chart) import("./native-chart.js").then(m=>m.plot(node.querySelector(".ne-object"),b,source.aspect,state.prefs.lang)).catch(()=>{});
     if (b.preset) node.querySelector(".ne-object").style.background=b.fill || "";
     paragraph(node,b);
     const input = node.querySelector(":scope > .ne-text");
@@ -365,7 +381,7 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       const node = h("div",{class:"ne-block",onfocusin:activate,onpointerdown:activate});
       if (b.table) node.classList.add("ne-cell");
       if (b.label==="table") node.classList.add("ne-table");
-      const thumb = b.thumb || b.thumbnail;
+      const thumb = b.imageData || b.thumb || b.thumbnail;
       if (thumb && /^data:image\/(?:png|jpeg);base64,/.test(thumb)) {
         if (!pictures.has(thumb)) {
           const bytes=b64ToBytes(thumb.split(",")[1]);
@@ -386,7 +402,6 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       } else if (!node.childElementCount) {
         const label = {chart:L("Aperçu du graphique indisponible","Chart preview unavailable"),table:L("Tableau","Table"),group:L("Groupe","Group")}[b.label];
         const object = h("button",{type:"button",class:"ne-object",text:b.kind==="image"?"Image":label || L("Objet","Object")});
-        if (b.chart) import("./native-chart.js").then(m=>m.plot(object,b,source.aspect,state.prefs.lang)).catch(()=>{});
         if (b.preset) {
           object.style.borderRadius = b.preset==="ellipse" ? "50%" : b.preset==="roundRect" ? "12px" : "0";
           object.setAttribute("aria-label",L("Forme","Shape")); object.textContent = "";
@@ -491,9 +506,7 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       }});
       if (ready()) info.textContent = "";
     } catch (e) {
-      if (ready()) info.textContent = e.status===422 && op ? L("Cette opération est indisponible sur ce contenu. Vos modifications restent ici.","This action is unavailable on this content. Your edits are still here.") :
-        e.status===422 ? L("Modification non prise en charge. Vérifiez le texte ajouté.","Unsupported edit. Check the inserted text.") :
-        L("Enregistrement impossible. Vos modifications restent ici.","Could not save. Your edits are still here.");
+      if (ready()) info.textContent = saveError(e,op,edits,L);
     } finally {
       lock(false);
       box.toggleAttribute("data-modified",edits.size>0);
