@@ -2,6 +2,11 @@
 
 ## Suivi du 15 décembre 2026
 
+Le [bilan de 07 h 14 UTC](AUDIT-2026-12-15-0714.md) détaille les 81 parcours, les tests avant et après déploiement et les limites de la vérification.
+
+- **Agent et VM** — La révision `d4ae9daa` conserve les réponses du profil hébergé, le plan et les erreurs de page après reprise. Premium et Max exigent une VM privée pour l’exécution. Rejouer le mini-site en conversation authentifiée avec un compte de test, puis contrôler le navigateur partagé sous charge.
+- **Documents** — Les 17 parcours publics avec fichiers synthétiques ont abouti après espacement des requêtes. La diapositive 3 avec graphique natif a été vérifiée à deux largeurs. Poursuivre avec les graphiques combinés et la sélection automatique des couvertures en conversation réelle.
+
 Le [bilan de 06 h 14 UTC](AUDIT-2026-12-15-0614.md) reprend les contrôles [de 05 h 19](AUDIT-2026-12-15-0519.md), [de 04 h 16](AUDIT-2026-12-15-0416.md) et [du début de journée](AUDIT-2026-12-15.md). Révision publique `ac55c490`, version du chat `65e1e59a0423`, vérifiée à 06 h 53 UTC. Onze parcours Office publics et 80 suites locales du chat validés en plusieurs passes, dont 15 rejouées sur la version candidate. Les tarifs et les données clients restent inchangés.
 
 - **KPI et métiers** — Les deux erreurs sur les décimales et les lignes récapitulatives sont corrigées sur le site. Le chat propose les feuilles à comparer. Avec un quota disponible, vérifier dans un même fil les deux livrables après inversion, puis l’ajout d’une image dans la présentation. Le [prototype local de rapprochement](../scripts/prototype_rapprochement.py) passe 35 tests. Étudier les avoirs et la validation des cas ambigus avec les utilisateurs avant intégration.
