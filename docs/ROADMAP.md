@@ -2,11 +2,12 @@
 
 ## Suivi du 15 décembre 2026
 
-Le [bilan de production et le détail des parcours](AUDIT-2026-12-15.md) suivent les vérifications du chat, des VM, des documents et des KPI. Le site public a été vérifié sur la révision `1252202d`, version `256993941f4a`. Les ajouts suivants concernent l’installation SQL, les tests et le bilan. Aucune modification de la base de production.
+Le [bilan de la passe de 04 h 16 UTC](AUDIT-2026-12-15-0416.md) complète le [premier audit du jour](AUDIT-2026-12-15.md). Le site public sert la révision `3ceb5e38`, version `af940c758a90`, vérifiée à 05 h 04 UTC. Les huit contrôles documentaires en production et les 80 parcours locaux du chat passent. Deux VM jetables ont permis de reproduire et de corriger un écart de version du pilote Chromium. Les tarifs et la base de production restent inchangés.
 
-- **Bureautique** — Vérifier sur un compte de test une création d’image suivie de son insertion dans une présentation, puis une révision de la seule diapositive ciblée. Vérifier la couverture demandée en comparant le résultat à la galerie.
-- **Exécution** — Contrôler la version du pilote Chromium des VM existantes. Vérifier la conservation du projet au-delà de la fenêtre d’historique et la reprise d’une vérification visuelle interrompue.
-- **Entreprises** — Après la revue des écarts par objectif, évaluer une comparaison entre deux périodes avec rapprochement des lignes et contrôle des unités.
+- **Bureautique** — Huit styles demandés sur huit retrouvent leur référence visuelle avec le moteur local. Vérifier le choix du style par Bird35B sur un compte de test, puis créer une image, l’insérer dans la présentation et réviser la seule diapositive ciblée.
+- **Exécution** — Le pilote est mis à niveau au démarrage des nouvelles VM strictes reconnues. Contrôler l’affectation depuis le chat sur un compte habilité et les VM déjà actives. Vérifier en conversation réelle la reprise après interruption et compression, testée localement jusqu’à 225 messages.
+- **Entreprises** — La comparaison de deux CSV est disponible depuis le chat, avec tableur et diapositives à la demande. Vérifier l’envoi complet après renouvellement du quota. Étudier le rapprochement de deux classeurs avec choix de la feuille et validation des unités.
+- **Comptes** — Les changements d’appareil, la déconnexion multi-onglet et l’isolement des comptes passent en simulation. Les confirmer avec un compte de test sur deux appareils physiques.
 
 ## Suivi du 12 décembre 2026
 
