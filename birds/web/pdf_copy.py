@@ -34,13 +34,19 @@ def _unsigned_page(page):
     return replace(page, protected=artwork + notices, signatures=notices)
 
 
-def prepare(data: bytes) -> Copy:
+def prepare(data: bytes, *, plain=False) -> Copy:
     """Preflight every page, including its nontext layer, before asking for translations."""
-    pages = pdf_layout.extract(data)
-    if not any(page.signatures for page in pages):
-        raise ValueError("no signature widget to replace")
+    if plain:
+        from . import pdf_plain_background
+
+        pages = pdf_layout.extract(data, plain=True)
+        layer = pdf_plain_background.background(data, pages)
+    else:
+        pages = pdf_layout.extract(data)
+        if not any(page.signatures for page in pages):
+            raise ValueError("no signature widget to replace")
+        layer = pdf_background.background(data, pages)
     mapping = {}
-    layer = pdf_background.background(data, pages)
     clean = []
     for i, original in enumerate(pages, 1):
         # Reject any overlap in the source before freeing the widget margins.
@@ -152,6 +158,8 @@ def render(data, copy, changes, language, *, check=lambda: None):
         raise ValueError("invalid translation plan")
     writer = PdfWriter(clone_from=io.BytesIO(copy.layer))
     label = "Unsigned translation" if language == "English" else "Traduction non signée"
+    if not any(p.signatures for p in copy.pages):
+        label = "Translated copy" if language == "English" else "Copie traduite"
     writer.add_metadata({"/Title": label, "/Producer": "Bird"})
     plans, used = [], {False: set(), True: set()}
     for i, (page, dest) in enumerate(zip(copy.pages, writer.pages, strict=True), 1):

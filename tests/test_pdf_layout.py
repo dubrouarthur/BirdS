@@ -147,11 +147,13 @@ def test_shared_pdfium_lock_and_parallel_reads(monkeypatch):
     raw = _pdf(PROSE)
     original = pdf_layout._extract
 
-    def inside_lock(blob):
+    def inside_lock(blob, *, plain=False):
         assert pdf_text._LOCK.locked()
-        return original(blob)
+        return original(blob, plain=plain)
 
     monkeypatch.setattr(pdf_layout, "_extract", inside_lock)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        copies = list(pool.map(pdf_layout.extract, [raw] * 5))
-    assert all(c == copies[0] for c in copies)
+        requests = [pool.submit(pdf_layout.extract, raw, plain=bool(i % 2)) for i in range(10)]
+        copies = [request.result() for request in requests]
+    assert all(c == copies[i % 2] for i, c in enumerate(copies))
+    assert copies[0][0].blocks and copies[1][0].blocks

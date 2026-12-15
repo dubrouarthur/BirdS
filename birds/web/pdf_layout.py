@@ -99,7 +99,41 @@ def _font(api, obj):
     return family, bold, italic, bool(flags & 4)
 
 
-def _read(api, page, width, height, count, protected, available):
+def _ink_box(api, layer, obj, box, text, width):
+    """Some word processors emit a final space extending outside the sheet.
+    Accept only when the page text layer proves that all non-space ink fits.
+    """
+    if box[2] <= width or not text.endswith((" ", "\xa0")):
+        return box
+    ptr = ctypes.cast(obj, ctypes.c_void_p).value
+    letters, right = [], box[0]
+    for i in range(layer.count_chars()):
+        if ctypes.cast(api.FPDFText_GetTextObject(layer, i), ctypes.c_void_p).value != ptr:
+            continue
+        ch = chr(api.FPDFText_GetUnicode(layer, i))
+        if not ch.isspace():
+            letters.append(ch)
+            x0, _, x1, _ = layer.get_charbox(i)
+            if not 0 <= x0 <= x1 <= width:
+                return box
+            right = max(right, x1)
+    if "".join(letters) != "".join(text.split()):
+        return box
+    return box[0], box[1], right, box[3]
+
+
+def _web_link(obj):
+    action = obj.get("/A")
+    if obj.get("/Subtype") != "/Link" or action is None or any(
+        k in obj for k in ("/AA", "/AP", "/Dest", "/FS", "/OC", "/Popup", "/RichMediaContent")
+    ):
+        return False
+    action = action.get_object()
+    return (set(action) <= {"/Type", "/S", "/URI", "/IsMap"} and action.get("/S") == "/URI"
+            and re.match(r"https?://", str(action.get("/URI", "")), re.I))
+
+
+def _read(api, page, width, height, count, protected, available, *, plain=False, rules=None):
     out = []
     chars = pixels = horizontal = vertical = 0
     layer = page.get_textpage()
@@ -119,6 +153,10 @@ def _read(api, page, width, height, count, protected, available):
                 w, h = box[2] - box[0], box[3] - box[1]
                 horizontal += w >= 30 and h < 3
                 vertical += h >= 30 and w < 3
+                if rules is not None and h >= 30 and 0 < w < 3:
+                    # Do not let a longer sentence run through a callout border.
+                    left, top, right, bottom = _bounds(box, width, height)
+                    rules.append((max(0, left - 3), top, min(width, right + 3), bottom))
                 if horizontal >= 3 and vertical >= 3:
                     raise ValueError("unsupported PDF grid")
                 continue
@@ -156,6 +194,8 @@ def _read(api, page, width, height, count, protected, available):
                     or not 2 <= size.value * m.d <= 180 or not 0 <= m.f <= height):
                 raise ValueError("unsupported PDF text orientation, visibility or size")
             family, bold, italic, symbolic = _font(api, obj)
+            if plain:
+                box = _ink_box(api, layer, obj, box, text, width)
             coords = _bounds(box, width, height)
             scale = size.value * m.d
             if (symbolic and len(text.strip()) == 1 and scale >= 20) or coords[3] - coords[1] > 2 * scale:
@@ -180,7 +220,7 @@ def _union(a, b, text):
                    x1=max(a.x1, b.x1), y1=max(a.y1, b.y1))
 
 
-def _group(spans, width):
+def _group(spans, width, *, plain=False):
     lines = []
     for span in spans:
         if lines:
@@ -212,7 +252,7 @@ def _group(spans, width):
             continuation = (same_left and prev.x1 - prev.x0 > 14 * line.size and
                             not re.match(r"^(?:[«“]?(?:\d{1,3}[.)]|[^\W\d_]{1,3}\))\s|[•▪])", text))
             if (_same_style(prev, line) and continuation and prev.lines < 30 and len(prev.text) + len(text) < 5000
-                    and .9 * line.size <= advance <= 1.47 * line.size and line.y0 >= prev.y1 - .5
+                    and .9 * line.size <= advance <= (1.55 if plain else 1.47) * line.size and line.y0 >= prev.y1 - .5
                     and (prev.lines == 1 or abs(prev.baseline + prev.leading * prev.lines - line.baseline) < 1.5)):
                 joined = prev.text[:-1] + text if prev.text.endswith(("\x02", "\xad")) else prev.text + " " + text
                 blocks[-1] = replace(_union(prev, line, joined), lines=prev.lines + 1, leading=advance)
@@ -221,7 +261,32 @@ def _group(spans, width):
     return [replace(b, text=b.text.replace("\x02", "-").replace("\xad", "-")) for b in blocks]
 
 
-def _extract(data):
+def _prose(spans, number, height):
+    # Rejoin text runs split for tracking, hyperlinks or inline emphasis.
+    # A bullet, a gutter or a separate column must stay a separate block.
+    runs = []
+    for span in spans:
+        if (span.color == (255, 255, 255) and span.text.strip() == str(number)
+                and (span.y0 > .95 * height or span.y1 < .05 * height)):
+            continue
+        if runs:
+            prev = runs[-1]
+            gap = (span.x0 - prev.x1) / prev.size
+            if (abs(prev.baseline - span.baseline) < .6 and -.15 < gap < 1.05
+                    and abs(prev.size - span.size) <= .2 * prev.size and prev.text.strip() not in ("•", "▪")):
+                space = " " if gap > .21 or prev.text.endswith(" ") else ""
+                label = prev.text.rstrip() + space + span.text
+                merged = _union(prev, span, label)
+                if span.x1 - span.x0 > prev.x1 - prev.x0:
+                    merged = replace(merged, bold=span.bold, italic=span.italic, color=span.color)
+                runs[-1] = merged
+                continue
+        runs.append(span)
+    # Subset prefixes vary even on consecutive lines set in the same face.
+    return [replace(b, font=re.sub(r"^[A-Z]{6}\+", "", b.font)) for b in runs]
+
+
+def _extract(data, *, plain=False):
     import pypdfium2 as pdfium
     import pypdfium2.raw as api
     from pypdf import PdfReader
@@ -230,6 +295,8 @@ def _extract(data):
     if source.is_encrypted or not 1 <= len(source.pages) <= _MAX_PAGES:
         raise ValueError("encrypted or oversized PDF")
     signatures = _annotations(source)
+    if plain and signatures:
+        raise ValueError("signed document requires signature handling")
     pages = []
     objects = chars = blocks = output = 0
     with pdfium.PdfDocument(data) as document:
@@ -249,6 +316,8 @@ def _extract(data):
                 if len(annots) > 16 or len(annots) != api.FPDFPage_GetAnnotCount(view):
                     raise ValueError("unsupported PDF annotations")
                 for ref in annots:
+                    if plain and _web_link(ref.get_object()):
+                        continue  # never open or transfer its target
                     key = ref.idnum, ref.generation
                     if key not in signatures:
                         raise ValueError("unsupported PDF annotation")
@@ -259,9 +328,16 @@ def _extract(data):
                 objects += count
                 if not 1 <= count <= 6000 or objects > _MAX_OBJECTS:
                     raise ValueError("unsupported PDF complexity")
-                spans, n = _read(api, view, width, height, count, protected, _MAX_CHARS - chars)
+                rules = [] if plain else None
+                spans, n = _read(api, view, width, height, count, protected, _MAX_CHARS - chars,
+                                 plain=plain, rules=rules)
+                if plain:
+                    spans = _prose(spans, i + 1, height)
+                    if protected or not spans:
+                        raise ValueError("unsupported nontext PDF symbols")
+                    protected.extend(rules)
                 chars += n
-                grouped = _group(spans, width)
+                grouped = _group(spans, width, plain=plain)
                 blocks += len(grouped)
                 output += sum(len(block.text) for block in grouped)
                 if blocks > _MAX_BLOCKS or output > _MAX_CHARS:
@@ -274,13 +350,13 @@ def _extract(data):
     return pages
 
 
-def extract(data: bytes) -> list[Page]:
+def extract(data: bytes, *, plain=False) -> list[Page]:
     """Extract native text and geometry, or raise ValueError without producing partial output."""
     if not isinstance(data, bytes) or len(data) > 12_000_000 or not data.startswith(b"%PDF-"):
         raise ValueError("invalid or oversized PDF")
     with pdf_text._LOCK:
         try:
-            return _extract(data)
+            return _extract(data, plain=plain)
         except ValueError:
             raise
         except Exception as exc:

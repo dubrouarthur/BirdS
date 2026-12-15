@@ -66,6 +66,7 @@ def check(output):
          "tests/test_subscription_quote.py", "tests/test_subscription_routes.py",
          "tests/test_project_startup.py", "tests/test_account_vm.py", "tests/test_credit_catalogue_preview.py",
          "tests/test_credit_pricing.py", "tests/test_agent_reasoning_resume.py", "tests/test_code_project_reservations.py",
+         "tests/test_pdf_layout.py", "tests/test_pdf_plain_translation.py", "tests/test_pdf_translation.py",
          "tests/test_native_image.py", "tests/test_office_photo_selection.py",
          "tests/test_birddeck.py::test_decision_with_a_named_meeting_is_not_a_placeholder",
          "tests/test_birddeck.py::test_decision_does_not_mask_missing_values",

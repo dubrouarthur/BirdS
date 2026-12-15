@@ -807,6 +807,33 @@ def _signed_pdf_notice(data, fr):
     )
 
 
+_PLAIN_PDF = {
+    "unsupported marked, clipped or inline PDF content", "unsupported PDF characters",
+    "unsupported PDF ligatures or character spacing", "unsupported positioned PDF text",
+    "unsupported PDF font", "unsupported annotated page",
+}
+
+
+def _recompose_translated(data, mapping, changes):
+    """Reuse the paid result only on an exact, page-by-page match. Never translate twice."""
+    from . import pdf_copy
+
+    plan = pdf_copy.prepare(data, plain=True)
+    old = [(key, text) for key, text in mapping.items() if text.strip()]
+    if len(plan.mapping) != len(old):
+        raise ValueError("different PDF segmentation")
+    edits = {}
+    for (new_key, new_text), (old_key, source) in zip(plan.mapping.items(), old, strict=True):
+        if (new_key.split("_")[0] != old_key.split("-")[0]
+                or " ".join(source.split()) != " ".join(new_text.split())):
+            raise ValueError("different PDF segmentation")
+        if old_key in changes:
+            edits[new_key] = changes[old_key]
+    if len(edits) != len(changes):
+        raise ValueError("missing translated PDF blocks")
+    return plan, edits
+
+
 def attempt(agent, ctx, lang, plan):
     from .backends import sanitize_filename
 
@@ -833,19 +860,26 @@ def attempt(agent, ctx, lang, plan):
     preserved = {}
     pdf_notice = ""
     pdf_plan = None
+    recomposed = False
     try:
         data = safe_path(workspace, rel).read_bytes()
         try:
             mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
         except ValueError as exc:
-            if ext != ".pdf" or exc.args != ("unsupported interactive, signed or layered PDF",):
+            if ext != ".pdf":
                 raise
             from . import pdf_copy
 
-            try:
-                pdf_plan = pdf_copy.prepare(data)
-            except ValueError:
-                pdf_notice = _signed_pdf_notice(data, fr)
+            if str(exc) in _PLAIN_PDF:
+                pdf_plan = pdf_copy.prepare(data, plain=True)
+                recomposed = True
+            elif exc.args == ("unsupported interactive, signed or layered PDF",):
+                try:
+                    pdf_plan = pdf_copy.prepare(data)
+                except ValueError:
+                    pdf_notice = _signed_pdf_notice(data, fr)
+                    raise
+            else:
                 raise
             mapping = pdf_plan.mapping
         changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf", recompose=pdf_plan is not None)
@@ -858,12 +892,25 @@ def attempt(agent, ctx, lang, plan):
         elif pdf_plan is not None:
             translated = pdf_copy.render(data, pdf_plan, changes, language, check=ctx.check)
         else:
-            translated = native.replace_text(data, changes)
+            try:
+                translated = native.replace_text(data, changes)
+            except ValueError as exc:
+                if ext != ".pdf" or not str(exc).endswith((
+                    "glyph unavailable in the original font", "translation does not fit, shorten the text",
+                    "translation overlaps another text block", "translation may overlap artwork",
+                )):
+                    raise
+                from . import pdf_copy
+
+                ctx.check()
+                pdf_plan, repacked = _recompose_translated(data, mapping, changes)
+                recomposed = True
+                translated = pdf_copy.render(data, pdf_plan, repacked, language, check=ctx.check)
         if len(translated) > ctx.max_inline_file_bytes:
             raise OverflowError
         ctx.check()
         code = "FR" if language == "French" else "EN"
-        suffix = ("-non-signe" if code == "FR" else "-unsigned") if pdf_plan is not None else ""
+        suffix = ("-non-signe" if code == "FR" else "-unsigned") if pdf_plan is not None and not recomposed else ""
         name = f"{sanitize_filename(Path(rel).stem)[:82]}-{code}{suffix}{ext}"
         dest = safe_path(workspace, f"{OUT_DIR}/{name}")
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -876,7 +923,17 @@ def attempt(agent, ctx, lang, plan):
             if fr
             else "I translated the editable text in a copy of the file. Images and object positions are preserved."
         )
-        if pdf_plan is not None:
+        if recomposed:
+            run.answer = (
+                "J’ai traduit le texte et recomposé une copie du PDF. J’ai vérifié le nombre et le format des pages "
+                "ainsi que la position du texte. Les polices et les retours à la ligne peuvent différer. "
+                "Les liens ne sont plus actifs et les textes dans les images restent inchangés. L’original est intact."
+                if fr else
+                "I translated the text and rebuilt a PDF copy. I checked the page count, dimensions and text placement. "
+                "Fonts and line breaks may differ. Links are inactive and text in images is unchanged. "
+                "The original is intact."
+            )
+        elif pdf_plan is not None:
             count = len(pdf_plan.pages)
             run.answer = (
                 f"J’ai créé une traduction non officielle dans un PDF distinct de {count} page{'s' if count > 1 else ''}, "
@@ -929,7 +986,7 @@ def attempt(agent, ctx, lang, plan):
             if fr
             else "The translated copy is too large to attach in chat. The original is unchanged."
         )
-    except (ValueError, OSError):
+    except (ValueError, OSError) as exc:
         step.error = "unsupported_layout"
         run.answer = (
             "Je ne peux pas remplacer le texte avec cette mise en page en toute sécurité. L’original est intact. "
@@ -938,7 +995,15 @@ def attempt(agent, ctx, lang, plan):
             else "I couldn't safely replace the text in this layout. The original is unchanged. "
             "A PowerPoint file with editable text may help."
         )
-        if pdf_plan is not None:
+        if recomposed:
+            run.answer = (
+                "Je n’ai pas pu vérifier que tout le texte traduit tient dans la copie recomposée. "
+                "Je n’ai joint aucun fichier. Le PDF original est intact."
+                if fr else
+                "I could not verify that all the translated text fits the rebuilt copy. "
+                "No file was attached. The original PDF is unchanged."
+            )
+        elif pdf_plan is not None:
             run.answer = (
                 "Je n’ai pas pu vérifier la mise en page de la copie non signée. "
                 "Je n’ai joint aucun fichier. Le PDF signé est intact."
@@ -947,14 +1012,20 @@ def attempt(agent, ctx, lang, plan):
                 "I did not attach a file. The signed PDF is unchanged."
             )
         elif ext == ".pdf":
+            if str(exc).startswith(("scan or", "scanned PDF")):
+                pdf_notice = (
+                    "Je n’ai pas trouvé de texte exploitable sur toutes les pages. Le PDF original est intact. "
+                    "Une version avec texte sélectionnable permettrait de reprendre la traduction."
+                    if fr else
+                    "I could not find usable text on every page. The original PDF is unchanged. "
+                    "A copy with selectable text would let me try again."
+                )
             run.answer = pdf_notice or (
-                "Je ne peux pas traduire ce PDF en conservant sa mise en page. Les polices intégrées, "
-                "les signatures ou le manque de place peuvent empêcher un remplacement fidèle. "
-                "Le PDF original est intact. Un fichier source modifiable permettrait de reprendre la traduction."
+                "Je n’ai pas pu vérifier que la copie traduite reprendrait tout le texte visible. "
+                "Le PDF original est intact. Une version modifiable permettrait de reprendre la traduction."
                 if fr else
-                "I could not translate this PDF while preserving its layout. Embedded fonts, signatures or "
-                "limited space can prevent a faithful replacement. The original PDF is unchanged. "
-                "An editable source file would allow another attempt."
+                "I could not verify that a translated copy would include all visible text. "
+                "The original PDF is unchanged. An editable file would let me try again."
             )
         elif ext == ".docx":
             run.answer = (
