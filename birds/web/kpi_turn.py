@@ -159,6 +159,8 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
     lang = guess(request.messages[-1]["content"].strip().partition("\n")[0]) or conv_lang(request)
     def done(text, files):
         ctx.check()
+        # Set before the final event can reach the stream reader on another thread.
+        ctx.local_kpi_only = True
         ctx.emit({"type": "answer", "content": text, "stop_reason": "answer", "files": files,
                   "sources": [], "widgets": [], "charts": []})
         ctx.emit(usage_event(model="Bird", thinking=False, seconds=time.monotonic() - start))
