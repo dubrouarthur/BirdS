@@ -5830,12 +5830,6 @@ function bind() {
   });
   for (const id of ["nav-connectors", "plus-connectors"]) $(id).prepend(icon("connect_mcp"));
   $("nav-office").prepend(icon("make_document"));
-  $("nav-kpi").prepend(icon("dashboard"));
-  $("nav-kpi").onclick = () => {
-    closeDrawer();
-    if (isNarrow()) $("btn-menu").focus();
-    kpiPrompt();
-  };
   $("nav-office").onclick = () => { closeDrawer(); showOffice(); };
   $("nav-connectors").addEventListener("click", () => {
     closeDrawer();

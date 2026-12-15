@@ -28,12 +28,21 @@ async function journey(browser, mobile) {
     if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"kpi-"+lang+"-"+name+".png")});
   };
   try {
-    if (!mobile) {
-      const nav = page.locator("#nav-kpi");
-      await nav.locator("svg").waitFor();
-      await nav.press("Enter");
-    }
+    assert.equal(await page.locator('#nav-kpi, .side-tools [data-i18n="qa.kpi"]').count(), 0);
+    if (mobile) {
+      await page.waitForFunction(()=>document.getElementById("composer-input").value.includes("KPI"));
+      await msg.fill("");
+      await page.locator("#btn-photo").tap();
+      await page.locator("#plus-tools").tap();
+    } else await page.locator("#btn-tools").press("Enter");
+    const tool = page.locator("#slash-kpi");
+    await tool.waitFor();
+    await tool.scrollIntoViewIfNeeded();
+    await shot("tools");
+    if (mobile) await tool.tap();
+    else await tool.click();
     await page.waitForFunction(()=>document.getElementById("composer-input").value.includes("KPI"));
+    assert.ok(await msg.evaluate(el => document.activeElement === el));
     assert.equal(await page.locator("#kpi-dialog").count(),0);
     const starter = await msg.inputValue();
     if (!mobile) {

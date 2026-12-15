@@ -18,6 +18,10 @@ En local, [l’essai de livraison](../../scripts/check_office_delivery.py) trait
 
 Le contrôle de production sur mobile a aussi montré qu’une demande locale à zéro jeton réduisait le nombre d’essais sans compte. Avant correction, l’admission réservait une unité dès l’entrée dans le chat et la conservait après livraison. La [régression](../../tests/test_kpi_turn.py) vérifie que le serveur restitue cette réservation une seule fois après le calcul local ou le diagnostic d’import. Un appel réel sans statistiques du fournisseur reste comptabilisé. Les deux tests utilisent un magasin simulé. Le navigateur a vérifié le solde après rechargement sur ordinateur et téléphone.
 
+Le test mobile sur la version publique `a251ee9a` a retrouvé deux essais sur deux, après livraison du fichier et rechargement. Bird affichait 0,4 s et zéro jeton. Ce délai concerne le calcul, sans le temps de téléchargement. Les quatorze composants des diapositives, notes et graphiques comparés étaient identiques à ceux de la version rendue avec LibreOffice. Les essais de retouche des fichiers synthétiques sur le site ont réussi.
+
+La suite web étendue a donné 378 réussites et un échec lié à l’installateur. Dans le conteneur de test, le processus qui recueille les processus orphelins était un interpréteur Python. Les 379 tests passent quand ce processus simule `init`. Ce test utilise un processus factice et ne couvre pas une installation réelle avec carte graphique.
+
 ## Pourquoi les contrôles précédents ont laissé passer des défauts
 
 Un test de disponibilité du relais ne vérifie pas qu’un modèle peut lancer une commande. Un fichier que l’on peut rouvrir peut rester partiellement traduit. Une capture de l’accueil ne dit rien du bouton suivant. Ce sont ces écarts entre le contrôle et le résultat attendu qui ont motivé les changements ci-dessous.
