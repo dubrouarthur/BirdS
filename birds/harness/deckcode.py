@@ -89,7 +89,7 @@ steps.
 Make slides useful without a speaker. Title each with a supported finding unless wording is given. Prefer a \
 descriptive heading when facts do not support interpretation. Show the evidence, explain why it matters. For \
 depth add a mechanism, documented example or comparison. For a short or visual brief keep the telling \
-detail. Check dates and units. Show period, baseline, sample scope and essential caveats. \
+detail. Check units. Show known period, baseline, sample and caveats. Never assume a year. \
 A lone share cannot prove rank, a before/after change cannot prove cause.
 Vary scale and whitespace around a clear focal point. Align elements, alternate dense and quiet slides, \
 reserve the accent for key details. Match colours to subject. Line for trends, bars for ranks, compare for \

@@ -21,6 +21,8 @@ if raw:
     assert [s.width for s in images] == [Inches(4)] * 3
     assert images[0].crop_bottom == images[0].crop_top == .375
     assert doc.slides[0].shapes[0].text == "Bilan 2024"
+    assert doc.slides[0].shapes[-1].text == "© Atelier"
+    assert doc.slides[1].shapes[-1].text == "© Studio"
 else:
     def image(size, rgb):
         buffer = io.BytesIO()
@@ -33,6 +35,7 @@ else:
         slide.shapes.add_textbox(Inches(1),Inches(.6),Inches(8),Inches(.8)).text="Bilan 2024"
         for x in ([.6,5.4] if not page else [.6]):
             slide.shapes.add_picture(io.BytesIO(red),*map(Inches,(x,2.4,4,2)))
+        slide.shapes.add_textbox(Inches(1), Inches(5.5), Inches(7), Inches(.8)).text="© Studio"
     out=io.BytesIO()
     doc.save(out)
     print(json.dumps([base64.b64encode(b).decode() for b in (out.getvalue(),image((80,160),(27,135,88)))]))
@@ -94,6 +97,10 @@ async function test(browser,width,[data,replacement]) {
     await click(panel.getByRole("button",{name:mobile?"Rétablir":"Redo",exact:true}).first());
     await check(pictures.first(),green);
     assert.equal(writes.length,0);
+    const credit=panel.locator(".ne-text").filter({hasText:"© Studio"}).first();
+    await click(panel.getByRole("button",{name:mobile?"Vérifier le crédit":"Review credit"}));
+    assert.ok(await credit.evaluate(n=>document.activeElement===n));
+    await credit.fill("© Atelier");
     await click(panel.locator(".ne-save"));
     await panel.locator(".dr-title strong").filter({hasText:"Rapport-v2.pptx"}).waitFor();
     await click(panel.locator(".ne-close"));
@@ -108,7 +115,7 @@ async function test(browser,width,[data,replacement]) {
     const [download]=await Promise.all([page.waitForEvent("download"),click(panel.locator(".dr-download"))]);
     fixture(fs.readFileSync(await download.path()));
     assert.equal(writes.length,1);
-    assert.equal(writes[0].edits.length,1);
+    assert.equal(writes[0].edits.length,2);
     assert.ok(!JSON.stringify(writes).includes("private-name.png"));
     assert.deepEqual(errors,[]);
     assert.equal(sent.length,1);

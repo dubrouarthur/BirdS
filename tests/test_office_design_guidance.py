@@ -119,6 +119,7 @@ def test_native_deck_limits_and_revision_target_match_the_writer(tmp_path):
     assert "Keep requested wording and complete lists visible" in guide
     bullets = next(line for line in guide.splitlines() if line.startswith("d.bullets("))
     assert "repeating layouts unless comparing like items" in guide
+    assert "Never assume a year" in guide
     timeline = next(line for line in guide.splitlines() if line.startswith("d.timeline("))
     assert "One event per row" in timeline and "Verify each date-event pair in its source" in timeline
     assert "Long lists may span slides" in bullets

@@ -167,6 +167,37 @@ def test_refusals_name_the_slide_and_the_fix(tmp_path, build, expect):
     assert not (tmp_path / "out.pptx").exists()
 
 
+@pytest.mark.parametrize("decision", ["objectif de progression à définir en séance", "taux à définir en comité"])
+def test_decision_with_a_named_meeting_is_not_a_placeholder(tmp_path, decision):
+    d = Deck("Revue des ventes", folder=str(tmp_path))
+    d.cover()
+    d.kpis("Bilan annuel", [("228 k€", "Ventes"), ("210 k€", "Objectif annuel")])
+    series = {"Réalisé": [42, 59, 51, 76], "Objectif": [45, 50, 55, 60]}
+    d.chart("Écart trimestriel", "column", ["T1", "T2", "T3", "T4"], series, unit="k€")
+    d.bullets("Décision", [("Fixer les objectifs", f"Base de 228 k€, avec un {decision}.")])
+    d.save(sources_slide=False)
+    slides = Presentation(tmp_path / "out.pptx").slides
+    assert len(slides) == 4
+    chart, = [sh.chart for sh in slides[2].shapes if sh.has_chart]
+    assert {s.name: list(s.values) for s in chart.series} == series
+    assert any(decision in sh.text for sh in slides[3].shapes if sh.has_text_frame)
+
+
+@pytest.mark.parametrize("value,marker", [
+    ("Taux à définir", "à définir"),
+    ("Taux : [à définir en séance]", "[à définir en séance]"),
+    ("Taux à définir en séance, avec une révision du budget de référence : TBD", "TBD"),
+])
+def test_decision_does_not_mask_missing_values(tmp_path, value, marker):
+    d = Deck("Budget", folder=str(tmp_path))
+    d.cover()
+    d.bullets("Décision", [value])
+    with pytest.raises(DeckError, match="placeholder") as error:
+        d.save()
+    assert f"« {marker} »" in str(error.value)
+    assert not (tmp_path / "out.pptx").exists()
+
+
 def test_every_problem_is_listed_at_once(tmp_path):
     d = Deck("T", folder=str(tmp_path))
     d.cover(image="x")

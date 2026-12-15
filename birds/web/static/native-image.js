@@ -1,7 +1,7 @@
-// Pick a raster without uploading it. Only Save sends the bytes, inside the native revision.
+// Only Save sends the image.
 import {button, h} from "./core.js";
 
-export function pictureAction({info,L,b,active,change,edits,pictures}) {
+export function pictureAction({info,L,b,active,change,edits,pictures,nodes}) {
   const title=L("Remplacer l’image","Replace image");
   const hint=L("PNG ou JPEG · 512 Ko max.","PNG or JPEG · 512 KB max.");
   const note=h("span",{text:hint});
@@ -49,5 +49,14 @@ export function pictureAction({info,L,b,active,change,edits,pictures}) {
   };
   const refocus=info.querySelector(".ne-picture")===document.activeElement;
   info.replaceChildren(input,action," ",note);
+  if(b.imageData){
+    const marker=/wikimedia commons|public domain|domaine public|CC BY|©|^crédits? photo|^photo credit|^illustration générée|^AI.generated illustration/i;
+    const credits=Array.from(nodes.values(),n=>n.querySelector(".ne-text")).filter(f=>f && marker.test(f.textContent));
+    note.textContent=L("Vérifiez la légende et le crédit.","Check caption and credit.");
+    if(credits.length===1)
+      note.replaceChildren(button("btn-small btn-quiet",null,L("Vérifier le crédit","Review credit"),()=>{
+        if(active()) credits[0].focus();
+      }));
+  }
   if(refocus) action.focus({preventScroll:true});
 }

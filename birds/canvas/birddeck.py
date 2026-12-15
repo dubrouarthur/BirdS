@@ -139,8 +139,10 @@ LAYOUTS = ("cover", "section", "bullets", "big_number", "kpis", "two_columns", "
 PAGE_CAPACITY = {"kpis": 4, "timeline": 6, "steps": 5, "roadmap": 6, "heatmap": 6, "dumbbell": 6,
                  "compare": 6, "table": 8, "closing": 4}
 MAX_CONTENT_SLIDES = 30
+# A decision to make at a meeting is a real action. A bare « à définir » or a bracketed field still fails.
 PLACEHOLDER = re.compile(
-    r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer)|tbd|tbc|todo|"
+    r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|confirmer|venir|d[ée]terminer|"
+    r"d[ée]finir(?!\s+en\s+(?:s[ée]ance|r[ée]union|comit[ée]|conseil|atelier)\b))|tbd|tbc|todo|"
     r"lorem ipsum|xxx+|to be (?:defined|confirmed|completed)|n/?a)\b|\[[^\]]{0,40}\]|\?\?|^\s*(?:…|\.\.\.)\s*$")
 CITATION = re.compile(r"\s?\[\d{1,2}\]")  # « … trois filières [1] »: a source number written inside the text
 # a label that says nothing (live 11/12/2026, after 2: steps « Étape 1 / Objectif 2027 », « Étape 2 / Objectif 2027 »)
@@ -660,14 +662,15 @@ class Deck:
                                  f"source={cites[0].strip('[]')} to the slide (its source line)")  # fmt: skip
             t = CITATION.sub("", t)
         # ---- end agent vs Qwen Code
-        if PLACEHOLDER.search(t):
+        if missing := PLACEHOLDER.search(t):
             # agent vs Qwen Code (J4, 11/12/2026): « write the real fact » made the model drop « à confirmer » and
-            # keep an unchecked « 100 % »: a fact only from a tool result, otherwise the item or the slide goes.
+            # keep an unchecked « 100 % »: only keep supported facts, otherwise the item or the slide goes.
             # After 1: the same kpis title « À compléter… » sent 3 times, no deck: the way out is said in full
-            self.problems.append(f"{where}: {what} « {t[:60]} » is a placeholder: write the fact only if a tool "
-                                 "result of this turn gave it (cite its source); otherwise delete this item, or "
-                                 "replace the whole slide by one that needs no figure (how it works, uses, stakes, "
-                                 "takeaways). Never turn an unchecked figure into a certain one")  # fmt: skip
+            # The marker can be far beyond the item prefix shown in a tool error.
+            self.problems.append(f"{where}: {what} « {t[:42]} » contains a placeholder « {missing.group().strip()} ». "
+                                 "Use only facts supported by the user's data or a tool result (cite the source). "
+                                 "For a decision, state the action instead of a missing value. Otherwise drop the item "
+                                 "or replace the slide. Never turn an unchecked figure into a certain one")  # fmt: skip
         if GENERIC.match(t):
             self.problems.append(f"{where}: {what} « {t.strip()} » says nothing: name the real step, part or goal "
                                  "(or drop the slide if the facts are missing)")  # fmt: skip

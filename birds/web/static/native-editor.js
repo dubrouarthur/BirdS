@@ -240,7 +240,7 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
     if (b?.imageEditable && b.thumb && !saving) {
       const active=()=>selected===b.id && editing && !saving && ready();
       import("./native-image.js").then(m=>{
-        if(active()) m.pictureAction({info,L,b,active,change,edits,pictures});
+        if(active()) m.pictureAction({info,L,b,active,change,edits,pictures,nodes});
       }).catch(()=>{info.textContent=hint});
     } else if (b?.chart && !saving) {
       const currentChart=()=>selected===b.id && editing && !saving && ready() && current(b.id);
