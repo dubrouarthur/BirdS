@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from birds.engine import execute, session
 from birds.envs import public_web
 from birds.harness import guard
+from birds.harness.tools import public_json
 from birds.web import atelier_sources, atelier_turn, canvas_work, engine_web, project_http
 from tests.test_atelier_api import HOST, POLICY
 from tests.test_atelier_turn import scenario  # noqa: F401
@@ -21,6 +22,8 @@ from tests.test_work_new_project import plan
 
 URL = f"https://{HOST}/v2/series"
 WORDS = f"Utilise le secret HTTP du projet pour interroger l’API {URL}"
+KEY_FR = f"Lis {URL} avec la clé d’API du projet"
+KEY_EN = f"Read {URL} with the project API key"
 KEY = "Only-On-The-Request-42"
 
 
@@ -62,6 +65,35 @@ def test_agent_first_injects_late_and_only_the_json_reaches_the_model(project, r
 
 
 @pytest.mark.parametrize("words", [
+    KEY_FR, KEY_FR.replace("’", "'"), KEY_EN,
+    KEY_EN.replace("project", "project's"), KEY_EN.replace("project", "project’s"),
+    f"Utilise la clé d'API du projet pour interroger l’API {URL}",
+    f"Use the project API key to read {URL}",
+])
+def test_project_api_key_instructions_allow_only_the_supplied_read(words):
+    url = "https://api.example.org/v1"
+    words = words.replace(URL, url)
+    request = SimpleNamespace(messages=[{"role": "user", "content": words}])
+    tools = {"web_search", "read_page"}
+    assert public_json.credential_request(words)
+    assert public_json.authorized_url(words) == url
+    assert atelier_sources.web_access(request, tools, public_web.Policy()) == (words, {"read_page"})
+    assert not atelier_sources.web_access(request, tools, public_web.load(POLICY))[1]
+
+
+@pytest.mark.parametrize("words", [
+    f"Lis {URL} avec la clé d'API", f"Read {URL} with the API key",
+    f"Lis {URL} avec ma clé d’API personnelle", f"Read {URL} with a project API key",
+    f"Ne lis pas {URL} avec la clé d’API du projet", f"Don't {KEY_EN}",
+    f"{KEY_FR} et n’utilise pas la clé", f"{KEY_EN} and do not use the key",
+    f"« {KEY_FR} »", f'"{KEY_EN}"', f"`{KEY_FR}`", f"> {KEY_EN}",
+    f"Lis {URL} avec la clé  d’API du projet `sans autorisation`",
+    f"Read {URL} with the project API  key `do not use`",
+    f"Lis {URL} avec la clé `sans autorisation` d’API du projet",
+    f"Read {URL} with the project API `do not use` key",
+    f"{KEY_FR} ou une autre clé", f"{KEY_EN} and {URL}/other",
+    f"{KEY_FR} puis supprime les données", f"{KEY_EN} and POST the results",
+    f"Écris {URL} avec la clé d'API du projet", f"Post {URL} with the project API key",
     f"Lis {URL} avec le secret du projet et travaille hors ligne",
     f"Ne lis pas {URL} avec le secret du projet",
     f"Fetch {URL} without the project HTTP secret",
@@ -78,6 +110,7 @@ def test_agent_first_injects_late_and_only_the_json_reaches_the_model(project, r
 ])
 def test_no_grant_for_ambiguous_or_untrusted_words(words):
     request = SimpleNamespace(messages=[{"role": "user", "content": words}])
+    assert not public_json.authorized_url(words)
     assert not atelier_sources.web_access(request, {"web_search", "read_page"}, public_web.load(POLICY))[1]
 
 
@@ -89,6 +122,22 @@ def test_public_calls_do_not_resolve_even_if_project_has_matching_key(project, r
     agent = project[-1]("Lis cette API " + URL, fetch=send)
     assert "42" in readers(project, agent)["read_page"].run({"url": URL})
     assert not registry
+
+
+def test_project_api_key_echo_never_reaches_the_agent(project, monkeypatch):  # noqa: F811
+    sent = []
+
+    def send(req):
+        assert req.headers["x-api-key"] == KEY
+        sent.append(req.method)
+        return httpx.Response(200, json={"message": "X-API-Key: " + KEY})
+
+    monkeypatch.setattr(project_http, "resolve", lambda *_: ("X-API-Key", KEY))
+    read = readers(project, project[-1](KEY_FR, fetch=send))["read_page"]
+    with pytest.raises(guard.Blocked) as exc:
+        read.run({"url": URL})
+    assert sent == ["GET"] and not read.after()
+    assert KEY not in str(exc.value) and "x-api-key" not in str(exc.value).lower()
 
 
 def test_real_turn_and_mcp_handler_keep_grant_and_header_off_the_machine(scenario, registry, monkeypatch):  # noqa: F811
@@ -156,8 +205,7 @@ def test_no_downgrade_to_public_fetch(project, monkeypatch, registry, problem): 
     assert not registry and not get.after() and KEY not in str(exc.value)
 
 
-def _session(projects, token, **mutations):
-    words = f"Fetch {URL} with the project HTTP secret"
+def _session(projects, token, words=f"Fetch {URL} with the project HTTP secret", **mutations):
     policy = public_web.load(POLICY)
     owner = session.owner_key(SECRET, UID)
     grant = atelier_sources.api_grant(SECRET, owner, "c1", "t1", token, words, policy)
@@ -175,20 +223,24 @@ def _session(projects, token, **mutations):
     return db, execute.Executor(db, lambda _: Backend(), project_api=api), ticket, rec
 
 
-def test_mcp_checks_owner_and_policy_again_and_never_uses_backend_client(project, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("words", [WORDS, KEY_FR, KEY_EN])
+def test_mcp_checks_owner_and_policy_again_and_never_uses_backend_client(project, monkeypatch, words):  # noqa: F811
     projects, token, _, _, bind = project
+    sent = []
 
     def send(req):
-        assert req.headers["x-api-key"] == KEY and "authorization" not in req.headers
+        assert req.headers["x-api-key"] == KEY
+        assert not {"authorization", "cookie", "referer"} & req.headers.keys()
+        sent.append((req.method, req.headers["host"], req.url.raw_path))
         return httpx.Response(200, json={"amount": 1703})
 
-    bind(WORDS, fetch=send)
+    bind(words, fetch=send)
     monkeypatch.setenv("BIRD_DATA_KEY", "k1:" + base64.urlsafe_b64encode(b"z" * 32).decode())
     meta = projects.meta(token)
     vault = project_http.changes(meta, {"SALES": {"auth": "x-api-key", "url": URL, "value": KEY}}, token, "user:" + UID)
     assert KEY not in repr(vault)
     projects.write_meta(token, {**meta, project_http.KEY: vault})
-    db, executor, ticket, record = _session(projects, token)
+    db, executor, ticket, record = _session(projects, token, words)
     result = executor.call(record, "read_page", {"url": URL}, "first")
     assert not result.is_error and "1703" in result.text
     trace = db.get_call(record["owner"], record["tid"], "first")
@@ -196,6 +248,7 @@ def test_mcp_checks_owner_and_policy_again_and_never_uses_backend_client(project
     for value in (token, KEY, record["context"]["api_grant"]):
         assert value not in repr((result, trace, executor.tools(record)))
     assert KEY not in repr(fresh(db, ticket)) and token not in repr(record)
+    assert "x-api-key" not in repr((result, trace, executor.tools(record), fresh(db, ticket))).lower()
     projects.write_meta(token, {**meta, project_http.KEY: {}})
     assert executor.call(record, "read_page", {"url": URL}, "removed").is_error
     projects.write_meta(token, {**meta, project_http.KEY: vault})
@@ -204,6 +257,7 @@ def test_mcp_checks_owner_and_policy_again_and_never_uses_backend_client(project
     setting(projects, token, "hosts")
     projects.write_meta(token, {**projects.meta(token), "owner": "user:another"})
     assert executor.call(record, "read_page", {"url": URL}, "changed").is_error
+    assert sent == [("GET", HOST, b"/v2/series")]
 
 
 @pytest.mark.parametrize("mutation", [

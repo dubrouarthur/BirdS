@@ -73,7 +73,8 @@ def web_access(request, offered: set[str], policy: public_web.Policy | None = No
         # A quoted example is not an invitation to open its links or search for its contents.
         text = re.sub(r"(?<!\w)'[^'\n]*'(?!\w)", " ", instructions)
     words = " ".join(guard.redact(text).split())
-    if not words or _NO_WEB.search(commands):
+    # Removing a quoted fragment must not construct an authenticated request.
+    if not words or _NO_WEB.search(commands) or public_json.credential_request(words):
         return "", set()
     tools = set()
     if policy.mode == "auto":

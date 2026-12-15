@@ -151,6 +151,8 @@ async function run(browser, width, lang) {
   assert.ok(await locate(entry+" .ec-example").isHidden());
   await press(".sp-web-actions button[type=button]");
   assert.equal(sent.length,2);
+  // Focus is restored by the dialog's native close event, dispatched after the tap.
+  await locate(dlg).waitFor({state:"detached"});
   assert.ok(await locate(keys).evaluate(el=>el===document.activeElement));
   await press('[data-cloud="network"]');
   await locate("#ec-network[open]").waitFor();

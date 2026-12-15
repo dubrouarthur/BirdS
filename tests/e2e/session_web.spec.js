@@ -418,7 +418,7 @@ async function privateSettings({ page, width, btn, dialog, sent, shot, cloud }) 
   await addVar.locator("input").first().fill("REGION");
   await addVar.locator("input").last().fill("Paris");
   const secrets = await open("secrets");
-  assert.match(await secrets.innerText(), /avec le secret HTTP du projet|with the project HTTP secret/);
+  assert.match(await secrets.innerText(), /avec la clé d’API du projet|with the project API key/);
   await activate(secrets.locator(".ec-add"));
   await secrets.locator('[type="text"]').fill("METEO");
   const url = secrets.locator('[type="url"]'), secret = secrets.locator('[type="password"]');
@@ -455,10 +455,34 @@ async function privateSettings({ page, width, btn, dialog, sent, shot, cloud }) 
   await open("secrets");
   assert.equal(await secret.count(), 0);
   assert.match(await secrets.innerText(), /https:\/\/example.org\/v1\/data/);
+  const copyRequest = secrets.locator(".ec-copy-request");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard",
+    {configurable:true, value:{async writeText(text) { window.copiedRequest = text; }}}));
+  assert.ok(await copyRequest.isEnabled());
+  await fits();
+  await shot("copy-request");
+  await activate(copyRequest);
+  const [language, copied] = await page.evaluate(() => [document.documentElement.lang, window.copiedRequest]);
+  assert.equal(copied, language === "fr" ? `Lis ${row.url} avec la clé d’API du projet` :
+    `Read ${row.url} with the project API key`);
+  assert.equal(sent.length, 2);
+  await open("network");
+  const modeSummary = net.locator("summary");
+  const before = await modeSummary.innerText();
+  await activate(net.getByRole("switch"));
+  assert.notEqual(await modeSummary.innerText(), before);
+  await open("secrets");
+  assert.ok(await copyRequest.isDisabled());
+  await open("network");
+  await activate(net.getByRole("switch"));
+  assert.equal(await modeSummary.innerText(), before);
+  await open("secrets");
+  assert.ok(await copyRequest.isEnabled());
   await noLeak();
   await fits();
   await shot("saved-secret");
   await activate(secrets.getByRole("button", {name:/Supprimer|Remove/}));
+  assert.equal(await copyRequest.count(), 0);
   cloud.reject = 409;
   await activate(save);
   await alerts.waitFor();

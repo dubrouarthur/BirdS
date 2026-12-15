@@ -1,5 +1,4 @@
-// Settings only. The project list comes from the authenticated account, never another tab's cache.
-import { button, h } from "./core.js";
+import { button, copyText, h } from "./core.js";
 import { fromState } from "./repo-picker-data.js";
 import { webHosts } from "./session-panel-data.js";
 
@@ -12,8 +11,6 @@ export function projectAccess({projects, selected, edit, post, l, lang, visible,
     shortcut("secrets","key",l("Clés d’API","API keys")),
     shortcut("scripts","terminal",l("Démarrage","Startup")));
   const status = h("p", {class:"hint",role:"status"});
-  // Don't select another project while the person is editing, or resurrect an item removed
-  // by another action on this panel. The settings endpoint rechecks access on every read.
   async function load() {
     status.textContent = l("Lecture des projets du compte…","Loading account projects…");
     try {
@@ -45,8 +42,23 @@ export function projectAccess({projects, selected, edit, post, l, lang, visible,
   return group;
 }
 
-// A key cannot grant network access. Explain a mismatch against the *draft* settings
-// before saving, without silently changing the selected policy or reading a password.
+const request = (url,t) => t(`Lis ${url} avec la clé d’API du projet`, `Read ${url} with the project API key`);
+
+export function keyHelp(t, count) {
+  const help = t("Bird joint la clé au GET demandé sur cette URL exacte. Ni le chat ni la VM ne la reçoivent.",
+    "Bird adds the key only to a requested GET at this exact URL. It stays outside chat and VM.");
+  return count ? help : help + " " + t("Exemple", "Example") + " · " + request("https://api.example.org/v1", t);
+}
+
+// Copy a request, never a secret. Only a saved URL is eligible.
+export function copyRequest({url, name}, t) {
+  const title = request(url,t);
+  const text = t("Copier la demande", "Copy request");
+  return h("button", {type:"button", class:"btn btn-quiet ec-copy-request", text, title,
+    "aria-label":text+" · "+name, onclick:e=>copyText(title,
+      t("Demande copiée sans la clé", "Request copied without the key"), {button:e.currentTarget})});
+}
+
 export function explainAccess(form) {
   const box = form.querySelector("#ec-secrets .ec-edit");
   if (!box) return;
@@ -64,12 +76,13 @@ export function explainAccess(form) {
     const active = sw?.getAttribute("aria-checked")==="true";
     const hosts = webHosts(form.querySelector("#sp-web-hosts").value).hosts || [];
     const missing = new Set();
-    if (active && form.elements.mode.value==="hosts") {
-      for (const row of box.querySelectorAll(".ec-row:not(.ec-deleted)")) {
-        const url = row.querySelector('input[type="url"]')?.value ?? row.dataset.url;
-        const match = /^https:\/\/([a-z0-9.-]+)\//.exec((url || "") + "/");
-        if (match && !hosts.includes(match[1])) missing.add(match[1]);
-      }
+    for (const row of box.querySelectorAll(".ec-row:not(.ec-deleted)")) {
+      const url = row.querySelector('input[type="url"]')?.value ?? row.dataset.url;
+      const match = /^https:\/\/([a-z0-9.-]+)\//.exec((url || "") + "/");
+      const listed = form.elements.mode?.value !== "hosts" || (match && hosts.includes(match[1]));
+      if (active && match && !listed) missing.add(match[1]);
+      const copy = row.querySelector(".ec-copy-request");
+      if (copy) copy.disabled = !active || !listed;
     }
     hint.hidden = !!active && !missing.size;
     go.hidden = !sw;

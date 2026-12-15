@@ -1,6 +1,6 @@
 import { mountScripts } from "./env-startup.js";
 import { h, icon } from "./core.js";
-import { explainAccess } from "./sandbox-access.js";
+import { copyRequest, explainAccess, keyHelp } from "./sandbox-access.js";
 
 const field = (label, input) => h("label", { class: "ec-field" }, label, input);
 const note = text => h("p", { text });
@@ -74,7 +74,7 @@ export function mount({ dialog, form, error, data, T }) {
       : T(form.elements.mode.value === "hosts" ? "web.hosts.title" : "web." + form.elements.mode.value);
     network.textContent = [reader, packages?.checked && "npm + PyPI"].filter(Boolean).join(" · ") || T("web.off");
   }
-  toggle?.addEventListener("click", () => queueMicrotask(mode));
+  body.addEventListener("click", e => { if (toggle?.contains(e.target)) mode(); });
   body.addEventListener("change", mode);
 
   const startup = mountScripts({ data, section, field, note, t, fail, errors, dialog });
@@ -96,12 +96,8 @@ export function mount({ dialog, form, error, data, T }) {
       icon("plus"), secret ? t("Ajouter une clé", "Add key") : t("Ajouter une variable", "Add variable"));
     const count = section("ec-" + key, secret ? "shield" : "terminal",
       secret ? t("Clés d’API", "API keys") : t("Variables d’environnement", "Environment variables"),
-      note(secret ? t("Sur demande, Bird joint la clé au GET autorisé sur cette URL exacte. Ni le chat ni la VM ne la reçoivent.",
-        "Bird adds the key to an allowed GET at this exact URL on request. The key stays outside chat and VM.")
-        : t("Visibles par les commandes du projet. N’y mettez aucune clé ni aucun mot de passe.",
-          "Visible to project commands. Do not enter keys or passwords.")),
-      secret && note(t("« Lis https://api.example.org/v1 avec le secret HTTP du projet »",
-        "“Read https://api.example.org/v1 with the project HTTP secret”")),
+      note(secret ? keyHelp(t, data.secrets.length)
+        : t("Visibles par les commandes. N’y mettez aucun secret.", "Visible to commands. Never put secrets here.")),
       list, available ? add : note(errors.secret_storage));
     const rows = new Set();
     function sync() {
@@ -128,7 +124,10 @@ export function mount({ dialog, form, error, data, T }) {
         box.classList.toggle("ec-deleted", deleted);
         if (saved) {
           const info = h("div", {}, h("bdi", { text: name }));
-          if (secret && !edit) info.append(note(saved.url + " · " + (saved.auth === "bearer" ? "Bearer" : "X-API-Key")));
+          if (secret && !edit) {
+            info.append(note(saved.url + " · " + (saved.auth === "bearer" ? "Bearer" : "X-API-Key")));
+            if (!deleted && available && data.public_web) buttons.append(copyRequest(saved, t));
+          }
           box.append(info);
         }
         if (edit) {

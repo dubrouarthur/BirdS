@@ -28,18 +28,25 @@ _CREDENTIAL = re.compile(r"\b(?:secrets?(?: HTTP)? (?:du|de ce|de mon|de notre) 
                          r"cl[ée]s? (?:d['’])?API|API[-_ ]?keys?|X-API-Key|bearer)\b", re.I)
 _SECRET = (r"(?:(?:le|mon|notre) secret (?:HTTP )?(?:du|de ce|de mon|de notre) projet|"
            r"(?:the |my |our )?project(?:'s)? (?:HTTP )?secret)")
+_PROJECT_KEY = r"(?:la cl[ée] d['’]API du projet|the project(?:['’]s)? API key)"
+_POLITE = r"(?:(?:merci de|peux-tu|please|can you|could you) )?"
 _READ = (r"(?:(?:lis|lire|appelle|appeler|interroge|interroger|consulte|consulter|"
          r"read|fetch|call|query|get)(?: (?:l['’]|the )?API)?(?: JSON)?[ :]+)")
 _INTENT = re.compile(
-    rf"(?:(?:merci de|peux-tu|please|can you|could you) )?"
-    rf"(?:(?:utilise[r]?|use) {_SECRET} (?:pour |to )?{_READ}?<url>|"
+    rf"{_POLITE}(?:(?:utilise[r]?|use) {_SECRET} (?:pour |to )?{_READ}?<url>|"
     rf"{_READ}<url> (?:avec|with|using) {_SECRET})"
     r"(?: (?:et|puis|pour|and|then|for|to) [^.!?;:\n]{1,200})?[.!]?", re.I,
+)
+# The API key instructions copied from project settings must be an explicit read, with no second command.
+_KEY_INTENT = re.compile(
+    rf"{_POLITE}(?:(?:utilise[r]?|use) {_PROJECT_KEY} (?:pour|to) {_READ}<url>|"
+    rf"{_READ}<url> (?:avec|with|using) {_PROJECT_KEY})[.!]?", re.I,
 )
 
 
 def credential_request(request: str) -> bool:
-    return bool(_CREDENTIAL.search(_URL.sub(" ", request)))
+    # Match the whitespace normalization used by authorized_url before any quoted instructions are stripped.
+    return bool(_CREDENTIAL.search(" ".join(_URL.sub(" ", request).split())))
 
 
 def authorized_url(request: str) -> str:
@@ -53,7 +60,7 @@ def authorized_url(request: str) -> str:
     if any(segment in (".", "..") for segment in urlsplit(url).path.split("/")):
         return ""
     words = " ".join(request.replace(url, "<url>").split())
-    if not _INTENT.fullmatch(words) or re.search(
+    if not (_INTENT.fullmatch(words) or _KEY_INTENT.fullmatch(words)) or re.search(
         r"\b(?:no|never|not|without|don['’]t|sans|pas|jamais|sauf|ni|interdit|aucun|aucune|offline|hors ligne)\b",
         words, re.I,
     ):

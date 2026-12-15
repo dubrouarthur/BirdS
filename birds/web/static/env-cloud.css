@@ -62,6 +62,8 @@
   padding-block-start: 12px;
 }
 .ec-row bdi { font: 600 0.9rem var(--mono) }
+.ec-row p { overflow-wrap: anywhere }
+.ec-actions .ec-copy-request { min-inline-size: 11em; color: var(--link) }
 .ec-deleted bdi,.ec-deleted p { color: var(--muted); text-decoration: line-through }
 .ec-actions { display: flex; margin-inline-start: -8px; flex-wrap: wrap }
 .ec-edit .btn { min-block-size: 44px; padding-inline: 8px }
@@ -79,6 +81,7 @@
 }
 .ec-field [aria-invalid=true] { border-color: var(--warn-ink) }
 @media (max-width: 430px) {
+  .ec-actions .ec-copy-request { flex-basis: 100%; justify-content: start }
   .ec-box summary { padding: 10px; gap: 7px }
   .ec-edit { padding: 0 10px 10px }
   .ec-box summary span { font-size: var(--fs-xs) }
