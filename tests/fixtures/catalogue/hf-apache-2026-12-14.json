@@ -1,0 +1,42 @@
+[
+  {
+    "id": "ext-oss-120b",
+    "label": "GPT-OSS 120B",
+    "enabled": true,
+    "min_plan": "plus",
+    "plan_ids": [
+      "plus",
+      "pro",
+      "max"
+    ],
+    "provider": "hf",
+    "remote_model": "openai/gpt-oss-120b:deepinfra",
+    "vision": false,
+    "context": 131072,
+    "cost_input_micros": 37000,
+    "input_micros": 222000,
+    "cost_cached_input_micros": 18500,
+    "cached_input_micros": 111000,
+    "cost_output_micros": 170000,
+    "output_micros": 1020000
+  },
+  {
+    "id": "ext-qwen35-397b",
+    "label": "Qwen3.5 397B",
+    "enabled": true,
+    "min_plan": "max",
+    "plan_ids": [
+      "max"
+    ],
+    "provider": "hf",
+    "remote_model": "Qwen/Qwen3.5-397B-A17B:deepinfra",
+    "vision": true,
+    "context": 262144,
+    "cost_input_micros": 450000,
+    "input_micros": 2700000,
+    "cost_cached_input_micros": 220000,
+    "cached_input_micros": 1320000,
+    "cost_output_micros": 3000000,
+    "output_micros": 18000000
+  }
+]

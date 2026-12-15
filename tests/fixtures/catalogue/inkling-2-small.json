@@ -1,0 +1,17 @@
+{
+  "id": "ext-inkling-2-small",
+  "label": "Inkling-2-Small",
+  "enabled": true,
+  "min_plan": "plus",
+  "plan_ids": ["plus", "pro", "max"],
+  "provider": "hf",
+  "remote_model": "thinkingmachines/Inkling-2-Small:cloudflare",
+  "vision": true,
+  "context": 1048576,
+  "cost_input_micros": 150000,
+  "cost_cached_input_micros": 30000,
+  "cost_output_micros": 500000,
+  "input_micros": 900000,
+  "cached_input_micros": 180000,
+  "output_micros": 3000000
+}

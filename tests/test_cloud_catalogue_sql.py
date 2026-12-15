@@ -38,7 +38,7 @@ def test_catalogue_rpc_remains_private():
 
 
 def test_published_inkling_price_roundtrips_with_plan_permissions(current):
-    row = json.loads((Path(__file__).parents[1] / "deploy/catalogue/inkling-2-small.json").read_text())
+    row = json.loads((Path(__file__).parent / "fixtures/catalogue/inkling-2-small.json").read_text())
     prices = current | {"models": [*current["models"], row], "published": True}
     result = json.loads(sql("begin;" + SERVICE + SAVE + "rollback;", prices=json.dumps(prices)))
     assert result == {"ok": True, "pricing": prices | {"version": current["version"] + 1}}
@@ -110,7 +110,7 @@ def test_catalogue_plan_allowlists_must_match_the_lowest_offer(current):
 
 
 def test_complete_partner_catalogue_preserves_plan_selection(current):
-    root = Path(__file__).parents[1] / "deploy/catalogue"
+    root = Path(__file__).parent / "fixtures/catalogue"
     models = [BASE, FACTORY,
               *json.loads((root / "hf-apache-2026-12-14.json").read_text())]
     prices = current | {"models": models, "published": True}
@@ -120,7 +120,7 @@ def test_complete_partner_catalogue_preserves_plan_selection(current):
 
 
 def test_standard_offers_keep_inherited_caps_and_match_the_publication(current):
-    root = Path(__file__).parents[1] / "deploy/catalogue"
+    root = Path(__file__).parent / "fixtures/catalogue"
     align = (root / "align-birdcloud-plans.sql").read_text()
     prices = current | {"published": True, "plans": [
         p | {"price_cents": value} for p, value in zip(current["plans"], [0, 100, 450, 1790, 9500], strict=True)
