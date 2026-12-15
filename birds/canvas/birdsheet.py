@@ -104,7 +104,8 @@ THEMES = {  # birddeck.THEMES' colours (tests/test_birdsheet.py checks they are 
 FONT = "Arial"
 FORMATS = {  # number formats: the codes are Excel's, shown in the reader's own locale (« 1 234,50 € » in French)
     "eur": '#,##0 "€";[Red]-#,##0 "€"', "eur2": '#,##0.00 "€";[Red]-#,##0.00 "€"', "keur": '#,##0 "k€"',
-    "usd": '"$"#,##0;[Red]-"$"#,##0', "pct": "0.0%", "pct0": "0%", "int": "#,##0", "num": "#,##0.00",
+    "usd": '"$"#,##0;[Red]-"$"#,##0', "pct": "0.0%", "pct0": "0%", "pct1": "0.0%", "pct2": "0.00%",
+    "int": "#,##0", "num": "#,##0.00",
     "num1": "#,##0.0", "date": "dd/mm/yyyy", "month": "mmm yyyy", "text": "@", "hours": "#,##0.0 \"h\"",
 }  # fmt: skip
 NUMERIC_FORMATS = {k for k in FORMATS if k not in ("date", "month", "text")}
@@ -157,7 +158,7 @@ def _num(v) -> bool:
 
 def _number_width(value, fmt) -> int:
     """Reserve decimal places, currency/unit and padding in addition to the grouped integer."""
-    extra = {"eur2": 7, "keur": 5, "num": 5, "hours": 6, "pct": 6}.get(fmt, 4)
+    extra = {"eur2": 7, "keur": 5, "num": 5, "hours": 6, "pct": 7, "pct1": 6, "pct2": 7}.get(fmt, 4)
     return len(f"{value:,.0f}") + extra
 
 
@@ -454,7 +455,7 @@ class _Sheet:
     def table(self, name: str, columns: list, rows: list, formats: dict | None = None, total=False,
               highlight: dict | None = None, widths: dict | None = None, source: str = "") -> None:  # fmt: skip
         """A real Excel table named ``name`` (a word: Ventes, Charges_fixes): ``columns`` its headers, ``rows`` lists
-        of values or formulas (« =[Quantité]*[Prix] »), ``formats`` {column: eur | eur2 | keur | pct | int | num |
+        of values or formulas (« =[Quantité]*[Prix] »), ``formats`` {column: eur | eur2 | keur | pct | pct0 | pct1 | pct2 | int | num |
         date | month | text…}, ``total`` True (sums of the numeric columns) or {column: sum | avg | min | max |
         "=formula"}, ``highlight`` {column: negative | positive | databar | scale | top}, ``source`` one line
         under the table. Requested widths by column name never narrow a column used by another table."""
@@ -560,7 +561,7 @@ class _Sheet:
         if total and rows:
             tr = last + 1
             spec = total if isinstance(total, dict) else {h: "sum" for h in cols[1:] if formats.get(h) in
-                                                          NUMERIC_FORMATS - {"pct", "pct0"}}  # fmt: skip
+                                                          NUMERIC_FORMATS - {"pct", "pct0", "pct1", "pct2"}}  # fmt: skip
             for k in spec:
                 if k not in cols:
                     b.problems.append(f"{where}: total names « {k} », not a column ({', '.join(cols)})")

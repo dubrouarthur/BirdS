@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 import zipfile
 
@@ -96,6 +97,11 @@ def _shapes(data: bytes) -> list[list[dict]]:
                    "text": sh.text_frame.text.strip() if sh.has_text_frame else ""}
             if sh.has_table and len(sh.table.rows):
                 box["headers"] = [c.text for c in sh.table.rows[0].cells]
+            if sh.has_chart:
+                try:
+                    box["points"] = _chart_points(s)
+                except Exception:  # noqa: BLE001 - unsupported charts do not invalidate the other shape checks
+                    pass
             boxes.append(box)
         out.append(boxes)
     return out
@@ -382,6 +388,59 @@ def _depth_advice(request, manifest, shapes, visible):
                                      "on the page. Keep the requested length and avoid filler.")
 
 
+def _sales_issue(slide: dict, shapes: list[dict]) -> str:
+    """Only direct quarterly sales comparisons. A cumulative, conditional or qualified claim is ambiguous."""
+    messages = [b.get("text") or "" for b in slide.get("boxes") or [] if b.get("role") == "message"]
+    points = next((b["points"] for b in shapes if b.get("points")), [])
+    if len(messages) != 1 or not points:
+        return ""
+    values = {}
+    for key, value in points:
+        if len(key) != 2 or value is None or not math.isfinite(value):
+            return ""
+        name, quarter = (str(k).strip().casefold() for k in key)
+        if not re.fullmatch("[tq][1-4]", quarter):
+            return ""
+        if name in ("sales", "ventes"):
+            field = "sales"
+        elif name in ("target", "targets", "objectif", "objectifs"):
+            field = "target"
+        else:
+            return ""
+        pair = values.setdefault(quarter, {})
+        if field in pair:
+            return ""
+        pair[field] = value
+
+    text = " ".join(messages[0].casefold().replace("’", "'").split()).removesuffix(".")
+    subject = re.match(r"(?:(?:les )?ventes(?: sont)?|sales(?: are| were)?) ", text)
+    if not subject:
+        return ""
+    conflicts = []
+    for i, clause in enumerate(re.split(r", (?:but |mais )?| (?:mais|but) ", text[subject.end():])):
+        match = re.fullmatch(
+            r"(sous|en dessous|au-dessus|above|below)"
+            r"( (?:de )?(?:l'objectif|objectif|(?:the )?target))? (?:au|in) "
+            r"([tq][1-4](?: (?:et|and) (?:(?:au|in) )?[tq][1-4])*)", clause)
+        if not match or (not i and not match[2]):
+            return ""
+        above = match[1] in ("above", "au-dessus")
+        for quarter in re.findall("[tq][1-4]", match[3]):
+            pair = values.get(quarter, {})
+            if len(pair) != 2:
+                return ""
+            sales, target = pair["sales"], pair["target"]
+            if sales == target or (sales > target) != above:
+                relation = "equal to" if sales == target else "above" if sales > target else "below"
+                actual = str(sales).removesuffix(".0")
+                goal = str(target).removesuffix(".0")
+                conflicts.append(f"{quarter.upper()} sales {actual} {relation} target {goal}")
+    if not conflicts:
+        return ""
+    return ("the chart shows " + ", ".join(conflicts) + ". Correct only the takeaway (message=). "
+            "Keep both series and all chart data unchanged.")
+
+
 def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
           previous: dict | None = None, attached: bool = False, suggestions: list[str] | None = None) -> list[str]:
     """Inspect the deck. Delivery passes a separate sink for optional design guidance.
@@ -432,6 +491,10 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
     # A translation can preserve the original's length and layout, even when reconstructed from a PDF.
     # Splitting one list across pages adds real slides, not new layout decisions.
     fresh = previous is None and not _translating_deck(request, attached)
+    if fresh:
+        for n, (slide, boxes) in enumerate(zip(visible, shapes, strict=False), 1):
+            if slide.get("layout") == "chart" and (issue := _sales_issue(slide, boxes)):
+                out.append(f"slide {n}: {issue}")
     lays = [(n, s.get("layout")) for n, s in enumerate(slides, 1) if not s.get("continuation")]
     for (first, layout), (_, middle), (last, end) in zip(lays, lays[1:], lays[2:], strict=False):
         if fresh and layout == middle == end and layout != "custom":

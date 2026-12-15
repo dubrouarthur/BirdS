@@ -160,7 +160,7 @@ r.text("one line that says how to read the figures")
 b.save()
 Use English Excel functions (SUM, IF, AVERAGE…). [Col] current row, [^Col] previous (give first row its own \
 formula), [A]:[B] row span, Table[@Col] matching row, Table[Col] whole column. Use input names, never cell \
-addresses. Formats: eur, eur2, keur, pct, int, num, date, month, text. total: True (sums) or {column: sum | \
+addresses. Formats: eur, eur2, keur, pct, pct0/pct1/pct2 (ratios with 0/1/2 decimal places), int, num, date, month, text. total: True (sums) or {column: sum | \
 avg | min | max | "=formula"}. highlight: negative | positive | databar | scale | top. Loops allowed. Only \
 birdsheet, openpyxl and plain standard modules. No file or network. Fix reported cells and rerun. Edit via \
 `path` filename and full new `code` or `replace` (exact script replacements). For existing features use \
@@ -520,6 +520,24 @@ def _st(ctx, kind: str) -> dict:
     return states.setdefault(kind, {"runs": 0, "fixed": 0, "code": ""})
 
 
+def _pct_precision(request: str, previous: dict) -> int:
+    """Default for generic pct in a generated book. Explicit column formats always take priority."""
+    saved = previous.get("pct_precision")
+    default = saved if type(saved) is int and saved in (0, 1, 2) else 1
+    # Mixed instructions require explicit formats. Never treat a precision for amounts as one for ratios.
+    units = r"(?:\b(?:pourcentages?|percent(?:ages?)?|marges?|margins?|taux|rates?)\b|%)"
+    count = r"(0|1|2|zéro|zero|un|une|one|deux|two)\s+d[ée]cimale?s?\b"
+    text = " ".join(request.casefold().split())
+    if not text or len(re.findall(count, text)) != 1:
+        return default
+    match = re.search(units + r"(?:\s+(?:à|a|avec|sur|to|with|at|en|de|in))?\s+" + count, text)
+    if not match:
+        match = re.search(count + r"(?:\s+places?)?\s+(?:for|pour)\s+(?:(?:les|the|all|tous les)\s+)?" + units, text)
+    if not match or re.search(r"\b(?:pas|sans|not|never|avoid|évite|aucun)\b", text[max(0, match.start() - 32):match.start()]):
+        return default
+    return {"0": 0, "zéro": 0, "zero": 0, "deux": 2, "two": 2, "2": 2}.get(match[1], 1)
+
+
 def run(agent, args: dict, run_, ctx, kind: str) -> str:
     from birds.harness import docrender, officetools, runner
 
@@ -587,6 +605,9 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     out_name = f"out.{kind}"
     try:
         library = (LIBS / f"{k['lib']}.py").read_bytes()
+        if kind == "xlsx":
+            precision = _pct_precision(str(getattr(ctx, "request", "") or ""), base[4] if base else {})
+            library += f'\nFORMATS["pct"] = FORMATS["pct{precision}"]\n'.encode()
         if kind == "docx" and base:
             # Preserve the title band, typography and table layout of earlier scripts.
             layout = base[4].get("word_layout", 1)
@@ -624,6 +645,8 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     if bad or not isinstance(manifest, dict):
         raise guard.ToolError(f"the script ran but no {k['what']} came out (" + "; ".join(bad or [
             f"no {k['manifest']}"])[:300] + "): end the script with save()")  # fmt: skip
+    if kind == "xlsx":
+        manifest["pct_precision"] = precision
     risky = package_problems(data, kind)
     if risky:
         raise guard.ToolError(f"the {k['what']} may not be delivered: " + "; ".join(risky)[:600] + ". Use only the "

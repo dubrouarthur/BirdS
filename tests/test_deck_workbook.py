@@ -17,6 +17,49 @@ def _charts(path):
     return [s.chart for slide in Presentation(path).slides for s in slide.shapes if s.has_chart]
 
 
+@pytest.mark.parametrize("quarters,series,message,expected", [
+    (["T1", "T2", "T3"], {"Ventes": [105, 125, 150], "Objectif": [100, 130, 140]},
+     "Ventes sous l'objectif au T1 et T2, au-dessus au T3.", "T1 sales 105 above target 100"),
+    (["Q2", "Q1", "Q3"], {"Targets": [130, 100, 140], "Sales": [125, 105, 150]},
+     "Sales were above target in Q1, but below in Q2 and Q3.", "Q3 sales 150 above target 140"),
+])
+def test_chart_takeaway_checked_against_native_points(tmp_path, quarters, series, message, expected):
+    deck = birddeck.Deck("Bilan", folder=str(tmp_path))
+    deck.cover()
+    deck.chart("Bilan", "column", quarters, series, message=message)
+    deck.save()
+    raw = (tmp_path / "out.pptx").read_bytes()
+    manifest = json.loads((tmp_path / "deck.json").read_text())
+    slide = manifest["slides"][1]
+    slide["data"] = []
+    next(b for b in slide["boxes"] if b["role"] == "message")["text"] = "Truncated"
+    issue, = deckrender.check(raw, manifest, [], attached=True, suggestions=[])
+    assert "slide 2" in issue and expected in issue and "message=" in issue and "unchanged" in issue
+    assert not deckrender.check(raw, manifest, [], "Translate the deck.", attached=True, suggestions=[])
+
+
+@pytest.mark.parametrize("message", [
+    "Ventes au-dessus de l’objectif au T1 et T3, sous l’objectif au T2.",
+    "Ventes sous l’objectif au T1 et T2 en cumulé.",
+    "Si les ventes sont sous l’objectif au T1, revoir la cible.",
+    "Marges sous l’objectif au T1.",
+    "Ventes sous l’objectif au T1 2025.",
+    "Ventes sous l’objectif au T4.",
+])
+def test_quarter_comparison_leaves_correct_or_ambiguous_messages_alone(message):
+    series = {"Ventes": [105, 125, 150], "Objectif": [100, 130, 140]}
+    points = [((name, q), value) for name, values in series.items()
+              for q, value in zip(["T1", "T2", "T3"], values, strict=True)]
+    assert not deckrender._sales_issue({"boxes": [{"role": "message", "text": message}]}, [{"points": points}])
+
+
+def test_ambiguous_native_series_cannot_contradict_a_sales_claim():
+    slide = {"boxes": [{"role": "message", "text": "Sales above target in Q1."}]}
+    points = [(("Sales", "Q1"), 90), (("Target", "Q1"), 100)]
+    for extra in [(("Sales", "Q1"), 120), (("Forecast", "Q1"), 120), (("Sales", "Q1 2025"), 120)]:
+        assert not deckrender._sales_issue(slide, [{"points": [*points, extra]}])
+
+
 @pytest.mark.parametrize("theme", ["corporate", "night"])
 def test_wide_workbook_keys_and_negative_columns_use_an_axis_with_units(tmp_path, theme):
     source = Workbook()

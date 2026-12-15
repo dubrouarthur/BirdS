@@ -642,3 +642,42 @@ def test_workbook_revision_after_renaming_sheets_recalculates_all_the_links(cfg,
     values = openpyxl.load_workbook(second, data_only=True)
     kpis = [c.value for c in values["Synthèse"][5] if isinstance(c.value, (int, float))]
     assert kpis == [3000, 2290, 710]
+
+
+@pytest.mark.parametrize(("request_text", "previous", "result"), [
+    ("Affiche la marge globale en pourcentage à deux décimales.", {}, 2),
+    ("Show percentages to two decimal places.", {}, 2),
+    ("Deux décimales pour les pourcentages.", {}, 2),
+    ("Taux à zéro décimale", {}, 0),
+    ("Montants à deux décimales, marge en %.", {}, 1),
+    ("Pas de pourcentage à deux décimales.", {}, 1),
+    ("Marge à deux décimales, taux à une décimale", {}, 1),
+    ("Ajoute une ligne.", {"pct_precision": 2}, 2),
+    ("Show the rate with one decimal place", {"pct_precision": 2}, 1),
+    ("Change the title", {"pct_precision": "2"}, 1),
+])
+def test_ratio_precision_is_scoped(request_text, previous, result):
+    assert doccode._pct_precision(request_text, previous) == result
+
+
+def test_percentage_precision_survives_revision_without_rounding_or_summing_ratios(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(docrender, "render", lambda *a, **kw: docrender.Rendered())
+    code = '''from birdsheet import Book
+b = Book("Bilan", lang="fr")
+s = b.sheet("Synthèse", title="Bilan")
+s.kpis([("Marge globale", "=140/380", "pct"), ("Cible", 0.4, "pct0")])
+s.table("Taux", ["Période", "Ratio"], [["T1", 0.2], ["T2", 0.3]], formats={"Ratio":"pct2"}, total=True)
+b.save()
+'''
+    ctx = _ctx(cfg, tmp_path, "Fais un tableur avec la marge en pourcentage à deux décimales.")
+    doccode.run(None, {"code": code}, _Run(), ctx, "xlsx")
+    first = tmp_path / ctx.files[0]
+    edit = _ctx(cfg, tmp_path, "Remplace la marge par 150 sur 390.")
+    doccode.run(None, {"path": first.name, "replace": [{"old": "140/380", "new": "150/390"}]}, _Run(), edit, "xlsx")
+    for path, formula in ((first, "=140/380"), (tmp_path / edit.files[0], "=150/390")):
+        assert doccode.embedded(path.read_bytes())[1]["pct_precision"] == 2
+        sheet = openpyxl.load_workbook(path).active
+        assert sheet["B5"].value == formula and sheet["B5"].number_format == "0.00%"
+        assert sheet["E5"].number_format == "0%"
+        assert sum(c.number_format == "0.00%" for row in sheet for c in row if c.value is not None) == 3
+        assert not any(c.data_type == "f" and "SUM(" in c.value for row in sheet for c in row)

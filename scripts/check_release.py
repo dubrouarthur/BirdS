@@ -70,6 +70,8 @@ def check(output):
          "tests/test_native_image.py", "tests/test_office_photo_selection.py",
          "tests/test_delivery_completion.py", "tests/test_partial_deliveries.py", "tests/test_batch_evidence.py",
          "tests/test_deck_workbook.py", "tests/test_deckcode.py::test_undated_sales_deck_repair",
+         "tests/test_doccode.py::test_ratio_precision_is_scoped",
+         "tests/test_doccode.py::test_percentage_precision_survives_revision_without_rounding_or_summing_ratios",
          "tests/test_chat_page_continuation.py::test_placeholder_asset_is_incomplete_even_with_a_csp",
          "tests/test_work_new_project.py::test_placeholders_cannot_get_a_browser_receipt_before_real_assets_arrive",
          "tests/test_birddeck.py::test_decision_with_a_named_meeting_is_not_a_placeholder",
