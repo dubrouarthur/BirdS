@@ -290,16 +290,26 @@ async function journey(browser, mobile, lang, colorScheme) {
   assert.match(await progress.getAttribute("aria-valuetext"), /48 (of|sur) 20/);
   await shot("changed-caps");
   mode = mobile ? "switch" : "logout";
-  await toggle();
-  await panel.waitFor({ state: "hidden" });
-  await panel.locator(".acct-usage").waitFor({ state: "detached" });
-  assert.doesNotMatch(await panel.textContent(), /Private|453|BirdStudio/);
+  // A 401 now expires the whole document. A mismatched usage receipt
+  // only closes the dialog until /me confirms the identity change.
+  async function expire() {
+    await Promise.all([page.waitForEvent("domcontentloaded"), toggle()]);
+    await page.locator("#nav-account").waitFor({state:"attached"});
+    assert.equal(await page.locator("#account-panel .acct-usage").count(), 0);
+    assert.doesNotMatch(await page.locator("body").textContent(), /Private|453|BirdStudio/);
+  }
+  if (mode === "logout") await expire();
+  else {
+    await toggle();
+    await panel.waitFor({ state: "hidden" });
+    await panel.locator(".acct-usage").waitFor({ state: "detached" });
+    assert.doesNotMatch(await panel.textContent(), /Private|453|BirdStudio/);
+  }
   // Sign out the current session, then open the form as a visitor. No account data may be reused.
   if (mode === "switch") {
     await open();
     mode = "logout";
-    await toggle();
-    await panel.waitFor({ state: "hidden" });
+    await expire();
   }
   await page.waitForFunction(() => !document.getElementById("nav-account")?.classList.contains("is-member"));
   const before = historyRequests;

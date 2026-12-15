@@ -1700,8 +1700,10 @@ def shrink_messages(messages: list[dict], turn_at: int = 0, *, gap_chars: int = 
     the gap from older steps. Otherwise use the existing tiers, returning False when exhausted:
     the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
     then dropped (``trim_reasoning``); shorten older results before the last parallel batch, keeping both ends;
-    then the earlier turns (before ``turn_at``, the current request) keep their first lines
-    only. The system message, the request and the order of the messages never change (indexes stay valid)."""
+    then the earlier turns (before ``turn_at``, the current request) retain their opening and closing lines.
+    The system message, the request and the order of the messages never change (indexes stay valid)."""
+    from birds.harness.history import before_transcript, cap
+
     if gap_chars > 0:
         return _shrink_gap(messages, turn_at, gap_chars, thinking)
     if trim_reasoning(messages, turn_at, whole=True):
@@ -1723,7 +1725,13 @@ def shrink_messages(messages: list[dict], turn_at: int = 0, *, gap_chars: int = 
     for m in messages[:turn_at]:
         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str) \
                 and len(m["content"]) > SHRUNK_TURN + len(_SHRUNK_MARK):  # fmt: skip
-            m["content"], changed = m["content"][:SHRUNK_TURN] + _SHRUNK_MARK, True
+            text = m["content"]
+            # A correction or a file memo often comes last. Do not detach OCR from its warning.
+            if m["role"] == "user" and before_transcript(text) != text:
+                m["content"] = text[:SHRUNK_TURN] + _SHRUNK_MARK
+            else:
+                m["content"] = cap(text, SHRUNK_TURN)
+            changed = True
     return changed
 
 
@@ -1819,6 +1827,16 @@ class Agent:
         try:  # an earlier attachment or a file of the workspace (Studio agents, API) is read as asked
             if _files._workspace_names(ctx, limit=1):
                 return ""
+            # In a resumed workspace the sole source can be a prior local Office delivery.
+            # Admit only that exact version through the Office map. It is still untrusted.
+            if getattr(ctx, "agent_first", False) and (getattr(ctx, "office", None) or {}).get("files"):
+                from birds.harness import officetools
+
+                args = call.get("arguments") or {}
+                if not args.get("pages") and (doc := officetools.resolve_for(ctx, args.get("path"))):
+                    out = ctx.workspace.resolve() / _files.OUT_DIR
+                    if doc[0].parent == out and not out.is_symlink():
+                        return ""
         except Exception:  # noqa: BLE001 - no workspace to list: nothing to read either
             pass
         return turnchecks.NO_FILE["en" if run.lang == "en" else "fr"]
@@ -3600,6 +3618,8 @@ class Agent:
                      "tool_calls": [{"type": "function", "function": dict(c)} for c in calls]}
                 )  # fmt: skip
                 queue, gen, auto_calls = calls, 1, len(calls)  # each counts as done once it ran (Agent._mark)
+        if af:
+            ctx.slide_deadline = deadline
         # an empty entity lookup is followed by Bird's own web search only where this agent may search the web
         ctx.web_ok = ctx.search is not None and "web_search" in self._allowed()
         person_auto: list[dict] = []  # the web search the harness queues after an empty person lookup (person.py)
@@ -4800,6 +4820,7 @@ class Agent:
                 if budget < 200 and step.tool in READ_TOOLS and step.decision != "rejected":
                     # nothing more can be given to the model: it is told so, once, instead of « [truncated] » alone,
                     # and the reading tools leave (before: pages fetched and generations spent for nothing)
+                    shots = []  # do not forward untrusted images stripped of their source and warning
                     result = "Reading budget spent: nothing more can be read. Answer now from the results above."
                     withdrawn.update(READ_TOOLS)
                 else:
@@ -5249,6 +5270,16 @@ class Agent:
         ``pre_notes`` are the repairs already made to the name and arguments (``Agent._repair_calls``).
         """
         if getattr(ctx, "agent_first", False):
+            # The Office CLI already knows its visual capability from the sealed session.
+            # Only direct Office calls should inspect this agent's tokenizer and provider route.
+            if not getattr(ctx, "office_cli", False) and name in (
+                "read_file", "make_deck", "make_word", "make_excel", "edit_office_file"
+            ):
+                ctx.vision = (
+                    getattr(getattr(self.tok, "model", None), "vision", False) is True
+                    and hasattr(self.tok, "with_images") and not getattr(self.tok, "fallen_back", False)
+                    and getattr(self.llm, "route", None) in ("chat", "auto") and getattr(self.llm, "chat_ok", True)
+                )
             if name in agentfirst.META and any(t["function"]["name"] == name for t in self._meta):
                 return agentfirst.call(self, name, raw_args, gen, run, ctx)
             later = getattr(ctx, "deferred", None)

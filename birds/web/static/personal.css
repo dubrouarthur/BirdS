@@ -521,7 +521,7 @@
   inset-block-start: auto;
   inline-size: min(320px, calc(100vw - 32px));
 }
-.cm-pop .ctxn-list {
+.cn-pop .ctxn-list {
   display: grid;
   gap: 4px;
 }

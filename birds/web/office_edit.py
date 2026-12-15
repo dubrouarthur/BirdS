@@ -36,7 +36,7 @@ class KpiBody(BaseModel):
     cost: str = Field(default="", max_length=256)
     target: str = Field(default="", max_length=256)
     lang: Literal["fr", "en"] = "fr"
-    export: bool = False
+    export: bool | Literal["xlsx"] = False
 
 
 class NativeBody(BaseModel):
@@ -191,6 +191,12 @@ def make_router(settings, guard_request, check_access) -> APIRouter:
             return invalid(str(exc))
         if not body.export:
             return JSONResponse({"ok": True, "data": data}, headers=headers)
+        if body.export == "xlsx":
+            from .sales_export import dashboard as workbook
+
+            return Response(workbook(data, lang=body.lang), headers={
+                **headers, "Content-Disposition": 'attachment; filename="Bird-KPI.xlsx"'
+            }, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         from .kpi_deck import deck
 
         return Response(deck(data, lang=body.lang), headers={

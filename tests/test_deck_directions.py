@@ -44,17 +44,21 @@ def test_user_style_wins_and_no_hint_on_file_turns():
         assert "tendance" not in hint
 
 
-def test_native_chat_35b_prompt(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("cover", "theme"), [
+    ("", "tide"),
+    (" dans le style de Terres d’ocre de la galerie Bird", "dune"),
+])
+def test_native_chat_35b_prompt(tmp_path, monkeypatch, cover, theme):
     assert BIRD_35B_FAST.config()["agent_first"]
     calls = []
     monkeypatch.setattr(deckcode, "run", lambda *args: calls.append(args) or "No file saved.")
     code = "from birddeck import Deck\nd = Deck('Ventes')\nd.cover()\nd.save()"
     agent, llm = agent_for([call("make_deck", code=code), "Aucun fichier enregistré."], tmp_path, **RUNNER)
-    agent.run("Prépare un PowerPoint pour le comité de direction sur les ventes du trimestre", lang="fr")
+    agent.run("Prépare un PowerPoint pour le comité de direction sur les ventes du trimestre" + cover, lang="fr")
     first = llm.prompts[0]
     assert calls and "make_deck" in first["tools"] and "make_slides" not in first["tools"]
     prompt = first["messages"][-1]["content"]
-    assert 'theme="tide"' in prompt and "point à trancher" in prompt
+    assert f'theme="{theme}"' in prompt and "point à trancher" in prompt
 
 
 @pytest.mark.parametrize("redo", [False, True])
@@ -104,3 +108,55 @@ def test_qwen_mcp_receives_native_layout_signatures(monkeypatch):
     tool = next(t for t in executor.tools(rec) if t.name == "make_deck")
     for method in ["d.flow(", "d.roadmap(", "d.heatmap(", "d.dumbbell("]:
         assert method in tool.description
+
+
+# The public labels come from the About page. Test the actual native tool hint, not just the matcher.
+@pytest.mark.parametrize("fr,en,theme,motif", [
+    ("Les forêts d’altitude", "Alpine forests", "alpine", "horizon"),
+    ("La forme des fleurs", "Flower shapes", "orchid", "rosette"),
+    ("Le verre en couleurs", "Coloured glass", "prism", "facets"),
+    ("L’art de la gravure", "The art of engraving", "copper", "engraving"),
+    ("Une saison au jardin", "A season in the garden", "modern", "orbit"),
+    ("Terres d’ocre", "Ochre landscapes", "dune", "horizon"),
+    ("Affiches en ville", "City posters", "signal", "none"),
+    ("Jardins du littoral", "Coastal gardens", "lagoon", "horizon"),
+])
+def test_named_about_cover_reaches_native_writer(fr, en, theme, motif):
+    from birds.canvas import birddeck
+
+    assert birddeck.MOTIFS[theme] == motif
+    for lang, words in [
+        ("fr", f"Crée un PowerPoint sur les ventes dans le style de « {fr} » sur la page À propos."),
+        ("en", f"Create a PowerPoint on sales using the “{en}” cover from Bird’s gallery."),
+    ]:
+        hint, tools = agentfirst.hint(words, False, lang, {"make_slides"}, deck=True)
+        assert "make_deck" in tools
+        assert f'theme="{theme}"' in hint and 'motif="auto"' in hint and 'layout="auto"' in hint
+        assert hint.count("theme=") == 1 and fr not in hint and en not in hint
+        assert ("tendance" if lang == "fr" else "trend") in hint
+        assert 'theme="' not in deck_directions.suggest(words, lang, native=False)
+
+
+@pytest.mark.parametrize("words", [
+    "Crée un PowerPoint dans le style de Terres d’ocre.",
+    "Crée une présentation sur les ventes sans la couverture Terres d’ocre de la galerie.",
+    "Crée une présentation sur les Terres d’ocre de la galerie.",
+    "Présente les ventes de la galerie, dans le style du musée.",
+    "Crée un PowerPoint comme Terres d’ocre ou Affiches en ville dans la galerie.",
+    "Crée un PowerPoint comme Terres d’ocre dans la galerie avec le thème night.",
+    "Crée un PowerPoint comme Terres d’ocre dans la galerie avec un fond bleu.",
+    "Édite mon PowerPoint dans le style de Terres d’ocre de la galerie.",
+    "Create slides like Ochre landscapes in Bird's gallery, using my template.",
+    "Create slides like Ochre landscapes in Bird's gallery, with brand colours.",
+    "Prepare a deck, don't use the Ochre landscapes cover from the About page.",
+])
+def test_bare_titles_ambiguity_and_explicit_preferences_never_select_the_gallery(words):
+    assert 'theme="dune"' not in deck_directions.suggest(words, "fr", native=True)
+
+
+def test_about_request_stays_out_of_file_and_edit_contexts():
+    request = "Crée une présentation comme Terres d'ocre dans la galerie Bird."
+    assert 'theme="dune"' in deck_directions.suggest(request, "fr", native=True)
+    for attached, office in ((True, False), (False, True)):
+        hint, _ = agentfirst.hint(request, attached, "fr", {"make_slides"}, office=office, deck=True)
+        assert 'theme="dune"' not in hint

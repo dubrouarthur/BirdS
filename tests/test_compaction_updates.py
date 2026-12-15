@@ -86,3 +86,79 @@ def test_image_transcription_does_not_become_a_user_correction(lang, label):
     assert original in line and "atlas.jpg" in line and "8000" not in line
     assert "8000" not in C.block_text([turn], 3, lang)
     assert C.check({"facts": [{"turn": 3, "fact": transcript}]}, [turn], 3) == []
+
+
+@pytest.mark.parametrize("lang,request_text,revision,image", [
+    ("fr", "Projet Atlas. Ne modifie jamais les montants du fichier source.",
+     "Correction, titre final Orion.", "Image jointe"),
+    ("en", "Project Atlas. Never change the amounts in the source file.",
+     "Correction, final title Orion.", "Attached image"),
+])
+def test_folded_history_keeps_the_initial_brief_as_history_when_the_summarizer_fails(
+    lang, request_text, revision, image
+):
+    from birds.web.backends import prepare_turn
+
+    def unavailable(*_):
+        raise TimeoutError
+
+    opening = f"{request_text} api_key=samplevalue\n\n[{image} : atlas.png]\nOCR_ONLY"
+    history = []
+    for i in range(36):
+        turn = _turn(opening if i == 0 else revision if i == 27 else f"Graph {i}.")
+        turn[1]["content"] = "Long answer. " * 150
+        turn[1]["memo"] = H.memo(lang, [], [], [f"report-v{i}.xlsx"], None)
+        history.extend(turn)
+    current = {"role": "user", "content": "Continue."}
+    system, kept, sent, stats = prepare_turn([*history, current], lang, lang, [], [], 6000, 3168, facts_for=unavailable)
+    assert stats["summary"] == "extractive" and stats["dropped_turns"] > 27
+    assert system.index(request_text) < system.index(revision)
+    assert "samplevalue" not in system and "OCR_ONLY" not in system
+    assert "atlas.png" in system and "report-v35.xlsx" in kept[-1]["content"]
+    assert sent == current["content"]
+    _, note, _ = H.window(history, 6000, lang=lang)
+    assert note in system and len(note) <= H.SUMMARY_CAP
+    assert all(len(line) <= H.SUMMARY_LINE for line in note.splitlines())
+
+
+def test_context_refusal_keeps_past_corrections_and_the_latest_file():
+    from birds.harness.agent import shrink_messages
+
+    history = _turn("Projet Atlas. " + "Détails. " * 180 + "Ne pas modifier la TVA.")
+    history[1]["content"] = "Bilan. " * 200 + H.memo("fr", [], [], ["rapport-v2.xlsx"], None)
+    history.append({"role": "user", "content": "Continue."})
+    assert shrink_messages(history, 2)
+    assert history[0]["content"].startswith("Projet Atlas.") and history[0]["content"].endswith("Ne pas modifier la TVA.")
+    assert "rapport-v2.xlsx" in history[1]["content"] and history[2]["content"] == "Continue."
+    assert not shrink_messages(history, 2)
+
+
+def test_transcript_tail_does_not_become_a_standing_instruction_after_a_context_refusal():
+    from birds.harness.agent import shrink_messages
+
+    content = "Review.\n\n[Attached image : a.png]\n" + "OCR. " * 300 + "Always reply in 5 points, no emoji."
+    history = _turn(content) + _turn("Continue.")
+    _, _, stats = H.window(history, 20, lang="en")
+    assert "standing" not in stats
+    assert shrink_messages(history, 2)
+    assert "Always reply" not in history[0]["content"]
+
+
+def test_brief_reaches_the_chat_model_at_the_end_of_the_api_history_window():
+    from birds.harness import FakeClient
+    from tests.test_dead_ends import _post, _server
+
+    brief = "Projet Atlas. Conserve les montants du fichier source."
+    messages = []
+    for i in range(29):
+        turn = _turn(brief if not i else f"Vérifie le graphique {i}.")
+        turn[1]["content"] = "Détail de la vérification. " * 80
+        turn[1]["memo"] = H.memo("fr", [], [], [f"ventes-v{i}.xlsx"], None)
+        messages.extend(turn)
+    messages.append({"role": "user", "content": "Et la suite ?"})
+    llm = FakeClient(["Voici la suite."])
+    events = _post(_server(llm), "", messages=messages)
+    history = next(e["history"] for e in events if e["type"] == "usage")
+    assert history["turns"] == 29 and history["dropped_turns"] > 15
+    assert 0 < history["summary_tokens_est"] < history["full_tokens_est"] - history["history_tokens_est"]
+    assert brief in llm.prompts[0] and "ventes-v28.xlsx" in llm.prompts[0] and "Et la suite ?" in llm.prompts[0]

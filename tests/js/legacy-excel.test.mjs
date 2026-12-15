@@ -83,14 +83,28 @@ test("replaying a native workbook never auto-opens the legacy sheet or changes s
 
 test("a refusal and an unrelated workbook and document remain alongside the native result", () => {
   const {conv,turn} = saved(true);
+  turn.files.unshift({name:"expenses.xlsx",data:"AQI="},{name:"note.docx",data:"AwQ="});
+  turn.answer.widgets.push({type:"workbook",name:"expenses.xlsx",made:{file:"expenses.xlsx"}});
+  assert.deepEqual(C.turnCards(turn,conv).map(w => w.error || w.made.file),
+    ["historique incomplet","expenses.xlsx",name]);
+  assert.deepEqual(C.outputsOf(conv).map(item => item.name), ["expenses.xlsx","note.docx",name]);
+  const file = turn.files.pop();
+  conv.turns.push({id:"a2",role:"assistant",files:[file]});
+  assert.ok(cv.canvasCard(turn), "bytes in another turn cannot prove the earlier sheet was delivered");
+});
+
+test("the legacy workbook and its revision share one switcher alongside a document", () => {
+  const {conv,turn} = saved(true);
   turn.files.unshift({name:"budget.xlsx",data:"AQI="},{name:"note.docx",data:"AwQ="});
   turn.answer.widgets.push({type:"workbook",name:"budget.xlsx",made:{file:"budget.xlsx"}});
   assert.deepEqual(C.turnCards(turn,conv).map(w => w.error || w.made.file),
     ["historique incomplet","budget.xlsx",name]);
-  assert.deepEqual(C.outputsOf(conv).map(item => item.name), ["budget.xlsx","note.docx",name]);
-  const file = turn.files.pop();
-  conv.turns.push({id:"a2",role:"assistant",files:[file]});
-  assert.ok(cv.canvasCard(turn), "bytes in another turn cannot prove the earlier sheet was delivered");
+  const out = C.outputsOf(conv);
+  assert.deepEqual(out.map(item => item.name), [name, "note.docx"]);
+  assert.equal(C.outputsOf(conv,true), 2);
+  assert.equal(out[0].version, 2);
+  assert.equal(out[0].selected, 2);
+  assert.equal(out[0].index, 2);
 });
 
 test("manual versions, drafts and explicit choices keep their canvas", () => {

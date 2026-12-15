@@ -1,6 +1,6 @@
 // « Contexte résumé · Pourquoi ? »: a quiet badge under the last answer of a long conversation whose earliest turns
 // the server summarised (birds/harness/history.py, birds/harness/compaction.py), and its small panel: how many
-// exchanges, how many facts Bird kept and checked, the tokens saved per message. Counts from the usage event only.
+// exchanges, how many facts Bird kept and checked, the estimated net reduction for this reply. Counts from the usage event only.
 
 import { fmtNum, h, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
@@ -17,6 +17,27 @@ function icon() {
   wrap.innerHTML = `<svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${ICON}</svg>`;
   return wrap.firstChild;
 }
+
+// A short answer can sit at the top of the screen. Prefer the side with enough
+// room and stay inside the visible chat column, including with a split editor.
+function placeSummary(pop) {
+  const wrap = pop.parentElement;
+  if (!wrap?.isConnected) return;
+  const anchor = wrap.getBoundingClientRect();
+  const chat = wrap.closest("#conversation")?.getBoundingClientRect();
+  const left = Math.max(0, chat?.left ?? 0) + 8;
+  const right = Math.min(document.documentElement.clientWidth, chat?.right ?? innerWidth) - 8;
+  const above = anchor.top - Math.max(0, document.querySelector(".top")?.getBoundingClientRect().bottom || 0) - 12;
+  const below = Math.min(innerHeight, document.querySelector(".composer")?.getBoundingClientRect().top || innerHeight) - anchor.bottom - 12;
+  pop.style.maxInlineSize = Math.max(0, right - left) + "px";
+  pop.style.insetInlineStart = Math.min(Math.max(left, anchor.left), right - pop.offsetWidth) - anchor.left + "px";
+  const down = above < pop.scrollHeight + 2 && below > above;
+  pop.style.insetBlockStart = down ? "calc(100% + 6px)" : "auto";
+  pop.style.insetBlockEnd = down ? "auto" : "calc(100% + 6px)";
+  pop.style.maxBlockSize = Math.max(80, down ? below : above) + "px";
+}
+
+window.addEventListener("resize", () => document.querySelectorAll(".cn-wrap .cn-pop").forEach(placeSummary));
 
 /** The badge and, when open, its panel; null when nothing was summarised or while the answer is written. */
 export function contextBadge(turn) {
@@ -42,8 +63,8 @@ export function contextBadge(turn) {
   const panel = () =>
     h(
       "div",
-      { class: "pz-why-pop cn-pop", id, role: "region", "aria-label": t("cn.title") },
-      h("p", { class: "pz-why-title", text: t("cn.title") }),
+      { class: "pz-why-pop cn-pop", id, role: "region", "aria-label": t("cn.badge") },
+      h("p", { class: "pz-why-title", text: t("cn.badge") }),
       h("ul", { class: "pz-why-list ctxn-list" }, contextLines(info, t, (n) => fmtNum(n, 0)).map((l) => h("li", { text: l }))),
     );
   const set = (on) => {
@@ -51,7 +72,14 @@ export function contextBadge(turn) {
     button.classList.toggle("is-on", on);
     button.setAttribute("aria-expanded", String(on));
     wrap.querySelector(".cn-pop")?.remove();
-    if (on) wrap.append(panel());
+    if (on) {
+      const pop = panel();
+      pop.style.overflow = "auto";
+      pop.tabIndex = 0;
+      wrap.append(pop);
+      if (wrap.isConnected) placeSummary(pop);
+      else requestAnimationFrame(() => placeSummary(pop));
+    }
   };
   button.addEventListener("click", () => set(!turn.ui?.ctxOpen));
   wrap.addEventListener("keydown", (e) => {
@@ -65,7 +93,7 @@ export function contextBadge(turn) {
     if (turn.ui?.ctxOpen && e.relatedTarget && !wrap.contains(e.relatedTarget)) set(false);
   });
   wrap.append(button);
-  if (open) wrap.append(panel());
+  if (open) set(true);
   return wrap;
 }
 

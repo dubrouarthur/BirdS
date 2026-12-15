@@ -264,9 +264,10 @@ def put_file(cfg, session: str, name: str, data: bytes, client=None, *, optional
                  optional_check=optional_check)
 
 
-def get_file(cfg, session: str, name: str, client=None) -> bytes:
+def get_file(cfg, session: str, name: str, client=None, *, optional_check=False) -> bytes:
     """The bytes of the session's file ``name`` on the runner."""
-    out = _call(cfg, "/v1/file", {"session": session, "name": name}, "give the file back", 60.0, client)
+    out = _call(cfg, "/v1/file", {"session": session, "name": name}, "give the file back",
+                6.0 if optional_check else 60.0, client, optional_check=optional_check)
     try:
         return base64.b64decode(str(out.get("data") or ""), validate=True)
     except ValueError:

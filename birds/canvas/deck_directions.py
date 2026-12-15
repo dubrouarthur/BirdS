@@ -90,26 +90,76 @@ _AUDIENCES = (
 )
 
 
+# Public About labels (site/assets/home.js). Recreate the native artwork with
+# the matching palette and default cover, never the sample title or its data.
+_COVERS = {
+    "alpine": ("les forets d'altitude", "alpine forests"),
+    "orchid": ("la forme des fleurs", "flower shapes"),
+    "prism": ("le verre en couleurs", "coloured glass"),
+    "copper": ("l'art de la gravure", "the art of engraving"),
+    "modern": ("une saison au jardin", "a season in the garden"),
+    "dune": ("terres d'ocre", "ochre landscapes"),
+    "signal": ("affiches en ville", "city posters"),
+    "lagoon": ("jardins du littoral", "coastal gardens"),
+}
+_GALLERY = re.compile(
+    r"\b(?:galerie|gallery|page a[ -]propos|l'a[ -]propos|a[ -]propos (?:de )?bird|about page|bird(?:'s)? about)\b"
+)
+_REFERENCE = re.compile(
+    r"\b(?:(?:same )?(?:style|design|couverture|cover|theme|look)|comme|like|inspired by|inspiree? de)"
+    r"(?: (?:de|du|of|as|the|la|le)){0,3}[ :'\"-]*$"
+)
+
+
+def _gallery_cover(text: str) -> tuple[str, str]:
+    """Separate an explicitly named visual reference from the actual topic."""
+    if not _GALLERY.search(text):
+        return "", text
+    matches = [(theme, m) for theme, labels in _COVERS.items() for label in labels
+               if (m := re.search(rf"\b{label}\b", text))]
+    if not matches:
+        return "", text
+    if len(matches) != 1 or re.search(r"\b(?:pas|sans|jamais|evite\w*|not|never|avoid|don't|without|instead of)\b", text):
+        return "", ""
+    theme, match = matches[0]
+    before, after = text[:match.start()], text[match.end():]
+    lead = _REFERENCE.search(before)
+    end = re.match(r"[ '\"-]*(?:cover|design|style)\b", after)
+    if not lead and not end:
+        return "", text
+    topic = (before[:lead.start()] if lead else before) + " " + (after[end.end():] if end else after)
+    if _STYLE.search(topic):
+        return "", topic
+    return theme, topic
+
+
 def suggest(words: str, lang: str, *, native: bool = False) -> str:
     """Return a bounded optional suggestion for a trusted creation route."""
     words = (words or "")[:4000].replace("’", "'").replace("–", "-").replace("—", "-")
     text = " ".join(unicodedata.normalize("NFKD", words).encode("ascii", "ignore")
                     .decode().lower().split())
+    cover, text = _gallery_cover(text) if native else ("", text)
     if not text or _EDIT.search(text):
         return ""
     fr = lang != "en"
     audience = next((f if fr else e for pattern, f, e in _AUDIENCES if re.search(rf"\b(?:{pattern})\b", text)), "")
     direction = next((row for row in _DIRECTIONS if re.search(rf"\b(?:{row[0]})\b", text)), None)
-    if not direction and not audience:
+    if not direction and not audience and not cover:
         return ""
     notes = ["Piste facultative pour la présentation, selon les faits disponibles et les consignes." if fr else
              "Optional presentation approach, subject to the supplied evidence and instructions."]
     if direction:
         _, theme, method, french, english = direction
         notes.append(french if fr else english)
-        if native and not _STYLE.search(text):
+        if native and not cover and not _STYLE.search(text):
             notes.append(f'Exemple possible avec theme="{theme}" et d.{method}.' if fr else
                          f'Possible example with theme="{theme}" and d.{method}.')
+    if cover:
+        options = f'theme="{cover}", motif="auto"'
+        notes.append(f'Pour la galerie, utilise {options} dans Deck puis d.cover(layout="auto") sans photo '
+                     'sauf demande explicite. Garde le sujet et les données demandés.' if fr else
+                     f'For the gallery cover use {options} in Deck and d.cover(layout="auto") without a photo '
+                     'unless requested. Keep the requested topic and data.')
     if audience:
         notes.append(audience)
     return "\n(" + " ".join(notes) + ")"

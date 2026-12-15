@@ -3979,6 +3979,8 @@ class HarnessBackend:
             cfg.runner_lease = lease
             cfg.allow_python = False
             cfg.runner_url = cfg.runner_token = None
+        elif lease := getattr(ctx, "preview_lease", None):
+            cfg.preview_lease = lease
         # the agent system chosen for this model in the console or by its environment variable (birds/harness/
         # agentsystem.py); nothing chosen: the config stays exactly as this backend was built
         agentsystem.apply(cfg, self.model_key)

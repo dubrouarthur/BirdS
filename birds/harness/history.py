@@ -8,7 +8,7 @@ the rendered prompt of turn N+1 starts with exactly the bytes of turn N's prompt
 Nothing here calls the model. Dropped turns are summarised extractively in a fixed-format note appended to the
 system message: the person's standing instructions (birds.harness.standing, typed, from templates), then one line
 per dropped turn (the request's first sentences, the first sentence of Bird's answer, the files, sources and figures
-of its memo), the newest lines kept whole and the oldest ones folded into one aggregate line.
+of its memo), the newest lines kept whole and the oldest folded into an aggregate with a quoted opening brief.
 """
 
 from __future__ import annotations
@@ -638,10 +638,26 @@ def _aggregate(n_from: int, n_to: int, infos: list[dict], lang: str, limit: int)
     return line if len(line) <= limit else line[: limit - 1].rstrip(" ,;") + "…"
 
 
+def _opening_brief(turn: list[dict], lang: str) -> str:
+    """Quote only the earliest available user's own words, excluding OCR and redacting before truncation."""
+    from birds.harness.guard import redact
+
+    text = next((m.get("content") for m in turn if m.get("role") == "user"), "")
+    ask, _ = _ask({"content": redact(before_transcript(str(text or "")))})
+    if not ask:
+        return ""
+    label = (
+        "Earlier request (later changes take precedence)"
+        if lang == "en"
+        else "Demande antérieure (les corrections ultérieures priment)"
+    )
+    return f"- {label} « {_quoted(ask, 160)} »"
+
+
 def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -> str:
     """The note of the dropped turns: the person's standing instructions first (birds.harness.standing), then one
     line per turn, numbered from the conversation's start. Within SUMMARY_CAP, the NEWEST lines stay whole and the
-    older ones are folded into one aggregate line (files made, sites read), never silently dropped."""
+    older ones are folded into an aggregate line (files made, sites read) and a quoted opening brief."""
     from birds.harness import standing as standing_mod
 
     lng = "en" if lang == "en" else "fr"
@@ -663,6 +679,15 @@ def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -
         first_kept = i
     lines = []
     if first_kept > 0:
+        # A failed facts call must not leave a project reduced to filenames. Keep the opening as
+        # historical data, not a standing instruction, within the same budget as the other lines.
+        brief = _opening_brief(turns[0], lng)
+        if brief:
+            used += len(brief) + 1
+            while kept and used + reserve > room:
+                used -= len(kept.pop(0)) + 1
+                first_kept += 1
+            kept.insert(0, brief)
         lines.append(
             _aggregate(
                 1, first_kept, [b[1] for b in built[:first_kept]], lng, min(SUMMARY_LINE, max(80, room - used - 1))
@@ -745,7 +770,8 @@ def window(
         "history_tokens_est": sum(tokens(m["content"]) for m in kept),
         "full_tokens_est": sum(sizes),
         "budget": budget_tokens,
-        **({"summary": "facts" if n_facts else "extractive", "facts": n_facts} if drop else {}),
+        **({"summary": "facts" if n_facts else "extractive", "facts": n_facts,
+            "summary_tokens_est": tokens(note)} if drop else {}),
         **({"standing": sorted(pinned)} if pinned else {}),
         **({"reasoning_tokens_est": thought} if keep_reasoning > 0 else {}),
     }

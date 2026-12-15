@@ -62,7 +62,14 @@ def test_veto_in_a_normal_cli_tool_reply_is_not_a_saved_plan(scenario, reason, r
     ws.read = blocked
     run, _ = atelier_turn.drive(**{**args, "lang": "en"})
     assert run.steps[0].error and "Plan updated" not in run.steps[0].result
-    assert events[1]["status"] == "error"
+    # The private workspace announces its lifecycle before the first tool call.
+    steps = [e for e in events if e["type"] == "step"]
+    expected = [(0, "running"), (0, "error")]
+    if retry:
+        expected.extend([(1, "running"), (1, "done")])
+    assert [(e["index"], e["status"]) for e in steps] == expected
+    assert all(e["tool"] == "todo_write" for e in steps)
+    assert steps[1]["code"] == "engine_tool" and steps[1]["summary"] == "Plan unchanged"
     assert bool(run.report.get("atelier_incomplete")) is not retry
     assert ("Done." in run.answer) is retry
     assert ("Plan · 1 / 1" in str(events)) is retry

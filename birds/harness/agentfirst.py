@@ -1254,7 +1254,7 @@ READ_OFFICE = (" Office files return a map with ids. For a known target, pass sl
 READ_START = {"type": "integer", "minimum": 0, "maximum": 100000,
               "description": "Line of the map to start from (the previous page's last line gives it)."}
 READ_FOCUS = {
-    "slide": {"type": "integer", "minimum": 1, "description": "Slide number including cover, with notes."},
+    "slide": {"type": "integer", "minimum": 1, "description": "Slide number including cover. Returns IDs, notes and a preview when available. Never guess a JPEG path."},
     "sheet": {"type": "string", "minLength": 1, "maxLength": 31, "description": "Exact worksheet name."},
     "range": {"type": "string", "minLength": 2, "maxLength": 32,
               "description": "A1 address, e.g. B2:F12, up to 500 cells. Includes formulas and available values."},

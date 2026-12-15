@@ -100,10 +100,12 @@ def _sentences(text: str) -> list[str]:
 
 def from_text(text: str) -> dict:
     """The directives one message gives (a field set to None cancels an earlier one: « tu peux mettre des emoji »)."""
+    from birds.harness.history import before_transcript
+
     out: dict = {}
     # only the person's own words: no attachment note, no transcription, no pasted block
     own = re.split(r"\n\n\[(?:Fichier joint|Attached file|Image|Document de la conversation)", str(text or ""))[0]
-    own = own[:2000]
+    own = before_transcript(own)[:2000]
     if _TU.search(own):
         out["address"] = "tu"
     if _VOUS.search(own):

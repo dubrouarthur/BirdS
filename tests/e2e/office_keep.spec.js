@@ -148,7 +148,12 @@ async function run(browser) {
   assert.equal(await text.textContent(),"Nouvelle version");
   await panel.locator(".ne-close").click();
   await page.reload();
+  // Revisions share one card. Verify the latest is selected after reload,
+  // then use the same version picker as a person retrieving the original.
+  await card(revision).locator(".deck-versions").waitFor();
+  assert.equal(await page.locator("#conversation .file-card").count(), 2);
   for (const f of [revision,...files]) {
+    if (f === files[0]) await card(revision).locator(".deck-versions").selectOption({index:0});
     const [download] = await Promise.all([page.waitForEvent("download"),card(f).locator(".card-dl").click()]);
     assert.equal(download.suggestedFilename(),f.name);
     assert.ok(fs.readFileSync(await download.path()).toString("base64")===f.data,f.name);

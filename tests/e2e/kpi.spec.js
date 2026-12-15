@@ -75,6 +75,16 @@ async function journey(browser, mobile) {
     assert.deepEqual(sent,[base+"/api/chat"]);
     if (mobile) {
       assert.deepEqual(stats, ["50","42%","104,2%"]);
+      assert.equal(await report.locator(".kd-gap summary strong").textContent(), "+2");
+      const details = report.locator("details:not(.kd-gap)");
+      await details.locator("summary").tap();
+      assert.deepEqual(await details.locator("tbody td:last-child").allTextContents(), ["-2,5","+5,5","-1"]);
+      assert.equal(await details.locator("tfoot td:last-child").textContent(), "+2");
+      assert.ok(await details.locator("thead th").evaluateAll(cells => cells.every(cell =>
+        cell.clientHeight < parseFloat(getComputedStyle(cell).lineHeight)*2+16)));
+      await details.scrollIntoViewIfNeeded();
+      await shot("variances");
+      await details.locator("summary").tap();
       await report.locator(".kd-gap summary").click();
       assert.match(await report.innerText(), /Manque cumulé/);
     } else assert.equal(stats[0].replaceAll(",",""),"261464.02");

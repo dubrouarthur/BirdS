@@ -166,6 +166,8 @@ class Config:
     twelvedata_api_key: str | None = field(default=None, repr=False)  # BIRD_TWELVEDATA_API_KEY
     coingecko_api_key: str | None = field(default=None, repr=False)  # BIRD_COINGECKO_API_KEY (optional Demo key)
     runner_lease: RunnerLease | None = field(default=None, repr=False, compare=False)
+    # A hosted plan may provide an isolated preview without changing the other tools' execution policy.
+    preview_lease: RunnerLease | None = field(default=None, repr=False, compare=False)
 
 
 # The Bird Documents API's profile (birds/web/api_docs.py): read_file only (plus the vision reading and the data hook

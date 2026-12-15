@@ -21,6 +21,9 @@ from tempfile import NamedTemporaryFile
 path = Path("/opt/bird-runner/runner.py")
 # Keep the existing v10 checkpoint and the updated document runner independently pinned.
 revisions = {
+    # Repository image built from deploy/runner/runner.py at 1e564442.
+    "84ba0b1d5d1dad09dfa0dadfdb1f15e23c13f0c83824b61fa6ddc618f60c218a":
+        "88aea9e8507746a3fcc63de99632a0b6d0f21b68a7d6771bab1ac99f1a4aab20",
     "513d0ecdef73ef48fb619d105531f933b2e28d218eec8ef0160cfd3ffaf5dae4":
         "5153e37bc8cfb2ba8e097bbce21733d74c1bd90558d4be909aacca68acf97bed",
     "36823be1bed4248089b39cedbc1100a4c12c1eea2aa9e7ae252acdb1ea832de7":
@@ -32,6 +35,8 @@ revisions = {
 # The v2 relay protocol is unchanged. Pin both the intermediate checkpoint
 # upgrade and the final one so a previously upgraded image can resume safely.
 independent = {
+    "88aea9e8507746a3fcc63de99632a0b6d0f21b68a7d6771bab1ac99f1a4aab20":
+        "d91b6b004d85f828efb3125e5c8d7f7236467a25969497266ebd175b42cbd57b",
     "5153e37bc8cfb2ba8e097bbce21733d74c1bd90558d4be909aacca68acf97bed":
         "619d3dfdbc3f82d6e468f6b0d56e57fb5a1ac99e1efa8f55b8cb5564cc884b89",
     "448f9c089f12ddd216b99300faa0cb418789cdfc984f8476ee37d2947c5a3793":

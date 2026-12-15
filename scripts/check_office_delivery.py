@@ -18,7 +18,7 @@ from zipfile import ZipFile
 import httpx
 from docx import Document
 from docx.shared import RGBColor
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from pptx import Presentation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -131,7 +131,82 @@ def dashboard(client):
     pages = Presentation(io.BytesIO(export.content)).slides
     chart, = [s.chart for s in pages[0].shapes if s.has_chart]
     assert len(pages) == 3 and [tuple(s.values) for s in chart.series] == [(42, 78), (50, 50)]
-    return {"sales": data["total"], "slides": len(pages)}
+    export_book = client.post("/api/kpi", json={**body, "export": "xlsx"})
+    export_book.raise_for_status()
+    assert "no-store" in export_book.headers["cache-control"]
+    summary = load_workbook(io.BytesIO(export_book.content), data_only=True).active
+    assert [summary[f"G{n}"].value for n in range(5, 8)] == [-8, 28, 20]
+    assert summary["H7"].value == 1.2
+    assert len(summary._charts[0].series) == 2
+    return {"sales": data["total"], "slides": len(pages), "variance": summary["G7"].value}
+
+
+def archived_sales(client):
+    """A synthetic sales ZIP must yield exactly matching, native dashboard and slide charts."""
+    import csv
+
+    table = io.StringIO()
+    writer = csv.writer(table)
+    writer.writerow(["Region", "Country", "Item Type", "Sales Channel", "Order Priority", "Order Date", "Order ID",
+                     "Ship Date", "Units Sold", "Unit Price", "Unit Cost", "Total Revenue", "Total Cost", "Total Profit"])
+    for n in range(1, 101):
+        writer.writerow(["Europe" if n % 2 else "Asia", "Paris", "Food", "Online", "M", "2/2/2010", 100000000 + n,
+                         "2/3/2010", n, 17.85, 7.8, f"{n*17.85:.2f}", f"{n*7.8:.2f}", f"{n*10.05:.2f}"])
+    buf = io.BytesIO()
+    with ZipFile(buf, "w", compression=8) as archive:
+        archive.writestr("sales.csv", table.getvalue())
+    body = {"filename": "archive-4-.zip", "lang": "fr", "content": base64.b64encode(buf.getvalue()).decode()}
+    raw = client.post("/api/kpi", json={**body, "export": "xlsx"}).raise_for_status().content
+    sheet = load_workbook(io.BytesIO(raw), data_only=True).active
+    assert [sheet[f"{col}7"].value for col in "BCD"] == [90142.5, 39390, 50752.5]
+    assert load_workbook(io.BytesIO(raw)).active["D7"].value == "=SUM(D5:D6)"
+    assert len(sheet._charts) == 1
+    deck = client.post("/api/kpi", json={**body, "export": True}).raise_for_status().content
+    pages = Presentation(io.BytesIO(deck)).slides
+    chart, = [shape.chart for page in pages for shape in page.shapes if shape.has_chart]
+    assert len(pages) == 2 and tuple(chart.series[0].values) == (sheet["B5"].value, sheet["B6"].value) == (44625, 45517.5)
+    return {"orders": 100, "sales": sheet["B7"].value, "profit": sheet["D7"].value, "slides": len(pages)}
+
+
+def workbook(client):
+    """Compare native chart and rule references against the reopened workbook after moving source cells."""
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.formatting.rule import FormulaRule
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Ventes"
+    for row in [("Site", "Qté", "Prix", "Montant"), ("Lyon", 10, 3, "=B2*C2"),
+                ("Nancy", 4, 7, "=B3*C3"), ("Lille", 7, 6, "=B4*C4")]:
+        sheet.append(row)
+    sheet["F1"] = 25
+    sheet.conditional_formatting.add("D2:D4", FormulaRule(formula=["$D2>$F$1"]))
+    other = book.create_sheet("Bilan")
+    other["B1"] = "=SUM(Ventes!D2:D4)"
+    choices = DataValidation(type="list", formula1="'Ventes'!$A$2:$A$4")
+    choices.add("E2")
+    other.add_data_validation(choices)
+    chart = BarChart()
+    chart.add_data(Reference(sheet, min_col=4, min_row=2, max_row=4))
+    other.add_chart(chart, "A4")
+    ops = [{"op": "insert_rows", "sheet": "Ventes", "at": 1, "count": 1},
+           {"op": "rename_sheet", "name": "Ventes", "new_name": "L'été"}]
+    body = {"name": "test.xlsx", "content": base64.b64encode(_bytes(book)).decode(), "encoding": "base64",
+            "lang": "fr", "patches": [{"ops": [op]} for op in ops]}
+    result = client.post("/api/workbook/export", json=body)
+    result.raise_for_status()
+    saved = load_workbook(io.BytesIO(result.content))
+    cached = load_workbook(io.BytesIO(result.content), data_only=True)
+    rule, = saved["L'été"].conditional_formatting["D3:D5"]
+    assert rule.formula == ["$D3>$F$2"], rule.formula
+    summary = saved["Bilan"]
+    assert summary.data_validations.dataValidation[0].formula1 == "'L''été'!$A$3:$A$5"
+    assert summary["B1"].value == "=SUM('L''été'!D3:D5)" and cached["Bilan"]["B1"].value == 100
+    series = summary._charts[0].series[0].val.numRef
+    assert series.f == "'L''été'!$D$3:$D$5"
+    assert [v.v for v in series.numCache.pt] == [30, 28, 42]
+    return {"edits": len(ops), "total": cached["Bilan"]["B1"].value, "values": [v.v for v in series.numCache.pt]}
 
 
 def annual(client):
@@ -183,7 +258,7 @@ def main():
     with client:
         version = client.get("/api/health").raise_for_status().json()["version"]
         print(json.dumps({"version": version, "production": args.production}), flush=True)
-        for probe in (document, slides, dashboard, annual):
+        for probe in (document, slides, dashboard, workbook, annual, archived_sales):
             try:
                 result = probe(client)
             except (AssertionError, KeyError, ValueError, httpx.HTTPError) as exc:

@@ -511,7 +511,9 @@ function setEntry(id, patch) {
 
 // first pull, adoption, settings
 
-async function firstPull() {
+// Hosted sync state lives in this tab. Offer the import when enabling sync,
+// never on each reload. The settings action remains available at any time.
+async function firstPull(offerStudio = !accountHistory) {
   const owner = ws.owner;
   await pull();
   if (!syncOn() || owner !== ws.owner) return;
@@ -521,7 +523,7 @@ async function firstPull() {
   await Promise.all([...adoptProviders].map((p) => p.ready?.().catch(() => null)));
   if (!syncOn() || owner !== ws.owner || ws.adopt) return;
   const convs = ws.st.adoptAsked ? [] : mine;
-  const studio = !ws.st.studioAsked && !ws.st.studioMoved && studioLocal();
+  const studio = offerStudio && !ws.st.studioAsked && !ws.st.studioMoved && studioLocal();
   if (convs.length || adoptExtra() || studio) offerAdoption(convs, studio);
   push();
 }
@@ -865,7 +867,7 @@ async function answer(kind, value) {
     hooks.renderSidebar?.();
     saveState();
     watch();
-    firstPull();
+    firstPull(true);
   }
   if (value === true && kind === "memory") {
     const view = () => ($("ws-consent")?.open && $("ws-consent").close(), document.dispatchEvent(new CustomEvent("bird:settings", { detail: "settings-memory" })));

@@ -47,7 +47,13 @@ def test_xlsx_select_and_export(client):
     chart, = [shape.chart for shape in first.shapes if shape.has_chart]
     assert tuple(chart.series[0].values) == (42, 78)
     assert tuple(chart.series[1].values) == (50, 50)
+    xlsx = client.post("/api/kpi", json={**query, "export": "xlsx"})
+    assert xlsx.status_code == 200 and "no-store" in xlsx.headers["cache-control"]
+    sheet = openpyxl.load_workbook(BytesIO(xlsx.content), data_only=True).active
+    assert (sheet["B7"].value, sheet["G7"].value, sheet["H7"].value) == (120, 20, 1.2)
+    assert len(sheet._charts[0].series) == 2
     assert client.post("/api/kpi", json={**query, "total": 400}).status_code == 422
+    assert client.post("/api/kpi", json={**query, "export": "xlsm"}).status_code == 422
 
 
 def test_dashboard_fails_closed(client):
@@ -56,3 +62,17 @@ def test_dashboard_fails_closed(client):
     assert client.post("/api/kpi", json=payload, headers={"Origin": "https://not-bird.invalid"}).status_code == 403
     with TestClient(create_app(Settings(rate_limit=0, access_code="required"))) as protected:
         assert protected.post("/api/kpi", json=payload).status_code == 401
+
+
+def test_fractional_targets_stay_visible_in_cells_and_native_chart(client):
+    csv = b"Mois;Ventes;Objectif\nJan;0,0025;0,0008\nFev;0,0028;0,0025\n"
+    result = client.post("/api/kpi", json={
+        "filename": "micro.csv", "content": base64.b64encode(csv).decode(), "lang": "fr", "export": "xlsx",
+    })
+    assert result.status_code == 200
+    sheet = openpyxl.load_workbook(BytesIO(result.content), data_only=True).active
+    assert sheet["D5"].value == pytest.approx(0.0017)
+    assert sheet["E5"].value == pytest.approx(3.125)
+    for cell in ("B5", "C5", "D5", "D7"):
+        assert sheet[cell].number_format == "#,##0.00##"
+    assert sheet._charts[0].y_axis.numFmt.formatCode == "#,##0.00##"

@@ -17,7 +17,10 @@ const seed = {
     auth:{kind:"bearer",sealed:"private-sealed"},token_sealed:"private-token",tools:[]}],
 };
 const choice = act => '[data-act="ws-' + act + '"]';
-const sync = page => page.evaluate(() => JSON.parse(localStorage["bird.sync"] || "{}"));
+const sync = page => page.evaluate(async () => {
+  const {store} = await import(new URL("core.js", document.querySelector('script[src*="/app.js"]').src));
+  return JSON.parse(store.get("bird.sync") || "{}");
+});
 const library = page => page.evaluate(() => fetch("/api/studio/library").then(r => r.json()));
 
 async function run(browser,lang,width,colorScheme,mode) {
@@ -72,6 +75,14 @@ async function run(browser,lang,width,colorScheme,mode) {
   },{seed:local,lang,combined});
   await page.goto(base.href);
   await page.waitForSelector("#composer-input");
+  if (combined) {
+    // A stale disk entry has no verified owner. Only a chat actually created
+    // in this tab is eligible for adoption alongside the Studio library.
+    assert.doesNotMatch(await page.locator("#conv-list").innerText(), /Budget/);
+    await page.fill("#composer-input", "Agenda local");
+    await act("#btn-send");
+    await page.locator("#conversation:not(.is-busy) .turn-bird .md").first().waitFor();
+  }
   if (mobile) await act("#btn-menu");
   await navTo(page,"#nav-account");
   await page.fill("#acct-email-panel","studio-"+mode+"-"+width+"@example.org");
@@ -193,6 +204,8 @@ async function run(browser,lang,width,colorScheme,mode) {
     assert.equal(await dialog.count(),0);
   }
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage["bird.studio.v1"]).agents[0].version),7);
+  assert.equal(await page.evaluate(() => localStorage.getItem("bird.sync")), null);
+  assert.doesNotMatch(await page.locator("#conv-list").innerText(), /Budget/);
   assert.deepEqual(errors,[]);
   console.log("Studio import",mode,lang,width,colorScheme,"OK");
   await page.close();

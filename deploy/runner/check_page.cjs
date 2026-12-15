@@ -22,6 +22,8 @@
 // load of the page at 1280 px; what comes back is what the browser observed (the step that found no element, the
 // handlers that ran, whether the text or the pixels changed, the text looked for), never a judgement. The steps are
 // data, checked by the service (runner.py ``accept_request``): fixed verbs, key names, short strings.
+// Paired multi-step text checks also observe the state before the final action. Replay a successful
+// click/form journey in a fresh touch context at 360 px when time permits. Only booleans leave this replay.
 // Shares its probe and console watch with the evaluation checkers (page_probe.cjs, scripts/*_check.cjs).
 "use strict";
 const fs = require("fs");
@@ -34,6 +36,9 @@ const FRAME_URL = "https://preview.bird.invalid/canvas/frame"; // never resolved
 const HEIGHT = { 360: 740, 768: 900, 1280: 800 };
 const MAX_ERRORS = 5;
 const MAX_CLICKS = 8;
+const WIDTH_MIN_MS = 1500;
+const ACTION_MIN_MS = 1800;
+const TOUCH_MIN_MS = 2200;
 const SHOT_BYTES = 200_000; // the screenshot's PNG, base64 excluded
 const SHOT_W = 640; // a screenshot for the model: this wide at most (a 1280 px page is shrunk by half)
 const SHOT_MAX_H = { 360: 1400, 768: 1400, 1280: 1600 }; // and this tall at most, from the top of the page
@@ -185,7 +190,7 @@ async function snap(page, analysis, width, deadline) {
   return (await measure(analysis, png, { model: true })).jpeg;
 }
 
-async function checkWidth(browser, analysis, input, html, libs, width, cc, deadline) {
+async function checkWidth(browser, analysis, input, html, libs, width, cc, deadline, reserve) {
   const ctx = await browser.newContext({ viewport: { width, height: HEIGHT[width] || 800 }, javaScriptEnabled: true,
     acceptDownloads: false });
   const page = await ctx.newPage();
@@ -224,29 +229,35 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
       text: (document.body?.innerText || "").trim().length, ctx: (window.__probe?.ctx || []).slice() };
   });
   const png = await timed("capture", () => page.screenshot({ type: "png", timeout: Math.max(1000, deadline - Date.now()) }));
-  // Encode the complete light frame during measurement, even inside the reserve for extra screenshots.
+  // Keep the measured viewport as a fallback on long pages. The second (full-height)
+  // image and dark variant must not spend the time reserved for the next width and actions.
   const asked = Array.isArray(input.shots) ? input.shots : [];
-  const reuse = asked.includes(width) && state.fits;
-  const m = await timed("capture", () => measure(analysis, png, { card: input.shot === width, model: reuse }));
+  const model = asked.includes(width) && (state.fits || reserve > 0);
+  const m = await timed("capture", () => measure(analysis, png, { card: input.shot === width, model }));
   const row = { painted: m.painted, overflow_px: state.overflow, visible: state.visible, text: state.text,
     context: state.ctx.includes("webgl2") ? "webgl2" : state.ctx.find((c) => /webgl/.test(c)) || state.ctx[0] || null };
   row.rendered = m.painted >= 0.003 || (state.visible > 0 && state.text > 0);
   out.widths[width] = row;
   if (m.small && Buffer.byteLength(m.small, "base64") <= SHOT_BYTES) out.shot = { width, png: m.small };
   // the screenshots for the model (asked by ``shots``), before the clicks change the page
-  if (asked.includes(width) && (reuse || Date.now() < deadline - 2500)) {
-    try {
-      const light = reuse ? m.jpeg : await timed("capture", () => snap(page, analysis, width, deadline));
-      if (light) out.shots.push({ width, scheme: "light", jpeg: light });
-      if (input.dark === true && width === Math.min(...asked) && Date.now() < deadline - 2200) {
+  if (asked.includes(width)) {
+    const until = deadline - reserve;
+    const extra = () => timed("capture", () => optional(until, until - Date.now(),
+      () => snap(page, analysis, width, until)));
+    const tall = !state.fits && Date.now() < until - 2500 ? await extra() : null;
+    const light = tall || m.jpeg;
+    if (light) out.shots.push({ width, scheme: "light", jpeg: light });
+    if (input.dark === true && width === Math.min(...asked) && Date.now() < until - 2200 && (state.fits || tall)) {
+      try {
         await page.emulateMedia({ colorScheme: "dark" });
         await page.waitForTimeout(250);
-        const dark = await timed("capture", () => snap(page, analysis, width, deadline));
-        await page.emulateMedia({ colorScheme: "light" });
+        const dark = await extra();
         if (dark && dark !== light) out.shots.push({ width, scheme: "dark", jpeg: dark });
+      } catch {
+        /* optional image only */
+      } finally {
+        await page.emulateMedia({ colorScheme: "light" }).catch(() => {});
       }
-    } catch {
-      /* no screenshot this time (time ran short): the measurements above stand */
     }
   }
   // one click on each button and element that listens to the pointer, at the widest size: the errors it throws
@@ -296,6 +307,27 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
 const ACCEPT_W = 1280;
 const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
 
+// Use the very same batches, touch eligibility and start thresholds for scheduling
+// and execution. This only limits optional work; never lengthen the global deadline.
+function actionPlan(input) {
+  const accept = Array.isArray(input.accept) ? input.accept.slice(0, 6) : [];
+  const paired = accept.length === 2 && accept[0].name === "before" &&
+    accept[0].steps?.length === 0 && accept[1].name === "after";
+  const batch = paired || accept.length > 2 ? 2 : 1;
+  const touch = [];
+  for (let i = 1; i < accept.length; i += 2) {
+    const prior = accept[i - 1], test = accept[i];
+    if (!/^before(?:-[23])?$/.test(prior.name) || prior.steps?.length !== 0 ||
+        test.name !== prior.name.replace("before", "after") || test.page !== prior.page ||
+        !Array.isArray(test.steps) || test.steps.length < 2 || test.steps.at(-1)?.do !== "click" ||
+        !test.steps.every(s => s.do === "type" || s.do === "click") ||
+        !(test.expect?.text || test.expect?.gone)) continue;
+    touch.push(i);
+  }
+  const actions = Math.ceil(accept.length / batch) * ACTION_MIN_MS + touch.length * TOUCH_MIN_MS;
+  return { accept, batch, touch, reserve: widthsLeft => actions ? actions + widthsLeft * WIDTH_MIN_MS : 0 };
+}
+
 function safeAction(step) {
   if (step?.do === "press")
     return typeof step.key === "string" && /^(Enter|Space|Escape|Arrow(?:Up|Down|Left|Right))$/.test(step.key);
@@ -320,6 +352,7 @@ function wantsAfterShot(input, checks) {
 // already animated page is not evidence that the game started.
 function visibleAction(expect, before, facts) {
   if (!facts.pixels_changed) return false;
+  if (facts.control && facts.control !== "effect") return false;
   const initial = norm(before.text + " " + before.values + " " + before.title);
   if (expect.gone) return facts.text_changed && initial.includes(norm(expect.gone));
   if (expect.text) return facts.text_changed && !initial.includes(norm(expect.text));
@@ -415,7 +448,18 @@ const INPUT_EVENTS = ["keydown", "keyup", "keypress", "click", "pointerdown", "p
 function signature() {
   const lines = String(document.body ? document.body.innerText : "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 400);
   const canv = [...document.querySelectorAll("canvas")].slice(0, 6).map((c) => {
-    try { const d = c.toDataURL(); let h = 0; for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0; return d.length + ":" + h; }
+    try {
+      // A game may redraw an invisible backing buffer while its actual screen stays frozen.
+      // Keep the index, but never count a hidden or off-viewport buffer as a visible layer.
+      const box = c.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0 || box.right <= 0 || box.bottom <= 0 ||
+          box.left >= innerWidth || box.top >= innerHeight ||
+          !c.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return "x";
+      const d = c.toDataURL();
+      let h = 0;
+      for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0;
+      return d.length + ":" + h;
+    }
     catch { return "x"; }
   });
   return { lines, canv };
@@ -429,10 +473,11 @@ function sigDiff(a, b) {
 }
 const handled = (a, b) => INPUT_EVENTS.reduce((n, k) => n + Math.max(0, (b.calls[k] || 0) - (a.calls[k] || 0)), 0);
 
-async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFrame) {
+async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFrame, touch = false) {
   const row = { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "", facts: {} };
-  const ctx = await browser.newContext({ viewport: { width: ACCEPT_W, height: HEIGHT[ACCEPT_W] }, javaScriptEnabled: true,
-    acceptDownloads: false });
+  const width = touch ? 360 : ACCEPT_W;
+  const ctx = await browser.newContext({ viewport: { width, height: HEIGHT[width] }, javaScriptEnabled: true,
+    hasTouch: touch, isMobile: touch, acceptDownloads: false });
   try {
     const page = await ctx.newPage();
     await page.route("**/*", (route) => {
@@ -481,11 +526,13 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
       }
     }
     const before = await page.evaluate(readState);
-    let control = null;
+    let control = null, beforeLast = null;
     row.ran = true;
     for (const st of check.steps || []) {
       if (keepFrame && !(await noFields(page, deadline))) keepFrame = null;
       if (Date.now() > deadline - 600) { row.why = "the check ran out of time before its last steps"; row.timeout = true; break; }
+      if (check.steps.length > 1 && st === check.steps.at(-1) && (ex.text || ex.gone))
+        beforeLast = await page.evaluate(readState).catch(() => null);
       if (st.do === "wait") { await page.waitForTimeout(Math.min(1500, Math.max(0, Number(st.ms) || 300))); continue; }
       if (st.do === "press") {
         const times = Math.min(20, Math.max(1, Number(st.times) || 1));
@@ -493,13 +540,20 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
         // scene *after* launching, then isolate the effect of this arrow key.
         const probe = check.steps.length === 2 && check.steps[0].do === "click" &&
           /^Arrow(Left|Right|Up|Down)$/.test(st.key) && ex.gone && ex.changed === true;
+        if (probe) row.facts.control = "unobserved";
         if (probe && Date.now() < deadline - 1700) {
           const a = await page.evaluate(signature).catch(() => null);
-          await page.waitForTimeout(300);
+          // A visible canvas can still sit under an opaque overlay. Compare the rendered
+          // viewport after launch to the final frame, not the title screen. This baseline
+          // never leaves the runner. Overlap the capture with the idle sample.
+          const [screen] = await Promise.all([
+            optional(deadline, 500, () => page.screenshot({ type: "png", timeout: 500 })),
+            page.waitForTimeout(300),
+          ]);
           const b = await page.evaluate(signature).catch(() => null);
           const state = await page.evaluate(readState).catch(() => null);
           if (a && b && state && !norm(state.text + " " + state.values + " " + state.title).includes(norm(ex.gone)))
-            control = { idle: sigDiff(a, b), baseline: b, state };
+            control = { idle: sigDiff(a, b), baseline: b, state, screen };
         }
         try {
           for (let i = 0; i < times; i++) { await page.keyboard.press(String(st.key), { delay: control ? 120 : 20 }); await page.waitForTimeout(40); }
@@ -514,7 +568,8 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
         break;
       }
       try {
-        if (st.do === "click") await page.click("[data-bird-step]", { timeout: 800, noWaitAfter: true });
+        if (st.do === "click" && touch) await page.tap("[data-bird-step]", { timeout: 800 });
+        else if (st.do === "click") await page.click("[data-bird-step]", { timeout: 800, noWaitAfter: true });
         else if (got.tag === "select") await page.selectOption("[data-bird-step]", { label: String(st.text || "") }, { timeout: 800 })
           .catch(() => page.selectOption("[data-bird-step]", String(st.text || ""), { timeout: 800 }));
         else {
@@ -545,6 +600,13 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
     const jsErr = errors[0] || "";
     const all = norm(after.text + " " + after.values + " " + after.title);
     const f = row.facts;
+    if (beforeLast && !row.why && !jsErr && !row.timeout && after !== before) {
+      // Only a visible text transition counts here. A field value, a document title or an echo
+      // of the typed input which was already on screen before Submit cannot prove submission.
+      const visible = state => norm(state.text).includes(norm(ex.text || ex.gone));
+      const start = Boolean(ex.gone);
+      f.last_step = visible(before) === start && visible(beforeLast) === start && visible(after) !== start;
+    }
     if (control && !row.why && !jsErr && !row.timeout) {
       const current = await page.evaluate(signature).catch(() => null);
       if (current) {
@@ -558,7 +620,8 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
           const i = Number(k.slice(1));
           return [control.baseline.canv[i], current.canv[i]].every(v => v && v !== "x");
         });
-        f.control = !keyed ? "unobserved" : distinct ? "effect" : "handled";
+        const visible = control.screen && captured && !control.screen.equals(captured);
+        f.control = !keyed ? "unobserved" : distinct && visible ? "effect" : "handled";
       }
     }
     f.text_changed = norm(before.text + before.values) !== norm(after.text + after.values);
@@ -630,7 +693,8 @@ async function collected(page) {
   return { errors: got.msgs.filter((m) => m.level === "error"), csp: got.csp };
 }
 
-(async () => {
+module.exports = { actionPlan };
+if (require.main === module) (async () => {
   const file = process.argv[2];
   let input;
   try {
@@ -684,24 +748,24 @@ async function collected(page) {
   const actx = await browser.newContext();
   await actx.route("**/*", (r) => r.abort());
   const analysis = await actx.newPage();
-  for (const w of input.widths) {
-    if (Date.now() > deadline - 1500) {
+  const { accept, batch, touch, reserve } = actionPlan(input);
+  for (const [index, w] of input.widths.entries()) {
+    if (Date.now() > deadline - WIDTH_MIN_MS) {
       out.timed_out = true;
       break;
     }
     try {
-      await checkWidth(browser, analysis, input, html, libs, w, cc, deadline);
+      await checkWidth(browser, analysis, input, html, libs, w, cc, deadline, reserve(input.widths.length - index - 1));
     } catch (e) {
       out.widths[w] = out.widths[w] || { rendered: false, painted: null, overflow_px: null, error: String(e.message || e).split("\n")[0].slice(0, 160) };
       if (/Timeout|timed out/i.test(String(e.message))) out.timed_out = true;
     }
   }
   // the acceptance checks, each on a fresh load (the time left is shared; one not reached is said « not run »)
-  const accept = Array.isArray(input.accept) ? input.accept.slice(0, 6) : [];
   let afterPng = null;
-  async function runCheck(i, until) {
+  async function runCheck(i, until, touch = false) {
     const check = accept[i];
-    if (deadline - Date.now() < 1800)
+    if (deadline - Date.now() < ACTION_MIN_MS)
       return { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", timeout: true, facts: {} };
     // a site of several pages: a check may name the page it plays on (« commande.html »); only an HTML file the
     // document holds (the bundler's own linkedPage), built as the preview builds it when a link is followed
@@ -716,22 +780,30 @@ async function collected(page) {
       }
       pageHtml = withProbe(other.html, COLLECT + PROBE);
     }
-    const keep = i === 1 && wantsAfterShot(input, accept) ? png => { afterPng = png; } : null;
-    return acceptOne(browser, input, pageHtml, libs, cc, check, until, keep);
+    const keep = !touch && i === 1 && wantsAfterShot(input, accept) ? png => { afterPng = png; } : null;
+    return acceptOne(browser, input, pageHtml, libs, cc, check, until, keep, touch);
   }
   // Two independent contexts at most. Keep each journey's actions sequential,
   // keep receipt order deterministic, and never retry a partially played action.
   // An isolated baseline has no steps. Let it load alongside the action so
   // the longer launch + key probe does not lose its time to the idle page.
-  const paired = accept.length === 2 && accept[0].name === "before" &&
-    accept[0].steps?.length === 0 && accept[1].name === "after";
-  const batch = paired || accept.length > 2 ? 2 : 1;
   for (let i = 0; i < accept.length; i += batch) {
     const left = deadline - Date.now();
     const groups = Math.ceil((accept.length - i) / batch);
-    const until = Math.min(deadline, Date.now() + Math.max(1800, left / groups) + 400);
+    const until = Math.min(deadline, Date.now() + Math.max(ACTION_MIN_MS, left / groups) + 400);
     const pending = accept.slice(i, i + batch).map((_, offset) => runCheck(i + offset, until));
     out.accept.push(...await Promise.all(pending));
+  }
+  // Keep the original desktop budget and order. The mobile attempt never reuses a desktop
+  // page or carries field contents, text or screenshots into its receipt. Missing means unverified.
+  for (const i of touch) {
+    const row = out.accept[i];
+    if (out.accept[i - 1].pass && row.pass && row.facts.last_step === true && Date.now() < deadline - TOUCH_MIN_MS) {
+      const narrow = await runCheck(i, deadline, true);
+      if (narrow.ran && !narrow.timeout && (!narrow.pass || typeof narrow.facts.last_step === "boolean"))
+        row.facts.mobile = narrow.pass && narrow.facts.last_step === true;
+    }
+    if (i === 1 && row.facts.mobile !== true) afterPng = null;
   }
   if (afterPng) {
     const baseline = out.accept[0];

@@ -92,6 +92,12 @@
 .kd-table :is(th,td) { padding:.6rem; border-bottom:1px solid var(--line); text-align:inherit; }
 .kd-table tr th:first-child { text-align:start; }
 .kd-table tfoot { font-weight:650; }
+.kd-gap summary strong { margin-inline:auto .85rem; font-weight:600; overflow-wrap:anywhere; }
+.kd-table td { white-space:nowrap; }
+.kd-table th { overflow-wrap:normal; word-break:normal; }
+@container (max-width:370px) {
+  .kd-table :is(th,td) { padding-inline:.23rem; font-size:.8rem; }
+}
 @container (max-width: 480px) {
   .kd-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.7rem; }
   .kd-card:first-child { grid-column:1 / -1; }

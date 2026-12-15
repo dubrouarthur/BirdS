@@ -124,3 +124,17 @@ def test_a_link_is_not_a_previous_delivery(tmp_path):
     (root / "0001").symlink_to(folder, target_is_directory=True)
     assert files._workspace_names(ctx) == []
     assert files._attached(ctx, "report.txt") is None
+
+
+def test_kept_workspace_reads_only_the_existing_office_family(tmp_path):
+    out = tmp_path / "bird_out"
+    out.mkdir()
+    (out / "budget-v2.pptx").write_bytes(pptx_bytes())
+    agent, llm = agent_for([call("read_file", path="budget.pptx", slide=3), "Complete."], tmp_path)
+    run = agent.run("Review slide 3 of budget.pptx.", lang="en")
+    assert [step.tool for step in run.steps] == ["read_file"] and not run.steps[0].error
+    assert "base_revision=v2-" in llm.prompts[1] and "Insister sur le budget" in llm.prompts[1]
+    for name in ("other.pptx", "budget-v3.pptx"):
+        agent, llm = agent_for([call("read_file", path=name), "Missing."], tmp_path)
+        run = agent.run("Review the presentation.", lang="en")
+        assert not run.steps and "Insister sur le budget" not in llm.prompts[1]

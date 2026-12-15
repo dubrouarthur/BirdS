@@ -293,8 +293,25 @@ async function journey(browser, width) {
   }
   await activate(page.locator("#side-profile"));
   await page.locator("#nav-signout").waitFor();
+  // These chats have no sync service. Playwright otherwise dismisses the
+  // unsaved-chats warning, which correctly leaves the account signed in.
+  const prompts = [];
+  page.on("dialog", async d => {
+    prompts.push(d.message());
+    if (prompts.length === 1) await d.dismiss();
+    else await d.accept();
+  });
   await activate(page.locator("#nav-signout"));
+  assert.equal(signedOut, false);
+  assert.match(prompts[0], phone ? /Unsynced changes/ : /non synchronisés/);
+  assert.ok(await page.locator("#conversation .turn-bird").count());
+  if (!await page.locator("#nav-signout").isVisible()) await activate(page.locator("#side-profile"));
+  await Promise.all([page.waitForEvent("domcontentloaded"), activate(page.locator("#nav-signout"))]);
+  assert.equal(prompts.length, 2);
+  await page.locator("#nav-account").waitFor({state:"attached"});
   await page.locator("#nav-account.is-member").waitFor({ state: "detached" });
+  assert.equal(await input.inputValue(), "");
+  assert.equal(await page.locator("#conversation .turn-bird").count(), 0);
   await page.locator("#monthly-badge, #monthly-top, #monthly-plan").first().waitFor({ state: "detached" });
   assert.ok(signedOut);
   assert.doesNotMatch(await page.locator(".side-foot").innerText(), /Camille Démo|Premium/);

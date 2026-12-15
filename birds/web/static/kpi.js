@@ -139,18 +139,21 @@ function draw(data, t, number, percent) {
   const key = box("key", h("span", {}, value), goal != null && h("span", {}, target));
   const dimension = group === group.toUpperCase() ? group : group[0].toLowerCase() + group.slice(1);
   const chart = box("chart", box("legend", h("h3", {}, value + t(" par ", " by ") + dimension), key), graph);
-  const headers = [group, value, spent != null && cost, goal != null && target].filter(Boolean);
+  // Compare at the precision of the import, including fractional amounts.
+  const units = n => BigInt(n.toLocaleString("en", {minimumFractionDigits:8, useGrouping:false}).replace(".", ""));
+  const fmt = n => number(Number(n) / 1e8);
+  const signed = n => (n > 0 ? "+" : "") + fmt(n);
+  const headers = [group, value, spent != null && cost, goal != null && target,
+    goal != null && t("Écart", "Variance")].filter(Boolean);
   const tr = row => h("tr", {}, h("th", {scope:"row"}, row.label), [row.value,row.cost,row.target]
-    .filter(n => n != null).map(n => h("td", {}, number(n))));
+    .filter(n => n != null).map(n => h("td", {}, number(n))),
+    row.target != null && h("td", {}, signed(units(row.value) - units(row.target))));
   const table = h("table", {}, h("thead", {}, h("tr", {}, headers.map(s => h("th", {scope:"col"}, s)))),
     h("tbody", {}, items.map(tr)), h("tfoot", {}, tr({label:"Total", value:total, cost:spent, target:goal})));
   const scroll = box("table", table);
   scroll.tabIndex = 0;
   const parts = [stats, chart];
   if (!data.combined && goal > 0 && items.every(r => r.target > 0)) {
-    // Imports have at most eight decimals. Compare exact differences, preserving source order on ties.
-    const units = n => BigInt(n.toLocaleString("en", {minimumFractionDigits:8, useGrouping:false}).replace(".", ""));
-    const fmt = n => number(Number(n) / 1e8);
     let below = 0, missing = 0n, above = 0n, min = 0n, label;
     for (const item of items) {
       const gap = units(item.value) - units(item.target);
@@ -159,9 +162,10 @@ function draw(data, t, number, percent) {
     }
     const net = units(total) - units(goal);
     const line = (key, n) => h("tr", {}, h("th", {scope:"row"}, key), h("td", {}, n));
-    parts.push(h("details", {class:"kd-gap"}, h("summary", {}, t("Revue des écarts", "Variance review")),
+    parts.push(h("details", {class:"kd-gap"}, h("summary", {},
+      t("Revue des écarts", "Variance review"), h("strong", {}, signed(net))),
       box("table", h("table", {}, h("tbody", {},
-        line(t("Écart net", "Net variance"), (net > 0 ? "+" : "") + fmt(net)),
+        line(t("Écart net", "Net variance"), signed(net)),
         line(t("Groupes sous la cible", "Groups below target"), below + " / " + items.length),
         line(t("Manque cumulé", "Total shortfall"), fmt(missing)),
         line(t("Dépassements cumulés", "Total excess"), fmt(above)),

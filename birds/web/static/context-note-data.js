@@ -6,13 +6,12 @@ export const CONTEXT_STRINGS = {
   fr: {
     "cn.badge": "Contexte résumé",
     "cn.aria": "Pourquoi le début de la conversation est résumé",
-    "cn.title": "Contexte résumé",
-    "cn.turns.one": "Le premier échange est résumé pour que Bird reste rapide.",
-    "cn.turns": "Les {n} premiers échanges sont résumés pour que Bird reste rapide.",
+    "cn.turns.one": "Bird a résumé le premier échange.",
+    "cn.turns": "Bird a résumé les {n} premiers échanges.",
     "cn.facts.one": "1 fait retenu par Bird, vérifié dans la conversation.",
     "cn.facts": "{n} faits retenus par Bird (chiffres, noms, dates), vérifiés dans la conversation.",
-    "cn.extract": "Bird garde l'essentiel de chaque échange : vos demandes, les fichiers, les sources et les chiffres.",
-    "cn.saved": "Environ {n} jetons de moins à chaque message : moins d'énergie, des réponses plus rapides.",
+    "cn.extract": "Le résumé reprend vos demandes et les références utiles au projet.",
+    "cn.saved": "Le résumé a réduit l’historique envoyé d’environ {n} jetons pour cette réponse.",
     "cn.kept": "Tous les échanges restent affichés ici, en entier.",
     "cn.close": "Fermer",
     "cn.meter.name": "Mémoire de la conversation",
@@ -25,13 +24,12 @@ export const CONTEXT_STRINGS = {
   en: {
     "cn.badge": "Context summarised",
     "cn.aria": "Why the start of the conversation is summarised",
-    "cn.title": "Context summarised",
-    "cn.turns.one": "The first exchange is summarised so Bird stays fast.",
-    "cn.turns": "The first {n} exchanges are summarised so Bird stays fast.",
+    "cn.turns.one": "Bird summarised the first exchange.",
+    "cn.turns": "Bird summarised the first {n} exchanges.",
     "cn.facts.one": "1 fact kept by Bird, checked against the conversation.",
     "cn.facts": "{n} facts kept by Bird (figures, names, dates), checked against the conversation.",
-    "cn.extract": "Bird keeps the essentials of each exchange: your requests, the files, the sources and the figures.",
-    "cn.saved": "About {n} fewer tokens with each message: less energy, faster answers.",
+    "cn.extract": "The summary includes your requests and relevant project references.",
+    "cn.saved": "The summary reduced the history sent for this reply by about {n} tokens.",
     "cn.kept": "Every exchange stays shown here, in full.",
     "cn.close": "Close",
     "cn.meter.name": "Conversation memory",
@@ -46,7 +44,7 @@ export const CONTEXT_STRINGS = {
 const int = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
 
 /** What the note says about a turn, from its usage event's ``history`` (server stats), or null when nothing was
- * summarised. {turns, facts, saved}: dropped turns, facts kept by the model, tokens saved per message (rounded). */
+ * summarised. {turns, facts, saved}: dropped turns, facts kept by the model, estimated net history reduction for this reply (rounded). */
 export function contextInfo(usage) {
   const hist = usage && typeof usage === "object" ? usage.history : null;
   if (!hist || typeof hist !== "object") return null;
@@ -55,7 +53,10 @@ export function contextInfo(usage) {
   const facts = hist.summary === "facts" ? int(hist.facts) : 0;
   const full = int(hist.full_tokens_est);
   const kept = int(hist.history_tokens_est);
-  const raw = full > kept ? full - kept : 0;
+  // The summary is included in the system message, outside the history meter.
+  // Older receipts did not measure it. Never claim the whole dropped text as a saving.
+  const summary = int(hist.summary_tokens_est);
+  const raw = summary && kept ? Math.max(0, full - kept - summary) : 0;
   const saved = raw >= 1000 ? Math.round(raw / 100) * 100 : raw >= 100 ? Math.round(raw / 10) * 10 : 0;
   return { turns, facts, saved };
 }

@@ -1051,24 +1051,38 @@ def _shift_ref(ref: str, axis: str, at: int, count: int) -> str | None:
     return fix(parts[0], hi2) + ":" + fix(parts[1], lo2)
 
 
-def shift_formula(formula: str, home: str, target: str, axis: str, at: int, count: int) -> str:
+def _rewrite_refs(formula: str, transform) -> str:
+    """Only rewrite reference tokens. OOXML rules and defined names often omit the leading =."""
     from openpyxl.formula.tokenizer import Token, Tokenizer
 
+    prefix = "=" if formula.startswith("=") else ""
     try:
-        items = Tokenizer(formula).items
+        items = Tokenizer(formula if prefix else "=" + formula).items
     except Exception:  # noqa: BLE001
         return formula
-    out = ["="]
-    for t in items:
-        v = t.value
-        if t.type == Token.OPERAND and t.subtype == Token.RANGE and "[" not in v:
-            sh, ref = split_sheet(v)
-            if (sh or home).lower() == target.lower() and re.fullmatch(r"[$A-Za-z0-9:]+", ref):
-                new = _shift_ref(ref, axis, at, count)
-                v = (v[: len(v) - len(ref)] + new) if new is not None else (
-                    (v[: len(v) - len(ref)] if sh else "") + "#REF!")  # fmt: skip
-        out.append(v)
-    return "".join(out)
+    changed = False
+    for token in items:
+        if token.type == Token.OPERAND and token.subtype == Token.RANGE:
+            new = transform(token.value)
+            if new != token.value:
+                token.value = new
+                changed = True
+    return prefix + "".join(t.value for t in items) if changed else formula
+
+
+def shift_formula(formula: str, home: str, target: str, axis: str, at: int, count: int) -> str:
+    def shift(value):
+        if "[" in value:  # structured references and external workbooks
+            return value
+        sh, ref = split_sheet(value)
+        if (sh or home).lower() != target.lower() or not re.fullmatch(r"[$A-Za-z0-9:]+", ref):
+            return value
+        new = _shift_ref(ref, axis, at, count)
+        if new is None and not home:  # deleted defined name source
+            return "#REF!"
+        return value[:-len(ref)] + (new or "#REF!")
+
+    return _rewrite_refs(formula, shift)
 
 
 def _chart_refs(state, sheet, *, rename=False):
@@ -1148,21 +1162,14 @@ def _shift_table(ws, table, axis: str, at: int, count: int) -> None:
             order.ref, order.sortCondition = area, kept
 
 
-def _defined_names(wb):
-    yield from wb.defined_names.values()
-    for ws in wb.worksheets:
-        yield from ws.defined_names.values()
-
-
-def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) -> int:
-    """Formulas of every sheet, defined names, tables, merged cells, conditional formats and validations of
-    ``sheet``, charts' references, frozen panes: shifted for the rows / columns inserted or deleted."""
+def _rewrite_formulas(wb, rewrite) -> int:
+    """Update formula consumers on every sheet, even when their own target cells have not moved."""
     n = 0
-    for ws in state.wb.worksheets:
-        for cell in list(ws._cells.values()):
+    for ws in wb.worksheets:
+        for cell in ws._cells.values():
             v = cell.value
             if cell.data_type == "f" and isinstance(v, str) and v.startswith("=") and len(v) > 1:
-                new = shift_formula(v, ws.title, sheet, axis, at, count)
+                new = rewrite(v, ws.title)
                 if new != v:
                     cell.value = new
                     n += 1
@@ -1171,13 +1178,32 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
             for column in table.tableColumns:
                 for expression in (column.calculatedColumnFormula, column.totalsRowFormula):
                     if expression is not None and expression.text:
-                        expression.text = shift_formula("=" + expression.text, ws.title, sheet, axis, at, count)[1:]
-    for dn in _defined_names(state.wb):
-        txt = dn.attr_text or ""
-        sh, ref = split_sheet(txt)
-        if sh and sh.lower() == sheet.lower():
-            new = _shift_ref(ref, axis, at, count)
-            dn.attr_text = f"{quote_sheet(sh)}!{new}" if new else "#REF!"
+                        expression.text = rewrite(expression.text, ws.title)
+        for cf in ws.conditional_formatting:
+            for rule in cf.rules:
+                rule.formula = [rewrite(v, ws.title) for v in rule.formula]
+                visual = rule.colorScale or rule.dataBar or rule.iconSet
+                if visual:
+                    for threshold in visual.cfvo:
+                        if threshold.type == "formula" and isinstance(threshold.val, str):
+                            threshold.val = rewrite(threshold.val, ws.title)
+        for dv in ws.data_validations.dataValidation:
+            if dv.formula1:
+                dv.formula1 = rewrite(dv.formula1, ws.title)
+            if dv.formula2:
+                dv.formula2 = rewrite(dv.formula2, ws.title)
+    # Names can contain calculations or several areas. Only move explicitly qualified references.
+    for owner in [wb, *wb.worksheets]:
+        for dn in owner.defined_names.values():
+            if dn.attr_text:
+                dn.attr_text = rewrite(dn.attr_text, "")
+    return n
+
+
+def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) -> int:
+    """Formulas of every sheet, defined names, tables, merged cells, conditional formats and validations of
+    ``sheet``, charts' references, frozen panes: shifted for the rows / columns inserted or deleted."""
+    n = _rewrite_formulas(state.wb, lambda v, home: shift_formula(v, home, sheet, axis, at, count))
     ws = state.wb[sheet]
     for t in list(ws.tables.values()):
         _shift_table(ws, t, axis, at, count)
@@ -1201,11 +1227,13 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
         for rule in cf.rules:
             if rngs:
                 ws.conditional_formatting.add(" ".join(rngs), rule)
+    kept = []
     for dv in ws.data_validations.dataValidation:
-        rngs = [_shift_ref(str(r), axis, at, count) for r in str(dv.sqref).split()]
-        from openpyxl.worksheet.cell_range import MultiCellRange as MCR
-
-        dv.sqref = MCR(" ".join(r for r in rngs if r) or "A1")
+        rngs = [_shift_ref(str(r), axis, at, count) for r in dv.sqref.ranges]
+        if any(rngs):
+            dv.sqref = MultiCellRange(" ".join(r for r in rngs if r))
+            kept.append(dv)
+    ws.data_validations.dataValidation = kept
     for ref, _, address in _chart_refs(state, sheet):
         shifted = _shift_ref(address, axis, at, count)
         if shifted is None:
@@ -1538,30 +1566,13 @@ def op_rename_sheet(state, op, touched):
     new = _check_sheet_name(state, op.get("new_name"))
     if state.book.has_sheet(new) and new.lower() != old.lower():
         raise PatchError(f"sheet {new!r} exists", f"la feuille « {new} » existe déjà")
-    from openpyxl.formula.tokenizer import Token, Tokenizer
-
     escaped = old.replace("'", "''").lower()
-    for ws in state.wb.worksheets:
-        for cell in ws._cells.values():
-            v = cell.value
-            if cell.data_type == "f" and isinstance(v, str) and v.startswith("=") and escaped in v.lower():
-                try:
-                    items = Tokenizer(v).items
-                except Exception:  # noqa: BLE001
-                    continue
-                out = ["="]
-                for t in items:
-                    tv = t.value
-                    if t.type == Token.OPERAND and t.subtype == Token.RANGE and "!" in tv:
-                        sh, ref = split_sheet(tv)
-                        if sh and sh.lower() == old.lower():
-                            tv = f"{quote_sheet(new)}!{ref}"
-                    out.append(tv)
-                cell.value = "".join(out)
-    for dn in _defined_names(state.wb):
-        sh, ref = split_sheet(dn.attr_text or "")
-        if sh and sh.lower() == old.lower():
-            dn.attr_text = f"{quote_sheet(new)}!{ref}"
+
+    def rename(value):
+        sh, ref = split_sheet(value)
+        return f"{quote_sheet(new)}!{ref}" if sh and sh.lower() == old.lower() else value
+
+    _rewrite_formulas(state.wb, lambda v, _: _rewrite_refs(v, rename) if escaped in v.lower() else v)
     for link, source, address in _chart_refs(state, old, rename=True):
         if source:
             link.f = f"{quote_sheet(new)}!{address}"

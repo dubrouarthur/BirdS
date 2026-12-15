@@ -326,6 +326,10 @@ def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0
             raise ValueError("use slide for .pptx or sheet and range together for .xlsx")
     except ValueError as e:
         raise guard.ToolError(str(e)) from None
+    if not start and focus and "slide" in focus and getattr(ctx, "vision", False) is True:
+        from birds.harness import office_capture
+
+        return office_capture.focused_read(ctx, data, focus["slide"], prefix + o["text"])
     return prefix + o["text"]
 
 

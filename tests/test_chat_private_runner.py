@@ -192,7 +192,7 @@ def test_project_does_not_open_or_inherit_the_generic_lease(owns, tmp_path, mach
         assert runner.configured(project_cfg) is owns
         assert len(attempts) == len(leases) == int(owns)
 
-def test_automatic_browser_for_single_file_game_uses_eligible_vm(tmp_path, machine):
+def test_automatic_browser_for_single_file_game_uses_eligible_vm(tmp_path, machine):  # noqa: F811
     from birds.web import canvas_web
 
     request, _, ctx, attempts, lease = machine
@@ -208,3 +208,15 @@ def test_automatic_browser_for_single_file_game_uses_eligible_vm(tmp_path, machi
         assert runner.endpoint(browser).runner_url == PRIVATE and len(attempts) == 1
         assert [e["state"] for e in ctx.events if e.get("type") == "workspace"] == ["preparing", "ready"]
     assert not lease
+
+
+def test_optional_preview_lease_survives_backend_config_without_opening(tmp_path, machine):  # noqa: F811
+    web, _, ctx, attempts, leases = machine
+    chat = Obj(conversation_id="presentation")
+    ctx.max_inline_file_bytes = 1_000_000
+    with ExitStack() as stack:
+        chat_runner.attach(ctx, web, Settings, replace(GRANT, required=False), chat, stack, preview_only=True)
+        cfg = configuration(tmp_path, chat, ctx)
+        assert cfg.preview_lease is ctx.preview_lease and not attempts and not leases
+        assert cfg.runner_lease is None and cfg.runner_url == "https://shared.invalid"
+    assert cfg.preview_lease.acquire() is None and not attempts

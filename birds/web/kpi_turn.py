@@ -31,9 +31,33 @@ _WORDS = frozenset(
     would i like want hi thanks
     turn this these into from using based on with my an the data attached file spreadsheet table
     workbook dataset below and as for dashboard slide slides deck presentation export of
-    pptx powerpoint
+    pptx powerpoint dans in
 """.split()
 )
+
+
+def _formats(instruction: str) -> tuple[bool, bool]:
+    """Read requested outputs independently of their order, ignoring source spreadsheets."""
+    from birds.harness.analysis.cells import plain
+
+    words = plain(re.sub(r"[-’'.,!?\s:]+", " ", instruction))
+    # Remove source mentions first, including "turn this spreadsheet into ...".
+    # A remaining bare format ("KPI tableur", "as spreadsheet") is an output.
+    workbook = r"\b(?:classeur|tableur|workbook|spreadsheet)\b"
+    outputs = re.sub(
+        r"\b(?:depuis|avec|du|de|from|using|based on|with|of|data in|turn|transforme)"
+        r"(?: (?:ce|le|mon|un|fichier|the|this|my|a|attached|kpis?)){0,3} " + workbook,
+        "", words,
+    )
+    slides = re.compile(r"\b(?:diapos?(?:itives?)?|presentation|slides?|deck|pptx|powerpoint)\b")
+    wants_slides = bool(slides.search(outputs))
+    wants_book = bool(re.search(workbook, outputs))
+    # A separate dashboard and a presentation imply two files, in either order.
+    # "KPI presentation and slides" describes a single presentation.
+    if wants_slides and not wants_book:
+        wants_book = any(_INTENT.search(part) and not slides.search(part)
+                         for part in re.split(r"\b(?:et|and)\b", outputs))
+    return wants_slides or not wants_book, wants_book
 
 
 def _source(request: ChatRequest) -> tuple[str, bytes] | None:
@@ -168,12 +192,8 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         return True
 
     instruction = request.messages[-1]["content"].strip().splitlines()[0]
-    slides = re.search(r"\b(?:diapos?(?:itive[s]?)?|présentations?|presentations?|slides?|deck|pptx|powerpoint)\b",
-                       instruction, re.I)
-    pair = re.search(r"\b(?:tableau de bord|dashboard|kpis?)\b.*?\b(?:et|and)\b", instruction, re.I)
-    book_only = not slides and re.search(
-        r"\b(?:un|le|a|the)\s+(?:classeur|tableur|workbook|spreadsheet)\s+kpis?\b"
-        r"|\b(?:a|the)\s+kpi\s+(?:workbook|spreadsheet)\b", instruction, re.I)
+    slides, workbook = _formats(instruction)
+    book_only = not slides
     # Once a single table was explicitly requested, a validation error must
     # never silently trigger research or editing the workbook instead.
     try:
@@ -227,7 +247,7 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         text = text.rsplit("\n\n", 1)[0]
     # Asking for a dashboard AND slides should yield the same pair from a
     # French CSV, a spreadsheet or an archive. Ignore words in pasted rows.
-    if book_only or (slides and pair):
+    if workbook:
         from .sales_export import dashboard
 
         ctx.check()

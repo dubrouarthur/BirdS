@@ -43,5 +43,10 @@ test("the Studio library's idle load waits for the first health (Bird local's ow
   assert.match(init, /later\(\(\) => pick\.hooks\.ready\(\)\.then\(\(\) => L\.load\(\)\)/);
   const app = read("app.js");
   assert.match(app, /ready: \(\) => healthSeen/);
-  assert.match(app, /await loadHealth\(\);\n {2}healthSeenDone\(\);/);
+  const boot = app.slice(app.indexOf("async function init()"));
+  const ready = boot.indexOf("healthSeenDone();");
+  const loaded = boot.indexOf("await loadHealth();");
+  const account = boot.indexOf("if (state.health?.accounts) await loadAccount();");
+  assert.ok(loaded >= 0 && loaded < account && account < ready,
+    "Studio waits for the first health and, for accounts, the session restore");
 });

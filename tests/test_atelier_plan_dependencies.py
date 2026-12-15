@@ -67,7 +67,12 @@ def test_cli_counts_the_full_acknowledged_graph_and_can_correct_it_later(scenari
     assert ("Done." in run.answer) is fixed
     if fixed:
         assert run.steps[-1].result == "Plan · 82 / 82"
-    assert "private" not in str([run.steps, run.answer, run.report, events])
+    # Only the two exact workspace notices may contain the public kind "private".
+    assert events[:2] == [
+        {"type": "workspace", "kind": "private", "state": "preparing"},
+        {"type": "workspace", "kind": "private", "state": "ready", "packages": False, "web_mode": "ask"},
+    ]
+    assert "private" not in str([run.steps, run.answer, run.report, events[2:]])
 
 
 def test_cycle_keeps_summary_open_without_stopping_the_following_tool(scenario):  # noqa: F811
