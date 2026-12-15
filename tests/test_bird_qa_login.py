@@ -182,6 +182,7 @@ def test_login_requires_auth_service_confirmation_for_the_configured_mailbox_onl
             now = time.time()
             account = app.state.accounts
             assert account.unseal(value, now)["trial"] is True
+            assert "rt" not in account.unseal(value, now)
             assert 0 < account.unseal(value, now)["exp"] - now <= 900
             assert account.resolve(value, now + 1000) == (None, "")
             assert c.get("/api/auth/me").json()["account"]["email"] == address

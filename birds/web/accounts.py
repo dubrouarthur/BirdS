@@ -399,6 +399,7 @@ class Accounts:
                    "nm": member.name, "pv": member.provider,
                    "at": session["access_token"], "rt": session["refresh_token"]}  # fmt: skip
         if trial_until is not None:
+            payload.pop("rt")  # The pilot can never refresh, keep the credential off the device.
             payload["trial"] = True
             return tokens.sign(payload, self.key, trial_until - now, now)
         return tokens.sign(payload, self.key, SESSION_TTL, now)
@@ -410,7 +411,8 @@ class Accounts:
             return None
         if p.get("k") != "session" or p.get("v") != VERSION:
             return None
-        if not all(isinstance(p.get(k), str) and p.get(k) for k in ("uid", "em", "at", "rt")):
+        required = ("uid", "em", "at") if p.get("trial") is True else ("uid", "em", "at", "rt")
+        if not all(isinstance(p.get(k), str) and p.get(k) for k in required):
             return None
         return p if _UUID.fullmatch(p["uid"]) else None
 
@@ -476,7 +478,7 @@ class Accounts:
             return None, ""
         trusted = Member(p["uid"], p["em"], p["tier"] if p.get("tier") in TIERS else "free", clean_name(p.get("nm")),
                          p.get("pv") if p.get("pv") in PROVIDERS else "")  # fmt: skip
-        at, rt, new = p["at"], p["rt"], None
+        at = p["at"]
         if p.get("trial"):
             # Never refresh or reseal this short session. Recheck the rollout
             # switch on each request, even on a different worker.
@@ -489,6 +491,7 @@ class Accounts:
             if not current or current.id != trusted.id or current.email != trusted.email:
                 return None, ""
             return current, None
+        rt, new = p["rt"], None
         try:
             if int(jwt_claims(at).get("exp") or 0) - REFRESH_MARGIN_S <= now:
                 session = self.auth.refresh(rt)
