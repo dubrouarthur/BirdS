@@ -2,12 +2,12 @@
 
 ## Suivi du 15 décembre 2026
 
-Le [bilan de la passe de 04 h 16 UTC](AUDIT-2026-12-15-0416.md) complète le [premier audit du jour](AUDIT-2026-12-15.md). Le site public sert la révision `3ceb5e38`, version `af940c758a90`, vérifiée à 05 h 04 UTC. Les huit contrôles documentaires en production et les 80 parcours locaux du chat passent. Deux VM jetables ont permis de reproduire et de corriger un écart de version du pilote Chromium. Les tarifs et la base de production restent inchangés.
+Le [bilan de 05 h 19 UTC](AUDIT-2026-12-15-0519.md) complète les audits [de 04 h 16](AUDIT-2026-12-15-0416.md) et [du début de journée](AUDIT-2026-12-15.md). Le site public sert la révision `b9112335`, version `4a49a782d36f`, vérifiée à 06 h 00 UTC. Neuf contrôles documentaires publics et 80 parcours locaux du chat ont réussi, avec une reprise après correction de l’éditeur à 320 px. Les tarifs et les données clients restent inchangés.
 
-- **Bureautique** — Huit styles demandés sur huit retrouvent leur référence visuelle avec le moteur local. Vérifier le choix du style par Bird35B sur un compte de test, puis créer une image, l’insérer dans la présentation et réviser la seule diapositive ciblée.
-- **Exécution** — Le pilote est mis à niveau au démarrage des nouvelles VM strictes reconnues. Contrôler l’affectation depuis le chat sur un compte habilité et les VM déjà actives. Vérifier en conversation réelle la reprise après interruption et compression, testée localement jusqu’à 225 messages.
-- **Entreprises** — La comparaison de deux CSV est disponible depuis le chat, avec tableur et diapositives à la demande. Vérifier l’envoi complet après renouvellement du quota. Étudier le rapprochement de deux classeurs avec choix de la feuille et validation des unités.
-- **Comptes** — Les changements d’appareil, la déconnexion multi-onglet et l’isolement des comptes passent en simulation. Les confirmer avec un compte de test sur deux appareils physiques.
+- **Tableurs et présentations** — Après insertion, renommage et réouverture, les quatre formules et le graphique suivent la bonne plage. La troisième diapositive a été rendue sur une VM sans `pdftoppm`. Contrôler ensuite le choix de couverture par Bird35B, la génération d’image et la révision ciblée sur un compte de test.
+- **Entreprises** — Le chat compare deux CSV, deux XLSX ou une paire mixte. Il accepte la réponse courte à la question sur la feuille à utiliser. Sept essais locaux ont produit et rouvert les quatorze fichiers attendus. Rejouer l’envoi complet en production dès que le quota le permet. Pour la suite, étudier un rapprochement par identifiant des factures et des règlements avec justification des écarts.
+- **Reprise et VM** — Le panneau Session distingue la machine du compte sans dépôt et celle du projet. Vérifier le démarrage depuis un compte habilité, la reconnexion et l’accès réseau sur une machine déjà active. Tester une vraie reprise après interruption et compression avec le dernier livrable. Les essais locaux couvrent des fils de 59 à 225 messages.
+- **Comptes** — Confirmer la déconnexion multi-onglet, le passage entre deux appareils et l’affichage du quota commun sur un compte de test. Les simulations et les essais PostgreSQL isolés ne couvrent pas les droits réels de production.
 
 ## Suivi du 12 décembre 2026
 
