@@ -2,6 +2,9 @@
 
 ## Suivi du 15 décembre 2026
 
+Le [contrôle de la réouverture des conversations](AUDIT-2026-12-15-rechargement.md)
+compare les délais sur téléphone et ordinateur, les essais à deux onglets et les vérifications du site publié.
+
 Le [bilan commencé à 08 h 21 UTC](AUDIT-2026-12-15-0821.md) réunit les 97 parcours Chromium par nom et distingue les scénarios locaux, la production, les conversations connectées et les reprises sur VM privée.
 
 - **Présentations** — Modifications des séries et des photos, aide à la correction des crédits photo, graphiques en miniature et accès direct au premier double-clic. La génération puis la réutilisation de l’image dans trois pages a réussi en deux tours. Les deux scripts Studio Frêne sont passés sur VM après correction. Rejouer la demande libre avec un quota de test disponible. Vérifier les dates des frises, l’absence d’année inventée et la variété de composition des pages intérieures.

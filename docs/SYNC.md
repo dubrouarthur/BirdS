@@ -99,6 +99,30 @@ On peut revenir à cette décision dans **Réglages → Données → Synchronisa
 incomplet. Une interruption après envoi peut masquer la confirmation d’un import déjà terminé.
 On peut alors renvoyer le même lot sans doublon. Voir le [fonctionnement du Studio](STUDIO.md#copier-les-agents-du-navigateur).
 
+## Réouverture au rechargement
+
+Pour le chat hébergé en mode serveur, le navigateur envoie `X-Bird-Boot: chat` à
+`GET /api/auth/me` dès que le module de démarrage est prêt. Ce chemin vérifie
+l’origine et la session, puis lit en parallèle la santé du service et le profil.
+Avec l’historique autorisé, la réponse inclut la première page de métadonnées,
+jusqu’à 200 révisions. Le navigateur vérifie la génération de synchronisation
+(`epoch`) et poursuit avec le curseur du compte. Il utilise les routes habituelles
+si la version du serveur ou la première page ne permet pas cette optimisation.
+Une panne de lecture du profil ou de la suite de la liste permet de réessayer.
+
+Une fois le fil synchronisé, l’entrée de navigation de l’onglet peut conserver
+un horodatage et une empreinte de 128 bits calculée avec SHA-256 à partir de
+l’horodatage, de l’empreinte du compte et de l’identifiant du fil. Ce repère
+ne contient ni texte, ni titre, ni adresse de compte, ni identifiant en clair.
+Il sert pendant 24 heures à retrouver le fil dans la liste autorisée renvoyée
+par le serveur lors d’un rechargement sans lien profond. Il ne donne aucun droit
+de lecture et la déconnexion l’efface de l’entrée courante.
+
+Une tâche interrompue plus récente peut être reprise en priorité. Écrire,
+joindre un fichier ou choisir un autre fil pendant le chargement garde la main.
+Une sélection répétée de la même révision réutilise la requête en cours.
+Seule la dernière sélection peut changer la conversation affichée.
+
 ## Moteur (navigateur)
 
 - Quand le serveur propose des comptes, `data-account-history` est présent dès la première page.
