@@ -67,6 +67,23 @@ async function gallery(browser, lang, width, dark) {
   assert.ok((await caption.textContent()).endsWith("6 / 6"));
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.activeElement === document.querySelector(".folio-stage"));
+  // A queued close must neither steal focus from a new control nor empty a reopened dialog.
+  await target.evaluate(async stage => {
+    const dialog = document.querySelector(".folio-dialog");
+    const next = document.querySelector(".folio-formats a");
+    for (const reopen of [true, false]) {
+      if (!dialog.open) stage.click();
+      await new Promise(resolve => {
+        dialog.addEventListener("close", resolve, {once:true});
+        dialog.close();
+        if (reopen) stage.click();
+        else next.focus();
+      });
+      if (reopen && (!dialog.open || !dialog.querySelector("[data-step]")))
+        throw new Error("A stale close emptied the reopened preview");
+    }
+  });
+  assert.ok(await formats.first().evaluate(el => document.activeElement === el));
   await open(formats.first());
   assert.equal(await page.locator(".folio-kinds [aria-current]").getAttribute("data-kind"), "charts");
   await open(formats.last());

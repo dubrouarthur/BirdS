@@ -140,9 +140,13 @@
     if (event.target === dialog) dialog.close();
   });
   dialog.addEventListener("close", () => {
+    // The close event is queued. The user may have moved on or reopened the dialog.
+    if (dialog.open) return;
     view.append(controls);
     cut.remove();
-    (view.hidden ? active : stage).focus({preventScroll: true});
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || dialog.contains(focused))
+      (view.hidden ? active : stage).focus({preventScroll: true});
   });
   frames[0].firstChild.addEventListener("error", () => {
     // Keep other collections available even if a single sheet fails to load.
