@@ -88,13 +88,13 @@ function section(kind, data, ctx) {
 }
 
 function display(ctx, result) {
+  if (result.available !== true) return;
   const { card, api } = ctx;
   const slot = h("div", { class: "brief-personal" });
   const manage = label => action("manage", label, el => api.openPersonal(el, "brief"));
   const { calendar, gmail } = result.sources || {};
   if (!calendar && !(gmail && ctx.today)) {
-    if (!result.available) return;
-    slot.append(manage(say("Personnaliser avec mon agenda et Gmail", "Add my calendar and Gmail")));
+    slot.append(manage(say("Personnaliser mon brief", "Personalise my brief")));
     card.querySelector(".brief-foot").append(slot);
     return;
   }

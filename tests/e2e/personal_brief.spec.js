@@ -24,7 +24,7 @@ async function scenario(browser, mobile) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [], writes = [], prefs = [], requests = [];
-  let available = false, chats = 0, outage = false;
+  let available = false, chats = 0, outage = false, attempt = 0, statusError = false, calendarOnly = false;
   const health = { accounts: true, model_state: "ready", default_mode: "server", modes: { server: true }, limits: {} };
   const sources = { gmail: { connected: false, enabled: false }, calendar: { connected: true, enabled: true } };
   const card = { type: "brief", v: 1, date, day: "today", tz, at: "08:00",
@@ -54,11 +54,13 @@ async function scenario(browser, mobile) {
     if (p === "/api/connectors/catalog") return route.continue();
     if (p.startsWith("/api/personal") && r.headers()["x-bird-personal"] !== owner)
       errors.push("Missing account check: " + p);
-    if (p === "/api/personal") return send({ available, sources });
+    if (p === "/api/personal") return statusError
+      ? route.fulfill({ status: 503, json: { detail: { code: "unavailable" } } })
+      : send({ available, sources: calendarOnly ? { calendar: sources.calendar } : sources });
     if (p === "/api/personal/authorize") {
       const request = r.postDataJSON();
       if (request.source !== "gmail" || request.lang !== lang) errors.push("Unexpected grant");
-      return send({ url: "https://accounts.google.com/o/oauth2/v2/auth?state=fixture" });
+      return send({ url: "https://accounts.google.com/o/oauth2/v2/auth?state=fixture", flow: String(++attempt).repeat(32) });
     }
     if (p === "/api/personal/preferences") {
       const { source, enabled } = r.postDataJSON();
@@ -100,7 +102,7 @@ async function scenario(browser, mobile) {
   async function openCatalog() {
     if (mobile) await activate(page.locator("#btn-menu"));
     await activate(page.locator("#nav-connectors"));
-    await gmail.waitFor();
+    await catalog.getByRole("searchbox").waitFor();
   }
   async function closeCatalog() {
     if (mobile) await activate(catalog.locator(".cn-top button").last());
@@ -113,6 +115,12 @@ async function scenario(browser, mobile) {
     await pending;
     await action("cancel").waitFor();
   }
+  const notify = (number, source = "gmail", status = "connected") =>
+    page.evaluate(({ flow, source, status }) => {
+      const channel = new BroadcastChannel("bird.personal.oauth");
+      channel.postMessage({ type: "bird:personal", source, status, flow });
+      channel.close();
+    }, { flow: String(number).repeat(32), source, status });
   async function send(text) {
     await page.fill("#composer-input", text);
     await activate(page.locator("#btn-send"));
@@ -128,14 +136,33 @@ async function scenario(browser, mobile) {
   try {
     await page.goto(root.href, { waitUntil: "domcontentloaded" });
     await page.locator("#nav-account.is-member").waitFor({ state: "attached" });
-    await openCatalog();
-    await activate(gmail);
-    await catalog.locator(".cn-personal-status").filter({ hasText: /disponible|available/i }).waitFor();
-    assert.equal(await action("connect").count(), 0);
-    await shot("unavailable");
-    await closeCatalog();
+    // Old saved settings, missing credentials or an error cannot advertise unavailable services.
+    for (statusError of [false, true]) {
+      await openCatalog();
+      assert.ok(await catalog.locator(".cn-tile").count() > 0);
+      assert.equal(await catalog.locator('[data-personal], option[value="@brief"]').count(), 0);
+      const mine = catalog.locator(".cn-filters button").last();
+      assert.match(await mine.innerText(), /\(0\)/);
+      if (!statusError) await shot("unavailable");
+      for (const q of ["Gmail", "Google Agenda", "Google Calendar"]) {
+        await catalog.getByRole("searchbox").fill(q);
+        assert.equal(await catalog.locator("[data-personal]").count(), 0);
+      }
+      await catalog.getByRole("searchbox").fill("");
+      await activate(mine);
+      assert.equal(await catalog.locator("[data-personal]").count(), 0);
+      await closeCatalog();
+    }
 
+    statusError = false;
     available = true;
+    calendarOnly = true;
+    await openCatalog();
+    await catalog.getByRole("combobox").selectOption("@brief");
+    assert.equal(await gmail.count(), 0);
+    assert.equal(await catalog.locator('[data-personal="calendar"]').count(), 1);
+    await closeCatalog();
+    calendarOnly = false;
     await openCatalog();
     await catalog.getByRole("combobox").selectOption("@brief");
     assert.equal(await catalog.locator("[data-personal]").count(), 2);
@@ -147,12 +174,12 @@ async function scenario(browser, mobile) {
     await activate(action("cancel"));
     assert.equal(await action("toggle").count(), 0);
     await consent();
+    await notify(1, "", "denied");
+    await notify(2, "", "expired");
+    await catalog.locator(".cn-personal-status").filter({ hasText: /expir/i }).waitFor();
+    await consent();
     sources.gmail = { connected: true, enabled: true };
-    await page.evaluate(() => {
-      const channel = new BroadcastChannel("bird.personal.oauth");
-      channel.postMessage({ type: "bird:personal", source: "gmail", status: "connected" });
-      channel.close();
-    });
+    await notify(3);
     const toggled = enabled => catalog.locator('[data-act="personal-toggle"][aria-pressed="' + enabled + '"]');
     await toggled(true).waitFor();
     await shot("connected");

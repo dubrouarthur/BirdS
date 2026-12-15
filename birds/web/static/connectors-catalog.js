@@ -230,15 +230,17 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
       saved = new Map(mine.list.map((rec) => [keyOf(rec.url), rec]));
       items = services(catalog, saved);
       const selected = category.value;
+      const brief = personal.filter("", "", false).length > 0;
       category.replaceChildren(h("option", { value: "", text: t("cn.catalog.categories") }),
-        h("option", { value: "@brief", text: personal.title }),
+        ...(brief ? [h("option", { value: "@brief", text: personal.title })] : []),
         ...(items.some((item) => item.pick) ? [h("option", { value: "@popular", text: t("cn.catalog.popular") })] : []),
         ...catalog.categories.filter((cat) => items.some((it) => it.id === cat.id))
           .map((cat) => h("option", { value: cat.id, text: cat.label + " (" + items.filter((it) => it.id === cat.id).length + ")" })),
         h("optgroup", { label: t("cn.access") },
-          [...new Set([...items.map((item) => access(item).auth), "oauth"]), "read"].map((kind) =>
+          [...new Set([...items.map((item) => access(item).auth), ...(brief ? ["oauth"] : [])]), "read"].map((kind) =>
             h("option", { value: "@" + kind, text: t(kind === "read" ? "cn.read" : authKey({ auth: kind })) }))));
-      category.value = target === "brief" ? "@brief" : selected;
+      category.value = target === "brief" && brief ? "@brief" : selected;
+      if (category.selectedIndex < 0) category.value = "";
       previous = personal.has(target) ? target : items.find((it) => it.c.url === target);
       if (previous) detail(previous);
       else browse();

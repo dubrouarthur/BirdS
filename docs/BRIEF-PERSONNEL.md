@@ -1,5 +1,7 @@
 # Gmail et Google Agenda dans le brief du matin
 
+La publication est désactivée par défaut. Seuls les comptes connectés voient les services publiés par l’administrateur. Tant que le serveur ne confirme pas leur disponibilité, les cartes, le filtre du brief et les suggestions de personnalisation restent masqués. La météo et les actualités restent accessibles.
+
 Dans **Connecteurs → Brief du matin**, choisissez Gmail ou Google Agenda, puis **Connecter**. Chaque source demande son propre accord. Se connecter à Bird avec Google ne donne accès à aucune de ces données.
 
 Demandez par exemple « Prépare mon brief du matin à Lyon ». La carte conserve la météo et les actualités. Quand elle est visible, Bird y ajoute les sources autorisées.
@@ -19,7 +21,8 @@ Bird écarte les invitations annulées et celles que vous avez refusées. Clique
 2. Dans Google Cloud, activer [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) et [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com). Configurer l’écran de consentement et les utilisateurs de test.
 3. Créer un [client OAuth de type Application Web](https://console.cloud.google.com/auth/clients) dédié au brief. En production, enregistrer exactement `https://www.askbird.io/api/personal/google/callback` comme URI de redirection. Utiliser un client distinct pour les essais hors production.
 4. Dans **Administration → Réglages sécurisés → Google · Brief du matin**, renseigner l’identifiant et le secret du client. Le contrôle vérifie leur format et l’URL de retour localement. Les variables serveur `BIRD_GOOGLE_CLIENT_ID` et `BIRD_GOOGLE_CLIENT_SECRET` ont priorité sur le coffre. Ne jamais déposer de secret dans Git ou le chat.
-5. Avec un compte de test, autoriser chaque service, vérifier le contenu prévu, masquer une source puis déconnecter l’autre. Contrôler que les informations privées disparaissent aussi dans un second onglet. Tester ensuite l’expiration et la reconnexion. Sans configuration, le brief public reste utilisable.
+5. Choisir les sources à publier dans la même rubrique et enregistrer. L’identifiant et le secret seuls ne publient rien. La variable serveur facultative `BIRD_GOOGLE_BRIEF` a priorité sur le coffre. Elle accepte `off`, `calendar`, `gmail` ou `both`. Les autres instances relisent le coffre dans un délai normal d’une minute.
+6. Avec un compte de test, autoriser chaque service, vérifier le contenu prévu, masquer une source puis déconnecter l’autre. Contrôler que les informations privées disparaissent aussi dans un second onglet. Tester ensuite l’expiration et la reconnexion. Sans configuration, le brief public reste utilisable.
 
 Google classe [gmail.metadata](https://developers.google.com/workspace/gmail/api/auth/scopes) comme accès restreint. Pour [Google Agenda](https://developers.google.com/workspace/calendar/api/auth), Bird demande uniquement `calendar.events.readonly`. Vérifier les obligations de validation de l’application et d’évaluation de sécurité applicables avant une ouverture au public.
 

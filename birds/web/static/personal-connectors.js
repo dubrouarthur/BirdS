@@ -60,9 +60,6 @@ const words = {
 };
 
 export function briefCatalog(dialog, main, changed) {
-  const href = new URL("./personal-connectors.css", import.meta.url).href;
-  if (!document.querySelector(`link[href="${href}"]`))
-    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
   const lang = state.prefs.lang === "en" ? "en" : "fr", w = words[lang];
   const owner = personalOwner();
   const current = () => personalOwner() === owner;
@@ -72,24 +69,32 @@ export function briefCatalog(dialog, main, changed) {
   const name = s => s === "gmail" ? "Gmail" : w.calendar;
   const mark = s => h("span", { class: "cn-mono" }, icon(s === "gmail" ? "draft_email" : "calendar"));
   let data, pending;
+  // Only a successful status response for this account can advertise Google services.
+  const available = () => !!owner && current() && data?.available === true;
+  const has = s => available() && sources.includes(s) && typeof data.sources?.[s]?.connected === "boolean";
   const connected = s => current() && data?.sources?.[s]?.connected === true;
   const expired = s => connected(s) && data.sources[s].expired;
   const enabled = s => connected(s) && !expired(s) && data.sources[s].enabled === true;
   const statusOf = s => expired(s) ? t("cn.reconnect") : enabled(s) ? w.enabled : w.hidden;
-  const count = () => sources.filter(connected).length;
+  const count = () => sources.filter(s => has(s) && connected(s)).length;
 
   async function load() {
     if (!owner || !current()) return;
     try {
       const result = await personalRequest("", { signal: AbortSignal.timeout(6000) });
       if (current()) data = result;
+      if (available()) {
+        const href = new URL("./personal-connectors.css", import.meta.url).href;
+        if (!document.querySelector(`link[href="${href}"]`))
+          document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
+      }
     } catch { data = null; }
   }
 
   function filter(query, category, onlyMine) {
     if (!["", "@brief", "@oauth", "@read"].includes(category)) return [];
     return sources.filter(s => {
-      if (onlyMine && !connected(s)) return false;
+      if (!has(s) || (onlyMine && !connected(s))) return false;
       const tags = s === "gmail" ? "email messagerie courriel inbox" : "calendar agenda calendrier rendezvous réunion events";
       const search = [name(s), w.title, w[s === "gmail" ? "mail" : "events"], tags, "Google OAuth", t("cn.read")].join(" ");
       return rank({ name: name(s), search }, query) >= 0;
@@ -195,7 +200,7 @@ export function briefCatalog(dialog, main, changed) {
       if (!live() || pending) return;
       const popup = window.open("about:blank", "_blank", "popup,width=560,height=720");
       if (!popup) return update(w.blocked, true);
-      let channel, timer;
+      let channel, timer, flow;
       function stop() {
         clearTimeout(timer);
         window.removeEventListener("message", receive);
@@ -212,9 +217,9 @@ export function briefCatalog(dialog, main, changed) {
         if (pending?.cancel !== cancel) return;
         stop();
         if (!current()) return;
+        if (result === "denied" || result === "expired") return update(w[result], true);
         await run(async () => {
           await load();
-          if (result === "denied" || result === "expired") return w[result];
           if (result === "limit_connectors") return w.limit;
           if ((result === "connected" || result === "check") && connected(source) && !expired(source)) {
             personalChanged();
@@ -226,7 +231,12 @@ export function briefCatalog(dialog, main, changed) {
       function receive(e) {
         if (e.origin !== location.origin || (e.target === window && e.source !== popup)) return;
         const d = e.data;
-        if (d?.type === "bird:personal" && d.source === source) finish(d.status);
+        if (d?.type !== "bird:personal" || !flow) return;
+        // A missing state cannot identify its tab on a shared channel. Only the exact opener can report it.
+        if (e.target === window && d.flow === "" && d.status === "denied") return finish("denied");
+        if (d.flow !== flow) return;
+        if (d.source === source || (d.source === "" && ["expired", "denied", "unavailable"].includes(d.status)))
+          finish(d.status);
       }
       pending = { cancel, check: () => finish("check") };
       window.addEventListener("message", receive);
@@ -241,8 +251,9 @@ export function briefCatalog(dialog, main, changed) {
         const res = await personalRequest("/authorize", { method: "POST", body: { source, lang } });
         const url = new URL(res.url);
         if (pending?.cancel !== cancel) return;
-        if (url.origin !== "https://accounts.google.com" || url.username || url.password ||
+        if (!/^[0-9a-f]{32}$/.test(res.flow) || url.origin !== "https://accounts.google.com" || url.username || url.password ||
             url.pathname !== "/o/oauth2/v2/auth" || !live() || popup.closed) throw new Error();
+        flow = res.flow;
         popup.location.replace(url.href);
       } catch (e) { finish(e.message); }
     }
@@ -250,5 +261,5 @@ export function briefCatalog(dialog, main, changed) {
     update();
     title.focus({ preventScroll: true });
   }
-  return { title: w.title, has: s => sources.includes(s), filter, append, load, count, detail, leave: () => pending?.cancel() };
+  return { title: w.title, has, filter, append, load, count, detail, leave: () => pending?.cancel() };
 }

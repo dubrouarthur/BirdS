@@ -1491,6 +1491,11 @@ code {
   font-size: var(--fs-s);
   padding-inline-end: 88px;
 }
+.vault-input select {
+  inline-size: 100%;
+  min-block-size: 44px;
+  font-size: var(--fs-m);
+}
 .vault-reveal {
   position: absolute;
   inset-block: 4px;

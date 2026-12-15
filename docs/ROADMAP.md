@@ -2,16 +2,26 @@
 
 ## Suivi du 15 décembre 2026
 
-Le [brief personnel](BRIEF-PERSONNEL.md) affiche les rendez-vous de Google Agenda et les en-têtes
-des messages Gmail non lus avec deux autorisations en lecture seule. La carte ajoute ces informations
-à l’ouverture et les garde hors du modèle et du partage. La configuration du client Google et
-la validation sur un compte Google de test restent nécessaires avant ouverture au public.
+Les connecteurs du [brief personnel](BRIEF-PERSONNEL.md) restent masqués par défaut. L’administration
+peut publier Google Agenda, Gmail ou les deux, indépendamment de la saisie des identifiants. Le serveur
+ne propose que les sources publiées sur le domaine configuré. Chaque personne les autorise séparément
+en lecture seule. La carte ajoute les données à l’ouverture et les garde hors du modèle et du partage.
+La configuration du client Google et la validation sur un compte Google de test restent nécessaires.
 
 Contrôles du brief du 15 décembre sur données fictives
 
-- 100 parcours du chat réussis en démo locale. Le nouveau parcours `personal_brief` couvre le tactile à 360 px
-  en français et le clavier à 1 280 px en anglais. Le parcours `footprint` a nécessité une seconde exécution
-  après le remplacement du reçu pendant sa capture.
+- Deux autorisations lancées dans des onglets différents gardent chacune leur fenêtre de retour.
+  Les tests couvrent les deux ordres de validation, le refus, l’expiration et le changement de compte.
+  Une source retirée pendant la connexion ne peut plus être ajoutée par un retour tardif.
+- Le catalogue en français sur mobile et en anglais sur ordinateur vérifie la liste, la recherche,
+  les filtres et le nombre de connexions lorsque le service est désactivé ou en erreur.
+- Après ajout du sélecteur de publication, les 100 parcours du chat ont réussi dès le premier passage
+  en démo locale, y compris `footprint`, `native_mobile_text`, `native_structure` et `chat_compaction`.
+  Le parcours `personal_brief` couvre le tactile à 360 px en français et le clavier à 1 280 px en anglais.
+  Les quatre choix de publication ont aussi été enregistrés et relus dans l’administration de test.
+- Sur un atelier partagé, terminer les parcours Chromium avant de vérifier les présentations. Pendant
+  une exécution parallèle, le lanceur local a échoué à démarrer le moteur de rendu. Après fermeture
+  des navigateurs de test, les 20 contrôles de sélection et de conservation des photos sont passés.
 - Sur PostgreSQL jetable, six courses entre deux appareils ont été rejouées après correction. Pour chacune
   des deux sources, désactiver, supprimer ou reconnecter pendant un premier échange OAuth invalide le retour tardif.
   Deux ajouts concurrents à partir de 19 connecteurs MCP atteignent maintenant la limite de 20 au lieu de 21.

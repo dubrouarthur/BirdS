@@ -304,7 +304,7 @@ def test_google_brief_vault_check_is_local_and_the_runtime_can_read_the_sealed_p
     group = next(g for g in data["groups"] if g["id"] == "google")
     assert group["test"] and set(group["label"]) == {"fr", "en"}
     assert {r["name"]: r["secret"] for r in data["settings"] if r["group"] == "google"} == {
-        ident: False, key: True}
+        ident: False, key: True, "BIRD_GOOGLE_BRIEF": False}
     assert c.post(route).status_code == 403
     before = c.post(route, headers=WRITE).json()
     assert before["ok"] is False and before["callback"] == callback and before["local_only"]
@@ -317,16 +317,52 @@ def test_google_brief_vault_check_is_local_and_the_runtime_can_read_the_sealed_p
     assert saved.status_code == 200
     assert secret not in saved.text and secret not in json.dumps(fake.vault)
     assert row(c, key)["hint"] == "•••• ue"
-    assert personal._provider() == (user, secret, callback)
+    assert personal._provider() is None
     assert codegit_web._oauth_cfg() is None
     result = c.post(route, headers=WRITE).json()
     assert result["ok"] and result["local_only"] and result["callback"] == callback
+    assert vault.setting("BIRD_GOOGLE_BRIEF") is None
     assert {a["id"]: a["ok"] for a in result["checks"]} == {
         "google_id": True, "google_secret": True, "google_callback": True}
     assert "authorize" not in result and secret not in json.dumps(result)
+    assert put(c, "BIRD_GOOGLE_BRIEF", "both").status_code == 200
+    active = personal._provider()
+    assert (active.client, active.secret, active.redirect) == (user, secret, callback)
+    assert set(active.sources) == {"gmail", "calendar"}
     assert c.post(f"/api/admin/vault/{key}/delete", headers=WRITE).status_code == 200
     assert personal._provider() is None and not c.post(route, headers=WRITE).json()["ok"]
     assert secret not in capsys.readouterr().out
+
+
+def test_google_publication_requires_explicit_choice_and_respects_override(monkeypatch):
+    from birds.web.studio import personal
+
+    app, _ = make()
+    c = signed(app)
+    name = "BIRD_GOOGLE_BRIEF"
+    assert row(c, name)["source"] == "none"
+    assert c.post(f"/api/admin/vault/{name}", json={"value": "both"}).status_code == 403
+    assert put(c, name, "all").status_code == 422
+    assert vault.setting(name) is None
+    monkeypatch.setenv("BIRD_PUBLIC_URL", "https://bird.example")
+    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_ID", "123456789-testonly.apps.googleusercontent.com")
+    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_SECRET", "synthetic-web-client-value")
+    for mode in ("calendar", "gmail", "both", "off"):
+        assert put(c, name, mode).status_code == 200
+        assert vault.setting(name) == mode == row(c, name)["hint"]
+        assert c.post("/api/admin/vault/test/google", headers=WRITE).json()["ok"]
+        provider = personal._provider()
+        if mode == "off":
+            assert provider is None
+        else:
+            assert set(provider.sources) == ({"gmail", "calendar"} if mode == "both" else {mode})
+    monkeypatch.setenv(name, "gmail")
+    assert put(c, name, "calendar").status_code == 200
+    assert row(c, name)["source"] == "env" and vault.setting(name) == "gmail"
+    monkeypatch.delenv(name)
+    assert vault.setting(name) == "calendar"
+    assert c.post(f"/api/admin/vault/{name}/delete", headers=WRITE).status_code == 200
+    assert vault.setting(name) is None
 
 
 @pytest.mark.parametrize("origin", [

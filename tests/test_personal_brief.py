@@ -34,11 +34,12 @@ def env(monkeypatch):
     monkeypatch.setattr(identity, "current", lambda _: e.me)
     monkeypatch.setattr(chat_store, "from_settings", lambda _: store)
     monkeypatch.setenv("BIRD_PUBLIC_URL", BASE)
-    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_ID", "client-test")
-    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_SECRET", "private-test")
+    monkeypatch.setenv("BIRD_GOOGLE_BRIEF", "both")
+    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_ID", "123456-test.apps.googleusercontent.com")
+    monkeypatch.setenv("BIRD_GOOGLE_CLIENT_SECRET", "private-test-fixture")
 
     def exchange(source, client, secret, redirect, code, verifier):
-        assert (client, secret, code) == ("client-test", "private-test", "single-use")
+        assert (client, secret, code) == ("123456-test.apps.googleusercontent.com", "private-test-fixture", "single-use")
         assert redirect == BASE + personal.CALLBACK
         assert len(verifier) >= 43
         e.issued.append(source)
@@ -72,6 +73,8 @@ def start(e, source="gmail"):
     query = parse_qs(url.query)
     assert query["scope"] == [personal_google.SCOPES[source]]
     assert query["redirect_uri"] == [BASE + personal.CALLBACK]
+    attempt = hashlib.sha256(query["state"][0].encode()).hexdigest()[:32]
+    assert r.json()["flow"] == attempt and (personal.COOKIE + attempt + "=") in cookie
     return {"state": query["state"][0], "code": "single-use"}
 
 
@@ -91,6 +94,56 @@ def brief(e, day=DAY, tz="Europe/Paris"):
 
 def toggle(e, source, value):
     return e.client.post(STATUS + "/preferences", json={"source": source, "enabled": value})
+
+
+def check_popup(env, params, source, status):
+    response = env.client.get(personal.CALLBACK, params=params,
+                              headers={"Sec-Fetch-Site": "cross-site", "Accept-Language": "en-GB"})
+    attempt = personal._flow_id(params["state"])
+    assert f'data-flow="{attempt}"' in response.text
+    assert f'data-source="{source}"' in response.text
+    assert f'data-status="{status}"' in response.text
+    assert f'/static/v/{personal.assets.version()}/personal-done.js' in response.text
+    assert 'lang="en"' in response.text
+    assert personal.COOKIE + attempt not in env.client.cookies
+    assert not any(v in response.text for v in ("single-use", "private-", params["state"], A.email, A.user_id))
+
+
+@pytest.mark.parametrize("first", ["gmail", "calendar"])
+def test_two_tabs_share_browser_but_not_google_flows(env, first):
+    flows = {source: start(env, source) for source in ("gmail", "calendar")}
+    next_source = "calendar" if first == "gmail" else "gmail"
+    check_popup(env, flows[first], first, "connected")
+    check_popup(env, flows[next_source], next_source, "connected")
+    assert env.issued == [first, next_source]
+    assert set(brief(env).json()["sources"]) == {"gmail", "calendar"}
+
+
+def test_denying_one_popup_does_not_cancel_another_for_the_same_source(env):
+    first, second = start(env), start(env)
+    assert first["state"] != second["state"]
+    check_popup(env, {**second, "error": "access_denied"}, "gmail", "denied")
+    check_popup(env, first, "gmail", "connected")
+    assert env.issued == ["gmail"]
+
+
+@pytest.mark.parametrize("other", [B, identity.ANONYMOUS])
+def test_changed_session_ends_only_its_popup_without_leaving_a_replay(env, other):
+    mail, calendar = start(env), start(env, "calendar")
+    env.me = other
+    check_popup(env, mail, "", "expired")
+    env.me = A
+    check_popup(env, mail, "", "expired")
+    check_popup(env, calendar, "calendar", "connected")
+    assert env.issued == ["calendar"]
+
+
+def test_abandoned_popups_are_bounded_and_do_not_break_new_consent(env):
+    flows = [start(env) for _ in range(personal.MAX_FLOWS + 3)]
+    assert len(env.client.cookies) == personal.MAX_FLOWS
+    check_popup(env, flows[0], "", "expired")
+    check_popup(env, flows[-1], "gmail", "connected")
+    assert env.issued == ["gmail"]
 
 
 def test_independent_sources_and_private_projection(env):
@@ -257,7 +310,49 @@ def test_dates_and_invalid_sources(env):
 def test_missing_credentials_do_not_claim_success_and_allow_removal(env, monkeypatch):
     connect(env)
     monkeypatch.delenv("BIRD_GOOGLE_CLIENT_SECRET")
-    assert not env.client.get(STATUS).json()["available"]
+    assert env.client.get(STATUS).json() == {"available": False, "sources": {}}
     assert env.client.post(STATUS + "/authorize", json={"source": "calendar"}).status_code == 503
     assert brief(env).json() == {"available": False, "sources": {}}
     assert env.client.delete(STATUS + "/gmail").is_success and not env.requests
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("BIRD_GOOGLE_BRIEF", "off"),
+    ("BIRD_GOOGLE_BRIEF", "unknown"),
+    ("BIRD_GOOGLE_CLIENT_ID", "pending"),
+    ("BIRD_GOOGLE_CLIENT_SECRET", "not-ready"),
+    ("BIRD_PUBLIC_URL", "https://other.example.test"),
+])
+def test_unconfigured_catalogue_and_brief_omit_sources_without_loading_secrets(env, monkeypatch, key, value):
+    connect(env)
+    monkeypatch.setenv(key, value)
+    monkeypatch.setattr(personal, "_read", lambda *args: pytest.fail("Inactive source read"))
+    for r in (env.client.get(STATUS), brief(env)):
+        assert r.status_code == 200 and r.json() == {"available": False, "sources": {}}
+    assert not env.requests
+
+
+def test_staging_valid_credentials_does_not_publish_google(env, monkeypatch):
+    monkeypatch.delenv("BIRD_GOOGLE_BRIEF")
+    assert env.client.get(STATUS).json() == {"available": False, "sources": {}}
+    for source in chat_store.PERSONAL_IDS:
+        assert env.client.post(STATUS + "/authorize", json={"source": source}).status_code == 503
+    assert not env.issued
+
+
+@pytest.mark.parametrize(("active", "hidden"), [("calendar", "gmail"), ("gmail", "calendar")])
+def test_only_published_source_can_be_connected_and_read(env, monkeypatch, active, hidden):
+    connect(env, hidden)
+    pending = start(env, hidden)
+    monkeypatch.setenv("BIRD_GOOGLE_BRIEF", active)
+    check_popup(env, pending, hidden, "unavailable")
+    assert env.issued == [hidden]
+    assert set(env.client.get(STATUS).json()["sources"]) == {active}
+    assert env.client.post(STATUS + "/authorize", json={"source": hidden}).status_code == 503
+    assert toggle(env, hidden, True).status_code == 503
+    connect(env, active)
+    assert set(brief(env).json()["sources"]) == {active}
+    tomorrow = brief(env, DAY + timedelta(days=1)).json()
+    assert tomorrow["available"] == (active == "calendar")
+    assert {q[0] for q in env.requests} == {active}
+    assert env.client.delete(STATUS + "/" + hidden).is_success

@@ -86,7 +86,7 @@ test("a private brief waits for visibility and sign-in, discards late results, a
       state.conv = {turns:[turn]};
       state.health = {accounts:true, modes:{server:true}};
       window.reads = [];
-      window.respond = (n, sources) => reads[n]({date:w.date, tz:w.tz, available:true, sources});
+      window.respond = (n, sources, available = true) => reads[n]({date:w.date, tz:w.tz, available, sources});
       window.signIn = who => {
         window.owner = who;
         document.dispatchEvent(new CustomEvent("bird:account", {detail:{email:who}}));
@@ -126,9 +126,14 @@ test("a private brief waits for visibility and sign-in, discards late results, a
     assert.equal(await page.locator(".brief-personal").count(), 0);
     await page.evaluate(async () => { signIn("second@example.test"); await window.mount(); });
     await page.waitForFunction(() => reads.length === 4);
+    await page.evaluate(() => respond(3, {gmail:{status:"ok", items:[{title:"Inactive"}]}}, false));
+    await settle();
+    assert.equal(await page.locator(".brief-personal").count(), 0);
+    await page.evaluate(() => document.dispatchEvent(new Event("bird:personal-changed")));
+    await page.waitForFunction(() => reads.length === 5);
     await page.evaluate(() => {
       signIn("third@example.test");
-      respond(3, {gmail:{status:"ok", items:[{title:"Leaked"}]}});
+      respond(4, {gmail:{status:"ok", items:[{title:"Leaked"}]}});
     });
     await settle();
     assert.equal(await page.locator(".brief-personal").count(), 0);

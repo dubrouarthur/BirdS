@@ -1747,10 +1747,17 @@ function modelsView(data) {
 function vaultField(row) {
   const id = vaultId(row.name);
   const label = pick(row.label, state.lang);
-  const st = vaultStatus(state.lang, row);
+  const choices = row.name === "BIRD_GOOGLE_BRIEF" ? ["off", "calendar", "gmail", "both"] : null;
+  const choice = choices?.includes(row.hint) ? row.hint : "off";
+  const st = vaultStatus(state.lang, choices ? { ...row, hint: t(`vault.google.${choice}`) } : row);
   const err = h("p", { class: "error", role: "alert", id: `vault-err-${id}`, hidden: true });
-  const input = h("input", {
+  const attrs = {
     id: `vault-in-${id}`,
+    "aria-describedby": `vault-help-${id} vault-st-${id} vault-err-${id}`,
+  };
+  const input = choices ? h("select", attrs, choices.map(value =>
+    h("option", { value, selected: choice === value, text: t(`vault.google.${value}`) }))) : h("input", {
+    ...attrs,
     type: row.secret ? "password" : "text",
     autocomplete: row.secret ? "new-password" : "off", // « off » is ignored on a password field: never offered to a manager
     autocorrect: "off",
@@ -1760,7 +1767,6 @@ function vaultField(row) {
     "data-1p-ignore": "true",
     maxlength: String(row.max || 4096),
     placeholder: row.secret ? t("vault.paste") : row.placeholder || t("vault.paste"),
-    "aria-describedby": `vault-help-${id} vault-st-${id} vault-err-${id}`,
   });
   const reveal = row.secret
     ? h("button", {
@@ -1779,7 +1785,7 @@ function vaultField(row) {
         },
       })
     : null;
-  const save = h("button", { class: "btn btn-primary", type: "submit", text: t(row.stored ? "vault.replace" : "vault.save") });
+  const save = h("button", { class: "btn btn-primary", type: "submit", text: t(row.stored && !choices ? "vault.replace" : "vault.save") });
   const del = row.stored
     ? h("button", {
         id: `vault-del-${id}`,
@@ -1814,13 +1820,15 @@ function vaultField(row) {
       }
       save.disabled = true;
       const value = input.value;
-      shown(); // the field is emptied at once; the value lives in this function until the answer, never in the page
+      if (choices) input.disabled = true;
+      else shown(); // never keep credentials in a field while waiting for the server
       const r = await withStepUp(
         () => call(`/api/admin/vault/${encodeURIComponent(row.name)}`, { method: "POST", body: { value } }),
         askCode,
         (code) => call("/api/admin/session", { method: "POST", body: { code } }),
       );
       save.disabled = false;
+      if (choices) input.disabled = false;
       if (!r.ok) {
         if (r.status === 401 && r.code === "admin_signed_out") return failed(r);
         err.textContent = t(errorKey(r.status, r.code));

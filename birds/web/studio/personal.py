@@ -7,8 +7,10 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 from urllib.parse import urlsplit
@@ -18,12 +20,16 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool
 
+from birds.web import assets
+
 from . import identity, personal_data, personal_google, seal
 from .chat_store import PERSONAL_IDS, StoreError
 
 Source = Literal["gmail", "calendar"]
 CALLBACK = personal_google.CALLBACK
-COOKIE = "__Secure-bird-personal"
+COOKIE = "__Secure-bird-personal-"
+COOKIE_PATH = "/api/personal"
+MAX_FLOWS = 4
 PRIVATE = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
 TTL = 600
 
@@ -40,15 +46,31 @@ class Preference(BaseModel):
     enabled: StrictBool
 
 
+@dataclass(frozen=True, repr=False)
+class _Provider:
+    client: str
+    secret: str
+    redirect: str
+    sources: tuple[str, ...]
+
+    def matches(self, request: Request):
+        return urlsplit(self.redirect).netloc.lower() == request.headers.get("host", "").lower()
+
+
 def _provider():
     from birds.web import vault
 
+    # Staging OAuth credentials must never publish a connector. Unknown values fail closed.
+    choice = vault.setting("BIRD_GOOGLE_BRIEF")
+    if choice != "both" and choice not in PERSONAL_IDS:
+        return None
     redirect = personal_google.callback_url(os.getenv("BIRD_PUBLIC_URL", ""))
-    client = vault.setting("BIRD_GOOGLE_CLIENT_ID")
-    secret = vault.setting("BIRD_GOOGLE_CLIENT_SECRET")
+    # Environment overrides must meet the same requirements as entries in the admin vault.
+    client = vault.clean(vault.SPECS["BIRD_GOOGLE_CLIENT_ID"], vault.setting("BIRD_GOOGLE_CLIENT_ID"))
+    secret = vault.clean(vault.SPECS["BIRD_GOOGLE_CLIENT_SECRET"], vault.setting("BIRD_GOOGLE_CLIENT_SECRET"))
     if not client or not secret or not redirect:
         return None
-    return client, secret, redirect
+    return _Provider(client, secret, redirect, tuple(PERSONAL_IDS) if choice == "both" else (choice,))
 
 
 def _error(status, code="unavailable"):
@@ -146,23 +168,33 @@ def _section(cfg, me, source, saved, day, tz, client, secret):
     return {"status": "unavailable"}
 
 
-def _done(source, status, lang):
-    # All three values are internal enums, never raw provider input.
+def _flow_id(state):
+    # Only an opaque correlation ID accompanies the popup result, never the state or code.
+    return hashlib.sha256(state.encode()).hexdigest()[:32]
+
+
+def _retire(page, cookie):
+    page.delete_cookie(cookie, path=COOKIE_PATH, secure=True, httponly=True, samesite="lax")
+
+
+def _done(source, status, lang, attempt):
+    # Internal enums and a hex digest only, never raw provider input.
     if lang == "en":
         title = "Connected to Bird" if status == "connected" else "Connection not completed"
         detail = "Return to Bird to manage your morning brief."
     else:
         title = "Connexion à Bird établie" if status == "connected" else "Connexion non finalisée"
         detail = "Revenez dans Bird pour gérer votre brief du matin."
+    static = f"/static/v/{assets.version()}"
     page = HTMLResponse(
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{title}</title>'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<link rel="stylesheet" href="/static/connectors.css">'
-        '<script type="module" src="/static/personal-done.js"></script></head>'
-        f'<body class="cn-done-page" data-source="{source}" data-status="{status}">'
+        f'<link rel="stylesheet" href="{static}/connectors.css">'
+        f'<script type="module" src="{static}/personal-done.js"></script></head>'
+        f'<body class="cn-done-page" data-source="{source}" data-status="{status}" data-flow="{attempt}">'
         f'<main><h1>{title}</h1><p>{detail}</p></main></body></html>', headers=PRIVATE)
-    if source:
-        page.delete_cookie(COOKIE, path=CALLBACK, secure=True, httponly=True, samesite="lax")
+    if attempt:
+        _retire(page, COOKIE + attempt)
     return page
 
 
@@ -190,72 +222,93 @@ def register(app: FastAPI, settings, cfg, guard, access):
     @app.get("/api/personal")
     def sources(request: Request):
         me = _member(request, guard, access)
-        saved = _read(cfg, me, PERSONAL_IDS) if cfg.store is not None else {}
+        config = provider()
+        if not config or not config.matches(request):
+            return JSONResponse({"available": False, "sources": {}}, headers=PRIVATE)
+        saved = _read(cfg, me, config.sources)
         result = {}
-        for source in PERSONAL_IDS:
+        for source in config.sources:
             item = _unpack(cfg, me, source, saved.get(source))
             result[source] = {"connected": bool(item), "enabled": bool(item.get("enabled")),
                               "expired": bool(item.get("expired"))}
-        return JSONResponse({"available": bool(provider()), "sources": result}, headers=PRIVATE)
+        return JSONResponse({"available": True, "sources": result}, headers=PRIVATE)
 
     @app.post("/api/personal/authorize")
     def authorize(request: Request, body: Grant):
         me = _member(request, guard, access)
         config = provider()
-        if not config:
+        if not config or body.source not in config.sources:
             raise _error(503)
-        client, _, redirect = config
-        if urlsplit(redirect).netloc.lower() != request.headers.get("host", "").lower():
+        if not config.matches(request):
             raise _error(403, "denied")
+        redirect = config.redirect
         prior = _reserve(cfg, me, body.source)
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         flow = {"source": body.source, "lang": body.lang, "exp": time.time() + TTL, "state": state,
                 "prior": _fingerprint(prior), "verifier": verifier}
         cookie = seal.seal(cfg.key, json.dumps(flow), owner=me.owner, url=redirect)
-        url = personal_google.authorize_url(body.source, client, redirect, state, verifier)
-        response = JSONResponse({"url": url}, headers=PRIVATE)
-        response.set_cookie(COOKIE, cookie, max_age=TTL, secure=True, httponly=True, path=CALLBACK, samesite="lax")
+        url = personal_google.authorize_url(body.source, config.client, redirect, state, verifier)
+        attempt = _flow_id(state)
+        response = JSONResponse({"url": url, "flow": attempt}, headers=PRIVATE)
+        # Tabs share cookies. Keep attempts independent, and bound abandoned popups' header size.
+        previous = [key for key in request.cookies if re.fullmatch(COOKIE + "[0-9a-f]{32}", key)]
+        for key in previous[:max(0, len(previous) - MAX_FLOWS + 1)]:
+            _retire(response, key)
+        response.set_cookie(COOKIE + attempt, cookie, max_age=TTL, secure=True, httponly=True,
+                            path=COOKIE_PATH, samesite="lax")
         return response
 
     @app.get(CALLBACK)
     def callback(request: Request):
         # A top-level cross-site navigation. Authenticate with the Bird session and the sealed PKCE flow.
+        query = request.query_params
+        lang = "en" if request.headers.get("accept-language", "").lower().startswith("en") else "fr"
+        if len(query.getlist("state")) != 1 or not query["state"]:
+            return _done("", "denied", lang, "")
+        attempt = _flow_id(query["state"])
         me = identity.current(request)
         config = provider()
-        if not config or not me.signed_in:
-            return _done("", "denied", "fr")
-        client, secret, redirect = config
-        query = request.query_params
+        if not me.signed_in or not config:
+            return _done("", "expired" if not me.signed_in else "unavailable", lang, attempt)
+        redirect = config.redirect
         try:
-            flow = json.loads(seal.open_sealed(cfg.key, request.cookies.get(COOKIE), owner=me.owner, url=redirect))
-            if (request.headers.get("host", "").lower() != urlsplit(redirect).netloc.lower()
-                    or len(query.getlist("state")) != 1
+            cookie = request.cookies.get(COOKIE + attempt)
+            flow = json.loads(seal.open_sealed(cfg.key, cookie, owner=me.owner, url=redirect))
+            if (not config.matches(request)
                     or not hmac.compare_digest(query["state"].encode(), flow["state"].encode())):
-                return _done("", "denied", "fr")
+                return _done("", "denied", lang, attempt)
         except (ValueError, KeyError, TypeError):
-            return _done("", "denied", "fr")
+            return _done("", "expired", lang, attempt)
         source, lang = flow["source"], flow["lang"]
+        if source not in config.sources:
+            return _done(source, "unavailable", lang, attempt)
         if flow["exp"] <= time.time():
-            return _done(source, "expired", lang)
+            return _done(source, "expired", lang, attempt)
         if ("error" in query or len(query.getlist("code")) != 1
                 or query.get("iss", "https://accounts.google.com") != "https://accounts.google.com"):
-            return _done(source, "denied", lang)
+            return _done(source, "denied", lang, attempt)
         try:
             prior = _read(cfg, me, [source])[source]
             if flow["prior"] != _fingerprint(prior):
-                return _done(source, "expired", lang)
-            pair = personal_google.exchange(source, client, secret, redirect, query["code"], flow["verifier"])
+                return _done(source, "expired", lang, attempt)
+            pair = personal_google.exchange(source, config.client, config.secret, redirect, query["code"], flow["verifier"])
+            if provider() != config:
+                return _done(source, "unavailable", lang, attempt)
             _swap(cfg, me, source, prior, {**pair, "enabled": True})
         except personal_google.GoogleError as exc:
-            return _done(source, exc.code, lang)
+            return _done(source, exc.code, lang, attempt)
         except (HTTPException, seal.SealError):
-            return _done(source, "unavailable", lang)
-        return _done(source, "connected", lang)
+            return _done(source, "unavailable", lang, attempt)
+        return _done(source, "connected", lang, attempt)
 
     @app.post("/api/personal/preferences")
     def preferences(request: Request, body: Preference):
         me = _member(request, guard, access)
         source = body.source
+        if body.enabled:
+            config = provider()
+            if not config or not config.matches(request) or source not in config.sources:
+                raise _error(503)
         saved = _read(cfg, me, [source])[source]
         value = _unpack(cfg, me, source, saved)
         if not value or (body.enabled and value.get("expired")):
@@ -274,7 +327,7 @@ def register(app: FastAPI, settings, cfg, guard, access):
     async def brief(request: Request, date: str, tz: str):
         me = await asyncio.to_thread(_member, request, guard, access)
         config = await asyncio.to_thread(provider)
-        if not config:
+        if not config or not config.matches(request):
             return JSONResponse({"available": False, "sources": {}}, headers=PRIVATE)
         try:
             if len(tz) > 80:
@@ -286,19 +339,23 @@ def register(app: FastAPI, settings, cfg, guard, access):
                 raise ValueError
         except (ValueError, ZoneInfoNotFoundError):
             raise _error(422, "date") from None
-        keys = ["calendar", "gmail"] if day == today else ["calendar"]
+        keys = [s for s in config.sources if day == today or s == "calendar"]
+        if not keys:
+            return JSONResponse({"available": False, "sources": {}}, headers=PRIVATE)
         saved = await asyncio.to_thread(_read, cfg, me, keys)
         selected = [s for s in keys if _unpack(cfg, me, s, saved[s]).get("enabled")]
 
         async def section(source):
             try:
                 return await asyncio.wait_for(asyncio.to_thread(
-                    _section, cfg, me, source, saved[source], day, zone, config[0], config[1]), timeout=16)
+                    _section, cfg, me, source, saved[source], day, zone, config.client, config.secret), timeout=16)
             except Exception:  # noqa: BLE001 - a slow or unreachable provider cannot break the rest of the brief
                 return {"status": "unavailable"}
 
         parts = await asyncio.gather(*(section(s) for s in selected))
         latest = await asyncio.to_thread(_read, cfg, me, selected) if selected else {}
+        if selected and await asyncio.to_thread(provider) != config:
+            return JSONResponse({"available": False, "sources": {}}, headers=PRIVATE)
         result = {}
         for name, part in zip(selected, parts, strict=True):
             # Do not publish a late result if another tab disconnected or hid the source.

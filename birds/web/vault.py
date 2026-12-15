@@ -127,8 +127,8 @@ CATALOG: tuple[Spec, ...] = (
             "en": "Each person grants separate read-only access to Gmail headers and Google Calendar events.",
         },
         where={
-            "fr": "Dans Google Cloud, activez les API Gmail et Google Calendar. Créez un client OAuth de type Application Web et ajoutez l’URL de rappel indiquée par le test.",
-            "en": "In Google Cloud, enable the Gmail and Google Calendar APIs. Create a Web application OAuth client and add the callback URL shown by the check.",
+            "fr": "Dans Google Cloud, activez les API des services choisis. Créez un client OAuth de type Application Web et ajoutez l’URL de rappel indiquée par le test.",
+            "en": "In Google Cloud, enable the APIs for your chosen services. Create a Web application OAuth client and add the callback URL shown by the check.",
         },
         url="https://console.cloud.google.com/auth/clients",
         pattern=r"[0-9]{1,32}(?:-[a-zA-Z0-9_-]{1,128})?\.apps\.googleusercontent\.com",
@@ -151,6 +151,23 @@ CATALOG: tuple[Spec, ...] = (
         url="https://console.cloud.google.com/auth/clients",
         pattern=r"[A-Za-z0-9._~-]{16,256}",
         max_len=256,
+    ),
+    Spec(
+        name="BIRD_GOOGLE_BRIEF",
+        group="google",
+        secret=False,
+        label={"fr": "Services à publier dans Connecteurs", "en": "Services to publish in Connectors"},
+        help={
+            "fr": "Par défaut, ces services sont masqués. Chaque service publié nécessite son API Google et les deux identifiants ci-dessus.",
+            "en": "These services are hidden by default. Each published service requires its Google API and both credentials above.",
+        },
+        where={
+            "fr": "Chaque personne choisit ensuite de le connecter à son compte.",
+            "en": "Each person then chooses whether to connect it to their account.",
+        },
+        url=None,
+        pattern=r"off|calendar|gmail|both",
+        max_len=8,
     ),
     Spec(
         name="BIRD_CATALOGUE_HF_TOKEN", group="catalogue", secret=True,
