@@ -86,7 +86,7 @@ if limit:
         for i, page in enumerate(t.stdout.split("\f")[:limit]):
             texts[i] = page[:8000]
 with open("pages.json", "w", encoding="utf-8") as fh:
-    json.dump({"pages": n, "text": texts}, fh)
+    json.dump({"pages": n, "text": texts, "no_poppler": not shutil.which("pdftoppm")}, fh)
 names = sorted(glob.glob("page-*.jpg"), key=lambda s: int(re.sub(r"\D", "", s) or 0)) if images else []
 with zipfile.ZipFile("render.zip", "w") as z:
     for f in names:
@@ -94,6 +94,8 @@ with zipfile.ZipFile("render.zip", "w") as z:
     z.write("pages.json")
     if {keep_pdf!r}:
         z.write("out.pdf")
+    elif not names and not shutil.which("pdftoppm") and os.path.getsize("out.pdf") <= 24000000:
+        z.write("out.pdf", "preview.pdf")
     if RECALC and os.path.isfile("recalc/out.xlsx"):
         z.write("recalc/out.xlsx", "recalc.xlsx")
 print("OK", n)
@@ -147,6 +149,19 @@ def unpack(data: bytes) -> Rendered:
         names = z.namelist()
         pages = sorted((n for n in names if n.startswith("page-")), key=lambda n: int(re.sub(r"\D", "", n) or 0))
         meta = json.loads(z.read("pages.json")) if "pages.json" in names else {}
+        if not pages and meta.get("no_poppler") and ("preview.pdf" in names or "out.pdf" in names):
+            from birds.harness import office_raster
+
+            key = "preview.pdf" if "preview.pdf" in names else "out.pdf"
+            if z.getinfo(key).file_size <= 24_000_000:
+                pdf = z.read(key)
+                try:
+                    images, texts, count = office_raster.render(pdf, width=PREVIEW_W, limit=MAX_PAGES)
+                except Exception:  # the original is still downloadable without a preview
+                    pass
+                else:
+                    return Rendered(images, pdf if key == "out.pdf" else b"", texts, count,
+                                    z.read("recalc.xlsx") if "recalc.xlsx" in names else None)
         return Rendered([z.read(n) for n in pages[:MAX_PAGES]], z.read("out.pdf") if "out.pdf" in names else b"",
                         [str(t) for t in meta.get("text") or []], int(meta.get("pages") or 0),
                         z.read("recalc.xlsx") if "recalc.xlsx" in names else None)  # fmt: skip

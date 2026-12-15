@@ -35,7 +35,10 @@ RENDER_SECONDS = 90.0
 
 # the second half of the render, after office_to_pdf: one JPEG per slide, zipped (one transfer back)
 _RASTER = """
-import glob, os, subprocess, sys, zipfile
+import glob, os, shutil, subprocess, sys, zipfile
+if not shutil.which("pdftoppm"):
+    print("BIRD_USE_PDFIUM")
+    sys.exit(0)
 for old in glob.glob("slide-*.jpg"):
     os.remove(old)
 r = subprocess.run(["pdftoppm", "-jpeg", "-jpegopt", "quality=78", "-scale-to-x", "{w}", "-scale-to-y", "-1",
@@ -61,6 +64,13 @@ def render(cfg, session: str) -> list[bytes]:
     res = runner.execute(cfg, _RASTER.replace("{w}", str(PREVIEW_W)), timeout=60.0, session=session)
     if res.get("exit_code") != 0:
         raise runner.RunnerError("render: " + str(res.get("stderr") or "")[-200:])
+    if (res.get("stdout") or "").strip() == "BIRD_USE_PDFIUM":
+        from birds.harness import office_raster
+
+        try:
+            return office_raster.render(runner.get_file(cfg, session, "out.pdf"), width=PREVIEW_W, limit=60)[0]
+        except Exception as exc:
+            raise runner.RunnerError("render: cannot rasterize converted slides") from exc
     data = runner.get_file(cfg, session, "slides.zip")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         names = sorted(z.namelist(), key=lambda n: int(re.sub(r"\D", "", n) or 0))

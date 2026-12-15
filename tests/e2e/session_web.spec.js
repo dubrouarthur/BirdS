@@ -284,7 +284,7 @@ async function privateSettings({ page, width, btn, dialog, sent, shot, cloud }) 
     public_web:{mode:"auto", hosts:[], max_hosts:8}, package_access:true
   };
   cloud.data = project;
-  await activate(btn);
+  await activate(page.locator(".sp-settings"));
   await dialog.locator("#ec-network").waitFor();
   await fits();
   await shot("private");

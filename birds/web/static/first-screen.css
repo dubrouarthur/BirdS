@@ -10,14 +10,14 @@
   --bg: #fff;
   --surface: #ffffff;
   --surface-2: #f4f4f5;
-  --raised: #ffffff; /* a segment or control raised on a grey track */
+  --raised: #ffffff; /* Raised control */
   --side: #f4f4f6;
   --ink: #0d0d10;
   --ink-2: #3f3f46;
   --muted: #52525b;
   --line: #e4e4e7;
   --line-strong: #d4d4d8;
-  --control-line: #85858f; /* resting borders of form controls: 3:1 against the page */
+  --control-line: #85858f; /* Form border ≥ 3:1 */
   --brand: #0d0d10;
   --brand-sub: #1d4ed8;
   --accent: #1d4ed8;
@@ -39,7 +39,7 @@
   --danger-line: #e6b9af;
   --series-in: #c4953f;
   --series-out: #12764a;
-  /* chart series, fixed order (validated with the dataviz palette script on --surface); 7-8: neutral, pie only */
+  /* Fixed series. 7–8 for pies only */
   --series-1: #1e5bd8;
   --series-2: #eb6834;
   --series-3: #1baf7a;
@@ -48,7 +48,7 @@
   --series-6: #6250d6;
   --series-7: #8a8f9c;
   --series-8: #b9bcc4;
-  /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+  /* Match chartedit.py HEX, ≥3:1 */
   --paint-blue: #1e5bd8;
   --paint-orange: #d4561f;
   --paint-green: #12855c;
@@ -60,7 +60,7 @@
   --paint-teal: #0b7f91;
   --paint-brown: #9a5b2e;
   --paint-black: #2b2d33;
-  /* weather glyphs and strip (widgets.js wxIcon, hourlyStrip) */
+  /* widgets.js icons */
   --wx-sun: #e29a00;
   --wx-moon: #8d97ab;
   --wx-cloud: #c3c9d4;
@@ -90,8 +90,7 @@
   --mono:
     ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
-  /* design system scale (docs/UX.md « Design system »): radius 8/12/16 (24 for the message box only), spacing
-     4-48, one elevation for every floating surface, the type scale; colours above, 60/30/10 */
+  /* See docs/UX.md for the scale */
   --radius: 12px;
   --radius-s: 8px;
   --radius-l: 16px;
@@ -103,7 +102,7 @@
   --sp-6: 32px;
   --sp-7: 48px;
   --elev: var(--shadow-lg);
-  /* state layers: a tint of the ink over any surface, so hover / pressed / selected read the same in both themes */
+  /* Ink tints work in both themes */
   --hover: color-mix(in srgb, var(--ink) 5%, transparent);
   --pressed: color-mix(in srgb, var(--ink) 9%, transparent);
   --selected: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -171,7 +170,7 @@
     --series-6: #9085e9;
     --series-7: #7b8496;
     --series-8: #555e70;
-    /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+    /* Match chartedit.py HEX, ≥3:1 */
     --paint-blue: #5b8def;
     --paint-orange: #e0682f;
     --paint-green: #1fa874;
@@ -244,7 +243,7 @@
   --series-6: #9085e9;
   --series-7: #7b8496;
   --series-8: #555e70;
-  /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+  /* Match chartedit.py HEX, ≥3:1 */
   --paint-blue: #5b8def;
   --paint-orange: #e0682f;
   --paint-green: #1fa874;
@@ -275,8 +274,8 @@
   color-scheme: dark;
 }
 *, *::before, *::after {box-sizing:border-box}
-html {-webkit-text-size-adjust:100%;block-size:100%;overflow:hidden;/* its own value: the body's clip below is not handed to the window */}
-body {position:relative;margin:0;block-size:100%;background:var(--bg);color:var(--ink);font:1rem/1.6 var(--sans);/* rem: a larger browser font (text-only zoom) grows the whole interface */ overflow: hidden;overflow:clip;overflow-wrap:break-word}
+html {-webkit-text-size-adjust:100%;block-size:100%;overflow:hidden;/* Keep body clipping local */}
+body {position:relative;margin:0;block-size:100%;background:var(--bg);color:var(--ink);font:1rem/1.6 var(--sans);/* Scale for font zoom */ overflow: hidden;overflow:clip;overflow-wrap:break-word}
 h1, h2, h3, h4, h5, p, ul, ol, dl, dd, figure, fieldset {margin:0}
 ul, ol {padding:0;list-style:none}
 button, textarea, input, select {font:inherit;color:inherit}
@@ -338,23 +337,21 @@ html[data-first] .side-search, html[data-first] #btn-new {display:none}
 .side-foot {padding-block-start:8px;border-block-start:1px solid var(--line)}
 .backdrop {position:fixed;inset:0;z-index:30;background:var(--backdrop)}
 .main {position:relative;display:flex;flex-direction:column;flex:1;min-inline-size:0}
-.top {display:flex;align-items:center;gap:4px;min-block-size:56px;/* a landscape phone: the menu button clears the notch side too */ padding-block: 8px;padding-inline:calc(12px + var(--safe-l)) calc(12px + var(--safe-r));border-block-end:1px solid var(--line)}
+.top {display:flex;align-items:center;gap:4px;min-block-size:56px;/* Clear notch */ padding-block: 8px;padding-inline:calc(12px + var(--safe-l)) calc(12px + var(--safe-r));border-block-end:1px solid var(--line)}
 .top-title {flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:6px;font:600 var(--fs-m) / 1.3 var(--display);letter-spacing:var(--track)}
 .btn-chip {min-block-size:36px;padding:0 10px;font-size:var(--fs-s);color:var(--ink-2);max-inline-size:13rem}
 .btn-chip span:last-child {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip-dot {inline-size:8px;block-size:8px;flex:none;border-radius:50%;background:var(--accent)}
 .btn-footprint .icon {color:var(--eco)}
 .banner {margin:12px var(--gutter) 0;padding:10px 14px;border:1px solid var(--danger-line);border-radius:var(--radius-s);background:var(--danger-bg);color:var(--danger-ink);font-size:0.92rem}
-.scroll {flex:1;min-block-size:0;overflow-y:auto;overflow-anchor:none;/* the app anchors the conversation itself (scrollToEnd, anchorOf) */ overscroll-behavior: contain;scrollbar-gutter:stable;outline:none}
-.column {inline-size:100%;max-inline-size:calc(var(--col) + 2 * var(--gutter));margin-inline:auto;/* a landscape phone: the text clears the notch side, like the header above it */ padding-inline: max(var(--gutter), var(--safe-l)) max(var(--gutter), var(--safe-r))}
+.scroll {flex:1;min-block-size:0;overflow-y:auto;overflow-anchor:none;/* See scrollToEnd and anchorOf */ overscroll-behavior: contain;scrollbar-gutter:stable;outline:none}
+.column {inline-size:100%;max-inline-size:calc(var(--col) + 2 * var(--gutter));margin-inline:auto;/* Clear notch */ padding-inline: max(var(--gutter), var(--safe-l)) max(var(--gutter), var(--safe-r))}
 .view {padding-block:28px 24px}
 html[data-restoring] #empty {visibility:hidden}
 .demo-note {margin-block-start:var(--sp-3);font-size:var(--fs-xs);color:var(--muted)}
 .examples {display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px;margin-block-start:12px}
 .chip-icon, .card-icon, .sheet-icon {display:grid;place-items:center;inline-size:34px;block-size:34px;flex:none;border-radius:var(--radius-s);background:var(--surface-2);color:var(--ink-2)}
-.conversation {display:grid;/* the column, never its turns' remembered width: a turn out of view (content-visibility below) keeps its last
-     size, which would hold the whole conversation wide when the chat narrows (the canvas divider, « Agrandir ») */ grid-template-columns: minmax(0, 1fr);gap:28px;/* question to answer: 28 px, no « Bird » label between them (C9) */ /* the last line, its actions and its next steps always scroll clear of the message box and « Aller à la fin »:
-     its height + 16 px, measured by app.js (a ResizeObserver on the dock, --thread-pad) */ padding-block-end: max(56px, var(--thread-pad, 56px))}
+.conversation {display:grid;/* Hidden turns may retain a stale width after a split */ grid-template-columns: minmax(0, 1fr);gap:28px;/* Question to answer, C9 */ /* Measured dock plus 16px */ padding-block-end: max(56px, var(--thread-pad, 56px))}
 @media (max-width: 480px) and (hover: none) {
 .conversation {gap:16px}
 }
@@ -365,7 +362,7 @@ details > summary::-webkit-details-marker {display:none}
 .asku-opt:hover:not(:disabled) {border-color:var(--accent);background:var(--accent-soft)}
 .asku-skip:hover:not(:disabled) {text-decoration:underline;text-underline-offset:3px}
 .dock {position:relative;background:var(--bg)}
-.dock-inner {padding:0 0 calc(8px + var(--safe-b));overflow-y:auto;/* same scrollbar gutter as the conversation above, so both columns line up */ scrollbar-gutter: stable}
+.dock-inner {padding:0 0 calc(8px + var(--safe-b));overflow-y:auto;/* Align gutters */ scrollbar-gutter: stable}
 .btn-jump {position:absolute;inset-block-end:calc(100% + 10px);inset-inline:0;margin-inline:auto;inline-size:36px;min-block-size:36px;padding:0;justify-content:center;border-color:var(--line-strong);border-radius:50%;background:var(--surface);box-shadow:var(--shadow);z-index:4}
 .btn-jump::before {content:"";position:absolute;inset:-4px;border-radius:50%}
 .composer {border:1px solid var(--line-strong);border-radius:22px;background:var(--surface);box-shadow:var(--shadow)}
@@ -389,7 +386,7 @@ details > summary::-webkit-details-marker {display:none}
 .btn-stop:hover {background:var(--ink-2);color:var(--bg)}
 .dock-note {padding:6px 6px 0;font-size:0.74rem;text-align:center;color:var(--muted)}
 .dock-legal {margin:0;padding:0 6px;font-size:0.75rem;text-align:center;color:var(--muted)}
-.dock-legal a {/* 12 px and a 24 px target (WCAG 2.5.8), the « · » with room around it */ display: inline-flex;align-items:center;min-block-size:24px;padding-inline:2px;font-size:0.75rem;color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:0.15em}
+.dock-legal a {/* WCAG 2.5.8 */ display: inline-flex;align-items:center;min-block-size:24px;padding-inline:2px;font-size:0.75rem;color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:0.15em}
 .dock-legal a:hover {color:var(--ink)}
 @media (max-width: 640px) {
 .dock.is-typing .dock-legal {display:none}
@@ -456,7 +453,7 @@ dialog::backdrop {background:var(--backdrop)}
 .view {padding-block:18px 20px}
 .examples, .sheet-grid, .modes {grid-template-columns:1fr}
 #btn-model {display:none}
-#btn-model.is-local {display:inline-flex;/* on the user's own machine: the calm badge says so (docs/LOCAL.md) */}
+#btn-model.is-local {display:inline-flex;/* docs/LOCAL.md */}
 #footprint-total {display:none}
 #btn-footprint {inline-size:40px;padding:0;border-color:transparent;background:none}
 .composer-row {justify-content:flex-start}
@@ -482,9 +479,8 @@ a {color:inherit}
 .drop-hint {display:none}
 .btn-photo {display:none}
 #btn-attach, #btn-photo {position:relative}
-.photo-menu {/* a bottom sheet in the thumb zone. Fixed, because the dock scrolls (overflow) and would clip a popover:
-     the first version was hidden behind the conversation and a tap went to the example below it */ position: fixed;inset-inline:max(12px, var(--safe-l));inset-block-end:calc(12px + var(--safe-b));z-index:60;display:grid;gap:2px;max-inline-size:26rem;margin-inline:auto;padding:8px;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--surface);box-shadow:var(--elev);animation:rise 0.16s ease-out}
-.photo-scrim {position:fixed;inset:0;z-index:59;/* just under the sheet: a tap outside closes it and goes nowhere else */ background: var(--backdrop)}
+.photo-menu {/* Fixed outside the scrolling dock */ position: fixed;inset-inline:max(12px, var(--safe-l));inset-block-end:calc(12px + var(--safe-b));z-index:60;display:grid;gap:2px;max-inline-size:26rem;margin-inline:auto;padding:8px;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--surface);box-shadow:var(--elev);animation:rise 0.16s ease-out}
+.photo-scrim {position:fixed;inset:0;z-index:59;/* Catch outside taps */ background: var(--backdrop)}
 .photo-opt {display:flex;align-items:center;gap:12px;min-block-size:48px;padding:0 12px;border:0;border-radius:var(--radius-s);background:none;color:var(--ink);font:500 var(--fs-m) var(--sans);text-align:start;cursor:pointer}
 .photo-opt:hover, .photo-opt:focus-visible {background:var(--hover)}
 .photo-opt .icon {inline-size:22px;block-size:22px;color:var(--ink-2)}
@@ -668,7 +664,7 @@ body.side-open #btn-new-top {display:none}
 .w-foot {display:grid;font-size:0.8rem;line-height:1.45;color:var(--muted)}
 .w-more {justify-self:start;font-weight:600}
 .welcome .btn-cta {flex:none;min-block-size:44px;padding-inline:var(--sp-5);font-size:1rem}
-.welcome:focus, .welcome:focus-visible {outline:none;/* the sheet takes the focus on open (views.js): its buttons keep their ring */}
+.welcome:focus, .welcome:focus-visible {outline:none;/* Keep button rings */}
 @media (max-width: 520px) {
 .w-energy {display:none}
 .w-step {gap:11px;padding:14px 16px 16px}
@@ -679,7 +675,7 @@ body.side-open #btn-new-top {display:none}
 }
 @media (max-height: 700px) and (min-width: 521px) {
 .w-value:not(:first-child) span:last-child {display:none}
-.w-value:not(:first-child) .w-vicon {grid-row:auto;/* its description is hidden: the icon and the title on one centred line */}
+.w-value:not(:first-child) .w-vicon {grid-row:auto;/* Compact title */}
 .w-value {padding-block:6px}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -729,7 +725,7 @@ body.side-open #btn-new-top {display:none}
 .starters {grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px}
 .starters > li, .starters > li.is-featured {grid-column:auto;grid-row:auto}
 .starters > li:last-child:nth-child(odd) {grid-column:1 / -1}
-.starter, .starter.is-featured {display:flex;align-items:center;gap:8px;min-block-size:46px;/* 44 px and a margin: a rounded 43.99 px is not a 44 px target */ padding: 6px 8px}
+.starter, .starter.is-featured {display:flex;align-items:center;gap:8px;min-block-size:46px;/* Round up to 44px */ padding: 6px 8px}
 .starter-icon {inline-size:24px;block-size:24px}
 .starter:has(.starter-title-short) .starter-title {display:none}
 .starter-title-short {display:block}
@@ -751,7 +747,7 @@ body.side-open #btn-new-top {display:none}
 #btn-menu.is-waking::after {background:var(--wx-sun)}
 #btn-menu.is-asleep::after, #btn-menu.is-setup::after {background:var(--muted)}
 }
-.model-status {/* text flow, not flex: on a phone the sentence wraps beside its dot instead of leaving the dot alone on a line */ display: block;margin:0 4px 8px;font-size:0.84rem;line-height:1.45;color:var(--ink-2)}
+.model-status {/* Wrap beside dot */ display: block;margin:0 4px 8px;font-size:0.84rem;line-height:1.45;color:var(--ink-2)}
 .model-status[hidden] {display:none}
 .model-status-dot {display:inline-block;inline-size:8px;block-size:8px;margin-inline-end:8px;vertical-align:0.05em;border-radius:50%;background:var(--wx-sun)}
 .model-status.is-asleep .model-status-dot {background:none;box-shadow:inset 0 0 0 1.5px var(--muted)}
@@ -887,10 +883,10 @@ body:has(#model-status:not([hidden])) .local-strip {display:none}
 }
 .main.is-home > .scroll {flex:0 1 auto;margin-block-start:auto;scrollbar-gutter:auto}
 .main.is-home #view-chat {overflow:clip;padding-block:0}
-.main.is-home .conversation:empty {padding-block-end:0;/* --thread-pad clears the last reply, not the empty home */}
+.main.is-home .conversation:empty {padding-block-end:0;/* Replies only */}
 .main.is-home .dock-inner {overflow:visible;scrollbar-gutter:auto}
 .main.is-home > .dock {margin-block-end:auto;padding-block-end:clamp(0px, calc(var(--vvh, 100dvh) * 0.16 - 92px), 88px)}
-.main.is-home > .dock::before {display:none;/* nothing slides under the box on an empty chat */}
+.main.is-home > .dock::before {display:none;/* Empty chat */}
 .main.is-home .empty {padding-block:8px 25px}
 .empty .fi-mark {inline-size:44px;block-size:38px}
 .empty .empty-title {max-inline-size:18em;margin:14px auto 0;font:610 clamp(1.42rem, 3.1vw, 2.05rem) / 1.18 var(--display);text-wrap:balance;letter-spacing:-0.025em}
@@ -899,7 +895,7 @@ body:has(#model-status:not([hidden])) .local-strip {display:none}
 html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {visibility:hidden}
 .home-below {container-type:inline-size;padding-block:14px 2px}
 #starters {
-  /* The home column is vertically centred. Reserve the shortcut rows before the lazy view arrives. */
+  /* Reserve lazy shortcuts */
   --starter-height: 44px;
   min-block-size: var(--starter-height);
   display: flex;
@@ -1188,6 +1184,41 @@ body.rp-open > :not(dialog.rp) {display:none !important}
 .rf-opt-check .icon {inline-size:16px;block-size:16px}
 .rf-opt.is-on .rf-opt-check {visibility:visible}
 #rf-menu {border-radius:18px;padding:15px 16px 10px;inline-size:min(20rem, calc(100vw - 24px));max-block-size:calc(100dvh - 28px);overflow:auto}
+.rf-heading {display:flex;align-items:baseline;gap:10px;justify-content:space-between}
+#rf-current {font:650 1.07rem/1.35 var(--sans);color:var(--ink)}
+.rf-model,.rf-description {color:var(--ink-2);font:normal .83rem/1.5 var(--sans)}
+.rf-model {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.rf-description {display:block;margin-top:1px}
+.rf-track {position:relative;height:48px;margin-top:7px;direction:ltr}
+.rf-stops {position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between}
+.rf-stops > span,.rf-thumb {position:relative;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--surface);color:var(--muted)}
+.rf-track::before {content:"";position:absolute;inset:50% 16px auto;border-top:1px solid var(--line)}
+.rf-track .rf-bird {width:23px;height:23px}
+.rf-stops > span {transition-property:none}
+.rf-stops [data-state="current"] {visibility:hidden}
+.rf-thumb {position:absolute;top:6px;left:calc((100% - 36px) * var(--stop));pointer-events:none;transition:none;background:var(--rf-tint);color:var(--surface);box-shadow:0 0 0 3px var(--surface),0 0 0 4px var(--rf-tint)}
+.rf-thumb .rf-eye {fill:var(--rf-tint)}
+@media (prefers-reduced-motion:no-preference) {
+.rf-thumb {transition:left .18s cubic-bezier(.2,.75,.25,1),background-color .15s,box-shadow .15s}
+}
+.rf-thumb.rf-held {left:calc((100% - 36px) * var(--point));transition:none}
+.rf-stops:is(.rf-sliding,:has(+ .rf-held)) > span {visibility:visible;background:transparent}
+.rf-stops:is(.rf-sliding,:has(+ .rf-held)) .rf-bird {display:none}
+.rf-stops:is(.rf-sliding,:has(+ .rf-held)) > span::after {content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px var(--surface)}
+.rf-stops [data-state="past"] {color:var(--ink-2)}
+#rf-range {position:relative;appearance:none;-webkit-appearance:none;padding:0;margin:0;background:transparent;width:100%;height:48px;border:none;touch-action:none;cursor:grab;border-radius:22px}
+#rf-range:active {cursor:grabbing}
+#rf-range:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+@media (forced-colors:none) {
+#rf-range::-webkit-slider-thumb {-webkit-appearance:none;width:36px;height:36px;background:transparent}
+#rf-range::-moz-range-thumb {width:36px;height:36px;border:none;background:transparent}
+}
+@media (forced-colors:active) {
+#rf-range {appearance:auto}
+.rf-track::before,.rf-stops,.rf-thumb {display:none}
+}
+.rf-local-note {margin:4px 0 0;padding:8px 10px 4px;border-top:1px solid var(--line);font-size:0.75rem;color:var(--muted)}
+.rf-local-note[hidden] {display:none}
 .rf-scrim {position:fixed;inset:0;z-index:59;background:var(--backdrop)}
 @media (max-width: 640px) {
 .rf-menu {/* Avoid clipping by the dock. */ position: fixed;inset-inline:max(12px, var(--safe-l, 0px));inset-block-end:calc(12px + var(--safe-b, 0px));inline-size:auto;max-inline-size:26rem;margin-inline:auto;border-radius:16px}

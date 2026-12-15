@@ -45,10 +45,16 @@ def client():
         "Crée un tableau de bord KPI à partir de ce fichier et prépare les diapositives.",
     ],
 )
-def test_chat_csv_is_a_single_file_with_native_chart(client, prompt):
+def test_chat_csv_native_chart_and_requested_exports(client, prompt):
     earlier = {"name": "autre.csv", "content": "Mois,Ventes\nJan,1000000", "fresh": False}
     answer = _post(client, _body(prompt, earlier, FILE))
-    (file,) = answer["files"]
+    file, *extra = answer["files"]
+    assert [f["name"] for f in extra] == (["Bird-KPI.xlsx"] if "diapositives" in prompt else [])
+    if extra:
+        from openpyxl import load_workbook
+
+        ws = load_workbook(BytesIO(base64.b64decode(extra[0]["data"])), data_only=True).active
+        assert len(ws._charts) == 1 and ws["B7"].value == 120 and ws["D7"].value == 30
     assert file["name"] == "Bird-KPI.pptx"
     data = file["preview"]
     assert data["kind"] == "kpi" and data["rows"] == 2 and data["total"] == 120
@@ -174,7 +180,12 @@ def test_kpi_rent_history_never_becomes_a_workbook_edit_or_web_search(client):
     answer, = [e for e in feed if e["type"] == "answer"]
     usage, = [e for e in feed if e["type"] == "usage"]
     assert usage["prompt_tokens"] == usage["completion_tokens"] == usage["tool_calls"] == 0
-    file, = answer["files"]
+    file, book = answer["files"]
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(BytesIO(base64.b64decode(book["data"])), data_only=True).active
+    assert len(sheet._charts) == 1 and sheet["B15"].value == 24.8
+    assert sheet["A15"].value == "Dernière valeur"
     assert not answer["sources"] and file["name"].endswith(".pptx")
     assert file["preview"]["trend"] is True and file["preview"]["total"] is None
     assert "20,3" in answer["content"] and "24,8" in answer["content"] and "22,2" in answer["content"]

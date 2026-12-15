@@ -1,5 +1,5 @@
 .modal.ec-dialog {
-  inline-size: min(35rem, calc(100vw - 24px));
+  inline-size: min(44rem, calc(100vw - 24px));
   overflow: hidden;
 }
 .ec-dialog > form {
@@ -85,3 +85,13 @@
   .ec-dialog > form { gap: 8px; padding-block: 10px }
   .ec-dialog .sp-web-project, .ec-dialog #sp-web-scope { display: none }
 }
+.ec-dialog header > div {display:flex; align-items:center; justify-content:space-between; gap:.5rem}
+.ec-dialog h2 {font-weight:620; letter-spacing:-.02em; font-size:1.25rem; margin:0}
+.ec-dialog header .sp-web-project {margin-block:6px; font-size:var(--fs-s); color:var(--ink)}
+.ec-limit {display:flex;align-items:center;justify-content:space-between;gap:.5rem;border-block-start:1px solid var(--line);padding-block:12px 2px}
+.ec-limit span {color:var(--muted);font-size:var(--fs-xs)}
+.ec-body input[type=checkbox] {appearance:none;width:40px;height:24px;background:var(--control-line);border-radius:24px;cursor:pointer;padding:3px;margin:0}
+.ec-body input[type=checkbox]:checked {background:var(--accent)}
+.ec-body input[type=checkbox]::before {display:block;content:"";border-radius:50%;background:white;width:18px;height:18px;box-shadow:0 1px 3px #0003}
+.ec-body input[type=checkbox]:checked::before {transform:translateX(16px)}
+@media(forced-colors:active){.ec-body input[type=checkbox]{appearance:auto}}

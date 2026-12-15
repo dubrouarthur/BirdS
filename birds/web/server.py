@@ -1388,7 +1388,11 @@ def create_app(
     local_beta_mod.register(app, beta, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                             script_path=lambda kind: Path(__file__).with_name(f"install.{kind}"))  # fmt: skip
     # the owner's console /admin (birds/web/admin.py, docs/ADMIN.md): BIRD_ADMIN_CODE or BIRD_ADMIN_EMAILS, else 404
-    from . import admin as admin_mod
+    from . import admin as admin_mod, model_energy
+
+    auth = getattr(accounts, "auth", None)
+    app.state.energy_profiles = model_energy.Profiles(
+        (lambda name, args: auth.rpc(name, args, timeout=1.5)) if auth is not None else None)
 
     admin_mod.register(app, s, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                        quota_tz=quota_zone)  # fmt: skip
@@ -1634,6 +1638,8 @@ def create_app(
         starting = selector.extra_starting() if hosted_state == "waking" and not local else None
         active = starting or next((m["id"] for m in available if m.get("default")), None)
         active_label = next((m["label"] for m in available if m["id"] == active and active != models_web.DEFAULT), None)
+        if not local and s.energy_method == "tokens" and available and hosted_cache:
+            model_energy.describe(available, app.state.energy_profiles.snapshot())
         quota = quota_public(request)
         generation = image_capability(request, quota)
         return {
@@ -2752,6 +2758,10 @@ def create_app(
             nonlocal auto_checked, auto_state
             if managed and event.get("type") == "usage" and model_key in cloud_names:
                 event = {**event, "model_label": cloud_names[model_key], "model_id": model_key}
+            if (event.get("type") == "usage" and mode == "server" and not selector.local
+                    and s.energy_method == "tokens"
+                    and event.get("tokens_kind") != "scripted" and (hosted_cache or managed or explicit)):
+                event = model_energy.enrich(event, route_key, app.state.energy_profiles.snapshot())
             if meter is not None:
                 meter.observe(event)
             if (event.get("type") == "agent_start" and member is not None and qp is not None
@@ -3005,7 +3015,11 @@ def create_app(
                         elif not managed and not explicit and sum(1 for m in body.messages if m.role == "user") == 1:
                             # an admitted first turn: one title call with the hosted model (POST /api/title)
                             event = {**event, "title_ticket": title_ticket()}
-                    yield _sse(share_mod.signed_event(sig_ring, apply_carbon(event, s.grid_intensity), asked))
+                    if kind == "usage" and route_key in model_energy.BIRD35 and mode == "server" and not selector.local:
+                        event = model_energy.carbon(event, s.grid_intensity)
+                    else:
+                        event = apply_carbon(event, s.grid_intensity)
+                    yield _sse(share_mod.signed_event(sig_ring, event, asked))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
                     if kind == "agent_start" and not started and qp is not None and not charged_a and not q_next:
                         if member is not None:

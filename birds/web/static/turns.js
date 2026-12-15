@@ -1563,7 +1563,7 @@ function renderEmail(turn) {
 
 export function meterRows(usage) {
   const demo = usage.tokens_kind === "scripted";
-  const gi = state.health?.grid_intensity_g_per_kwh;
+  const gi = usage.energy_basis?.grid_g_per_kwh ?? state.health?.grid_intensity_g_per_kwh;
   const energy = hasEnergy(usage);
   const tokenKind = demo
     ? "scripted"
@@ -1628,7 +1628,7 @@ export function meterRows(usage) {
           "row.co2",
           fmtCo2(usage.co2_g),
           "estimated",
-          "why.co2",
+          usage.energy_basis?.grid_reference === "fr-rte-2025" ? "why.co2.france" : "why.co2",
           { gi: gi ?? "?" },
         ]
       : [
@@ -1676,7 +1676,9 @@ function energyWhy(usage) {
     const own = b.model ? (state.health?.models || []).find((x) => x && x.id === b.model) : null;
     const measured = own?.energy?.measured;
     return [
-      measured ? "why.energy.tokens.measured" : "why.energy.tokens",
+      b.profile === "a100" ? "why.energy.tokens.scenario" :
+        b.profile === "operator" ? "why.energy.tokens.operator" :
+          measured ? "why.energy.tokens.measured" : "why.energy.tokens",
       {
         date: measured ? fmtDay(measured, state.prefs.lang) : "",
         out: fmtInt(b.output_tokens ?? usage.completion_tokens),
@@ -1687,7 +1689,7 @@ function energyWhy(usage) {
         scope,
         range,
       },
-      energySources(b.model).filter((s) => safeUrl(s.url)),
+      b.profile ? [] : energySources(b.model).filter((s) => safeUrl(s.url)),
     ];
   }
   return [`why.energy.${usage.energy_kind}`, { source: usage.energy_source || "?" }];

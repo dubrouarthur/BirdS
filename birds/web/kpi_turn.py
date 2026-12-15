@@ -214,13 +214,17 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
     }
     text = _summary({**data, "value": preview["value"]}, name, lang == "en")
     files = [file]
-    if not data.get("trend") and (name.lower().endswith(".zip") or
-                                  (str(data["value"]).lower() == "total revenue" and data.get("cost"))):
+    # Asking for a dashboard AND slides should yield the same pair from a
+    # French CSV, a spreadsheet or an archive. Ignore words in pasted rows.
+    instruction = request.messages[-1]["content"].strip().splitlines()[0]
+    slides = re.search(r"\b(?:diapos?(?:itive[s]?)?|présentations?|presentations?|slides?|deck|pptx|powerpoint)\b",
+                       instruction, re.I)
+    if slides or name.lower().endswith(".zip") or (str(data["value"]).lower() == "total revenue" and data.get("cost")):
         from .sales_export import dashboard
 
         ctx.check()
         try:
-            book = dashboard(data, lang=lang)
+            book = dashboard({**data, "value": preview["value"]}, lang=lang)
             if len(book) > ctx.max_inline_file_bytes:
                 raise ValueError("size")
         except Exception:

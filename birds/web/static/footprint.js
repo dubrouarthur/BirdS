@@ -934,18 +934,20 @@ function methodTable() {
   const page = sitePage(state.health?.site_url, state.prefs.lang, "footprint");
   const modelRows = (m) => {
     const e = m.energy;
-    const src = t(e.measured ? "footprint.method.tokens.measured" : "footprint.method.tokens.source", {
+    const src = e.profile === "a100" ? (L === "en" ? "Scenario · 300 W · PUE 1.15" : "Scénario · 300 W · PUE 1,15")
+      : e.profile === "operator" ? (L === "en" ? "Model settings" : "Réglages du modèle")
+      : t(e.measured ? "footprint.method.tokens.measured" : "footprint.method.tokens.source", {
       date: F.fmtDay(e.measured, L),
     });
-    const url = page ? `${page}#methode` : (e.sources || [])[0]?.url;
+    const url = e.profile ? null : page ? `${page}#methode` : (e.sources || [])[0]?.url;
     return [
       row(`${m.label} · ${t("footprint.method.tokens.out")}`, wh(e.wh_per_1k_out), src, url, "cite"),
       row(`${m.label} · ${t("footprint.method.tokens.in")}`, wh(e.wh_per_1k_in), src, url, "cite"),
     ];
   };
   const rows = [
-    ...(models.length > 1 ? models.flatMap(modelRows) : []),
-    models.length < 2 &&
+    ...models.flatMap(modelRows),
+    !models.length &&
       tok &&
       row(
         t("footprint.method.tokens.out"),
@@ -954,7 +956,7 @@ function methodTable() {
         methodUrl(),
         "cite",
       ),
-    models.length < 2 &&
+    !models.length &&
       tok &&
       row(
         t("footprint.method.tokens.in"),

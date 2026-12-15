@@ -655,6 +655,9 @@ export const STRINGS = {
       "Ce serveur ne mesure pas l'énergie. Plutôt qu'un chiffre inventé, Bird n'affiche rien.",
     "why.energy.demo":
       "Mode démo : aucun modèle ne tourne, il n'y a rien à mesurer.",
+    "why.energy.tokens.scenario": "Hypothèse de 300 W avec un coefficient de refroidissement et d’infrastructure de 1,15. Débits supposés de 4 000 jetons/s en lecture et 100 en génération. {in} jetons lus hors cache à {whin} Wh pour 1 000 et {out} générés à {whout} Wh pour 1 000. Hors VM, outils et fabrication.",
+    "why.energy.tokens.operator": "Estimation configurée pour ce modèle. {in} jetons lus hors cache à {whin} Wh pour 1 000 et {out} générés à {whout} Wh pour 1 000.",
+    "why.co2.france": "Hypothèse France, {gi} g CO₂e/kWh selon le bilan électrique 2025 de RTE. Les émissions sont estimées à partir des Wh de cette réponse.",
     "why.co2":
       "Énergie × intensité carbone du réseau déclarée par l'opérateur ({gi} g CO₂e/kWh). Un calcul, pas une mesure directe.",
     "why.co2.nogrid":
@@ -1409,7 +1412,7 @@ export const STRINGS = {
     "qa.site.tpl": "Crée un mini-site sur les châteaux de la Loire",
     "qa.site.sel": "les châteaux de la Loire",
     "qa.kpi": "Tableau de bord KPI",
-    "qa.kpi.p": "Joignez un CSV ou un tableur pour créer des diapositives",
+    "qa.kpi.p": "Joignez un CSV, un tableur ou un ZIP contenant un seul tableau",
     "qa.kpi.tpl": "Crée un tableau de bord KPI à partir de ce fichier et prépare les diapositives.",
     "qa.kpi.sel": "les diapositives",
     "qa.deck": "Présentation",
@@ -2274,6 +2277,9 @@ export const STRINGS = {
       "This server does not measure energy. Rather than an invented number, Bird shows nothing.",
     "why.energy.demo":
       "Demo mode: no model is running, there is nothing to measure.",
+    "why.energy.tokens.scenario": "Assumes 300 W and a power usage effectiveness of 1.15. Assumed speeds of 4,000 input and 100 output tokens/s. {in} uncached input tokens at {whin} Wh per 1,000 and {out} output tokens at {whout} Wh per 1,000. Excludes VM, tools and manufacturing.",
+    "why.energy.tokens.operator": "Estimate configured for this model. {in} uncached input tokens at {whin} Wh per 1,000 and {out} output tokens at {whout} Wh per 1,000.",
+    "why.co2.france": "France scenario at {gi} g CO₂e/kWh from RTE’s 2025 electricity review. Estimated emissions based on this answer’s Wh.",
     "why.co2":
       "Energy × grid carbon intensity declared by the operator ({gi} g CO₂e/kWh). A calculation, not a direct measurement.",
     "why.co2.nogrid":
@@ -3025,7 +3031,7 @@ export const STRINGS = {
     "qa.site.tpl": "Build a mini-site about the castles of the Loire Valley",
     "qa.site.sel": "the castles of the Loire Valley",
     "qa.kpi": "KPI dashboard",
-    "qa.kpi.p": "Attach a CSV or spreadsheet to create slides",
+    "qa.kpi.p": "Attach a CSV, spreadsheet or ZIP with a single table",
     "qa.kpi.tpl": "Create a KPI dashboard from this file and prepare the slides.",
     "qa.kpi.sel": "the slides",
     "qa.deck": "Slides",

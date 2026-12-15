@@ -104,3 +104,7 @@
   .sp-web-option { padding: 9px 10px }
   .sp-web-actions .btn { flex: 1 }
 }
+.sp-web-options .sp-web-option {border:0; border-block-start:1px solid var(--line);border-radius:0; padding-inline:.65rem}
+.sp-web-options .sp-web-option:has(:checked) {border-radius:var(--radius-s);border-color:transparent}
+header .sp-web-terminal {margin-block-start:.65rem; padding:.65rem .85rem; background:var(--hover); border:0; border-radius:var(--radius-s)}
+@media(max-height:560px){header .sp-web-terminal{display:none}}

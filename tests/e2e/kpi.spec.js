@@ -37,7 +37,8 @@ async function journey(browser, mobile) {
     } else await page.locator("#btn-tools").press("Enter");
     const tool = page.locator("#slash-kpi");
     await tool.waitFor();
-    await tool.scrollIntoViewIfNeeded();
+    // The mobile tools menu can be rebuilt while account capabilities arrive.
+    await tool.waitFor({ state: "visible" });
     await shot("tools");
     if (mobile) await tool.tap();
     else await tool.click();

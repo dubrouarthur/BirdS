@@ -26,6 +26,7 @@ async function check(browser, lang, width) {
     default:true, kind:"hf_providers", provider:"fal-ai", key_set:true,
     cost_micros:27000, price_micros:162000, rate_revision:"a".repeat(32), pricing:{generate:"custom", edit:"automatic"},
     rate_defaults:{cost_micros:18000,price_micros:108000,edit_cost_micros:31000,edit_price_micros:186000}};
+  let energy = null;
   let available = true;
   let blockedSwitch = false;
   const errors = [], writes = [], imageWrites = [];
@@ -34,6 +35,14 @@ async function check(browser, lang, width) {
     const req = route.request(), url = new URL(req.url()), file = url.pathname;
     if (url.origin !== "http://127.0.0.1") { errors.push("external request"); return route.abort(); }
     const send = json => route.fulfill({json});
+    if (file === "/api/admin/birdcloud/energy") {
+      if (req.method() === "GET") return send({ok:true,profiles:energy?[energy]:[],scenario:{wh_per_1k_in:0.024,wh_per_1k_out:0.958}});
+      assert.equal(req.headers()["x-bird-admin"], "1");
+      const b=req.postDataJSON();
+      assert.equal(b.revision, energy?.revision || 0);
+      energy={...b, revision:b.revision+1};
+      return send({ok:true,profile:energy});
+    }
     if (file === pricing && req.method() === "POST") {
       const body = req.postDataJSON();
       assert.equal(req.headers()["x-bird-admin"], "1");
@@ -143,6 +152,18 @@ async function check(browser, lang, width) {
   stored = {...stored,published:true,version:stored.version+1};
   await page.reload();
   await press("#edit-bird35");
+  await press(".sub-energy summary");
+  await el("#energy-in").fill("0,025");
+  await press(".sub-energy .btn-outline");
+  assert.equal(energy, null);
+  await el("#energy-out").fill("0.78");
+  await el("#energy-out").press("Enter");
+  await el(".sub-energy [role=status]").filter({hasText:/enregistrée|saved/}).waitFor();
+  assert.deepEqual(energy,{model_id:"bird35",revision:1,wh_per_1k_in:0.025,wh_per_1k_out:0.78});
+  assert.equal(writes.length,3);
+  await el(".sub-energy").evaluate(el=>el.scrollIntoView({block:"center"}));
+  await shot("energy");
+  await press(".sub-energy summary");
   await press(".sub-cloud-model:visible .sub-cloud-calc summary");
   await press("#cloud-model-0-apply");
   // 60% gross margin at 20% VAT suggests 3× the provider's cost, independent of top-up fees.

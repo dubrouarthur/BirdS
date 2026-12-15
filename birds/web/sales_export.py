@@ -60,26 +60,40 @@ def dashboard(data, *, lang):
                                     diff / row["value"] if row["value"] > 0 else "")
             if target:
                 sheet.write_number(index, len(labels) - 1, row["target"], num)
-        sheet.write_string(end, 0, "Total", header)
-        totals = [("B", data["total"])]
-        if spent:
-            amount = data["total"] - data["total_cost"]
-            totals += [("C", data["total_cost"]), ("D", amount)]
-            n = end + 1
-            sheet.write_formula(end, 4, f'=IF(B{n}>0,D{n}/B{n},"")', rate,
-                                amount / data["total"] if data["total"] > 0 else "")
-        if target:
-            totals.append(("F" if spent else "C", data["total_target"]))
-        for column, value in totals:
-            sheet.write_formula(column + str(end + 1), f"=SUM({column}5:{column}{end})", num, value)
-        sheet.set_row(end, 26)
-        chart = book.add_chart({"type": "bar"})
-        chart.set_title({"name": [tab, 3, 1]})
-        chart.add_series({"categories": [tab, 4, 0, end - 1, 0], "values": [tab, 4, 1, end - 1, 1],
-                          "fill": {"color": accent}, "border": {"none": True}})
-        chart.set_legend({"none": True})
-        chart.set_y_axis({"reverse": True})
-        chart.set_x_axis({"num_format": "#,##0", "label_position": "low"})
-        chart.set_size({"width": 840, "height": max(300, len(items) * 28)})
-        sheet.insert_chart(end + 2, 0, chart)
+        if data.get("trend"):
+            # A series of annual prices is not additive. Link the last observation
+            # rather than summing it, and preserve the units on the chart.
+            sheet.write_string(end, 0, tr("Dernière valeur", "Latest value"), header)
+            sheet.write_formula(end, 1, f"=B{end}", num, items[-1]["value"])
+            chart = book.add_chart({"type": "line"})
+            chart.add_series({"name": [tab, 3, 1], "categories": [tab, 4, 0, end - 1, 0],
+                              "values": [tab, 4, 1, end - 1, 1], "line": {"color": accent, "width": 2.5},
+                              "marker": {"type": "circle", "size": 5, "fill": {"color": accent}}})
+            chart.set_title({"name": [tab, 3, 1]})
+            chart.set_legend({"none": True})
+            chart.set_size({"width": 840, "height": 360})
+            sheet.insert_chart(end + 2, 0, chart)
+        else:
+            sheet.write_string(end, 0, "Total", header)
+            totals = [("B", data["total"])]
+            if spent:
+                amount = data["total"] - data["total_cost"]
+                totals += [("C", data["total_cost"]), ("D", amount)]
+                n = end + 1
+                sheet.write_formula(end, 4, f'=IF(B{n}>0,D{n}/B{n},"")', rate,
+                                    amount / data["total"] if data["total"] > 0 else "")
+            if target:
+                totals.append(("F" if spent else "C", data["total_target"]))
+            for column, value in totals:
+                sheet.write_formula(column + str(end + 1), f"=SUM({column}5:{column}{end})", num, value)
+            sheet.set_row(end, 26)
+            chart = book.add_chart({"type": "bar"})
+            chart.set_title({"name": [tab, 3, 1]})
+            chart.add_series({"categories": [tab, 4, 0, end - 1, 0], "values": [tab, 4, 1, end - 1, 1],
+                              "fill": {"color": accent}, "border": {"none": True}})
+            chart.set_legend({"none": True})
+            chart.set_y_axis({"reverse": True})
+            chart.set_x_axis({"num_format": "#,##0", "label_position": "low"})
+            chart.set_size({"width": 840, "height": max(300, len(items) * 28)})
+            sheet.insert_chart(end + 2, 0, chart)
     return out.getvalue()

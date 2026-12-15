@@ -410,6 +410,10 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
             raise api_error(503, "unavailable", "could not verify pricing update")
         return {"ok": True, "pricing": saved}
 
+    from . import model_energy
+
+    model_energy.register(app, gate=gate, rpc=rpc, api_error=api_error, audit=audit, pricing=query)
+
     @app.get("/api/birdcloud/pricing", include_in_schema=False)
     def public_pricing():
         if not configured:

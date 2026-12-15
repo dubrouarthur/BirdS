@@ -310,6 +310,15 @@ function draw() {
   }
   ui.liveVM = p.vm;
   const v = D.view(ui.snap, p);
+  const config = panel.querySelector(".sp-settings");
+  const environment = v.blocks.find(b => b.id === "environment");
+  const settings = environment?.rows?.find(r => r.kind === "web");
+  const cloud = settings?.policy?.packages != null;
+  const label = cloud ? T("web.manage") : T("web.title");
+  config.hidden = !settings;
+  config.title = config.ariaLabel = label;
+  config.querySelector("span").textContent = label;
+  config.onclick = settings ? () => manageWeb(settings, config) : null;
   const show = offered() && v.show && state.view === "chat";
   chip.hidden = !show;
   chip.dataset.dot = v.chip.dot;
@@ -369,7 +378,7 @@ function soon(ms = 120) {
 }
 
 
-async function manageWeb({ terminal }) {
+async function manageWeb({ terminal }, trigger) {
   const selected = project();
   const key = snapshotKey(state.conv, selected);
   if (!selected || ui.snapFor !== key || ui.webDialog?.open || ui.loadingWeb === key) return;
@@ -399,7 +408,7 @@ async function manageWeb({ terminal }) {
     dialog.remove();
     if (ui.webDialog !== dialog) return;
     ui.webDialog = null;
-    if (current() && ui.open) body.querySelector('[data-key="env-web"]')?.focus({ preventScroll: true });
+    if (current() && ui.open) (trigger || body.querySelector('[data-key="env-web"]'))?.focus({ preventScroll: true });
   }, { once: true });
 }
 
@@ -518,6 +527,8 @@ export function mountSessionPanel({ headers, activeTurn } = {}) {
   panel = h("aside", { id: "session-panel", class: "sp", hidden: true, "aria-label": T("panel") },
     h("div", { class: "sp-grab", "aria-hidden": "true" }),
     h("header", { class: "sp-top" }, h("h2", { class: "sp-title", text: T("panel") }),
+      h("button", { class: "btn btn-quiet sp-settings", type:"button", hidden:true, "data-key":"env-settings",
+        "aria-haspopup":"dialog" }, ic("gear"), h("span", {})),
       h("button", { class: "btn btn-quiet btn-icon sp-close", type: "button", "aria-label": T("close"), onclick: () => close({ byPerson: true }) }, ic("close"))),
     body, live); // prettier-ignore
   backdrop = h("div", { class: "sp-backdrop", hidden: true, onclick: () => close({ byPerson: true }) });

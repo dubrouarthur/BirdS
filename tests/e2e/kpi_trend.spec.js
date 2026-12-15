@@ -55,7 +55,7 @@ async function check(browser, mobile, lang="fr") {
   await page.locator("#btn-send").click();
   const report = page.locator(".kd-report"), plot = report.locator(".kd-line");
   await plot.waitFor();
-  assert.equal(await page.locator(".file-card").count(), 1);
+  assert.equal(await page.locator(".file-card").count(), 2);
   assert.equal(await plot.locator(".kd-observation").count(), 10);
   assert.deepEqual((await report.locator(".kd-card strong").allTextContents()).map(s=>s.replace(/\s/g,"")),
                    lang==="fr" ? ["24,8","+4,5","+22,2%"] : ["24.8","+4.5","+22.2%"]);
@@ -77,7 +77,7 @@ async function check(browser, mobile, lang="fr") {
   await report.locator("summary").click();
   assert.equal(await report.locator("tbody tr").count(), 10);
   assert.equal(await report.locator("tfoot").count(), 0);
-  const [file] = await Promise.all([page.waitForEvent("download"),page.locator(".file-card .card-dl").click()]);
+  const [file] = await Promise.all([page.waitForEvent("download"),page.locator(".file-card").filter({has:report}).locator(".card-dl").click()]);
   assert.match(file.suggestedFilename(),/\.pptx$/);
   execFileSync(python, ["-IB", "-c", `
 from pptx import Presentation

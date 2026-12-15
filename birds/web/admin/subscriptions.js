@@ -1617,6 +1617,96 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       units.select();
     }
 
+    // Per-model coefficients have their own revision. Editing them cannot republish prices.
+    function energyEditor(id) {
+      const endpoint = "/api/admin/birdcloud/energy";
+      const field = key => h("input", {id:"energy-"+key, type:"text", inputmode:"decimal",
+        autocomplete:"off", disabled:true, placeholder:msg("Automatique", "Automatic")});
+      const input = field("in"), output = field("out");
+      const status = h("p", {class:"sub-note", role:"status"});
+      const hint = note("");
+      const commit = button(msg("Enregistrer l’estimation", "Save estimate"), save, "btn-outline", {disabled:true});
+      const reload = button(msg("Actualiser", "Refresh"), load, "btn-quiet", {hidden:true});
+      const box = h("details", { class:"sub-cloud-cache sub-energy" }, [
+        h("summary", {text:msg("Énergie par jeton", "Energy per token")}),
+        note(msg("Wh pour 1 000 jetons. Les entrées en cache sont exclues. Videz les deux champs pour rétablir le calcul automatique.",
+          "Wh per 1,000 tokens. Cached input is excluded. Clear both fields to restore automatic estimates.")),
+        hint,
+        h("div", {class:"sub-fields sub-rate-pair"}, [
+          label(msg("Entrée · Wh / 1 000", "Input · Wh / 1,000"), input),
+          label(msg("Sortie · Wh / 1 000", "Output · Wh / 1,000"), output)
+        ]), status, commit, reload
+      ]);
+      let revision = null, pending = false;
+      function busy(v) {
+        pending = v;
+        input.readOnly = output.readOnly = v;
+        commit.disabled = v || revision === null;
+        reload.disabled = v;
+      }
+      function apply(row) {
+        revision = row?.revision ?? 0;
+        for (const [key,el] of [["in",input],["out",output]]) {
+          el.disabled = false;
+          const n = row?.["wh_per_1k_"+key];
+          el.value = n == null ? "" : String(n).replace(".",msg(",","."));
+        }
+      }
+      async function load() {
+        if (pending) return;
+        busy(true);
+        status.textContent = msg("Chargement…","Loading…");
+        const r = await call(endpoint);
+        if (r.ok && r.data?.ok && Array.isArray(r.data.profiles)) {
+          apply(r.data.profiles.find(p=>p.model_id===id));
+          const s = r.data.scenario;
+          if (s && birdRouteName(id)) {
+            const rates = [s.wh_per_1k_in,s.wh_per_1k_out].map(n=>String(n).replace(".",msg(",",".")));
+            hint.textContent = msg("Sans calibration, Bird simule une A100 en France. Entrée ", "Without a calibration, Bird assumes an A100 in France. Input ") +
+              rates[0] + msg(" Wh, sortie ", " Wh, output ") + rates[1] + msg(" Wh pour 1 000 jetons.", " Wh per 1,000 tokens.");
+          }
+          status.textContent = msg("Ce réglage est indépendant des crédits et des tarifs.", "This setting is independent of credits and pricing.");
+          reload.hidden = true;
+        } else {
+          status.textContent = msg("Estimation indisponible.", "Estimate unavailable.");
+          reload.hidden = false;
+        }
+        busy(false);
+      }
+      async function save() {
+        if (pending || revision === null) return;
+        const vals = [input, output].map(el=>scaledPrice(el.value,6));
+        const reset = vals.every(v=>v===null);
+        const bad = vals.findIndex(v=>!positiveInt(v,10000*1e6));
+        if (!reset && bad !== -1) {
+          status.textContent = msg("Renseignez deux valeurs positives jusqu’à 10 000, avec six décimales maximum.",
+            "Enter two positive values up to 10,000 with at most six decimal places.");
+          [input,output][bad].focus();
+          return;
+        }
+        busy(true);
+        const body = {model_id:id, revision, wh_per_1k_in:reset ? null : vals[0]/1e6, wh_per_1k_out:reset ? null : vals[1]/1e6};
+        const r = await call(endpoint, {method:"POST",body});
+        const row = r.data?.profile;
+        if (r.ok && r.data.ok && row?.revision===revision+1 && row.model_id===id &&
+            row.wh_per_1k_in===body.wh_per_1k_in && row.wh_per_1k_out===body.wh_per_1k_out) {
+          apply(row);
+          status.textContent = msg("Estimation enregistrée. Les tarifs restent inchangés.", "Estimate saved. Prices are unchanged.");
+          reload.hidden = true;
+        } else {
+          status.textContent = r.status===409 ? msg("Estimation modifiée ailleurs. Actualisez pour relire les valeurs.", "Updated elsewhere. Refresh to review the saved values.")
+            : msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here.");
+          reload.hidden = false;
+        }
+        busy(false);
+      }
+      box.addEventListener("toggle",()=>{ if (box.open && revision===null) load(); });
+      for (const el of [input,output]) el.addEventListener("keydown",ev=>{
+        if (ev.key==="Enter") {ev.preventDefault();save();}
+      });
+      return box;
+    }
+
     function openPricing(seed, back, profileId) {
       const bird = birdRouteName(profileId);
       const caption = bird || (!profileId ? title : profileId === "new" ? msg("Ajouter un modèle", "Add a model")
@@ -1624,6 +1714,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const { dlg, form, error, submit, actions, reject, showError, saving } = modal(caption, back);
       const models = modelFields(seed);
       const profile = profileId && models.selectProfile(profileId);
+      if (profile && seed.models.some(m=>m.id===profileId)) profile.cache.after(energyEditor(profileId));
       const topup = amount("topup", seed.topup_cents / 100);
       const publish = h("input", { type: "checkbox", id: "cloud-publish", checked: seed.published });
       const plans = planFields(seed);

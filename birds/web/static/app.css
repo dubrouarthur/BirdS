@@ -48,14 +48,14 @@
   --bg: #fff;
   --surface: #ffffff;
   --surface-2: #f4f4f5;
-  --raised: #ffffff; /* a segment or control raised on a grey track */
+  --raised: #ffffff; /* Raised control */
   --side: #f4f4f6;
   --ink: #0d0d10;
   --ink-2: #3f3f46;
   --muted: #52525b;
   --line: #e4e4e7;
   --line-strong: #d4d4d8;
-  --control-line: #85858f; /* resting borders of form controls: 3:1 against the page */
+  --control-line: #85858f; /* Form border ≥ 3:1 */
   --brand: #0d0d10;
   --brand-sub: #1d4ed8;
   --accent: #1d4ed8;
@@ -77,7 +77,7 @@
   --danger-line: #e6b9af;
   --series-in: #c4953f;
   --series-out: #12764a;
-  /* chart series, fixed order (validated with the dataviz palette script on --surface); 7-8: neutral, pie only */
+  /* Fixed series. 7–8 for pies only */
   --series-1: #1e5bd8;
   --series-2: #eb6834;
   --series-3: #1baf7a;
@@ -86,7 +86,7 @@
   --series-6: #6250d6;
   --series-7: #8a8f9c;
   --series-8: #b9bcc4;
-  /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+  /* Match chartedit.py HEX, ≥3:1 */
   --paint-blue: #1e5bd8;
   --paint-orange: #d4561f;
   --paint-green: #12855c;
@@ -98,7 +98,7 @@
   --paint-teal: #0b7f91;
   --paint-brown: #9a5b2e;
   --paint-black: #2b2d33;
-  /* weather glyphs and strip (widgets.js wxIcon, hourlyStrip) */
+  /* widgets.js icons */
   --wx-sun: #e29a00;
   --wx-moon: #8d97ab;
   --wx-cloud: #c3c9d4;
@@ -128,8 +128,7 @@
   --mono:
     ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
-  /* design system scale (docs/UX.md « Design system »): radius 8/12/16 (24 for the message box only), spacing
-     4-48, one elevation for every floating surface, the type scale; colours above, 60/30/10 */
+  /* See docs/UX.md for the scale */
   --radius: 12px;
   --radius-s: 8px;
   --radius-l: 16px;
@@ -141,7 +140,7 @@
   --sp-6: 32px;
   --sp-7: 48px;
   --elev: var(--shadow-lg);
-  /* state layers: a tint of the ink over any surface, so hover / pressed / selected read the same in both themes */
+  /* Ink tints work in both themes */
   --hover: color-mix(in srgb, var(--ink) 5%, transparent);
   --pressed: color-mix(in srgb, var(--ink) 9%, transparent);
   --selected: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -210,7 +209,7 @@
     --series-6: #9085e9;
     --series-7: #7b8496;
     --series-8: #555e70;
-    /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+    /* Match chartedit.py HEX, ≥3:1 */
     --paint-blue: #5b8def;
     --paint-orange: #e0682f;
     --paint-green: #1fa874;
@@ -283,7 +282,7 @@
   --series-6: #9085e9;
   --series-7: #7b8496;
   --series-8: #555e70;
-  /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+  /* Match chartedit.py HEX, ≥3:1 */
   --paint-blue: #5b8def;
   --paint-orange: #e0682f;
   --paint-green: #1fa874;
@@ -322,7 +321,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   block-size: 100%;
-  overflow: hidden; /* its own value: the body's clip below is not handed to the window */
+  overflow: hidden; /* Keep body clipping local */
 }
 /* Keep window scroll locked so scrollIntoView cannot displace the header or dock. Only #scroll and panels scroll. */
 body {
@@ -331,7 +330,7 @@ body {
   block-size: 100%;
   background: var(--bg);
   color: var(--ink);
-  font: 1rem/1.6 var(--sans); /* rem: a larger browser font (text-only zoom) grows the whole interface */
+  font: 1rem/1.6 var(--sans); /* Scale for font zoom */
   overflow: hidden;
   overflow: clip;
   overflow-wrap: break-word;
@@ -768,7 +767,7 @@ html[data-first] #btn-new {
   align-items: center;
   gap: 4px;
   min-block-size: 56px;
-  /* a landscape phone: the menu button clears the notch side too */
+  /* Clear notch */
   padding-block: 8px;
   padding-inline: calc(12px + var(--safe-l)) calc(12px + var(--safe-r));
   border-block-end: 1px solid var(--line);
@@ -823,7 +822,7 @@ html[data-first] #btn-new {
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;
-  overflow-anchor: none; /* the app anchors the conversation itself (scrollToEnd, anchorOf) */
+  overflow-anchor: none; /* See scrollToEnd and anchorOf */
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   outline: none;
@@ -832,7 +831,7 @@ html[data-first] #btn-new {
   inline-size: 100%;
   max-inline-size: calc(var(--col) + 2 * var(--gutter));
   margin-inline: auto;
-  /* a landscape phone: the text clears the notch side, like the header above it */
+  /* Clear notch */
   padding-inline: max(var(--gutter), var(--safe-l)) max(var(--gutter), var(--safe-r));
 }
 /* the canvas opens: the columns glide to their new place (app.js glide, FLIP: transform only, no layout shift) */
@@ -949,12 +948,10 @@ html[data-restoring] #empty {
 /* — turns */
 .conversation {
   display: grid;
-  /* the column, never its turns' remembered width: a turn out of view (content-visibility below) keeps its last
-     size, which would hold the whole conversation wide when the chat narrows (the canvas divider, « Agrandir ») */
+  /* Hidden turns may retain a stale width after a split */
   grid-template-columns: minmax(0, 1fr);
-  gap: 28px; /* question to answer: 28 px, no « Bird » label between them (C9) */
-  /* the last line, its actions and its next steps always scroll clear of the message box and « Aller à la fin »:
-     its height + 16 px, measured by app.js (a ResizeObserver on the dock, --thread-pad) */
+  gap: 28px; /* Question to answer, C9 */
+  /* Measured dock plus 16px */
   padding-block-end: max(56px, var(--thread-pad, 56px));
 }
 @media (max-width: 480px) and (hover: none) {
@@ -3192,7 +3189,7 @@ details[open] > summary > .chev {
 }
 .dock-inner {
   padding: 0 0 calc(8px + var(--safe-b));
-  overflow-y: auto; /* same scrollbar gutter as the conversation above, so both columns line up */
+  overflow-y: auto; /* Align gutters */
   scrollbar-gutter: stable;
 }
 /* 36 px visible, 44 px hit area. Keep clear of the last answer. */
@@ -3369,7 +3366,7 @@ details[open] > summary > .chev {
   color: var(--muted);
 }
 .dock-legal a {
-  /* 12 px and a 24 px target (WCAG 2.5.8), the « · » with room around it */
+  /* WCAG 2.5.8 */
   display: inline-flex;
   align-items: center;
   min-block-size: 24px;
@@ -4305,7 +4302,7 @@ kbd {
     display: none;
   }
   #btn-model.is-local {
-    display: inline-flex; /* on the user's own machine: the calm badge says so (docs/LOCAL.md) */
+    display: inline-flex; /* docs/LOCAL.md */
   }
   #footprint-total {
     display: none;
@@ -4968,8 +4965,7 @@ body.is-page-drop .page-drop {
   text-align: center;
 }
 .photo-menu {
-  /* a bottom sheet in the thumb zone. Fixed, because the dock scrolls (overflow) and would clip a popover:
-     the first version was hidden behind the conversation and a tap went to the example below it */
+  /* Fixed outside the scrolling dock */
   position: fixed;
   inset-inline: max(12px, var(--safe-l));
   inset-block-end: calc(12px + var(--safe-b));
@@ -5025,7 +5021,7 @@ body.is-page-drop .page-drop {
 .photo-scrim {
   position: fixed;
   inset: 0;
-  z-index: 59; /* just under the sheet: a tap outside closes it and goes nowhere else */
+  z-index: 59; /* Catch outside taps */
   background: var(--backdrop);
 }
 .photo-opt {
@@ -9284,7 +9280,7 @@ span.wx-tile {
 }
 .welcome:focus,
 .welcome:focus-visible {
-  outline: none; /* the sheet takes the focus on open (views.js): its buttons keep their ring */
+  outline: none; /* Keep button rings */
 }
 @media (max-width: 520px) {
   .w-energy {
@@ -9318,7 +9314,7 @@ span.wx-tile {
     display: none;
   }
   .w-value:not(:first-child) .w-vicon {
-    grid-row: auto; /* its description is hidden: the icon and the title on one centred line */
+    grid-row: auto; /* Compact title */
   }
   .w-value {
     padding-block: 6px;
@@ -11661,7 +11657,7 @@ span.wx-tile {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-block-size: 46px; /* 44 px and a margin: a rounded 43.99 px is not a 44 px target */
+    min-block-size: 46px; /* Round up to 44px */
     padding: 6px 8px;
   }
   .starter-icon {
@@ -11763,7 +11759,7 @@ span.wx-tile {
 
 /* ---- the calm line above the message box (waking, paused) */
 .model-status {
-  /* text flow, not flex: on a phone the sentence wraps beside its dot instead of leaving the dot alone on a line */
+  /* Wrap beside dot */
   display: block;
   margin: 0 4px 8px;
   font-size: 0.84rem;
@@ -12807,7 +12803,7 @@ body:has(#model-status:not([hidden])) .local-strip {
   padding-block: 0;
 }
 .main.is-home .conversation:empty {
-  padding-block-end: 0; /* --thread-pad clears the last reply, not the empty home */
+  padding-block-end: 0; /* Replies only */
 }
 .main.is-home .dock-inner {
   overflow: visible;
@@ -12818,7 +12814,7 @@ body:has(#model-status:not([hidden])) .local-strip {
   padding-block-end: clamp(0px, calc(var(--vvh, 100dvh) * 0.16 - 92px), 88px);
 }
 .main.is-home > .dock::before {
-  display: none; /* nothing slides under the box on an empty chat */
+  display: none; /* Empty chat */
 }
 .main.is-home .empty {
   padding-block: 8px 25px;
@@ -12858,7 +12854,7 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
   display: none;
 }
 #starters {
-  /* The home column is vertically centred. Reserve the shortcut rows before the lazy view arrives. */
+  /* Reserve lazy shortcuts */
   --starter-height: 44px;
   min-block-size: var(--starter-height);
   display: flex;

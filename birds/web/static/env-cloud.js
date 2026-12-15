@@ -50,16 +50,28 @@ export function mount({ dialog, form, error, data, T }) {
   dialog.addEventListener("close", () => clear(body), { once: true });
   form.noValidate = true;
   form.autocomplete = "off";
-  form.querySelector("h2").textContent = T("web.manage");
+  const heading = form.querySelector("h2");
+  heading.textContent = T("web.manage");
+  const header = form.querySelector("header");
+  const project = header.querySelector(".sp-web-project");
+  const close = h("button", { type:"button", class:"btn btn-quiet btn-icon", "aria-label":T("close"),
+    onclick: () => dialog.close() }, icon("cross"));
+  heading.parentElement.append(close);
+  heading.parentElement.after(project);
+  const terminal = form.querySelector(".sp-web-terminal");
+  const packages = form.querySelector('input[type="checkbox"]');
   const toggle = form.querySelector('[role="switch"]');
   if (toggle) toggle.setAttribute("aria-labelledby", "ec-reader");
   const network = section("ec-network", "read_page", t("Accès au réseau", "Network access"),
     toggle && h("div", { class: "modal-head" }, h("strong", { id: "ec-reader", text: T("web.title") }), toggle),
     [...form.children].filter(el => el.matches("fieldset, p:not([role]), label")),
-    note(t("Accès SSH indisponible.", "SSH access is unavailable.")));
+    h("div", {class:"ec-limit"}, h("strong", {}, t("Accès SSH", "SSH access")),
+      h("span", {}, t("Indisponible", "Unavailable"))));
+  if (terminal) header.append(terminal);
   function mode() {
-    network.textContent = !toggle ? "npm + PyPI" : toggle.getAttribute("aria-checked") === "false"
-      ? T("web.off") : T(form.elements.mode.value === "hosts" ? "web.hosts.title" : "web." + form.elements.mode.value);
+    const reader = !toggle ? "" : toggle.getAttribute("aria-checked") === "false" ? T("web.off")
+      : T(form.elements.mode.value === "hosts" ? "web.hosts.title" : "web." + form.elements.mode.value);
+    network.textContent = [reader, packages?.checked && "npm + PyPI"].filter(Boolean).join(" · ") || T("web.off");
   }
   toggle?.addEventListener("click", () => queueMicrotask(mode));
   body.addEventListener("change", mode);
@@ -180,6 +192,7 @@ export function mount({ dialog, form, error, data, T }) {
   }
   const secrets = entries(true), variables = entries(false);
   form.insertBefore(body, error);
+  if (matchMedia("(min-height: 680px) and (min-width: 650px)").matches) body.querySelector("#ec-network").open = true;
   mode();
   let conflict = false;
   body.addEventListener("input", e => {

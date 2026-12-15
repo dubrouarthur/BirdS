@@ -336,6 +336,11 @@ async function collect(base) {
     }
   await browser.close();
   const keep = new Set(styleIdx.filter((_, k) => used[k]));
+  // The picker can open before the deferred sheets arrive. Include native slider
+  // pseudo-elements and drag states even when no test happened to drag it.
+  for (const i of styleIdx) {
+    if (rules[i].sheet === "reflexion.css" && /(?:#rf-(?:current|range)|\.rf-(?:heading|model|description|track|stops|thumb|local-note))/.test(rules[i].prelude)) keep.add(i);
+  }
   const kept = rules.filter((r, i) => keep.has(i) || (r.kind === "at" && r.name === "@font-face"));
   const names = new Set();
   for (const r of kept) for (const m of r.text.matchAll(/animation(?:-name)?\s*:([^;}]+)/g)) for (const w of m[1].split(/[\s,]+/)) names.add(w);

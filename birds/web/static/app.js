@@ -2489,7 +2489,7 @@ function drawAttachments(box) {
               status: { kind: "ok", text: t("att.ready") },
             },
           ),
-          doc.content && /\.(csv|xlsx)$/i.test(doc.name) && h("button", {
+          doc.content && /\.(csv|tsv|xlsx|zip)$/i.test(doc.name) && h("button", {
             type: "button", class: "btn btn-quiet att-kpi",
             "aria-label": t("qa.kpi") + " · " + doc.name, onclick: kpiPrompt,
           }, icon("dashboard"), t("qa.kpi")),
@@ -2703,7 +2703,7 @@ async function attachBatch(files, here) {
 let slashIndex = 0;
 let slashBrowse = false; // « + Outils » (or « Plus d'outils »): the whole list, whatever is typed
 const kpiFiles = () => (state.conv?.attachments || []).filter(doc =>
-  !doc.lost && doc.content && /\.(csv|xlsx)$/i.test(doc.name));
+  !doc.lost && doc.content && /\.(csv|tsv|xlsx|zip)$/i.test(doc.name));
 const withDoc = () => (state.conv?.attachments || []).length > 0;
 const docNames = () => (state.conv?.attachments || []).map((a) => a.name);
 // the files at hand before the first message: the documents and the pictures waiting in the composer. What Bird
