@@ -111,7 +111,7 @@ OP_SCHEMA = {
 _NEEDS = {"set_text": ("id", "text"), "set_value": ("id", "value"), "insert_after": ("id", "text"), "delete": ("id",),
           "insert_image": ("id", "image"), "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
           "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",),
-          "insert_chart": ("id", "table", "kind", "title"),
+          "insert_chart": ("id", "kind"),
           "set_format": ("id", "format"), "move_slide": ("id", "position"), "format_text": ("id",)}  # fmt: skip
 
 
@@ -166,6 +166,25 @@ def _docx_marker(p, style: str) -> str:
         return "1. "
     ppr = p._p.pPr
     return "- " if ppr is not None and ppr.numPr is not None else ""
+
+
+_BULLET_ECHO = re.compile(r"^\s*[•◦▪‣·*–-]\s+")
+_NUMBER_ECHO = re.compile(r"^\s*\d{1,3}[.)]\s+")
+
+
+def _docx_without_marker(p, old: str, value: str) -> str:
+    """The map shows a list paragraph with its bullet or number (« • Ouverture… »): that mark is Word's own, drawn by
+    the list style. A model that echoes it in set_text would print it twice (audit 16/12/2026: every list of a
+    translated report read « • • … »). Only when the paragraph is a list and its own text did not start that way."""
+    try:
+        style = p.style.name if p.style is not None else ""
+    except Exception:  # noqa: BLE001 - a style the file does not define: no list mark to expect
+        style = ""
+    marker = _docx_marker(p, style)
+    for echo, marks in ((_BULLET_ECHO, ("• ", "- ")), (_NUMBER_ECHO, ("1. ", "- "))):
+        if marker in marks and echo.match(value) and not echo.match(old):
+            return echo.sub("", value, count=1)
+    return value
 
 
 def _docx_pictures(p, *, charts=None) -> list[str]:
@@ -973,6 +992,7 @@ def check_ops(ops) -> list[str]:
     bad = []
     props = OP_SCHEMA["items"]["properties"]
     for i, op in enumerate(ops):
+        op = office_chart_insert.normalize(op)
         if not isinstance(op, dict) or op.get("op") not in OPS:
             bad.append(f"operation {i + 1}: unknown op")
             continue
@@ -1247,6 +1267,7 @@ def _docx_set_text(paragraphs, text):
                 values[i] = "\n".join(lines[pos:pos + size])
                 pos += size
     for p, old, value in zip(paragraphs, original, values, strict=True):
+        value = _docx_without_marker(p, old, value)
         if old == value:
             continue
         for runs, new, before in _docx_text_sections(p, old, value):
@@ -1327,15 +1348,19 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             if anchor is None or anchor._element.getparent() is None:
                 _wrong(op, "docx", log)
                 continue
-            src = re.fullmatch(r"t(\d+)", op["table"])
+            src = re.fullmatch(r"t(\d+)", op.get("table") or "")
             original = tables.get(int(src[1])) if src else None
+            if original is None and "table" not in op and len(tables) == 1:
+                (number, original), = tables.items()  # the document's only table: nothing to choose
+                op = {**op, "table": f"t{number}"}
             if original is None or original._element.getparent() is None:
-                log.append(f"refused insert_chart on {oid}: read_file gives source table ids such as t1")
+                log.append(f"refused insert_chart on {oid}: read_file gives source table ids such as t1. "
+                           f"Example: {office_chart_insert.EXAMPLE}")
                 continue
             try:
                 plot = office_chart_insert.read(original, op)
             except ValueError as exc:
-                log.append(f"refused insert_chart on {oid}: {exc}")
+                log.append(f"refused insert_chart on {oid}: {exc}. Example: {office_chart_insert.EXAMPLE}")
                 continue
             tails[oid] = office_chart_insert.word(d, tails.get(oid, anchor._element), plot)
             inserted.append(plot)
@@ -1695,16 +1720,18 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             log.append(f"refused insert_image on {oid}: {reason}" if reason else f"insert_image {oid}")
             continue
         if name == "insert_chart" and part is None:
-            src = re.fullmatch(r"s(\d+)\.(\d+)", op["table"])
+            src = re.fullmatch(r"s(\d+)\.(\d+)", op.get("table") or "")
             source = slides[int(src[1]) - 1] if src and 1 <= int(src[1]) <= len(slides) else None
             shape = _find_shape(source, int(src[2])) if source is not None and id(source) not in gone else None
+            example = office_chart_insert.EXAMPLE.replace('"t1"', '"s2.3"').replace('"id": "s2.3"', '"id": "s2"')
             if shape is None or not shape.has_table:
-                log.append(f"refused insert_chart on {oid}: read_file gives source table ids such as s2.3")
+                log.append(f"refused insert_chart on {oid}: read_file gives source table ids such as s2.3. "
+                           f"Example: {example}")
                 continue
             try:
                 plot = office_chart_insert.read(shape.table, op)
             except ValueError as exc:
-                log.append(f"refused insert_chart on {oid}: {exc}")
+                log.append(f"refused insert_chart on {oid}: {exc}. Example: {example}")
                 continue
             office_chart_insert.powerpoint(prs, s, plot)
             ordered = prs.slides._sldIdLst
@@ -2389,6 +2416,8 @@ def apply(data: bytes, name: str, ops, *, images=None, formula_checks=None) -> t
         return None, ["not a .docx, .pptx or .xlsx file"]
     if not isinstance(ops, list) or len(ops) > OP_SCHEMA["maxItems"]:
         return None, check_ops(ops)
+    # insert_chart as models really write it (kind under another key, a header row counted…) is repaired first
+    ops = [office_chart_insert.normalize(op) for op in ops]
     if any(isinstance(op, dict) and op.get("op") == "insert_chart" for op in ops):
         # A chart is a snapshot. A combined edit could silently change its source
         # table in the same version, or remove the anchor while it is being used.

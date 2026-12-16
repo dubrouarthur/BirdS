@@ -865,6 +865,19 @@ def _hbars(im, d, spec, labels, values, series, pal, lo, hi, step, top, ink, mut
     return out.getvalue()
 
 
+def captions_in(media: list, lang: str) -> None:
+    """The charts' takeaways and text alternatives written again in the document's language."""
+    from birds.harness import chartsense
+
+    for m in media or []:
+        if getattr(m, "kind", "") == "chart" and isinstance(getattr(m, "spec", None), dict):
+            m.spec.pop("headline", None)
+            if lines := chartsense.headlines(m.spec, lang):
+                m.spec["headline"] = lines[0]
+            m.spec["alt"] = chartsense.describe(m.spec, lang)
+            m.alt = m.spec["alt"][:250]
+
+
 def chart_media(spec: dict, mid: str, lang: str = "fr") -> Media:
     """A chart from make_chart (or a table of figures): kept as data, drawn natively in decks and as a picture in
     documents."""

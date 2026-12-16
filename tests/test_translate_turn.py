@@ -658,7 +658,8 @@ def test_failed_translation_never_redraws_or_delivers_partial_data(backend_fixtu
         limit=64 if fault == "too_big" else 3_000_000,
     )
     assert not result.get("files") and "unchanged" in result["content"]
-    assert len(calls) == (0 if fault == "corrupt" else 1)
+    # One correction pass for a passage the checks cannot confirm (owner decision 16/12/2026), never a loop.
+    assert len(calls) == {"corrupt": 0, "extra_id": 2, "missing": 2, "digit": 2}.get(fault, 1)
 
 
 @pytest.mark.parametrize(
@@ -743,18 +744,21 @@ def test_same_pptx_batch_allows_contextual_translations_but_never_fills_a_copy_f
     translations = ["Charges courantes", second]
     result, calls = request_file(
         backend_fixture, monkeypatch, "Traduis en français", "Budget.pptx", data.getvalue(),
-        lambda batch: dict(zip(batch, translations, strict=True)),
+        lambda batch: {key: translations[int(key[1]) - 1] for key in batch},
     )
-    assert len(calls) == 1 and list(calls[0].values()) == [title, title]
+    assert list(calls[0].values()) == [title, title]
+    (file,) = result["files"]
+    # The copied title is asked once more, then keeps its own wording: never the other slide's translation.
+    assert list(pptx_text.map_text(base64.b64decode(file["data"])).values()) == translations
     if second == title:
-        assert not result.get("files") and "recopié" in result["content"] and "intact" in result["content"]
+        assert calls[1:] == [{"s2.p1": title}]
+        assert "1 passage a gardé sa formulation d’origine (diapositive 2) : à relire." in result["content"]
     else:
-        (file,) = result["files"]
-        assert list(pptx_text.map_text(base64.b64decode(file["data"])).values()) == translations
+        assert len(calls) == 1 and "à relire" not in result["content"]
 
 
 @pytest.mark.parametrize("fail_last", [False, True])
-def test_long_deck_all_or_nothing(backend_fixture, monkeypatch, fail_last):
+def test_long_deck_keeps_the_source_of_unconfirmed_passages(backend_fixture, monkeypatch, fail_last):
     ppt = Presentation()
     for number in range(35):
         ppt.slides.add_slide(ppt.slide_layouts[0]).shapes.title.text = f"Market {number}"
@@ -774,13 +778,30 @@ def test_long_deck_all_or_nothing(backend_fixture, monkeypatch, fail_last):
         data.getvalue(),
         translate,
     )
-    assert [len(b) for b in calls] == [32, 3]
+    (file,) = result["files"]
+    translated = pptx_text.map_text(base64.b64decode(file["data"]))
     if fail_last:
-        assert not result.get("files") and "intact" in result["content"]
+        # Owner decision 16/12/2026: three passages without a usable answer no longer refuse the 35 slides.
+        assert [len(b) for b in calls] == [32, 3, 3]
+        assert list(translated.values()) == [f"Marché {n}" for n in range(32)] + [f"Market {n}" for n in (32, 33, 34)]
+        assert "3 passages ont gardé leur formulation d’origine (diapositives 33, 34, 35) : à relire." in result["content"]
     else:
-        (file,) = result["files"]
-        translated = pptx_text.map_text(base64.b64decode(file["data"]))
+        assert [len(b) for b in calls] == [32, 3]
         assert list(translated.values()) == [f"Marché {n}" for n in range(35)]
+
+
+def test_mostly_unusable_translation_is_still_refused(backend_fixture, monkeypatch):
+    ppt = Presentation()
+    for number in range(4):
+        ppt.slides.add_slide(ppt.slide_layouts[0]).shapes.title.text = f"Market {number}"
+    data = io.BytesIO()
+    ppt.save(data)
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Traduis en français", "Marches.pptx", data.getvalue(),
+        lambda batch: {key: "Marché 0" for key in batch if key == "s1.p1"},
+    )
+    assert len(calls) == 2
+    assert not result.get("files") and "intact" in result["content"]
 
 
 @pytest.mark.parametrize(

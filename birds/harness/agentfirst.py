@@ -728,6 +728,15 @@ def call(agent, name: str, raw_args, gen: int, run, ctx):
         args, fixed = normalize_todos(args)
         step.repairs.extend(fixed)
         args = args if isinstance(args, dict) else {}
+    if name == "edit_office_file" and isinstance(args.get("operations"), list):
+        # insert_chart as models write it (the kind under « format », the header row counted in first_row, no
+        # « op »): repaired before the schema refuses it. Live 16/12/2026: 2 chart requests out of 3 ended without a file.
+        from birds.canvas import office_chart_insert
+
+        repaired = [office_chart_insert.normalize(op) for op in args["operations"]]
+        if repaired != args["operations"]:
+            args = {**args, "operations": repaired}
+            step.repairs.append("insert_chart: arguments repaired")
     err = None
     if schema is None:
         err = f"unknown tool '{name}'"

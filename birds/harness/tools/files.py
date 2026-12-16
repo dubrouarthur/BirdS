@@ -834,6 +834,15 @@ def make_document(args: dict, ctx) -> str:
     media = args.pop("_media", None)
     if media is None:
         media = file_media(ctx, topic)
+    # The document's own language (an English report asked in a French conversation): the takeaway Bird writes
+    # under each chart is in it, never in the conversation's (audit 16/12/2026: « En North, Orders en tête »).
+    from birds.harness import lang as _detect
+    from birds.harness import office_media as _om
+
+    written = _detect.guess((topic + "\n" + " ".join(str(s.get("content") or "") for s in args["sections"]
+                                                     if isinstance(s, dict)))[:6000])
+    if written and written != lang:
+        _om.captions_in(media, written)
     # a picture of the conversation named in a section (« ![légende](figure-1.png) »): that section's figure
     sections, named = named_pictures(args["sections"], ctx)
     if named:

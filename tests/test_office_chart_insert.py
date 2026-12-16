@@ -118,7 +118,7 @@ def test_partial_table_and_multiple_insertions_keep_request_order(tmp_path, ext)
 
 @pytest.mark.parametrize("params", [
     {"columns": [1, 1]}, {"columns": [0, 3]}, {"columns": [1, True]}, {"table": "bad"},
-    {"rows": [["invented", 200]]}, {"kind": "guess"}, {"title": ""}, {"first_row": 1},
+    {"rows": [["invented", 200]]}, {"kind": "guess"}, {"value": 12}, {"text": "1350"},
 ])
 def test_bad_schema_cannot_supply_or_silently_change_values(params):
     _, operation = _make("docx")
@@ -133,3 +133,99 @@ def test_ambiguous_untrusted_and_missing_data_are_not_plotted(row):
     data, op = _make("docx", ROWS + [row])
     _, log = officemap.apply(data, "doc.docx", [op])
     assert len(log) == 1 and log[0].startswith("refused insert_chart")
+
+
+# ---- audit 16/12/2026, DOC-7: the shapes the model really sent are repaired, the values still come from the table
+
+REGIONS = [["Région", "Commandes", "CA (k€)"], ["Ouest", "1 350", "1 480"], ["Est", "980", "1 105"],
+           ["Sud", "1 120", "1 215"], ["Nord", "640", "400"]]
+
+
+def _chart_values(data):
+    (book,) = _books(data).values()
+    return [tuple(row) for row in load_workbook(io.BytesIO(book)).active.values]
+
+
+@pytest.mark.parametrize("sent", [
+    # N1 (three identical attempts refused): kind under « format », a range in « values », rows counted in the document
+    {"op": "insert_chart", "id": "t1", "table": "t1", "columns": [1, 2], "first_row": 12, "last_row": 15,
+     "values": "t1!B2:B5", "format": "column", "align": "center", "theme": "corporate"},
+    # R11: the header row counted in first_row, then no « op » at all
+    {"op": "insert_chart", "id": "t1", "table": "t1", "kind": "column", "title": "Commandes par région",
+     "columns": [1, 2], "first_row": 1},
+    {"table": "t1", "kind": "bar", "columns": [1, 2]},
+    {"op": "insert_chart", "id": "t1", "type": "histogramme", "columns": [1, 2], "title": ""},
+])
+def test_insert_chart_as_the_model_writes_it_is_repaired_not_refused(sent):
+    data, _ = _make("docx", REGIONS)
+    assert not officemap.check_ops([sent])
+    out, log = officemap.apply(data, "rapport.docx", [sent])
+    assert out is not None and not any(line.startswith("refused") for line in log), log
+    assert _chart_values(out) == [(None, "Commandes"), ("Ouest", 1350), ("Est", 980), ("Sud", 1120), ("Nord", 640)]
+
+
+def test_missing_title_comes_from_the_table_headers_and_a_slide_anchor_from_the_table_id():
+    data, op = _make("pptx", REGIONS)
+    sent = {"op": "insert_chart", "id": op["table"], "kind": "column", "columns": [1, 2]}
+    out, log = officemap.apply(data, "bilan.pptx", [sent])
+    assert out is not None and not any(line.startswith("refused") for line in log), log
+    slide = Presentation(io.BytesIO(out)).slides[1]
+    assert slide.shapes.title.text == "Commandes — Région"
+    assert any(shape.has_chart for shape in slide.shapes)
+
+
+def test_refusal_carries_one_complete_example():
+    data, op = _make("docx", REGIONS)
+    out, log = officemap.apply(data, "rapport.docx", [dict(op, table="t9")])
+    assert out is None or all(line.startswith("refused") for line in log)
+    assert any('"op": "insert_chart"' in line and '"kind": "column"' in line for line in log)
+
+
+# ---- DOC-8: one unit before or after the number, the same for every plotted cell
+
+@pytest.mark.parametrize(("cells", "unit"), [
+    (("40 k€", "210 k€"), "k€"), (("€40k", "€210k"), "k€"), (("4,2 M€", "3,8 M€"), "M€"), (("12 kg", "7,5 kg"), "kg"),
+    (("40 €", "210 €"), "€"), (("$40", "$210"), "$"), (("94 %", "88 %"), "%"), (("40", "210"), ""),
+])
+def test_cells_with_a_scale_or_a_unit_are_plotted_as_written(cells, unit):
+    rows = [["Poste", "Budget"], ["Études", cells[0]], ["Travaux", cells[1]]]
+    data, op = _make("docx", rows)
+    out, log = officemap.apply(data, "budget.docx", [dict(op, columns=[1, 2])])
+    assert out is not None and not any(line.startswith("refused") for line in log), log
+    values = [row[1] for row in _chart_values(out)[1:]]
+    expected = [float(c.replace("€", "").replace("$", "").replace("%", "").replace("k", "").replace("M", "")
+                     .replace("g", "").replace(",", ".").strip()) for c in cells]
+    assert values == expected  # the figure as written, never rescaled
+    assert office_chart_insert._number(cells[0])[1] == unit
+    # the original table is untouched
+    assert [c.text for c in Document(io.BytesIO(out)).tables[0].columns[1].cells][1:] == list(cells)
+
+
+@pytest.mark.parametrize("cells", [("40 k€", "210 €"), ("12 kg", "3 h"), ("€40 €", "€50 €"), ("40 abc", "50 abc")])
+def test_mixed_or_unknown_units_are_still_refused(cells):
+    rows = [["Poste", "Budget"], ["Études", cells[0]], ["Travaux", cells[1]]]
+    data, op = _make("docx", rows)
+    out, log = officemap.apply(data, "budget.docx", [dict(op, columns=[1, 2])])
+    assert out is None or all(line.startswith("refused") for line in log)
+
+
+def test_the_agent_repairs_a_chart_call_before_the_schema_refuses_it(tmp_path):
+    """Live 16/12/2026: « format: bar », first_row 1 and no « op » were refused by the schema, turn ended without a
+    file. The call is repaired first; what then runs is the ordinary tool."""
+    from types import SimpleNamespace
+
+    from birds.harness import agentfirst
+    from birds.harness.agent import Hooks
+    from birds.harness.config import Config, Context
+
+    cfg = Config(workspace=tmp_path, audit_file=None, agent_first=True)
+    ctx = Context(config=cfg, http=None, lang="fr")
+    ctx.agent_first = True
+    agent = SimpleNamespace(_meta=agentfirst.schemas([], True, {"files": True}), _canvas_ok=True, hooks=Hooks(),
+                            audit=SimpleNamespace(log=lambda *a, **k: None))
+    run = SimpleNamespace(steps=[], lang="fr", flagged=False)
+    args = {"path": "rapport.docx", "base_revision": "v1-" + "a" * 64,
+            "operations": [{"id": "t1", "table": "t1", "format": "bar", "first_row": 1}]}
+    step, text = agentfirst.call(agent, "edit_office_file", args, 1, run, ctx)
+    assert step.decision != "rejected" and "invalid arguments" not in text, text
+    assert step.repairs == ["insert_chart: arguments repaired"]

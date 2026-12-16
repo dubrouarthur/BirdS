@@ -53,8 +53,11 @@ DESC = (
     "{range, values: [[…]]}; set_formula {range, formula}; add_column {region, header, formula | values}; "
     "insert_rows / delete_rows {sheet, at, count}; insert_cols / delete_cols; sort_range {region, by: [{col, dir}]}; "
     "dedupe {region}; number_format {range, format}; style {range, bold, color, fill…}; cond_format; clear {range}; "
-    "add_chart {data, type}; move_chart {sheet, index, from, at} (index and source cell from the map, destination in A1); "
-    "add_sheet {name}; rename_sheet {name, new_name}; to_table; freeze; col_width. Ranges "
+    "add_chart {data: \"A1:B5\" (ONE range as text: the label column then the number columns, header row "
+    "included), type, title}; move_chart {sheet, index, from, at} (index and source cell from the map, destination in A1); "
+    "add_sheet {name}; rename_sheet {name, new_name}; to_table; freeze; col_width. To hand the table over as a "
+    "file (« exporte en Excel », with its charts and formulas), pass export: \"xlsx\" (or \"csv\") instead of "
+    "operations: Bird writes the current version as that file. Ranges "
     "in A1 (A7:C7, with the sheet when there are several); formulas in English with commas, in A1 (=SUM(C2:C6)), "
     "written for the first row. Write real content in the cells you add (never a placeholder). The result is what "
     "Bird applied: tell the person only that."
@@ -63,12 +66,13 @@ DESC = (
 CONTEXT = {
     "fr": ("le tableau « {name} » de la conversation est ouvert dans le tableur de Bird (version {v}) — {map}. Si ce "
            "message le change (ajouter une ligne ou une colonne, corriger, trier, formule, mise en forme), appelle "
-           "edit_workbook avec son nom pour enregistrer une nouvelle version du même tableau. Utilise {writer} "
+           "edit_workbook avec son nom pour enregistrer une nouvelle version du même tableau. Pour le remettre en "
+           "fichier Excel (graphiques compris), appelle edit_workbook avec export. Utilise {writer} "
            "uniquement si la personne demande un classeur Excel séparé"),
     "en": ("the table \"{name}\" of the conversation is open in Bird's spreadsheet (version {v}) — {map}. If this "
            "message changes it (add a row or a column, fix, sort, formula, format), call edit_workbook with its "
-           "name to save the next version of the same table. Use {writer} only if the person requests a separate "
-           "Excel workbook"),
+           "name to save the next version of the same table. To hand it over as an Excel file (charts included), "
+           "call edit_workbook with export. Use {writer} only if the person requests a separate Excel workbook"),
 }
 
 
@@ -199,7 +203,9 @@ def schema() -> dict:
                          "rows": {"type": "array", "minItems": 1, "maxItems": 200,
                                   "items": {"type": "array", "maxItems": 60}}}}  # fmt: skip
     return {"type": "function", "function": {"name": NAME, "description": DESC, "parameters": {
-        "type": "object", "additionalProperties": False, "required": ["operations"], "properties": {
+        "type": "object", "additionalProperties": False, "required": [], "properties": {
+            "export": {"type": "string", "enum": ["xlsx", "csv"], "description": "Deliver the current version of "
+                       "the table as a file (charts and formulas included in xlsx), without changing it."},
             "name": {"type": "string", "maxLength": 200, "description": "The workbook's file name (optional when "
                                                                         "the conversation holds one)."},
             "title": {"type": "string", "maxLength": 80, "description": "A few words naming the change."},
@@ -250,6 +256,11 @@ def run(agent, args: dict, run_, ctx) -> str:
 
     lang = "en" if getattr(run_, "lang", getattr(ctx, "lang", "fr")) == "en" else "fr"
     st, findings, rel = _state(ctx, args.get("name") or "", lang=lang, writing=True)
+    if args.get("export") and not args.get("operations"):
+        return _export(st, findings, str(args["export"]), lang, ctx)
+    if not args.get("operations"):
+        raise guard.ToolError("edit_workbook needs operations (a change) or export (\"xlsx\" or \"csv\"). "
+                              "Nothing changed.")
     if len(st.history) >= MAX_PATCHES:
         raise guard.ToolError(hooks.HISTORY_FULL[lang])
     obj = {"intent": "edit", "patch": {"title": str(args.get("title") or "")[:80],
@@ -285,6 +296,36 @@ def run(agent, args: dict, run_, ctx) -> str:
             + "\nThe workbook now: " + " ".join(map_text(st.map, None, lang, max_chars=MAP_CHARS, a1=True).split())
             + "\nSay in one or two sentences what changed (these facts only); do not write the table again in the "
             "answer and make no other file.")  # fmt: skip
+
+
+def _export(st, findings, fmt: str, lang: str, ctx) -> str:
+    """The table as the person sees it (every change of the conversation, its charts) written as one file of the
+    turn; the workbook card is shown again beside it. Live 16/12/2026: after a chart on a CSV, « exporte ce tableau
+    en Excel avec le graphique » ended with « aucun de mes outils ne permet de générer un fichier .xlsx »."""
+    from birds.harness.tools.files import OUT_DIR
+    from birds.harness.workbook import export, hooks
+
+    try:
+        data, _mime, name, report = export.save(st, "csv" if fmt == "csv" else "xlsx", lang=lang)
+    except Exception as e:  # noqa: BLE001 - a workbook that cannot be written: said, never a broken file
+        raise guard.ToolError(f"the file could not be written ({type(e).__name__}). Nothing delivered.") from None
+    out = Path(ctx.workspace).resolve() / OUT_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / name
+    path.write_bytes(data)
+    rel = path.relative_to(Path(ctx.workspace).resolve()).as_posix()
+    if rel not in ctx.files:
+        ctx.files.append(rel)
+    card = hooks.base_card(st, findings, lang)
+    if not any(isinstance(w, dict) and w.get("id") == card["id"] for w in ctx.widgets):
+        ctx.widgets.append(card)
+    charts = sum(len(getattr(ws, "_charts", []) or []) for ws in st.wb.worksheets) if fmt != "csv" else 0
+    ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
+                     "workbook": {"name": st.name, "version": st.version, "export": path.name, "charts": charts}}
+    lost = ", ".join(sorted((report or {}).get("lost") or {}))
+    return (f"File delivered: « {path.name} » (version {st.version} of « {st.name} », {len(st.book.sheets)} sheet(s)"
+            + (f", {charts} chart(s) included" if charts else "") + (f"; not kept: {lost}" if lost else "")
+            + "). The table itself is unchanged. Say so in one sentence; make no other file.")
 
 
 def no_new_table(ctx, tool: str) -> None:
