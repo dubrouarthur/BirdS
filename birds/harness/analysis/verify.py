@@ -132,3 +132,37 @@ def check_numbers(answer: str, allowed, request: str = "", extra_ok: int = 12) -
                 continue
         bad.append(raw)
     return bad
+
+
+# ---------------------------------------------------------------- figures a program of the turn computed
+
+_FAILED_RUN = re.compile(r"\[exit code -?[1-9]\d*\]")
+_LITERAL = re.compile(r"(?<![\w.])\d[\d_]*(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
+
+
+def program_numbers(source: str, output: str, files) -> list[float]:
+    """The figures a program run on Bird's computer printed, kept only when they can be a computation on a file of
+    the conversation: the run ended well (the exit-code marker comes AFTER what was printed, and nothing written on
+    the error stream counts), the program names one of ``files``, and the figure is not written in the program
+    itself (« print(48211) » proves nothing: a model can print what it invents). Review of 16/12/2026."""
+    source, output = str(source or ""), str(output or "")
+    if not source.strip() or _FAILED_RUN.search(output):
+        return []
+    low = source.lower()
+    if not any(str(n).lower() in low for n in files or () if len(str(n)) >= 3):
+        return []
+    printed = output.split("\n[stderr]\n", 1)[0][:20_000]
+    literals: set[float] = {float(v) for v, _ in numbers_in(source[:40_000])}
+    for raw in _LITERAL.findall(source[:40_000]):
+        for form in (raw.replace("_", ""), raw.replace("_", "").replace(",", ".")):
+            try:
+                literals.add(float(form))
+            except ValueError:
+                continue
+    out = []
+    for v, _raw in numbers_in(printed):
+        v = float(v)
+        if not any(math.isclose(v, lit, rel_tol=1e-9, abs_tol=1e-9) for lit in literals):
+            out.append(v)
+    return out
+

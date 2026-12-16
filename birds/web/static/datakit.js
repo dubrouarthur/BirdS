@@ -14,6 +14,7 @@ const OVERSCAN = 8;
 
 const WORDS = {
   fr: {
+    derived: "calculé par Bird",
     rows: "lignes", cols: "colonnes", complete: "complet", read: "Lu par Bird", suggestions: "Analyses en un clic",
     table: "Tableau", search: "Rechercher dans le tableau", filter: "Filtrer", clear: "Effacer", full: "Plein écran",
     exitFull: "Quitter le plein écran", loadAll: "Charger les {n} lignes", loading: "Chargement…", of: "sur",
@@ -31,6 +32,7 @@ const WORDS = {
     askHint: "Choisissez : Bird lance le calcul aussitôt.",
   },
   en: {
+    derived: "computed by Bird",
     rows: "rows", cols: "columns", complete: "complete", read: "Read by Bird", suggestions: "One-click analyses",
     table: "Table", search: "Search the table", filter: "Filter", clear: "Clear", full: "Full screen",
     exitFull: "Exit full screen", loadAll: "Load all {n} rows", loading: "Loading…", of: "of", total: "Total",
@@ -717,6 +719,7 @@ export function renderDataCard(card) {
       "aria-label": `${fill(w.refCol, { name: c.name })} — ${typeName(c, w)}, ${columnStat(c, lang)}`,
       onclick: () => composerInsert(`${w.column} « ${c.name} »`) },
       h("span", { class: "dk-col-top" }, typeGlyph(c.type), h("span", { class: "dk-col-name", text: c.name }),
+        c.derived ? h("span", { class: "dk-miss", text: w.derived }) : null,
         c.missing ? h("span", { class: "dk-miss", text: `${c.missing} ${w.missing}` }) : null),
       h("span", { class: "dk-col-bottom" },
         c.hist ? miniBars(c.hist) : c.spark && c.spark.length > 1 ? miniLine(c.spark) : c.top ? miniTop(c.top, c.count) : null,

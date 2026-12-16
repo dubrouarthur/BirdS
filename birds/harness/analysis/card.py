@@ -62,7 +62,7 @@ def build_card(f: Frame, profile: dict, suggestions: list[dict], *, name: str, o
         "name": name,
         "origin": origin,
         "rows": f.n,
-        "cols": len(f.columns),
+        "cols": sum(not c.derived for c in f.columns),
         "columns": profile["columns"],
         "complete": profile.get("complete"),
         "meta": profile.get("meta", {}),
@@ -319,5 +319,8 @@ def profile_text(profile: dict, lang: str = "fr") -> str:
             d += ", " + ", ".join(str(k) for k, _ in c["top"][:3])
         if c.get("missing"):
             d += f", {c['missing']} " + ("vides" if not en else "empty")
+        if c.get("derived"):
+            d += ", calculé par Bird : pas une colonne du fichier" if not en else \
+                ", computed by Bird: not a column of the file"
         parts.append(d + ")")
     return "\n".join(parts)

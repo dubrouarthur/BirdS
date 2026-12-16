@@ -536,7 +536,7 @@ def _make_chart_v2(args: dict, ctx) -> str:
     # like the simple chart (chart_source): what a program of this turn printed on Bird's computer, and the figures
     # of the answer the person just read (« fais un graphique en barres » under it). Live 16/12/2026: the revenue per
     # region computed one turn earlier was refused three times as « not in the data » (hbar), 316k tokens spent.
-    computed = {n for t in getattr(ctx, "computed", None) or [] for n in _numbers_in(t)}
+    computed = {float(n) for n in getattr(ctx, "computed", None) or [] if isinstance(n, int | float)}
     prior = _numbers_in(getattr(ctx, "prior", "") or "")
     try:
         spec = normalize_spec(args, ctx.lang, ctx.request, allowed=sorted(given | computed | prior))
@@ -545,8 +545,9 @@ def _make_chart_v2(args: dict, ctx) -> str:
     used = {float(v) for s in spec.get("series") or [] for v in s.get("values") or [] if v is not None} | \
         {float(v) for pt in spec.get("points") or [] for v in pt[1:] if v is not None}  # fmt: skip
     source = "file" if ctx.message != ctx.request else "request"
-    if unverified(sorted(used), given | computed):
-        source = "answer"  # « Chiffres de la réponse précédente »: charted as read, never as data Bird checked
+    if unverified(sorted(used), given):
+        # not the person's words nor a file Bird read: said for what it is, never as data Bird checked
+        source = "program" if not unverified(sorted(used), given | computed) else "answer"
     spec = {"id": f"c{len(ctx.charts) + 1}", **spec, "source": source}
     ctx.charts.append(spec)
     n = len(spec.get("labels") or spec.get("points") or [])

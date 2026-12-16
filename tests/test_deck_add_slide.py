@@ -32,8 +32,19 @@ def test_after_slide_places_the_block_and_drops_what_the_model_repeats():
     code = deckcode._insert(SCRIPT, sent, 2)
     assert _calls(code)[:4] == ["d.cover", "d.big_number", "d.chart", "d.kpis"]
     assert code.count("d.save()") == 1 and code.count("from birddeck import Deck") == 1
-    # a slide number past the end: before d.save()
-    assert _calls(deckcode._insert(SCRIPT, ORDERS, 40))[-2:] == ["d.chart", "d.save"]
+    # a slide number past the end, or the closing slide's own: before the closing slide, never after it
+    for after in (40, 8, 7):
+        assert _calls(deckcode._insert(SCRIPT, ORDERS, after))[-3:] == ["d.chart", "d.closing", "d.save"]
+
+
+def test_an_unknown_title_or_a_repeated_closing_never_gives_two_endings():
+    """Review 16/12/2026: a slide placed after the closing one, a second closing slide."""
+    manifest = {"slides": [{"title": t} for t in ("a", "b", "Titre qui n'est pas dans le script", "d", "e")]}
+    code = deckcode._insert(SCRIPT, ORDERS + '\nd.closing("Fin")\nd.save()', 3, manifest)
+    assert _calls(code)[-3:] == ["d.chart", "d.closing", "d.save"] and _calls(code).count("d.closing") == 1
+    in_function = "from birddeck import Deck\ndef build():\n    d = Deck('T')\n    d.cover('T', 's')\n    d.save()\nbuild()\n"
+    with pytest.raises(guard.ToolError, match="send the whole `code`"):
+        deckcode._insert(in_function, ORDERS)
 
 
 def test_slide_numbers_follow_the_delivered_slides_when_a_list_spans_two():

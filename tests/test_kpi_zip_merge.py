@@ -68,3 +68,21 @@ def test_the_same_table_twice_is_never_added_up():
     with pytest.raises(kpi_data._Error) as refused:
         kpi_data.analyze("double.zip", raw, lang="fr")
     assert "mêmes lignes" in str(refused.value)
+
+
+def test_the_same_data_in_another_format_or_order_is_never_added_up():
+    """Review 16/12/2026: a.csv beside the same rows as a.xlsx (numbers instead of text) was merged, totals doubled."""
+    import io
+
+    from openpyxl import Workbook
+
+    csv = b"Produit;Montant\nChaise;10\nTable;100,5\n"
+    book, out = Workbook(), io.BytesIO()
+    for row in (["Produit", "Montant"], ["Chaise", 10], ["Table", 100.5]):
+        book.active.append(row)
+    book.save(out)
+    for other in ({"a.xlsx": out.getvalue()}, {"b.csv": b"Produit;Montant\nTable;100,5\nChaise;10\n"},
+                  {"b.csv": b"Produit,Montant\r\nChaise,10\r\nTable,100.5\r\n"}):
+        with pytest.raises(kpi_data._Error) as refused:
+            kpi_data.analyze("double.zip", _zip({"a.csv": csv, **other}), lang="fr", value="Montant")
+        assert "mêmes lignes" in str(refused.value)

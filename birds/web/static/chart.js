@@ -1198,7 +1198,7 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
   const dataSrc = spec.source === "data" && spec.data_source ? spec.data_source : null;
   // « example »: made-up figures the user asked for (« un exemple fictif »), tagged as such; « model » is only met in
   // conversations saved before make_chart refused figures no one gave (audit 4)
-  const source = ["request", "file", "web", "model", "example", "answer"].includes(spec.source)
+  const source = ["request", "file", "web", "model", "example", "answer", "program"].includes(spec.source)
     ? spec.source
     : dataSrc || spec.source === "data" ? "data" : "model";
   // a new version of the chart of the previous answer (edit_chart): its number, the earlier one stays above
@@ -1207,7 +1207,7 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
     t(`chart.type.${type}`),
     version,
     spec.unit || "",
-    !["model", "data", "example", "answer"].includes(source) ? t(`chart.source.${source}`) : "",
+    !["model", "data", "example", "answer", "program"].includes(source) ? t(`chart.source.${source}`) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1246,7 +1246,7 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
         "p",
         { class: "card-meta" },
         meta,
-        ["model", "example", "answer"].includes(source) &&
+        ["model", "example", "answer", "program"].includes(source) &&
           h("span", {
             class: "tag tag-estimated",
             text: t(`chart.source.${source}`),

@@ -1017,6 +1017,18 @@ def _archived_tables(raw: bytes, tr) -> list[tuple[str, bytes]]:
         return out
 
 
+def _same_cell(cell) -> str:
+    """One cell as the duplicate guard compares it: a number whatever its type or decimal mark, else its label."""
+    text = _label(cell).casefold()
+    plain_number = text.replace("\u202f", "").replace("\xa0", "").replace(" ", "")
+    for form in (plain_number, plain_number.replace(",", ".")):
+        try:
+            return repr(round(float(form), 9) + 0.0)
+        except ValueError:
+            continue
+    return text
+
+
 def _merged_tables(members, tr, warnings) -> list:
     """Several files with the same columns become one table. Anything else is refused by name, never guessed."""
     rows, header, first, seen = [], None, "", {}
@@ -1043,7 +1055,8 @@ def _merged_tables(members, tr, warnings) -> list:
                 "Attach tables with the same structure, or a single table.",
             ))
         # The same export twice (a.csv and its copy b.tsv) would double every total: never merged.
-        body = repr(table[1:])
+        # compared as data, not as text: « 10 » in a CSV and 10 in a workbook, another row order, another separator
+        body = tuple(sorted(tuple(_same_cell(cell) for cell in row[:len(header)]) for row in table[1:]))
         if body in seen:
             raise _Error(tr(
                 f"« {short(seen[body])} » et « {short(name)} » contiennent les mêmes lignes. "
