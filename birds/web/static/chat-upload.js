@@ -4,17 +4,20 @@ import { INLINE_BYTES, binaryBytes, uploadLimit } from "./sync-data.js";
 const PART_CHARS = 2_400_000; // 1,800,000 bytes, an exact number of base64 groups.
 const MAX_BODY = 4_200_000; // Below the 4.5 MB edge limit, including conversation metadata.
 
-// The server keeps an upload for 30 minutes from its first part. A reference is reused a little less long.
+// The server keeps an upload for 30 minutes from its first part and says how long is left (expires_in).
+// A reference is reused five minutes less long.
 const KEEP_MS = 25 * 60_000;
 const BACKOFF = [1000, 2000, 4000, 8000]; // A short mobile drop must not lose the parts already sent.
 const OFFLINE_MS = 120_000;
 const MAX_PAUSES = 3;
 
 export class UploadError extends Error {
-  constructor(code = "attachment_upload", status = 0) {
+  constructor(code = "attachment_upload", status = 0, detail, headers) {
     super(code);
     this.code = code;
     this.status = status;
+    this.detail = detail; // The day's quota refused before the transfer: what the quota card shows.
+    this.headers = headers;
   }
 }
 
@@ -107,9 +110,11 @@ async function sendPart(payload, { signal, headers, check, wait, paused }) {
         const id = result?.upload_id;
         if (typeof id !== "string" || !/^[a-z2-7]{26}$/.test(id) || (payload.upload_id && payload.upload_id !== id))
           throw new UploadError();
-        return id;
+        return result;
       }
       const code = result?.detail?.code;
+      if (response.status === 429 && code === "quota_reached")
+        throw new UploadError(code, 429, result.detail, response.headers);
       if (response.status === 429 && code === "rate_limited") {
         // The limit is a sliding minute: wait as asked and continue the same upload.
         const asked = Number(response.headers.get("Retry-After")) || Number(result.detail.retry_after) || 60;
@@ -154,6 +159,8 @@ export async function uploadAttachments(body, {
   // Never send the user's provider credentials to the upload endpoint.
   const access = { "Content-Type": "application/json" };
   for (const k of ["X-Bird-Access", "X-Bird-Lang", "X-Bird-Mode"]) if (headers[k]) access[k] = headers[k];
+  // The next part of a turn already counted is not a new message for the day's quota.
+  if (body.agent_slice || body.approved?.length || body.denied?.length) access["X-Bird-Continuation"] = "1";
   const refs = new Map();
   const total = docs.reduce((n, a) => n + a.content.length, 0);
   const now = Date.now();
@@ -172,24 +179,28 @@ export async function uploadAttachments(body, {
     }
     const size = binaryBytes(content);
     const at = part => Math.floor((sent + Math.min(content.length, part * PART_CHARS)) * 100 / total);
-    // A resumed transfer the server no longer has starts again from its first part, once.
-    for (let fresh = !saved; ; fresh = true) {
+    // A transfer the server no longer has (expired, or a guest's second tab replaced the upload cookie)
+    // starts again from its first part, once.
+    for (let again = false; ; again = true) {
       progress(at(saved?.next || 0));
       saved ||= { content, sha256: await digest(content), id: undefined, next: 0, done: false, until: Date.now() + KEEP_MS };
       cache.set(key, saved);
       try {
         for (let part = saved.next, i = part * PART_CHARS; i < content.length; i += PART_CHARS, part++) {
-          saved.id = await sendPart({ name, size, sha256: saved.sha256, part, content: content.slice(i, i + PART_CHARS),
+          const got = await sendPart({ name, size, sha256: saved.sha256, part, content: content.slice(i, i + PART_CHARS),
             upload_id: saved.id }, { signal, headers: access, check, wait, paused });
+          saved.id = got.upload_id;
+          if (got.expires_in > 0) saved.until = Math.min(saved.until, Date.now() + got.expires_in * 1000 - 300_000);
           saved.next = part + 1;
           check();
           progress(at(saved.next));
+          if (got.complete) break; // The server already holds this owner's copy of the file.
         }
         break;
       } catch (error) {
         const refused = error instanceof UploadError && !RESUMABLE.has(error.code);
         if (refused) cache.delete(key);
-        if (fresh || !refused || error.status !== 410) throw error;
+        if (again || !refused || error.status !== 410) throw error;
         saved = null;
       }
     }

@@ -1015,7 +1015,9 @@ def test_static_payload_budget():
     transfer = STATIC_DIR / "chat-upload.js"
     # Resuming a part after a network drop, waiting out an upload rate limit and reusing a
     # reference over the messages of a conversation live here too, still off the startup path.
-    assert transfer.stat().st_size < 9_500
+    # Joining a copy the server already holds, the remaining life of a reference, the day's quota
+    # said before the transfer and one restart after a replaced guest cookie (+0.9 kB).
+    assert transfer.stat().st_size < 10_400
     assert 'import("./chat-upload.js")' in (STATIC_DIR / "app.js").read_text()
     assert 'from "./chat-upload.js"' not in (STATIC_DIR / "app.js").read_text()
     place = STATIC_DIR / "brief-place.js"
@@ -1479,7 +1481,9 @@ def test_static_payload_budget():
     # document sent alone and their bilingual texts (+11.6 kB; the transport itself is capped above).
     # The didactic welcome (examples, three facts, the account's variant, the tour's ring and card; 16/12/2026):
     # app.css +3.8 kB, views.js +2.3 kB, first-screen.css +0.5 kB, i18n.js +0.3 kB, app.js. Measured 4474868.
-    assert total < 4_475_300, f"static payload is {total} bytes"
+    # The day's quota said before a document travels and one renewal of a refused stored reference
+    # (+0.3 kB in app.js; measured 4,475,206 bytes after merging the welcome dialog).
+    assert total < 4_475_600, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

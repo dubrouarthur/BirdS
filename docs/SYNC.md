@@ -63,6 +63,32 @@ Après un refus HTTP 413, Bird peut refaire une seule tentative allégée sur le
 compte si la conversation n’a pas changé. Un message invite à télécharger les fichiers
 qui n’ont pas pu être sauvegardés. Les anciens fichiers déjà écartés ne sont pas récupérés.
 
+### Documents joints de plus de 2 Mo : copie de transfert
+
+Un PDF ou un fichier bureautique de plus de 2 Mo voyage par parties (`POST /api/chat/upload`,
+`birds/web/chat_upload.py`). Le serveur en garde une copie scellée, liée au compte ou au visiteur,
+pendant 30 minutes à partir de la première partie. Elle sert aux messages suivants de la conversation
+et n’est jamais relue par un navigateur. Ce n’est pas une sauvegarde : elle ne fait pas partie de
+l’historique du compte.
+
+- Le même fichier (nom, taille, SHA-256) renvoyé par la même personne pendant ce délai rejoint la copie
+  existante : la réponse à la première partie porte `complete: true`, rien n’est stocké en double. Après
+  un rechargement, joindre de nouveau le fichier coûte donc une seule requête.
+- Chaque réponse donne `expires_in` (secondes restantes). Le navigateur réutilise la référence jusqu’à
+  cinq minutes avant la fin, puis renvoie le fichier.
+- La copie quitte le stockage au moins deux minutes après son expiration, à la prochaine activité du
+  stockage : une nouvelle session (migration `20261216120000_chat_upload_expiry.sql`) ou la purge planifiée
+  (`20261216150000_engine_purge_expired_uploads.sql`). La règle des 24 heures de `0026` reste le filet. Maximum attendu : une copie par fichier et par personne, deux pendant le
+  chevauchement de deux demi-heures.
+- Quand les messages du jour sont épuisés, la première partie d’un nouveau message est refusée
+  (`429 quota_reached`) avant l’envoi du document. `/api/chat` reste le seul contrôle qui compte.
+- Limites par minute, choisies avant la lecture du corps : 36 parties par compte (120 au plus par
+  adresse, tous comptes confondus), 36 par adresse pour les visiteurs. Ces refus donnent l’attente réelle
+  dans `Retry-After`. Les limites partagées (8 nouveaux fichiers, 36 parties d’un même envoi) n’annoncent
+  pas d’attente ; le navigateur patiente une minute et reprend le même envoi.
+- Un refus `attachment_invalid` de `/api/chat` porte `upload: true` quand il vise une référence stockée :
+  le navigateur renvoie alors le fichier une fois. Un fichier joint en ligne défectueux n’est pas renvoyé.
+
 ## Historique de compte et options de synchronisation
 
 Le navigateur lit `workspace` dans `/api/auth/me` ou `GET /api/workspace` avant tout envoi.
