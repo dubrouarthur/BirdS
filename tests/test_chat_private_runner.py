@@ -434,3 +434,124 @@ def test_warming_a_private_preview_stays_scoped_to_the_page(tmp_path, monkeypatc
                                   history=[], lang="fr", mode="server")
         assert len(attempts) == len(leases) == int(case == "optional")
     assert not leases
+
+
+# ---------------------------------------------------------------- a slow boot, a machine lost mid-turn (SBX-1)
+
+
+def _vm_manager(monkeypatch, answers):
+    """A manager whose ``ensure`` gives ``answers`` in order (the last one for ever); what it was asked."""
+    seen = Obj(ensures=0, doubts=0)
+
+    def ensure(owner, project, policy, wait_s):
+        seen.ensures += 1
+        return answers[min(seen.ensures, len(answers)) - 1]
+
+    def doubt(*_):
+        seen.doubts += 1
+
+    manager = Obj(ensure=ensure, heartbeat=lambda *_: nullcontext(), doubt=doubt)
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_a, **_kw: manager)
+    return seen
+
+
+STARTING = Obj(ready=False, reason="timeout", state="preparing")
+
+
+def test_a_machine_still_starting_is_asked_again_by_a_later_tool_call(tmp_path, monkeypatch, machine):  # noqa: F811
+    _, _, ctx, *_ = machine
+    seen = _vm_manager(monkeypatch, [STARTING, Obj(ready=True, url=PRIVATE, token="hidden-machine-auth", pooled=False)])
+    ok = {"ok": True, "exit_code": 0, "stdout": "42", "files": []}
+    with ExitStack() as stack:
+        http = stack.enter_context(httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=ok))))
+        monkeypatch.setattr(runner, "_client", lambda: http)
+        cfg = bind(machine, tmp_path, stack)
+        with pytest.raises(runner.RunnerDown):
+            runner.execute(cfg, "first")
+        assert [(e["state"], e.get("reason")) for e in ctx.events] == [("preparing", None), ("unavailable", "starting")]
+        # one second later the machine is ready: the next tool call of the SAME turn reaches it
+        assert runner.execute(cfg, "second")["stdout"] == "42"
+        assert seen.ensures == 2 and ctx.events[-1]["state"] == "ready"
+        assert runner.execute(cfg, "third")["stdout"] == "42" and seen.ensures == 2  # then kept for the segment
+
+
+def test_a_machine_that_never_starts_is_asked_a_bounded_number_of_times(tmp_path, monkeypatch, machine):  # noqa: F811
+    _, _, ctx, *_ = machine
+    seen = _vm_manager(monkeypatch, [STARTING])
+    with ExitStack() as stack:
+        cfg = bind(machine, tmp_path, stack)
+        for _ in range(chat_runner.MAX_OPENS + 3):
+            with pytest.raises(runner.RunnerDown):
+                runner.execute(cfg, "again")
+        assert seen.ensures == chat_runner.MAX_OPENS
+        assert {e.get("reason") for e in ctx.events if e["state"] == "unavailable"} == {"starting"}
+
+
+def test_an_account_limit_is_not_asked_again_in_the_same_segment(tmp_path, monkeypatch, machine):  # noqa: F811
+    seen = _vm_manager(monkeypatch, [Obj(ready=False, reason="cap", state="queued")])
+    with ExitStack() as stack:
+        cfg = bind(machine, tmp_path, stack)
+        for _ in range(3):
+            with pytest.raises(runner.RunnerDown):
+                runner.execute(cfg, "again")
+        assert seen.ensures == 1
+
+
+def test_a_machine_lost_mid_turn_is_replaced_once_and_its_command_is_never_replayed(tmp_path, monkeypatch, machine):  # noqa: F811
+    _, _, ctx, *_ = machine
+    other = "https://replacement.invalid"
+    seen = _vm_manager(monkeypatch, [Obj(ready=True, url=PRIVATE, token="hidden-machine-auth", pooled=False),
+                                     Obj(ready=True, url=other, token="hidden-machine-auth", pooled=False)])
+    alive, sent = {"private.invalid", "replacement.invalid"}, []
+
+    def answer(request):
+        if request.url.host not in alive:
+            raise httpx.ConnectError("gone", request=request)
+        sent.append((request.url.host, json.loads(request.content)["code"]))
+        return httpx.Response(200, json={"ok": True, "exit_code": 0, "stdout": "ok", "files": []})
+
+    monkeypatch.setattr(runner, "_sleep", lambda _s: None)
+    monkeypatch.setattr(runner, "health", lambda t: HEALTH | {"packages": ["pypi", "npm"]}
+                        if httpx.URL(t.runner_url).host in alive else None)
+    with ExitStack() as stack:
+        http = stack.enter_context(httpx.Client(transport=httpx.MockTransport(answer)))
+        monkeypatch.setattr(runner, "_client", lambda: http)
+        cfg = bind(machine, tmp_path, stack)
+        runner.execute(cfg, "one")
+        alive.discard("private.invalid")  # the provider took the machine
+        with pytest.raises(runner.RunnerDown):
+            runner.execute(cfg, "two")
+        # the next command is not handed the same dead address: the machine is checked, then prepared again once
+        assert runner.execute(cfg, "three")["stdout"] == "ok"
+        assert sent == [("private.invalid", "one"), ("replacement.invalid", "three")]  # « two » was never replayed
+        assert seen.ensures == 2 and seen.doubts == 1
+        assert [e["state"] for e in ctx.events] == ["preparing", "ready", "preparing", "ready"]
+        # a second loss in the same segment is said, not papered over with a third machine
+        alive.discard("replacement.invalid")
+        with pytest.raises(runner.RunnerDown):
+            runner.execute(cfg, "four")
+        with pytest.raises(runner.RunnerDown):
+            runner.execute(cfg, "five")
+        assert seen.ensures == 2 and ctx.events[-1] == {"type": "workspace", "kind": "private", "state": "unavailable",
+                                                        "reason": "health"}
+
+
+def test_one_lost_reply_on_a_live_machine_keeps_the_machine(tmp_path, monkeypatch, machine):  # noqa: F811
+    seen = _vm_manager(monkeypatch, [Obj(ready=True, url=PRIVATE, token="hidden-machine-auth", pooled=False)])
+    fail = [True]
+
+    def answer(request):
+        if fail[0]:
+            fail[0] = False
+            raise httpx.ReadError("cut", request=request)
+        return httpx.Response(200, json={"ok": True, "exit_code": 0, "stdout": "ok", "files": []})
+
+    monkeypatch.setattr(runner, "health", lambda _t: HEALTH | {"packages": ["pypi", "npm"]})
+    with ExitStack() as stack:
+        http = stack.enter_context(httpx.Client(transport=httpx.MockTransport(answer)))
+        monkeypatch.setattr(runner, "_client", lambda: http)
+        cfg = bind(machine, tmp_path, stack)
+        with pytest.raises(runner.RunnerLost, match="may have run"):
+            runner.execute(cfg, "write")
+        assert runner.execute(cfg, "ls")["stdout"] == "ok"
+        assert seen.ensures == 1 and seen.doubts == 0

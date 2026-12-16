@@ -59,7 +59,8 @@ Mêmes conventions que `0016` à `0020` : schéma privé `bird`, **RLS activée 
 
 Opérations : `list`, `save`, `delete` ; `machine_get`, `machine_claim` (atomique : plafond par compte, plafond de la
 flotte et « quelqu'un la prépare déjà » décidés en une instruction), `machine_update` (comparer-et-écrire sur le
-nonce : le perdant d'une course n'écrase jamais le gagnant), `machine_touch`, `machine_delete`, `machine_list`,
+nonce : le perdant d'une course n'écrase jamais le gagnant ; une ligne rangée ou en échec ne redevient vivante que par
+`machine_claim`), `machine_touch`, `machine_delete` (avec `nonce` : seulement la ligne observée), `machine_list`,
 `machine_idle` (tous les comptes : le ramasseur). `MemoryStore` tient le même contrat en mémoire ; les tests font
 tourner **le même scénario** sur la mémoire et, quand un Postgres jetable est offert (`BIRD_TEST_PG`), sur la vraie
 fonction SQL.
@@ -160,7 +161,7 @@ adresse, un jeton, un identifiant de machine, un fournisseur.
 | `BIRD_ATELIER_CAP` | machines vivantes par compte (défaut 2) |
 | `BIRD_ATELIER_FLEET_CAP` | machines vivantes au total (défaut 40) |
 | `BIRD_ATELIER_IDLE_MIN` | minutes d'inactivité avant rangement (défaut 30, de 1 à 120) |
-| `BIRD_ATELIER_POOL` | machines démarrées d'avance et attribuées à personne (réserve chaude, défaut 2, `0` la coupe) ; elles comptent dans le plafond de la flotte |
+| `BIRD_ATELIER_POOL` | machines démarrées d'avance et attribuées à personne (réserve chaude, défaut 0 : coupée ; à n'activer qu'avec la passe planifiée `scripts/atelier_reap.py`, seule à la remplir) ; elles comptent dans le plafond de la flotte |
 | `BIRD_ATELIER_MEMORY_GB` | plafond de mémoire d'une machine (défaut 4, de 1 à 8 : le maximum de l'offre) ; facturé à l'usage réel |
 | `BIRD_ATELIER_MAX` | `1` active pour les comptes Max vérifiés les VM à la demande de 8 Go et quatre tâches simultanées. Désactivé par défaut. |
 
@@ -180,9 +181,13 @@ flotte) : `None` n'est pas une erreur, tout s'exécute alors en Calcul.
    `res.routed(cfg)` dans `put_file` / `execute`, et dériver la session par `route.session_for`.
 4. `birds/harness/tools/actions.py`, `_runner_run` (l. 523) : même refus pour une commande sans projet
    (`install_needs_project`).
-5. `birds/web/accounts.py`, `delete` (l. 515) : `atelier.destroy_account(f"user:{member.id}")` **avant**
-   `bird_forget` (après, plus personne ne connaît les machines).
-6. Un appel planifié de `atelier.reap()` (toutes les 5 minutes).
+5. `birds/web/accounts.py`, `delete` : `atelier.destroy_account(f"user:{member.id}")` **avant**
+   `bird_forget` (après, plus personne ne connaît les machines). **Fait le 16 décembre 2026** (`_destroy_machines`,
+   borné à 25 s, n'empêche jamais la suppression du compte).
+6. Un appel planifié de `atelier.reap()` (toutes les 5 minutes). **Non branché** : `scripts/atelier_reap.py` fait une
+   passe et sort (une ligne JSON), à lancer par un planificateur externe ; le site ne garde aucun fil d'arrière-plan.
+   Tant qu'il n'est pas planifié, une machine inactive n'est rangée qu'au passage suivant du compte, et la réserve
+   chaude reste coupée (défaut 0).
 7. `birds/web/settings.py` : déclarer les variables du § 6. `docs/MIGRATIONS_PENDING.md` : ajouter `0022`.
 8. Routes d'écriture des politiques (`POST /api/env/prepare` puis `/save`, carte signée comme
    `birds/envs/model.prepare`) appelant `store.save_policy` : **le modèle n'a aucun outil qui écrit une politique**.

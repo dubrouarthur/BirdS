@@ -1892,6 +1892,10 @@ class Agent:
         try:  # an earlier attachment or a file of the workspace (Studio agents, API) is read as asked
             if _files._workspace_names(ctx, limit=1):
                 return ""
+            # A plain text file name with a sandbox configured can be what an earlier command left in the console's
+            # working folder: read_file looks there, and says where such files are when it is not found.
+            if _files.console_candidate(ctx, (call.get("arguments") or {}).get("path")):
+                return ""
             # In a resumed workspace the sole source can be a prior local Office delivery.
             # Admit only that exact version through the Office map. It is still untrusted.
             if getattr(ctx, "agent_first", False) and (getattr(ctx, "office", None) or {}).get("files"):

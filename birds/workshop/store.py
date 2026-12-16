@@ -7,8 +7,9 @@ mechanism as the chat connectors (``birds/web/studio/chat_store.py``).
 Policies: ``list``, ``save``, ``delete``. Machines (one row per account + project; the web server keeps no state
 between two requests, so the row is the only memory of a machine): ``machine_get``, ``machine_claim`` (atomic: the
 per-account cap, the fleet cap and « somebody else is already preparing it » are decided in one statement),
-``machine_update`` (compare-and-set on the claim's nonce: the loser of a race never overwrites the winner),
-``machine_touch``, ``machine_delete``, ``machine_list``, ``machine_idle`` (every account: the reaper).
+``machine_update`` (compare-and-set on the claim's nonce: the loser of a race never overwrites the winner; a row
+that is no longer live is never brought back to « preparing » or « ready »), ``machine_touch``, ``machine_delete``
+(with ``nonce``: only the observed row; migration 20261216120000), ``machine_list``, ``machine_idle`` (every account: the reaper).
 
 The warm pool (``bird.environment_pool``, migration 0023): machines started from the golden checkpoint, runner ready,
 assigned to NOBODY. ``pool_list``, ``pool_add`` (atomic: the pool's size and the fleet cap, which counts pool
@@ -210,6 +211,10 @@ class MemoryStore:
                 state = args.get("state", row["state"])
                 if state not in STATES:
                     raise StoreError("bad_request")
+                if row["state"] not in LIVE and state in LIVE:
+                    # A row put away (or failed) while its machine was being created is never revived by the
+                    # creator: only a claim, which checks the caps, makes a row live.
+                    return {"ok": False, "machine": copy.deepcopy(row)}
                 row["state"] = state
                 for k in ("machine_id", "url", "pool"):
                     if k in args:
@@ -229,6 +234,9 @@ class MemoryStore:
                     row["kept_at"] = now
                 return {"ok": True}
             if op == "machine_delete":
+                # with ``nonce``: only the row that was observed (a replacement claimed meanwhile keeps its row)
+                if "nonce" in args and row is not None and row["nonce"] != args.get("nonce"):
+                    return {"ok": False}
                 self.machines.pop((owner, ws), None)
                 return {"ok": True}
             raise StoreError("bad_request")

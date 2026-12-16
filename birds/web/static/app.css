@@ -1033,7 +1033,7 @@ html[data-restoring] #empty {
   background: var(--warn-bg);
 }
 .vm.ready { color: var(--eco); background: var(--eco-soft) }
-.vm.shared, .vm.preparing { color: var(--accent); background: var(--accent-soft) }
+.vm.shared, .vm.preparing, .vm.starting { color: var(--accent); background: var(--accent-soft) }
 .byline {
   display: flex;
   align-items: center;

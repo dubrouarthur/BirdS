@@ -1471,7 +1471,9 @@ def test_static_payload_budget():
     # Attaching files: refusals said once when the file is attached (empty, total size, count,
     # several files of a batch), a reading card, files of a queued message, pasted documents, a
     # document sent alone and their bilingual texts (+11.6 kB; the transport itself is capped above).
-    assert total < 4_466_800, f"static payload is {total} bytes"
+    # Sandbox states said from harness facts: private sandbox still starting, hour's computing time used up,
+    # reply lost, network refused without a gate, and their bilingual labels (+0.8 kB).
+    assert total < 4_467_300, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

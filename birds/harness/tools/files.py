@@ -383,6 +383,80 @@ def _workspace_names(ctx, limit: int = 8) -> list[str]:
     return names[:limit]
 
 
+def _asked_name(asked) -> str:
+    """The plain file name the model asked for when it gave no folder (« ./notes.csv » counts), else ''."""
+    name = str(asked or "").strip()
+    name = name[2:] if name.startswith("./") else name
+    return "" if not name or re.search(r"[\\/]", name) else name
+
+
+def _run_result(ctx, asked) -> Path | None:
+    """The file a run of THIS request wrote on Bird's sandbox and the harness brought back (bird_out/runner), by its
+    plain name. Live 16/12/2026: read_file right after a run answered « file not found in the workspace », because
+    only the attachments and the earlier deliveries were looked at. A program's output: never the person's own file."""
+    name = _asked_name(asked) or re.split(r"[\\/]", str(asked or "").strip())[-1].strip()
+    if not name:
+        return None
+    from birds.harness.tools.actions import RUNNER_DIR
+
+    root = ctx.workspace.resolve()
+    prefix = f"{OUT_DIR}/{RUNNER_DIR}/"
+    for rel in reversed(list(getattr(ctx, "files", None) or [])):
+        f = root / rel
+        if (rel.startswith(prefix) and Path(rel).name.lower() == name.lower() and f.is_file() and not f.is_symlink()
+                and root in f.resolve().parents):
+            return f.resolve()
+    return None
+
+
+def _console_text(ctx, asked) -> str | None:
+    """A text file of the console's working folder (what an earlier command of the conversation left there), read
+    from the sandbox itself: one short read-only request, bounded like any read. None when there is no such file,
+    no sandbox, or it is not plain text. A private machine is never started for a read: only one this request
+    already works on is asked."""
+    from birds.harness import runner
+    from birds.harness.tools.actions import _RUNNER_NAME
+
+    cfg = ctx.config
+    name = _asked_name(asked)
+    if not name or not runner.configured(cfg) or not _RUNNER_NAME.fullmatch(name):
+        return None
+    if Path(name).suffix.lower() not in TEXT_SUFFIXES and Path(name).suffix:
+        return None
+    if getattr(cfg, "runner_lease", None) is not None and getattr(ctx, "_runner_sent", None) is None:
+        return None
+    try:
+        data = runner.get_file(cfg, runner.session_of(cfg, ctx), name, client=runner._client(), optional_check=True)
+    except runner.RunnerError:
+        return None
+    if len(data) > ctx.config.max_file_bytes:
+        raise ToolError(f"file too large ({len(data)} bytes; limit {ctx.config.max_file_bytes})")
+    from birds.harness.textcodec import decode_bytes
+
+    return decode_bytes(data)[0]
+
+
+def console_candidate(ctx, asked) -> bool:
+    """A plain text file name that the console's working folder may hold (Agent._needless lets read_file look)."""
+    from birds.harness import runner
+    from birds.harness.tools.actions import _RUNNER_NAME
+
+    name = _asked_name(asked)
+    return bool(name and runner.configured(ctx.config) and _RUNNER_NAME.fullmatch(name)
+                and Path(name).suffix.lower() in TEXT_SUFFIXES)
+
+
+def _console_hint(ctx, any_file: bool = True) -> str:
+    """Where a file a program wrote really is, when read_file did not find it (a fact: a sandbox is configured)."""
+    from birds.harness import runner
+
+    if not runner.configured(ctx.config):
+        return ""
+    return (("" if any_file else " (no file is attached to this conversation; the user attaches one with the paperclip)") + (". A file that run_python or run_command wrote is in the console's working folder, not in this workspace: "
+            "list it there (run_command: ls -la) and read it there (run_command: cat NAME, or print it from "
+            "run_python); a program run earlier is not saved as a file unless it wrote one"))
+
+
 def _no_rebuild(ctx, tool: str) -> None:
     """Refused when a file of this kind was edited in place in this turn (officetools.no_rebuild says why)."""
     if getattr(ctx, "office_reports", None) or tool in ("make_document", "make_slides"):
@@ -463,6 +537,11 @@ def read_file(args: dict, ctx) -> str:
             p = None
     if p is None or not (p.is_file() or (p.suffix.lower() in IMAGE_SUFFIXES and p.with_name(p.name + ".txt").is_file())):
         p = _attached(ctx, args["path"]) or p
+    if p is None or not (p.is_file() or (p.suffix.lower() in IMAGE_SUFFIXES and p.with_name(p.name + ".txt").is_file())):
+        # what a run of this request wrote (brought back under bird_out/runner), then the console's own working folder
+        p = _run_result(ctx, args["path"]) or p
+        if (p is None or not p.is_file()) and (text := _console_text(ctx, args["path"])) is not None:
+            return text.strip() or "(the file has no extractable text)"
     if p is None:
         raise Blocked("path is outside the workspace")
     if p.suffix.lower() in IMAGE_SUFFIXES and not p.is_file():
@@ -472,7 +551,7 @@ def read_file(args: dict, ctx) -> str:
     if not p.is_file():
         names = _workspace_names(ctx)
         raise ToolError(f"file not found in the workspace: {args['path']}"
-                        + (f" (files here: {', '.join(names)})" if names else ""))  # fmt: skip
+                        + (f" (files here: {', '.join(names)})" if names else "") + _console_hint(ctx, bool(names)))  # fmt: skip
     suffix = p.suffix.lower()
     ctx.read_own = _own(ctx, p)
     _check_read_size(ctx, p)

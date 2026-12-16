@@ -105,6 +105,10 @@ def web_tar() -> bytes:
 
 def toolbox_tar() -> bytes:
     """``deploy/atelier/toolbox`` as a tar, reproducible (the commands keep their mode)."""
+    if not (TOOLBOX / "install.sh").is_file():
+        # never an empty archive: a checkpoint named « -toolbox » without its commands would be handed to accounts
+        raise SystemExit("deploy/atelier/toolbox is missing from this checkout (it was never committed): --toolbox "
+                         "and --engine need it. Run from the working copy that holds it, and commit the folder.")
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for f in sorted(TOOLBOX.rglob("*")):

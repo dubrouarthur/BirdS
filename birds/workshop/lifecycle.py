@@ -11,7 +11,8 @@
     doubt(owner, project_key)           -> a caller saw the machine stop answering: the next ``ensure`` asks it again
     heartbeat(owner, project_key)       -> a context manager that keeps the machine alive during a long command
 
-THE WARM POOL (``pool`` machines, ``BIRD_ATELIER_POOL``, default 2, 0 disables): machines started from the golden
+THE WARM POOL (``pool`` machines, ``BIRD_ATELIER_POOL``, default 0: off; it is filled only by the scheduled
+``reap``, scripts/atelier_reap.py): machines started from the golden
 checkpoint with the runner ready and checked, assigned to NOBODY. ``ensure`` takes one in the same atomic claim that
 checks the caps; the machine was made with a token derived from the pool row's nonce (``pool_token``), which only the
 server can derive and which the account's row then carries: it reaches that account and no other. A machine taken
@@ -58,6 +59,7 @@ RUNNER_PORT = 8080
 TOKEN_VAR = "RUNNER_TOKEN"  # the machine's own variable; the shared runner's is BIRD_RUNNER_TOKEN on the server
 CREATING, RUNNING, FAILED, GONE = "creating", "running", "failed", "gone"
 START_TRIES = 3  # starts of the runner tried by one ``_settle``
+DISCARD_TRIES = 3  # destroys asked for a machine that no row names before the provider's idle timeout is left to take it
 STARTED_STATUS_S = 5.0  # provider recheck while a started runner's /healthz is not ready yet
 
 # what a person is told (env-DECISION § 3.1 Workspace.state)
@@ -356,6 +358,16 @@ class Manager:
         except DriverError:
             return False  # the provider's own idle timeout takes it; the reaper tries again
 
+    def _discard(self, machine_id: str | None) -> bool:
+        """Destroy a machine that no row names (a creation that lost its row): nobody would come back for it, so a
+        refusal is asked again a few times before it is left to the provider's own idle timeout."""
+        for attempt in range(DISCARD_TRIES):
+            if self._destroy_quietly(machine_id):
+                return True
+            if attempt + 1 < DISCARD_TRIES:
+                self._sleep(self.poll_s)
+        return False
+
     # --- the five verbs
     def peek(self, owner: str, project_key: str, *, max_result: bool = False) -> Ensured:
         """What exists now. Creates nothing, asks the provider nothing, never raises."""
@@ -438,7 +450,7 @@ class Manager:
                     return self._settle(acct, other, pol, deadline)
                 return Ensured("unavailable", reason="store")
             row = claim["machine"]
-            self._destroy_quietly(claim.get("previous"))
+            self._discard(claim.get("previous"))  # the replaced row's machine: no row names it any more
             if claim.get("pooled") and row.get("machine_id"):
                 return self._adopt(acct, row, pol, deadline)
             return self._create(acct, row, pol, deadline)
@@ -456,10 +468,10 @@ class Manager:
             got = self._call("machine_update", acct, {"ws": row["ws"], "nonce": row["nonce"], "state": "preparing",
                                                       "machine_id": info.id, "url": info.url})  # fmt: skip
         except store_mod.StoreError:
-            self._destroy_quietly(info.id)  # created but not recorded: nobody would ever put it away
+            self._discard(info.id)  # created but not recorded: nobody would ever put it away
             raise
-        if not got.get("ok"):  # the row was taken or removed meanwhile: this machine is nobody's
-            self._destroy_quietly(info.id)
+        if not got.get("ok"):  # the row was taken, put away or removed meanwhile: this machine is nobody's
+            self._discard(info.id)
             return Ensured("preparing", reason="timeout")
         return self._settle(acct, got["machine"], pol, deadline)
 
@@ -482,9 +494,9 @@ class Manager:
                 if not self._call("machine_touch", acct, {"ws": row["ws"], "kept": True}).get("ok"):
                     return Ensured("preparing", reason="timeout")
                 return self._answer({**got["machine"], "packages_open": pol.packages})
-            self._destroy_quietly(mid)  # the row was taken meanwhile: this machine is nobody's
+            self._discard(mid)  # the row was taken meanwhile: this machine is nobody's
             return Ensured("preparing", reason="timeout")
-        self._destroy_quietly(mid)
+        self._discard(mid)
         got = self._call("machine_update", acct, {"ws": row["ws"], "nonce": row["nonce"], "state": "preparing",
                                                   "machine_id": None, "url": None, "pool": None})  # fmt: skip
         if not got.get("ok"):
@@ -530,7 +542,7 @@ class Manager:
                 except DriverError:
                     info = MachineInfo(mid, CREATING, url)
                 if info.status in (FAILED, GONE):
-                    self._destroy_quietly(mid)
+                    self._discard(mid)
                     return self._failed(acct, row, "unavailable", "provider")
                 url = info.url or url
                 if info.status == RUNNING and url:
@@ -616,6 +628,10 @@ class Manager:
             return False
         try:
             row = self._call("machine_get", acct, {"ws": ws}).get("machine")
+            if row and row["state"] == "preparing" and self.clock() - (row.get("updated_at") or 0) < self.stale_s:
+                # Somebody is creating it right now: its machine is not in the row yet, so nothing could be put
+                # away and the creation would go on unseen. The caller asks again; a stale row is the reaper's.
+                return False
             return bool(row) and self._put_away(acct, row)
         except store_mod.StoreError:
             return False
@@ -638,9 +654,13 @@ class Manager:
             return False
         try:
             row = self._call("machine_get", acct, {"ws": ws}).get("machine")
-            if row and not self._destroy_quietly(row.get("machine_id")):
+            if not row:
+                return True
+            if not self._destroy_quietly(row.get("machine_id")):
                 return False
-            self._call("machine_delete", acct, {"ws": ws})
+            # Only the row that was observed: a replacement claimed during the provider call keeps its own row
+            # (deleting it would leave that machine without anybody to put it away).
+            self._call("machine_delete", acct, {"ws": ws, "nonce": row["nonce"]})
             return True
         except store_mod.StoreError:
             return False
@@ -652,10 +672,15 @@ class Manager:
             return 0
         n = 0
         try:
-            for row in self._call("machine_list", acct, {}).get("machines") or []:
-                if self._destroy_quietly(row.get("machine_id")):
-                    self._call("machine_delete", acct, {"ws": row["ws"]})
-                    n += 1
+            for _ in range(2):  # a second pass takes what a request in flight claimed during the first
+                rows = self._call("machine_list", acct, {}).get("machines") or []
+                for row in rows:
+                    if self._destroy_quietly(row.get("machine_id")):
+                        # a creation still in flight loses its row here and destroys its own machine (``_create``)
+                        if self._call("machine_delete", acct, {"ws": row["ws"], "nonce": row["nonce"]}).get("ok"):
+                            n += 1
+                if not rows:
+                    break
         except store_mod.StoreError:
             pass
         return n
@@ -735,7 +760,7 @@ class Manager:
         a heartbeat: the provider's own idle timeout takes it within ``idle_min``."""
         if not self._call("pool_delete", None, {"nonce": row["nonce"]}).get("ok"):
             return False
-        self._destroy_quietly(row.get("machine_id"))
+        self._discard(row.get("machine_id"))
         return True
 
     def _shrink_pool(self, n: int) -> int:
@@ -794,7 +819,7 @@ class Manager:
                     self._destroy_quietly(info.id)  # created but not recorded: nobody would ever put it away
                     raise
                 if not upd.get("ok"):  # removed meanwhile: the machine is nobody's
-                    self._destroy_quietly(info.id)
+                    self._discard(info.id)
                     continue
                 out["added"] += 1
                 todo.append(upd["row"])
@@ -838,7 +863,7 @@ class Manager:
                     if got.get("ok"):
                         ready += 1
                     else:
-                        self._destroy_quietly(mid)
+                        self._discard(mid)
                     del left[nonce]
                 elif st["tries"] >= START_TRIES and not st["started"]:
                     self._pool_drop(row)

@@ -575,3 +575,25 @@ test("each command uses its own attestation across changes of sandbox, even on a
   }
   state.prefs.lang = "fr";
 });
+
+test("the status says what the harness knows: hour's computing time used up, reply lost, no network in the sandbox", () => {
+  const sh = { ...CARD, lang: "sh", code: "python long.py", stdout: "" };
+  const quota = { ...sh, exit_code: -9, timed_out: true, quota: "session_run", limit_s: 2 };
+  assert.equal(D.runState(quota), "quota");
+  assert.equal(D.runState({ ...quota, quota: undefined }), "timeout"); // a plain time limit stays a time limit
+  const lost = { type: "terminal", v: 1, lang: "sh", code: "python long.py", live: "failed", lost: true, runner_kind: "shared" };
+  assert.equal(D.runState(lost), "lost");
+  assert.equal(D.runState({ ...lost, lost: undefined }), "failed");
+  const refused = { ...sh, code: "curl -s https://example.com | head", net_refused: true };
+  assert.equal(D.networkDenied(refused), true);
+  assert.equal(D.runState(refused), "networkDenied");
+  assert.equal(D.runState({ ...refused, net_refused: undefined }), "ok");
+  for (const [lang, q, l] of [["fr", /temps de calcul de l’heure épuisé/, /Réponse perdue/], ["en", /hour’s computing time/, /Reply lost/]]) {
+    state.prefs.lang = lang;
+    assert.match(text(all(renderTerminal(quota, { steps: [] }), ".term-status")[0]), q);
+    assert.match(text(all(renderTerminal(lost, { steps: [] }), ".term-status")[0]), l);
+  }
+  state.prefs.lang = "fr";
+  assert.match(text(all(renderTerminal(refused, { steps: [] }), ".term-status")[0]), /Accès réseau refusé/);
+  for (const lang of ["fr", "en"]) for (const k of ["quota", "lost"]) assert.ok(TERMINAL_STRINGS[lang][k]);
+});

@@ -93,3 +93,48 @@ Le clic ne transmet aucune requête, ne copie aucune valeur de clé et n’accor
 **Autres parcours**
 
 `home_stability`, `model_picker`, `model_oss`, `cloud_arena`, `studio_cloud`, `reflexion_slider`, `model_capabilities`, `home_quick`, `composer_split`, `github_connector`, `studio_draft_recovery`, `studio_conflicts`, `consumption`, `monthly_badge`, `upgrade`, `cloud_pricing`, `sso`, `factory_notice`, `workspace_studio`, `footprint`
+
+## Corrections du 16 décembre 2026
+
+Vérifiées avec le fournisseur de machines simulé des tests (`FakeDriver`), le Bird Runner local et un Postgres 16
+local jetable. Aucune machine réelle, aucun service Railway et aucune ressource de production n'ont été touchés.
+
+### Sandbox privée dans le chat
+
+- Une sandbox privée encore en démarrage est redemandée à l'appel d'outil suivant (trois ouvertures au plus par
+  requête) au lieu de renvoyer la même attente jusqu'à la fin du tour ; le fil d'activité affiche « Démarrage de la
+  sandbox privée encore en cours ». Un refus de plafond n'est pas redemandé.
+- Une machine qui ne répond plus est sondée, puis remplacée une seule fois ; la commande qui a échoué n'est jamais
+  rejouée par le harnais.
+- Une réponse perdue après l'envoi d'une commande donne la fiche « Réponse perdue : la commande a peut-être été
+  exécutée », et le modèle est invité à inspecter le dossier avant de relancer quoi que ce soit.
+
+### Ce que disent les fiches Exécution
+
+- Temps de calcul de l'heure épuisé : état distinct du dépassement de temps (« Arrêté : temps de calcul de l'heure
+  épuisé »), établi par le harnais : le Runner a arrêté le programme bien avant la limite demandée alors que son
+  propre plafond (`/healthz`) l'autorisait. Le Runner lui-même n'est pas modifié (sa révision reste celle épinglée).
+- `curl`, `wget` ou `git` distant dans une sandbox sans réseau : « Accès réseau refusé », même si la ligne sort à zéro ;
+  le modèle lit que la commande a bien été exécutée et que rien n'a été téléchargé.
+- Le résultat de la première exécution d'une requête dit au modèle où elle a tourné (sandbox privée du compte ou
+  sandbox publique), d'après le bail du harnais, jamais d'après son texte ; la fiche et la ligne d'étape l'affichaient
+  déjà.
+- `read_file` lit aussi les résultats de l'exécution de la requête et un fichier texte resté dans le dossier de la
+  console ; sinon l'erreur dit où chercher (`cat` dans la console).
+- Une commande arrêtée à la limite (60 s pour le modèle par défaut) le dit, rappelle qu'aucune saisie au clavier n'est
+  possible et déconseille de relancer la même ligne.
+
+### Cycle de vie des machines
+
+- Une ligne rangée ou en échec n'est plus ranimée par la requête qui créait sa machine ; la machine créée entre-temps
+  est détruite (trois essais). Une suppression ne retire que la ligne observée (jeton `nonce`).
+  Migration `20261216120000_environment_machine_races.sql` : testée en local, **à appliquer en production**.
+- Suppression de compte : les machines du compte sont détruites avant l'effacement des données.
+- Réserve chaude coupée par défaut ; passe planifiée fournie (`scripts/atelier_reap.py`), **non planifiée**.
+
+### Reste à faire par le propriétaire
+
+- `deploy/atelier/toolbox` n'a jamais été versé au dépôt (absent de tout l'historique) alors que
+  `scripts/atelier_golden.py` et trois tests le lisent : ces trois tests échouent avec une raison explicite tant que
+  le dossier n'est pas ajouté ; les autres tests du fichier n'en dépendent plus.
+- Planifier `scripts/atelier_reap.py` et appliquer la migration ci-dessus.

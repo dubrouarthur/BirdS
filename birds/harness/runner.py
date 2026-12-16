@@ -84,6 +84,29 @@ class RunnerDown(RunnerError):
     """The runner did not answer at all: nothing else is worth sending to it in this run."""
 
 
+class RunnerLost(RunnerDown):
+    """The request was sent and its reply was lost: the command may have run, or may still be running. It is never
+    replayed here, and the message says so (it must not read as « nothing happened, try again »)."""
+
+
+# What the model reads when a reply is lost mid-command. It does not start with toolerrors.RUNNER_SAID on purpose: the
+# calm « is not answering, try again » sentence would invite a blind second run of a command that may have completed.
+LOST_REPLY = ("the reply was lost after the command was sent ({why}): it may have run, or may still be running. Do NOT "
+              "run it again as is: first inspect the working folder (ls, the expected output or file), then run only "
+              "what is missing")
+QUOTA_HOUR = ("this conversation used its computing time on the remote computer for this hour; say so "
+              "and offer to continue later, or do the rest without it")
+WHY_CHARS = 240  # of the runner's own fixed refusal sentence (never program output), cut at a word
+
+
+def _why(text) -> str:
+    """The runner's refusal as the model reads it: whole when short, else cut at a word with « … »."""
+    s = " ".join(str(text).split())
+    if len(s) <= WHY_CHARS:
+        return s
+    return s[:WHY_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
 def configured(cfg) -> bool:
     return bool(getattr(cfg, "runner_lease", None)
                 or (getattr(cfg, "runner_url", None) and getattr(cfg, "runner_token", None)))
@@ -108,6 +131,16 @@ def endpoint(cfg):
     if not target or not target.runner_url or not target.runner_token:
         raise RunnerDown("the private computer is unavailable for this request")
     return target
+
+
+def _doubt(cfg) -> None:
+    """Tell a lease that its machine did not answer (see RunnerLease.doubt). Never raises."""
+    tell = getattr(getattr(cfg, "runner_lease", None), "doubt", None)
+    if callable(tell):
+        try:
+            tell()
+        except Exception:  # noqa: BLE001 - reporting a dead machine must never hide the failure itself
+            pass
 
 
 # Files only Bird's remote computer can open (an archive, an old Office or OpenDocument file, a database): accepted
@@ -175,6 +208,7 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
     if len(code) > MAX_CODE:
         raise RunnerError(f"the code is longer than {MAX_CODE} characters")
     body = {"session": session or session_of(cfg), "kind": kind, "code": code, "timeout": timeout}
+    leased = cfg
     cfg = endpoint(cfg)
     url = str(cfg.runner_url).rstrip("/") + "/v1/exec"
     if join:
@@ -199,12 +233,15 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
                 r = http.post(url, json=body, headers=headers, timeout=wait)
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             if pause is None:
+                _doubt(leased)
                 raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
             waking = True
             _sleep(pause)  # nothing was sent: the runner may be starting
             continue
         except httpx.HTTPError as e:
-            raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
+            # Sent, then lost: the machine may have completed it (and goes on if it has not). Never replayed here.
+            _doubt(leased)
+            raise RunnerLost(LOST_REPLY.format(why=type(e).__name__)) from None
         # Preserve the existing cold-start handshake (connection refused, then the host's
         # specific startup page). Never replay code after an ambiguous error on a live connection.
         if (pause is None or not waking or r.status_code != 502 or not _asleep(r)
@@ -214,8 +251,7 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
         _sleep(pause)
     if r.status_code == 429:
         if _error_of(r) == "session_quota":  # v5: this conversation used its computing time for the hour
-            raise RunnerError("this conversation used its computing time on the remote computer for this hour; say so "
-                              "and offer to continue later, or do the rest without it")  # fmt: skip
+            raise RunnerError(QUOTA_HOUR)
         raise RunnerError("the remote computer is busy; try again in a moment")
     if r.status_code in (401, 403):
         raise RunnerError("the remote computer refused the connection (configuration)")
@@ -225,18 +261,40 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
         except (ValueError, httpx.HTTPError, RuntimeError):  # RuntimeError: a stream that ended without its result
             out = None
     if isinstance(out, dict) and out.get("error") == "session_quota":  # said on the last line of a streamed answer
-        raise RunnerError("this conversation used its computing time on the remote computer for this hour; say so "
-                          "and offer to continue later, or do the rest without it")  # fmt: skip
+        raise RunnerError(QUOTA_HOUR)
     if r.status_code != 200 or not isinstance(out, dict) or not out.get("ok"):
         why = (out or {}).get("message") or (out or {}).get("error") or f"HTTP {r.status_code}"
-        raise RunnerError(f"the remote computer could not run the code ({str(why)[:80]})")
-    return out
+        raise RunnerError(f"the remote computer could not run the code ({_why(why)})")
+    return _early_stop(out, timeout, cfg, http)
+
+
+EARLY_STOP_S = 2.0  # a run the runner stopped this much before the limit it was asked was not stopped by that limit
+
+
+def _early_stop(out: dict, asked: float, cfg, http) -> dict:
+    """A run the runner stopped well before the limit it was asked: the runner only shortens a run to its own ceiling
+    or to what is left of the session's computing time for the hour. When its ceiling (its own /healthz statement)
+    allowed the limit asked, the hour's allowance is the cause: ``quota: "session_run"`` and ``limit_s`` (the seconds
+    the run really had, by the runner's clock) are added. Nothing is added when this cannot be established."""
+    took = out.get("duration_ms")
+    if not out.get("timed_out") or isinstance(took, bool) or not isinstance(took, (int, float)):
+        return out
+    if took / 1000.0 > asked - EARLY_STOP_S:
+        return out
+    try:
+        ceiling = ((health(cfg, http) or {}).get("limits") or {}).get("timeout_s")
+    except Exception:  # noqa: BLE001 - a statement that cannot be read establishes nothing
+        return out
+    if isinstance(ceiling, bool) or not isinstance(ceiling, (int, float)) or ceiling < asked:
+        return out
+    return {**out, "quota": "session_run", "limit_s": round(took / 1000.0, 1)}
 
 
 MAX_TRANSFER = 20 * 1024 * 1024  # bytes of one file sent to, or read back from, the runner
 
 
 def _call(cfg, route: str, body: dict, what: str, wait: float, client=None, *, optional_check=False) -> dict:
+    leased = cfg
     cfg = endpoint(cfg)
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
     http = client if client is not None else _client()
@@ -247,10 +305,12 @@ def _call(cfg, route: str, body: dict, what: str, wait: float, client=None, *, o
                           timeout=httpx.Timeout(wait, connect=CONNECT_S, pool=CONNECT_S))  # fmt: skip
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             if pause is None:
+                _doubt(leased)
                 raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
             _sleep(pause)
             continue
         except httpx.HTTPError as e:
+            _doubt(leased)
             raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
         if pause is None or not read_only or not _asleep(r):
             break
@@ -261,7 +321,7 @@ def _call(cfg, route: str, body: dict, what: str, wait: float, client=None, *, o
         out = None
     if r.status_code != 200 or not isinstance(out, dict) or not out.get("ok"):
         why = (out or {}).get("message") or (out or {}).get("error") or f"HTTP {r.status_code}"
-        raise RunnerError(f"the remote computer could not {what} ({str(why)[:80]})")
+        raise RunnerError(f"the remote computer could not {what} ({_why(why)})")
     return out
 
 
