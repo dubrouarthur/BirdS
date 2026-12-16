@@ -190,7 +190,7 @@ export async function startTour({ returnTo } = {}) {
       dialog.remove();
       open = null;
       // back to the message box (or to the button that started the tour, when it is still there)
-      const to = returnTo?.isConnected ? returnTo : $("composer-input");
+      const to = returnTo?.isConnected && returnTo !== document.body ? returnTo : $("composer-input");
       if (to && !window.matchMedia("(pointer: coarse)").matches) to.focus({ preventScroll: true });
       resolve(dialog.returnValue === "done");
     });

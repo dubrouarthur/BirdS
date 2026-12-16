@@ -19,7 +19,6 @@ import {
   h,
   hasEnergy,
   icon,
-  isDemo,
   resetPrefs,
   savePrefs,
   state,
@@ -35,16 +34,16 @@ import { fmtDay } from "./footprint-data.js"; // « 10/12/2026 » / « 10 Dec 20
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
-import { startersFor, template } from "./quick-actions.js"; // the one catalogue of quick actions
+import { startersFor } from "./quick-actions.js"; // the one catalogue of quick actions
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { availableChoices, isLimited } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
-import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
-import { accountEmail, openPanel as openAccountPanel, profile } from "./account.js"; // « Compte »: who is signed in, the panel
+import { energyLink, legalLinks, sitePage, slotParts } from "./account-data.js"; // the « À propos » site: legal pages, energy page
+import { openPanel as openAccountPanel, profile } from "./account.js"; // « Compte »: who is signed in, the panel
 import { companyBlock, companyEntry, showCompany } from "./company.js"; // « À propos » › « Bird dans mon entreprise »
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { sharesPanel } from "./share.js"; // « Liens partagés »
 export * as share from "./share.js"; // « Lien de partage »: app.js reaches it once the conversation's modules are here
-import { forgetPersonal, historyOn, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
+import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
 
 import { STRINGS } from "./i18n.js";
@@ -1959,25 +1958,11 @@ export function renderAbout() {
 // The bird mark: a constant drawn here, never model output.
 const MARK =
   '<svg class="w-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></svg>';
-// The energy drawing of the « À propos » site, compact and centred: the sun, the wind and the waves, in a slight arc,
-// joined by short converging links to the Bird mark in its tile (the welcome's title says it in words, so the drawing
-// is decorative). A constant drawn here, never model output.
-const ENERGY_ILL =
-  '<svg class="w-energy" viewBox="0 0 240 96" aria-hidden="true" focusable="false"><g class="w-en-src"><circle cx="58" cy="17" r="5"/><path d="M58 6.5V9M58 25v2.5M47.5 17H50M66 17h2.5M50.6 9.6l1.75 1.75M65.4 24.4l-1.75-1.75M50.6 24.4l1.75-1.75M65.4 9.6l-1.75 1.75"/><circle cx="46" cy="44" r="1.6"/><path d="M46 42.4V33.5M47.4 44.8l7.6 4.4M44.6 44.8l-7.6 4.4M46 45.6V61M41 61h10"/><path d="M46 77c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0 4 1.6 6 0M46 84c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0 4 1.6 6 0"/></g><path class="w-en-link" d="M72 18C104 18 124 36 143 41M60 46C90 47 120 48 143 48M74 80C104 80 124 60 143 55"/><rect class="w-en-halo" x="144" y="20" width="56" height="56" rx="18"/><rect class="w-en-node" x="150" y="26" width="44" height="44" rx="12"/><g class="w-en-mark" transform="translate(154 33.3) scale(0.54)"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>';
 const svgFrom = (markup) => {
   const wrap = document.createElement("span");
   wrap.innerHTML = markup;
   return wrap.firstChild;
 };
-
-// The welcome's examples: a quick action's key and its icon. The request itself is the catalogue's template
-// (quick-actions.js), the one the home's starters and « / » write.
-const WELCOME_EXAMPLES = [
-  ["deck", "make_slides"],
-  ["chart", "make_chart"],
-  ["code", "terminal"],
-  ["search", "lookup_entity"],
-];
 
 function setWelcomeLang(lang) {
   if (state.prefs.lang !== lang) {
@@ -1988,43 +1973,30 @@ function setWelcomeLang(lang) {
   openWelcome({ focusLang: lang });
 }
 
+/** The terms of use: the site's page in the person's language, else the link the chat's footer already carries. */
+const termsLink = () =>
+  legalLinks(state.health?.site_url, state.prefs.lang)?.terms ||
+  document.querySelector('.dock-legal a[data-i18n="legal.terms"]')?.getAttribute("href") ||
+  null;
+
+// The first visit's card: about the chat, nothing else. A title, one sentence, three things to do, « Démarrer ».
+// On a first visit « Démarrer » is the one way on, and it accepts the terms of use (the line under it links to them):
+// no close button, and Escape or a click beside the card change nothing (app.js reopens a card closed any other
+// way while `data-accept` is « due »). Replayed from Réglages › Aide, it closes like any dialog.
 export function openWelcome({ focusLang } = {}) {
   const dialog = $("welcome");
-  const start = h("button", {
-    id: "welcome-start",
-    class: "btn btn-primary btn-cta",
-    type: "button",
-    text: t("welcome.start"),
-    onclick: () => dialog.close(),
-  });
-  // One screen, read in a few seconds: what Bird is (the brand line and its promise), what to ask it (four examples
-  // from the quick actions' catalogue: a click writes one in the message box, nothing is sent), then three plain
-  // facts (files, where it runs for you, privacy). The story itself lives on the « À propos » site.
-  const example = ([key, ico]) => {
-    const say = template(key, t, { demo: isDemo() }).text;
-    return h(
-      "li",
-      null,
-      h(
-        "button",
-        {
-          class: "w-ex",
-          type: "button",
-          "data-try": key,
-          "aria-describedby": "welcome-try-hint",
-          onclick: () => {
-            dialog.close();
-            hooks.onQuickAction?.(key); // the composer holds the example, its subject selected: edit, then send
-          },
-        },
-        h("span", { class: "w-ex-icon" }, icon(ico)),
-        h("b", { class: "w-ex-name", text: t(`qa.${key}`) }),
-        h("span", { class: "w-ex-say", text: say }),
-      ),
-    );
+  const first = dialog.open ? dialog.dataset.accept === "due" : !state.prefs.welcomed;
+  const accept = () => {
+    dialog.dataset.accept = "done";
+    dialog.close();
   };
-  const note = (ico, key, cls = "") => h("li", { class: `w-note ${cls}`.trim() }, h("span", { class: "w-note-icon" }, icon(ico)), h("span", { text: t(key) }));
-  const site = state.health?.site_url;
+  const tour = () => {
+    const back = dialog.returnTo; // reopened from Réglages or À propos: the tour gives the focus back there
+    accept();
+    import("./welcome-tour.js").then((m) => m.startTour({ returnTo: back }), () => {});
+  };
+  const step = (ico, key) => h("li", { class: "w-do" }, h("span", { class: "w-do-icon" }, icon(ico)), h("span", { text: t(key) }));
+  const terms = termsLink();
   put(
     $("welcome-body"),
     h(
@@ -2033,27 +2005,23 @@ export function openWelcome({ focusLang } = {}) {
       h(
         "header",
         { class: "w-head" },
-        // the brand reads « Bird » (a parameter count is jargon: it stays in À propos)
-        h("span", { class: "w-brand" }, svgFrom(MARK), h("b", { text: "Bird" })),
         h(
           "span",
-          { class: "w-tools" },
-          h(
-            "span",
-            { class: "w-lang", role: "group", "aria-label": t("welcome.lang") },
-            ["fr", "en"].map((lang) =>
-              h("button", {
-                class: "w-lang-opt",
-                type: "button",
-                lang,
-                "data-lang": lang,
-                "aria-pressed": String(state.prefs.lang === lang),
-                "aria-label": lang === "fr" ? "Français" : "English",
-                text: lang.toUpperCase(),
-                onclick: () => setWelcomeLang(lang),
-              }),
-            ),
+          { class: "w-lang", role: "group", "aria-label": t("welcome.lang") },
+          ["fr", "en"].map((lang) =>
+            h("button", {
+              class: "w-lang-opt",
+              type: "button",
+              lang,
+              "data-lang": lang,
+              "aria-pressed": String(state.prefs.lang === lang),
+              "aria-label": lang === "fr" ? "Français" : "English",
+              text: lang.toUpperCase(),
+              onclick: () => setWelcomeLang(lang),
+            }),
           ),
+        ),
+        !first &&
           h(
             "button",
             {
@@ -2066,74 +2034,54 @@ export function openWelcome({ focusLang } = {}) {
             },
             icon("cross"),
           ),
-        ),
       ),
-      h(
-        "p",
-        { class: "w-kicker" },
-        h("i", { "aria-hidden": "true" }),
-        t("welcome.france"),
-      ),
-      svgFrom(ENERGY_ILL),
+      h("span", { class: "w-logo" }, svgFrom(MARK)),
       h("h2", { id: "welcome-title", class: "w-title", text: t("welcome.title") }),
-      h(
-        "p",
-        { id: "welcome-lead", class: "w-lead" },
-        t("welcome.credo"),
-        site && " ",
-        site && h("a", { class: "w-more", href: sitePage(site, state.prefs.lang) || site, text: t("welcome.more") }),
-      ),
-      h(
-        "div",
-        { class: "w-try", role: "group", "aria-labelledby": "welcome-try" },
-        h(
-          "p",
-          { class: "w-try-head" },
-          h("b", { id: "welcome-try", text: t("welcome.try") }),
-          h("span", { id: "welcome-try-hint", text: t("welcome.try.hint") }),
-        ),
-        h("ul", { class: "w-examples" }, WELCOME_EXAMPLES.map(example)),
-      ),
+      h("p", { id: "welcome-lead", class: "w-lead", text: t("welcome.lead") }),
       h(
         "ul",
-        { class: "w-notes", "aria-label": t("welcome.notes") },
-        note("clip", "welcome.note.file"),
-        note("monitor", "welcome.note.ways", "w-note-ways"),
-        // an account: what the product says of its history (saved to the account when it is on), never « this browser »
-        note("shield", !accountEmail() ? "welcome.note.private" : historyOn() ? "welcome.note.account" : "welcome.note.plain"),
+        { class: "w-dos" },
+        step("edit", "welcome.do.write"),
+        step("clip", "welcome.do.file"),
+        step("chat", "welcome.do.convs"),
       ),
       h(
         "div",
         { class: "w-actions" },
-        // optional: the dialog closes, then three or four coach marks point at the real interface (welcome-tour.js)
+        h("button", { id: "welcome-start", class: "btn btn-primary btn-cta", type: "button", text: t("welcome.start"), onclick: accept }),
+        // the terms open in a new tab: the card stays where it is
         h(
-          "button",
-          {
-            id: "welcome-tour",
-            class: "btn btn-quiet w-tour",
-            type: "button",
-            onclick: () => {
-              const back = dialog.returnTo; // reopened from Réglages or À propos: the tour gives the focus back there
-              dialog.close();
-              import("./welcome-tour.js").then((m) => m.startTour({ returnTo: back }), () => {});
-            },
-          },
-          icon("spark"),
-          h("span", { class: "btn-label", text: t("welcome.tour") }),
+          "p",
+          { id: "welcome-terms", class: "w-terms" },
+          slotParts(t("welcome.terms")).map((part) =>
+            typeof part === "string"
+              ? part
+              : terms
+                ? h("a", { href: terms, target: "_blank", rel: "noopener", text: t("welcome.terms.link") })
+                : t("welcome.terms.link"),
+          ),
         ),
-        start,
+        // optional: the card closes, then three or four coach marks point at the real interface (welcome-tour.js)
+        h("button", { id: "welcome-tour", class: "w-tour", type: "button", text: t(first ? "welcome.tour.start" : "welcome.tour"), onclick: tour }),
       ),
     ),
   );
-  // a click beside the sheet closes it, like the app's other dialogs (its padding is on .w-step: the target is the backdrop)
-  dialog.onclick = (e) => e.target === dialog && dialog.close();
+  // (handlers with a body: an « on… » handler that returns false cancels its event, links included)
+  dialog.oncancel = (e) => {
+    if (dialog.dataset.accept === "due") e.preventDefault(); // Escape accepts nothing
+  };
+  // replayed: a click beside the card closes it, like the app's other dialogs (the target is then the backdrop)
+  dialog.onclick = (e) => {
+    if (e.target === dialog && dialog.dataset.accept !== "due") dialog.close();
+  };
   if (!dialog.open) {
+    dialog.dataset.accept = first ? "due" : "seen";
     dialog.returnTo = document.activeElement;
     dialog.showModal();
     dialog.scrollTop = 0;
   }
   const lang = focusLang && dialog.querySelector(`[data-lang="${focusLang}"]`);
-  // the sheet itself takes the focus (its title is read, no ring drawn on « Commencer » before any key was pressed);
+  // the card itself takes the focus (its title is read, no ring drawn on « Démarrer » before any key was pressed);
   // Tab goes on to its buttons. A language switched with the keyboard keeps the focus on its button.
   if (lang) lang.focus({ preventScroll: true });
   else {

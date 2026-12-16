@@ -170,38 +170,18 @@ def test_the_chat_about_view_has_an_energy_section_in_both_languages():
     assert "energyBlock()," in about and 'id: "about-energy"' in about
 
 
-def test_the_chat_welcome_opens_on_the_energy_philosophy():
-    """The opening dialog's title is the site's headline, in both languages; the compact drawing goes with it."""
+def test_the_chat_welcome_leaves_the_energy_philosophy_to_the_site():
+    """The first visit's card is about the chat (owner, 16/12/2026): no headline of the site, no energy drawing."""
     i18n = text(STATIC / "i18n.js")
-    titles = re.findall(r'"welcome\.title": "([^"]*)"', i18n)
-    assert titles == ["Rapprocher les besoins de l’énergie disponible.", "Bringing needs closer to available energy."]
-    # the lead keeps lightness and the freedom to install (the brand), without repeating the title
-    for credo in re.findall(r'"welcome\.credo": "([^"]*)"', i18n):
-        assert "énergie" not in credo and "energy" not in credo
+    assert re.findall(r'"welcome\.title": "([^"]*)"', i18n) == ["Bienvenue sur Bird", "Welcome to Bird"]
+    for lead in re.findall(r'"welcome\.lead": "([^"]*)"', i18n):
+        assert "énergie" not in lead and "energy" not in lead
     views = text(STATIC / "views.js")
-    welcome = views[views.index("export function openWelcome") :]
-    welcome = welcome[: welcome.index("\n}\n")]
-    assert welcome.index("svgFrom(ENERGY_ILL)") < welcome.index('t("welcome.title")')
-    ill = re.search(r"const ENERGY_ILL =\s*'(<svg.*?</svg>)';", views, re.S).group(1)
-    assert 'aria-hidden="true"' in ill and "style=" not in ill  # decorative (the title says it); CSP: no inline style
-    # compact and centred: short converging links (no line across the dialog) to the Bird mark in its tile, no plain dot
-    box = [float(v) for v in re.search(r'viewBox="([^"]+)"', ill).group(1).split()]
-    assert box[2] <= 260, box
-    assert "w-en-dot" not in ill and 'class="w-en-node"' in ill and 'class="w-en-mark"' in ill
-    mark = re.search(r"const MARK =\s*'<svg[^>]*>(.*?)</svg>';", views, re.S).group(1)
-    assert mark in ill  # the brand mark itself, not a look-alike
-    links = re.search(r'class="w-en-link" d="([^"]+)"', ill).group(1)
-    for sub in links.split("M")[1:]:
-        nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", sub)]
-        assert 50 <= abs(nums[-2] - nums[0]) <= 90, sub  # short links
+    assert "ENERGY_ILL" not in views
     css = text(STATIC / "app.css")
-    for sel in (".w-energy {", ".w-en-src {", ".w-en-link {", ".w-en-node {", ".w-en-mark {"):
-        assert sel in css, sel
-    rule = css[css.index(".w-energy {") :]
-    rule = rule[: rule.index("}")]
-    assert "inline-size: 210px" in rule and "margin: 0 auto" in rule  # compact (the examples follow), centred
-    flow = css[css.index("@media (prefers-reduced-motion: no-preference) {\n  .w-en-link") :]
-    assert "animation: w-en-flow" in flow[: flow.index("}")]  # the flow moves only when motion is welcome
-    assert "infinite" not in flow[: flow.index("}")]  # WCAG 2.2.2 : le flux s'arrête de lui-même (< 5 s)
-    phone = css[css.index("@media (max-width: 520px) {\n  .w-energy") :]
-    assert "display: none" in phone[: phone.index("}")]  # the phone's bottom sheet stays short
+    for sel in (".w-energy", ".w-en-src", ".w-en-link", "w-en-flow"):
+        assert sel not in css, sel
+    mark = re.search(r"const MARK =\s*'<svg[^>]*>(.*?)</svg>';", views, re.S).group(1)
+    assert mark and "style=" not in mark  # the brand mark, drawn here; CSP: no inline style
+
+

@@ -135,7 +135,7 @@ async function home(browser, opts) {
   console.log(`home ${tag}`);
   const p = await page(browser, opts);
   const fr = opts.lang === "fr";
-  // the welcome: its own title (the energy philosophy), real buttons, « Site & mini-app » first
+  // the welcome: a small card about the chat (tests/e2e/welcome.spec.js), real buttons, « Site & mini-app » first
   await p.waitForSelector("#welcome[open] .w-title", { timeout: 8000 });
   await p.locator("#welcome").evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished.catch(() => null))));
   const w = await p.evaluate(() => {
@@ -153,16 +153,10 @@ async function home(browser, opts) {
       })(),
     };
   });
-  // 16/12/2026: the welcome teaches by example (three on a phone, four on a desk: tests/e2e/welcome.spec.js);
-  // the former « Commencer par » row of starters stays out (UX audit 03/12/2026)
-  check(w.open && w.caps === 0, `${tag}: welcome opens (its examples: welcome.spec.js)`);
-  check(w.cta, `${tag}: « Commencer » is on screen without scrolling the welcome`);
-  check(
-    fr
-      ? /Rapprocher les besoins de l’énergie disponible/.test(w.title)
-      : /Bringing needs closer to available energy/.test(w.title),
-    `${tag}: welcome title on the energy philosophy`,
-  );
+  // UX audit 03/12/2026: no « Commencer par » row repeating the home's cards right behind the dialog
+  check(w.open && w.caps === 0, `${tag}: welcome opens, without a second row of starters`);
+  check(w.cta, `${tag}: « Démarrer » is on screen without scrolling the welcome`);
+  check(w.title === (fr ? "Bienvenue sur Bird" : "Welcome to Bird"), `${tag}: welcome title about the chat`);
   if (opts.phone)
     check(
       w.h <= 740 * 0.88 + 1 && Math.abs(w.bottom - 740) < 2,
@@ -171,7 +165,7 @@ async function home(browser, opts) {
   await p.screenshot({ path: path.join(SHOTS, `home-welcome-${tag}.png`) });
   await p.locator("#welcome-start").click();
   await p.waitForFunction(() => !document.querySelector("#welcome").open);
-  check(true, `${tag}: « Commencer » closes the welcome`);
+  check(true, `${tag}: « Démarrer » closes the welcome`);
   await p.fill("#composer-input", "");
   // the tiles come in with a short staggered entrance: measure them once it has run (their tops move meanwhile)
   await p.evaluate(() =>

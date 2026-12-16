@@ -180,8 +180,17 @@ export async function initWorkspace(account, info, index, unavailable) {
     if (accountHistory && owner === ws.owner && historyOn()) retireCache(owner);
   }
   if (info.memory?.on) maybeRefreshMemory();
-  // never over the first visit's welcome: asked at the next refresh of the account
-  if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown }) && questionsLeft() && !$("welcome")?.open) openConsent();
+  if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown }) && questionsLeft()) {
+    // never over the first visit's welcome: asked once that card is closed for good
+    const card = $("welcome");
+    const ask = () => {
+      if (card.open) return;
+      card.removeEventListener("close", ask);
+      if (ws.info === info && !ws.sheetShown && !state.busy && !document.querySelector("dialog[open]")) openConsent();
+    };
+    if (card?.open) card.addEventListener("close", ask);
+    else openConsent();
+  }
 }
 
 // Keep legacy drafts, unsent edits and local-only history.

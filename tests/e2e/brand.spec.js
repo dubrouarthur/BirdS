@@ -7,7 +7,7 @@
 //          scroll through the page (reveal), the hero mail draft is filled on load and again when scrolled back to,
 //          the gallery stays short on phones and tablets and is a tab stop only when it scrolls, no placeholder address, no contact link without an address (and with
 //          one, the Contact section and buttons open a mail), the hero is the energy philosophy (« Rapprocher les besoins de l’énergie disponible »), then the replayed exchange and the freedom-to-install section
-//   chat   the welcome says lightness and freedom to install, fits the screen, and closes on an uncluttered chat
+//   chat   the welcome is a small card about the chat, fits the screen, and closes on an uncluttered chat
 // Screenshots of every section (look at them). ONLY=<tag part> narrows.
 const { chromium } = require("playwright");
 const path = require("path");
@@ -155,12 +155,12 @@ async function chat(browser, lang, w, theme) {
   });
   check(!!w8, `${tag} welcome opens on a first visit`);
   if (w8) {
-    const freedom = lang === "fr" ? /liberté d'installer nos modèles où vous voulez/ : /freedom to install our models wherever you want/;
-    check(freedom.test(w8.text), `${tag} welcome: lightness and freedom to install`);
-    check(/Conçu en France|Designed in France/.test(w8.text), `${tag} welcome: designed in France`);
+    // the first visit's card speaks of the chat (owner, 16/12/2026); the brand story is on the site, checked above
+    check((lang === "fr" ? /Bienvenue sur Bird/ : /Welcome to Bird/).test(w8.text), `${tag} welcome: about the chat`);
+    check(/conditions d'utilisation|terms of use/.test(w8.text), `${tag} welcome: « Démarrer » accepts the terms`);
     check(w8.fits && w8.scroll <= 2, `${tag} welcome fits the screen`);
     await page.screenshot({ path: path.join(OUT, `${tag}-welcome.png`) });
-    await page.click("#welcome-close");
+    await page.click("#welcome-start");
     await page.waitForTimeout(300);
   }
   const empty = await page.evaluate(() => ({

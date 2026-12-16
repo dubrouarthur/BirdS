@@ -1477,9 +1477,9 @@ def test_static_payload_budget():
     # Attaching files: refusals said once when the file is attached (empty, total size, count,
     # several files of a batch), a reading card, files of a queued message, pasted documents, a
     # document sent alone and their bilingual texts (+11.6 kB; the transport itself is capped above).
-    # The didactic welcome (examples, three facts, the account's variant, the tour's ring and card; 16/12/2026):
-    # app.css +3.8 kB, views.js +2.3 kB, first-screen.css +0.5 kB, i18n.js +0.3 kB, app.js. Measured 4474868.
-    assert total < 4_475_300, f"static payload is {total} bytes"
+    # The welcome as a small card about the chat (no drawing, no examples; 16/12/2026) and the tour's ring and
+    # card: -9692 bytes over the didactic version (4474868). Measured 4465176.
+    assert total < 4_465_800, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

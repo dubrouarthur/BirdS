@@ -146,18 +146,25 @@ def test_home_sections_match_in_both_languages():
 
 
 def test_chat_welcome_tells_the_same_story_in_both_languages():
+    """The first visit's card speaks of the chat (owner, 16/12/2026): the brand story stays on the site and in À propos."""
     i18n = text(STATIC / "i18n.js")
-    keys = ("welcome.credo", "welcome.try", "welcome.note.file", "welcome.note.ways", "welcome.note.private",
-            "welcome.note.account", "welcome.note.plain")
-    for key in (*keys, "welcome.tour", "about.where", "about.where.p"):
+    keys = ("welcome.title", "welcome.lead", "welcome.do.write", "welcome.do.file", "welcome.do.convs",
+            "welcome.start", "welcome.terms", "welcome.tour", "welcome.tour.start")
+    for key in (*keys, "about.where", "about.where.p"):
         assert i18n.count(f'"{key}":') == 2, key
-    # « c'est ça Bird »: what it is, then lightness and the freedom to install
-    assert "C'est ça Bird : un assistant de travail léger, et la liberté d'installer nos modèles où vous voulez" in i18n
-    assert "That's Bird: a light work assistant, and the freedom to install our models wherever you want" in i18n
+    assert '"welcome.title": "Bienvenue sur Bird"' in i18n and '"welcome.title": "Welcome to Bird"' in i18n
+    assert '"welcome.terms": "En cliquant sur Démarrer, vous acceptez les {terms}."' in i18n
+    assert '"welcome.terms": "By clicking Get started, you accept the {terms}."' in i18n
+    for gone in ("welcome.credo", "welcome.france", "welcome.more", "welcome.note", "welcome.try", "welcome.fast"):
+        assert gone not in i18n, gone
     views = text(STATIC / "views.js")
-    assert 'note("monitor", "welcome.note.ways"' in views and "welcome.fast" not in i18n + views
-    # the examples are the quick actions' own requests (one catalogue), never a second list written here
-    assert "template(key, t, { demo: isDemo() })" in views and "hooks.onQuickAction?.(key)" in views
+    welcome = views[views.index("export function openWelcome") :]
+    welcome = welcome[: welcome.index("\n}\n")]
+    assert "ENERGY_ILL" not in views and "w-energy" not in text(STATIC / "app.css")  # no drawing
+    # « Démarrer » accepts the terms: their link opens apart, and a first visit has no other way out
+    assert 'target: "_blank", rel: "noopener"' in welcome and 't("welcome.terms")' in welcome
+    assert 'dialog.dataset.accept = "done"' in welcome and "!first &&" in welcome
+    assert '$("welcome").dataset.accept === "due"' in text(STATIC / "app.js")
 
 
 def test_runtime_system_keeps_the_trained_text_and_adds_the_brand():
