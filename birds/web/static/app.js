@@ -13,6 +13,7 @@ import {
   fmtCo2,
   fmtDate,
   fmtEnergy,
+  fmtBytes,
   fmtInt,
   h,
   icon,
@@ -71,6 +72,7 @@ import {
   readyImages,
   removeImage,
   safeName,
+  TEXT_EXT,
 } from "./attach.js";
 import * as lazy from "./lazy.js"; // the canvas (decks, documents, code, sheets), widgets, charts: on first need
 import { mountPicker, updatePicker } from "./reflexion.js"; // Mode Réflexion: the bird picker
@@ -296,11 +298,30 @@ function syncBusy() {
 
 // — the message queue (chatux.js, queue-data.js)
 
+// Documents attached to a queued message leave the composer with it (`queued`: the message's id) and come back
+// when that message is removed or handed to a running agent as plain text.
+function releaseQueuedDocs(conv = state.conv) {
+  if (!CU || !conv) return;
+  const ids = new Set(CU.Q.queueOf(conv).map((q) => q.id));
+  const back = (conv.attachments || []).filter((a) => a.queued && !ids.has(a.queued));
+  if (!back.length) return;
+  for (const a of back) {
+    delete a.queued;
+    a.sent = false;
+  }
+  if (state.conv !== conv) return;
+  renderAttachments();
+  updateComposer();
+}
+const queuedDocs = (conv, id) => (conv?.attachments || []).filter((a) => a.queued === id && !a.lost);
+
 function renderQueue() {
   const r = state.conv && running.get(state.conv.id);
   const steerTurn = r?.turn || null;
+  releaseQueuedDocs();
   CU?.renderQueue(state.conv, state.busy, {
-    onChange: () => saveConv(),
+    onChange: () => (releaseQueuedDocs(), saveConv()),
+    docsOf: (id) => queuedDocs(state.conv, id).map((a) => a.name),
     onSendNow: (id) => sendQueued(id),
     steers: steerTurn ? CU.Q.steersOf(steerTurn) : [],
     onSteer: steerTurn && CU.Q.canSteer(steerTurn) ? (id) => sendSteer(steerTurn, id) : null,
@@ -314,10 +335,18 @@ function renderQueue() {
 function enqueueMessage(text, displayedModel) {
   if (!CU) return false;
   const conv = state.conv;
-  if (!CU.Q.enqueue(conv, text, displayedModel)) {
+  const item = CU.Q.enqueue(conv, text, displayedModel);
+  if (!item) {
     toast(t("qu.full", { n: CU.Q.MAX_QUEUE }), "info");
     return true; // the text stays in the box
   }
+  // Its files go with it: out of the composer now, shown on its message when it is sent.
+  const docs = conv.attachments.filter((a) => !a.sent && !a.lost);
+  for (const a of docs) {
+    a.queued = item.id;
+    a.sent = true;
+  }
+  if (docs.length) renderAttachments();
   delete conv.queuePaused;
   input().value = "";
   setDraft(conv, "");
@@ -484,14 +513,17 @@ function slimTurns(list) {
           : turn,
       )
       // Keep interrupted tasks with checkpoints, versions or a live server stream (docs/RESUME.md).
+      // The last answer stays even when nothing arrived yet (files still uploading): after a reload it is an
+      // interrupted answer with its retry, never a question left alone.
       .filter(
-        (turn) =>
+        (turn, i) =>
           turn.role === "user" ||
           turn.status !== "running" ||
           turn.crew?.checkpoint ||
           turn.resume?.id ||
           turn.cont ||
-          turn.alts,
+          turn.alts ||
+          (i === list.length - 1 && list[i - 1]?.role === "user"),
       )
       .map((turn) => {
         const out = slimTurn(turn);
@@ -2405,6 +2437,7 @@ function updateComposer() {
   const images = readyImages().length;
   // A lost attachment must be restored or removed before sending.
   const lostDoc = (state.conv?.attachments || []).find((a) => a.lost);
+  const pendingDocs = (state.conv?.attachments || []).filter((a) => !a.sent && !a.lost).length;
   // while Bird answers, a typed message goes to the queue (chatux.js): Send says « Ajouter à la file d'attente »
   const queues = state.busy && !!CU && !!text.trim();
   const reason = switchingChat
@@ -2425,12 +2458,10 @@ function updateComposer() {
           ? "att.reading"
           : lostDoc
             ? "cx.ctx.lost.block"
-            : !text.trim() && !images
+            : !text.trim() && !images && !pendingDocs
               ? "composer.send.empty"
               : "";
-  const nAtt =
-    images +
-    (state.conv?.attachments || []).filter((a) => !a.sent && !a.lost).length;
+  const nAtt = images + pendingDocs;
   send.disabled = !!reason;
   send.hidden = state.busy && !queues;
   send.classList.toggle("is-queue", queues);
@@ -2580,7 +2611,8 @@ function drawAttachments(box) {
   // Only pending files belong in the tray. Earlier ones appear under context.
   const { pending: docs, context, lost } = contextDocs(all);
   const imgs = pending.images;
-  box.hidden = !docs.length && !imgs.length && !context.length && !lost.length;
+  const reading = readingDocs.get(state.conv) || [];
+  box.hidden = !docs.length && !imgs.length && !context.length && !lost.length && !reading.length;
   if (box.hidden) return box.replaceChildren();
   const rerender = () => (renderAttachments(), updateComposer());
   const dropDoc = (doc, said) => {
@@ -2603,7 +2635,7 @@ function drawAttachments(box) {
     box.querySelector(".att-swap")?.focus({preventScroll:true});
     announce(t("qa.kpi.order", {first:all[first].name, second:all[second].name}));
   };
-  const tray = (docs.length || imgs.length) && [
+  const tray = (docs.length || imgs.length || reading.length) && [
     h(
       "ul",
       { class: "att-tray cx-tray", "aria-label": t("att.tray") },
@@ -2641,6 +2673,9 @@ function drawAttachments(box) {
           }, icon("dashboard"), t("qa.kpi")),
         ),
       ),
+      reading.map((doc) =>
+        h("li", { class: "att-in att-new" }, docCard(doc, { status: { kind: "busy", text: t("att.reading") } })),
+      ),
     ),
     compare ? h("div", {class:"att-compare"},
       h("button", {type:"button", class:"btn btn-quiet att-kpi", onclick:kpiPrompt},
@@ -2665,32 +2700,48 @@ function drawAttachments(box) {
 }
 const saveIfStarted = () => state.conv.turns.length && saveConv();
 
-function addAttachment(name, content, encoding = "text", size = 0) {
+// Earlier documents sit behind the context pill: a refusal that depends on them opens it.
+function showContextDocs() {
+  const pill = document.querySelector('#attachments [data-act="ctx-pill"]');
+  if (!pill) return;
+  if (pill.getAttribute("aria-expanded") !== "true") pill.click();
+  pill.focus({ preventScroll: true });
+}
+const contextAction = (list) => list.some((a) => a.sent && !a.lost)
+  ? { action: { label: t("att.context.show"), run: showContextDocs }, ms: 12000 } : { ms: 9000 };
+
+/** Why a file was not added: one toast, or one line of a batch's summary (attachBatch). */
+function refuse(report, name, key, vars = {}, short = "", opts = {}) {
+  const item = { name, text: t(key, { name, ...vars }), short: short ? t(short, vars) : "", opts };
+  if (report) return void report.push(item);
+  toast(item.text, "error", opts);
+}
+
+function addAttachment(name, content, encoding = "text", size = 0, report = null) {
   const limits = state.health?.limits || {};
   const maxBytes = uploadLimit(limits);
   const maxChars = limits.max_attachment_chars || 60_000;
   const maxCount = limits.max_attachments || 4;
   const list = state.conv.attachments;
   if (maxBytes && encoding === "base64") {
-    const pendingBytes = list.reduce((n, a) =>
-      !a.lost && !a.sent && a.encoding === "base64" ? n + binaryBytes(a.content) : n, 0);
-    if (pendingBytes + binaryBytes(content) > maxBytes)
-      return toast(t("error.attachment_total"), "error");
+    // The same rule as at Send (chat-upload.js): every document of the conversation travels with the message.
+    const held = list.filter((a) => !a.lost && a.encoding === "base64" && a.content);
+    if (held.reduce((n, a) => n + binaryBytes(a.content), 0) + binaryBytes(content) > maxBytes) {
+      const earlier = held.filter((a) => a.sent).sort((a, b) => b.content.length - a.content.length)[0];
+      return refuse(report, name, earlier ? "att.total.context" : "att.total.pending",
+        { limit: maxBytes / 1_000_000, other: earlier?.name }, "att.refused.total", contextAction(list));
+    }
   }
   if (
     list.filter((a) => !a.lost).length >= maxCount &&
     !list.some((a) => a.lost)
   )
-    return toast(t("composer.attach.toomany", { max: maxCount }), "error");
+    return refuse(report, name, "composer.attach.toomany", { max: maxCount }, "att.refused.count", contextAction(list));
   if (encoding === "text" && content.length > maxChars)
-    return toast(
-      t("composer.attach.toolarge", {
-        name,
-        n: fmtInt(content.length),
-        max: fmtInt(maxChars),
-      }),
-      "error",
-    );
+    return refuse(report, name, "composer.attach.toolarge", { n: fmtInt(content.length), max: fmtInt(maxChars) },
+      "att.refused.long");
+  if (!content)
+    return refuse(report, name, "att.doc.empty", {}, "att.refused.empty");
   let safe = safeName(name, "document.txt");
   if (!/\.[A-Za-z0-9]{1,8}$/.test(safe)) safe += ".txt";
   const stem = safe.replace(/(\.[^.]+)$/, "");
@@ -2751,11 +2802,16 @@ function bindPageDrop() {
       box.className = "page-drop-box";
       box.innerHTML = '<svg class="icon" viewBox="0 0 20 20" focusable="false"><path d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12" /></svg>';
       const label = document.createElement("span");
-      box.append(label);
+      box.append(label, document.createElement("small"));
       layer.append(box);
       document.body.append(layer);
     }
-    if (on) layer.querySelector("span").textContent = t("att.drop.page");
+    if (on) {
+      const limits = state.health?.limits || {};
+      layer.querySelector("span").textContent = t("att.drop.page");
+      layer.querySelector("small").textContent = t("att.drop.limits", {
+        max: limits.max_attachments || 4, limit: (uploadLimit(limits) || INLINE_BYTES) / 1_000_000 });
+    }
     document.body.classList.toggle("is-page-drop", on);
   };
   document.addEventListener("dragenter", (e) => {
@@ -2807,16 +2863,21 @@ async function onFiles(files) {
   }
 }
 
+// Files being read: shown at once in the tray, so a large one never looks ignored.
+const readingDocs = new WeakMap();
+
 async function attachBatch(files, here) {
+  const conv = state.conv;
   const imageMode = imagesAvailable();
   const images = [];
+  const refused = [];
   const maxImages = state.health?.image_limits?.max || 3;
   let room = Math.max(0, maxImages - pending.images.length); // computed once: one message for the whole drop
   let skipped = 0;
   for (const file of files) {
     if (isImageFile(file)) {
       if (!imageMode) {
-        toast(t("att.img.unsupported"), "error");
+        refuse(refused, file.name, "att.img.unsupported", {}, "att.refused.image");
         continue;
       }
       if (room <= 0) {
@@ -2828,26 +2889,46 @@ async function attachBatch(files, here) {
       continue;
     }
     if (file.size > INLINE_BYTES && !BINARY_EXT.test(file.name) && !computerFile(file.name)) {
-      toast(
-        t("composer.attach.toolarge", {
-          name: file.name,
-          n: fmtInt(file.size),
-          max: fmtInt(state.health?.limits?.max_attachment_chars || 60_000),
-        }),
-        "error",
-      );
+      const text = TEXT_EXT.test(file.name) || /^text\//.test(file.type);
+      refuse(refused, file.name, text ? "att.text.toolarge" : "att.doc.type",
+        { size: fmtBytes(file.size), max: fmtInt(state.health?.limits?.max_attachment_chars || 60_000) },
+        text ? "att.refused.long" : "att.refused.type");
       continue;
     }
-    const doc = await readDocument(file, uploadLimit(state.health?.limits) || INLINE_BYTES);
+    const shown = file.size > 400_000 && { name: safeName(file.name, "document.txt"), size: file.size };
+    if (shown) {
+      readingDocs.set(conv, [...(readingDocs.get(conv) || []), shown]);
+      renderAttachments();
+      await new Promise((done) => window.setTimeout(done, 30)); // let the card paint before the read starts
+    }
+    let doc;
+    try {
+      doc = await readDocument(file, uploadLimit(state.health?.limits) || INLINE_BYTES);
+    } finally {
+      if (shown) {
+        readingDocs.set(conv, readingDocs.get(conv).filter((x) => x !== shown));
+        if (here()) renderAttachments();
+      }
+    }
     if (!here()) return;
     if (doc.error) {
-      toast(t(doc.error, { name: doc.name, limit: doc.limit }), "error");
+      refuse(refused, doc.name, doc.error, { limit: doc.limit },
+        doc.error === "att.doc.type" ? "att.refused.type" : doc.error === "att.doc.empty" ? "att.refused.empty" : "att.refused.large");
       continue;
     }
-    addAttachment(doc.name, doc.content, doc.encoding, doc.size);
+    addAttachment(doc.name, doc.content, doc.encoding, doc.size, refused);
   }
   await Promise.all(images);
   if (!here()) return;
+  if (refused.length === 1) toast(refused[0].text, "error", refused[0].opts);
+  else if (refused.length) {
+    // One toast for the batch (a phone shows a single one): the files by reason.
+    const groups = new Map();
+    for (const r of refused) groups.set(r.short, [...(groups.get(r.short) || []), r.name]);
+    const detail = [...groups].map(([why, names]) => `${names.join(", ")} (${why})`).join(" ; ");
+    const opts = refused.find((r) => r.opts.action)?.opts || {};
+    toast(t("att.refused.many", { n: refused.length, detail }), "error", { ...opts, ms: 12000 });
+  }
   if (skipped)
     toast(
       t(skipped > 1 ? "att.img.skipped" : "att.img.skipped1", {
@@ -4612,6 +4693,8 @@ function displayedFactory() {
 
 // Continuations and approvals keep their original offer.
 const turnOffers = new WeakMap();
+const uploadRefs = new WeakMap(); // conversation -> upload references (chat-upload.js)
+const UPLOAD_NOTICES = ["att.uploading", "att.paused"];
 async function runTurn(turn, extra = {}, partial = null, displayedModel = displayedFactory()) {
   if (displayedModel) $("factory-held").hidden = true;
   const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
@@ -4643,7 +4726,9 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   const ticker = window.setInterval(tick, 1000);
   let stalled = false, posting = false, lastByte, lastFrame, attempt, watchdog;
   const sentCheckpoints = new Set();
-  const uploaded = new WeakMap(); // Reuse only within this run, never in the saved transcript.
+  // A large file travels once per conversation: its reference stays in memory, never in the saved transcript.
+  if (!uploadRefs.has(conv)) uploadRefs.set(conv, new Map());
+  const uploaded = uploadRefs.get(conv);
   const sameAccess = (current = requestHeaders()) => !leavingAccount && owner === accountEmail() &&
     Object.keys({ ...headers, ...current }).every(k => k === "X-Bird-Lang" || headers[k] === current[k]);
   const pendingCheckpoint = () => turn.workNext || (!turn.crew?.done && turn.crew?.next);
@@ -4663,7 +4748,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     due = lastByte + budgetMs;
     document.addEventListener("visibilitychange", onVisible);
     watchdog = window.setInterval(() => {
-      if (document.hidden || turn.ui?.streamNotice === "att.uploading") return;
+      if (document.hidden || UPLOAD_NOTICES.includes(turn.ui?.streamNotice)) return;
       const now = Date.now();
       if ((!posting && now - lastByte > STALL_MS) || (now >= due && now - lastFrame > STALL_MS)) {
         stalled = true;
@@ -4705,26 +4790,48 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       return;
     }
     attempt = linkedAbort(controller);
-    if (!reattachOnly) {
-      if (body.attachments?.some(a => a.encoding === "base64")) {
-        const { uploadAttachments, UploadError } = await import("./chat-upload.js");
-        try {
-          body = await uploadAttachments(body, {
-            limits: state.health?.limits, headers: current, signal: attempt.signal, allowed: sameAccess,
-            progress: percent => streamNotice(turn, "att.uploading", percent), cache: uploaded,
-          });
-          controller.signal.throwIfAborted();
-          if (!sameAccess()) throw new UploadError("stopped");
-        } catch (error) {
-          controller.signal.throwIfAborted();
-          const code = error instanceof UploadError ? error.code : "attachment_upload";
-          turn.status = "error";
-          turn.error = { code, message: errorText(code, t, turn.mode) };
-          return;
-        } finally {
-          streamNotice(turn);
-        }
+    // Large documents go first, by parts. Returns nothing once the turn carries the refusal.
+    const transfer = async source => {
+      if (!source.attachments?.some(a => a.encoding === "base64")) return source;
+      const { uploadAttachments, UploadError } = await import("./chat-upload.js");
+      try {
+        const ready = await uploadAttachments(source, {
+          limits: state.health?.limits, headers: current, signal: attempt.signal, allowed: sameAccess,
+          progress: percent => {
+            // Said once to a screen reader when the transfer starts; the line on screen follows the percentage.
+            if (!turn.ui?.streamNotice && state.conv === conv) announce(t("att.uploading", { percent }));
+            streamNotice(turn, "att.uploading", percent);
+          },
+          cache: uploaded,
+          paused: seconds => seconds && streamNotice(turn, "att.paused", seconds),
+        });
+        controller.signal.throwIfAborted();
+        if (!sameAccess()) throw new UploadError("stopped");
+        return ready;
+      } catch (error) {
+        controller.signal.throwIfAborted();
+        // The upload limit is not Bird's load: name the real cause and the wait.
+        const raw = error instanceof UploadError ? error.code : "attachment_upload";
+        const code = raw === "rate_limited" ? "attachment_busy" : raw;
+        turn.status = "error";
+        turn.error = { code, message: errorText(code, t, turn.mode) };
+      } finally {
+        streamNotice(turn);
       }
+    };
+    const post = ready => fetch("/api/chat", {
+      method: "POST",
+      headers: { ...current, Accept: "text/event-stream",
+        ...(offer?.version && current["X-Bird-Mode"] === "server" ? { "X-Bird-Price-Version": String(offer.version) } : {}),
+        ...(displayedModel && displayedModel === visible && (!ready.model || ready.model === displayedModel)
+          ? { "X-Bird-Displayed-Model": displayedModel } : {}) },
+      body: chatBody(ready, conv, current["X-Bird-Mode"]),
+      signal: attempt.signal,
+    });
+    const original = body;
+    if (!reattachOnly) {
+      body = await transfer(original);
+      if (!body) return;
       const token = body.agent_slice || body.approved?.[0] || body.denied?.[0];
       if (token) sentCheckpoints.add(token);
       due = Date.now() + budgetMs;
@@ -4733,15 +4840,18 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     }
     let response = reattachOnly
       ? await reattach(conv, turn, controller, watch, "rs.picking")
-      : await fetch("/api/chat", {
-          method: "POST",
-          headers: { ...current, Accept: "text/event-stream",
-            ...(offer?.version && current["X-Bird-Mode"] === "server" ? { "X-Bird-Price-Version": String(offer.version) } : {}),
-            ...(displayedModel && displayedModel === visible && (!body.model || body.model === displayedModel)
-              ? { "X-Bird-Displayed-Model": displayedModel } : {}) },
-          body: chatBody(body, conv, current["X-Bird-Mode"]),
-          signal: attempt.signal,
-        });
+      : await post(body);
+    if (!reattachOnly && response.status === 410 && body.attachments?.some(a => a.upload_id)) {
+      // A kept reference ended on the server (30 minutes, or another session): the files travel once more.
+      const gone = (await response.clone().json().catch(() => null))?.detail?.code === "attachment_invalid";
+      if (gone) {
+        uploaded.clear();
+        body = await transfer(original);
+        if (!body) return;
+        due = Date.now() + budgetMs;
+        response = await post(body);
+      }
+    }
     if (posting) {
       posting = false;
       due = Date.now() + budgetMs;
@@ -5111,7 +5221,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
 
 /** Return the message and its files to the original composer when dispatch was refused. */
 function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
-  if (turn.error?.continuing || !["quota_reached", "monthly_limit_reached", "monthly_unavailable", "plan_restricted", "factory_notice_required", "cloud_price_changed", "attachment_upload", "attachment_total"].includes(turn.error?.code)) return;
+  if (turn.error?.continuing || !["quota_reached", "monthly_limit_reached", "monthly_unavailable", "plan_restricted", "factory_notice_required", "cloud_price_changed", "attachment_upload", "attachment_total", "attachment_busy"].includes(turn.error?.code)) return;
   const n = conv.turns.length;
   const user = conv.turns[n - 2];
   if (conv.turns[n - 1] !== turn || user?.role !== "user") return;
@@ -5119,6 +5229,7 @@ function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
     const rest = CU.Q.queueOf(conv);
     if (rest.length >= CU.Q.MAX_QUEUE) return;
     conv.turns.splice(n - 2, 2);
+    for (const a of docs) if (conv.attachments.includes(a)) a.queued = queued.id;
     conv.queue = [queued, ...rest];
     conv.queuePaused = true;
     saveConv(conv);
@@ -5142,7 +5253,7 @@ function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
   updateComposer();
   saveConv(conv);
   if (["monthly_unavailable", "cloud_price_changed"].includes(turn.error.code)) toast(turn.error.message, "info", { ms: 9000 });
-  if (["attachment_upload", "attachment_total"].includes(turn.error.code)) toast(turn.error.message, "error", { ms: 9000 });
+  if (["attachment_upload", "attachment_total", "attachment_busy"].includes(turn.error.code)) toast(turn.error.message, "error", { ms: 9000 });
   if (turn.error.code === "factory_notice_required") {
     if (MP?.factory()) $("factory-held").hidden = false;
     else toast(turn.error.message, "info", { ms: 9000 });
@@ -5218,6 +5329,9 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
   const images = scope ? [] : readyImages();
   let content = String(text ?? "").trim();
   if (!content && images.length) content = t("att.img.default");
+  // A file alone is a request too: ask for its content, in the reader's language.
+  else if (!content && !scope && !state.busy && state.conv.attachments.some((a) => !a.sent && !a.lost))
+    content = t("att.doc.default");
   if (
     !content ||
     state.busy ||
@@ -5264,6 +5378,8 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
   // A panel must leave pending files and quotes in the composer.
   const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
+  // A queued message brings the files that were attached when it was written, and only those.
+  if (opts.queued) newDocs.push(...queuedDocs(conv, opts.queued.id));
   // An explicit range or image overrides the sheet selection.
   const sheetSel = scope?.range || scope?.kind === "photo" ? null : openSheetSelection(conv, scope);
   const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
@@ -5298,7 +5414,10 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
     turn,
   );
   if (opts.fromEdit) T.endEdit(opts.fromEdit);
-  for (const a of newDocs) a.sent = true;
+  for (const a of newDocs) {
+    a.sent = true;
+    delete a.queued;
+  }
   keepThumbs(conv, conv.turns[conv.turns.length - 2]);
   saveConv(conv); // Save the question before the answer starts.
   const payload = images.map(({ name, url }) => ({ name, url }));
@@ -6074,9 +6193,9 @@ function bind() {
   });
   el.addEventListener("paste", (e) => {
     if (switchingChat) return e.preventDefault();
-    const files = [...(e.clipboardData?.files || [])].filter(isImageFile);
+    const files = [...(e.clipboardData?.files || [])];
     if (files.length) {
-      e.preventDefault(); // a pasted screenshot becomes an image attachment
+      e.preventDefault(); // a pasted screenshot or a copied file (PDF, Word…) becomes an attachment
       onFiles(files);
       return;
     }
@@ -6735,10 +6854,24 @@ async function init() {
     },
     onChange: () => updateComposer(), // Send held or free again (quotaHold) as soon as the state changes
   });
+  // The first visit's welcome (views.js), for a visitor or an account, once per browser: it waits for the account's
+  // workspace (and for its sync question, answered first) and never covers a dialog, a draft, a file or a conversation.
+  let workspaceSettled = Promise.resolve(), welcomeArmed = false, welcomeOwner = null;
+  const tryWelcome = () => workspaceSettled.catch(() => null).then(engine).then(() => {
+    if (state.prefs.welcomed || state.view !== "chat" || state.busy || serverDown()) return;
+    const front = document.querySelector("dialog[open]");
+    if (front?.id === "ws-consent") return front.addEventListener("close", tryWelcome, { once: true });
+    if (!front && !input().value && !state.conv.attachments?.length && !state.conv.turns.length) V.openWelcome();
+  }, needEngine);
   initAccount({
     // Leave the sync prompt for a chat visit.
-    onAccount: (account, ws, index, unavailable) =>
-      wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws, index, unavailable),
+    onAccount: (account, ws, index, unavailable) => {
+      const arrived = welcomeArmed && !!account && account.email !== welcomeOwner; // signed in on this page
+      welcomeOwner = account?.email || null;
+      workspaceSettled = wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws, index, unavailable);
+      if (arrived && !state.prefs.welcomed) tryWelcome();
+      return workspaceSettled;
+    },
     loadFailed: () => historyStatus("failed"),
     beforeSignOut: () => {
       flushBodies();
@@ -7261,11 +7394,8 @@ async function init() {
   }
   const linked = catalog || quickFromLink() || academyFromLink();
   if (!linked && !sharedIn) openPause(true);
-  if (!state.prefs.welcomed && !linked && !sharedIn && !serverDown() && !accountEmail()) engine().then(() => {
-    // A slow first visit must not cover an account, an upload or a draft.
-    if (state.view === "chat" && !state.busy && !serverDown() && !document.querySelector("dialog[open]") &&
-        !accountEmail() && !input().value && !state.conv.attachments?.length && !state.conv.turns.length) V.openWelcome();
-  }, needEngine);
+  welcomeArmed = true;
+  if (!state.prefs.welcomed && !linked && !sharedIn && !serverDown()) tryWelcome();
   else {
     if (!linked && document.activeElement === document.body && !window.matchMedia("(pointer: coarse)").matches)
       input().focus();
