@@ -1007,7 +1007,9 @@ def test_static_payload_budget():
     revisions |= workbook_ui
     # Hashing and segmented transport are fetched on demand for binary attachments only.
     transfer = STATIC_DIR / "chat-upload.js"
-    assert transfer.stat().st_size < 6_200
+    # Resuming a part after a network drop, waiting out an upload rate limit and reusing a
+    # reference over the messages of a conversation live here too, still off the startup path.
+    assert transfer.stat().st_size < 9_500
     assert 'import("./chat-upload.js")' in (STATIC_DIR / "app.js").read_text()
     assert 'from "./chat-upload.js"' not in (STATIC_DIR / "app.js").read_text()
     place = STATIC_DIR / "brief-place.js"
@@ -1466,7 +1468,10 @@ def test_static_payload_budget():
     # Keep an extra 6 kB out of the initial page after the file sync update.
     # Upload progress, owner checks and bilingual errors, net of moving the morning
     # brief's location code to first use (+1,073 bytes over the former ceiling).
-    assert total < 4_455_200, f"static payload is {total} bytes"
+    # Attaching files: refusals said once when the file is attached (empty, total size, count,
+    # several files of a batch), a reading card, files of a queued message, pasted documents, a
+    # document sent alone and their bilingual texts (+11.6 kB; the transport itself is capped above).
+    assert total < 4_466_800, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

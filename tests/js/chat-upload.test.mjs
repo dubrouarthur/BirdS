@@ -19,8 +19,8 @@ function options(extra = {}) {
   return {
     limits, headers: { "X-Bird-Access": "test", "X-Bird-Lang": "fr", "X-Bird-Mode": "server",
       "X-Bird-Endpoint": "https://example.invalid", "X-Bird-Token": "excluded", "X-Bird-Model": "excluded" },
-    cache: new WeakMap(), signal: new AbortController().signal,
-    allowed: () => true, progress() {}, ...extra,
+    cache: new Map(), signal: new AbortController().signal,
+    allowed: () => true, progress() {}, wait: async () => {}, ...extra,
   };
 }
 const binary = (size, name = "test.pdf") => ({ name, content: Buffer.alloc(size, 65).toString("base64"), encoding: "base64" });
@@ -137,12 +137,117 @@ test("only the failed part is retried and a permanent refusal is not retried", a
   });
   await uploadAttachments({ attachments:[doc] }, options());
   assert.deepEqual(seen,[0,1,1]);
-  f.mock.mockImplementation(async () => Response.json({detail:{code:"rate_limited"}},{status:429}));
-  await assert.rejects(uploadAttachments({ attachments:[doc] }, options()), {code:"rate_limited"});
-  assert.equal(f.mock.callCount(),4);
   f.mock.mockImplementation(async () => Response.json({upload_id:"not-an-id"}));
   await assert.rejects(uploadAttachments({ attachments:[doc] }, options()), {code:"attachment_upload"});
+  assert.equal(f.mock.callCount(),4);
+  f.mock.mockImplementation(async () => Response.json({detail:{code:"attachment_type"}},{status:415}));
+  await assert.rejects(uploadAttachments({ attachments:[doc] }, options()), {code:"attachment_type"});
   assert.equal(f.mock.callCount(),5);
+});
+
+test("a large file travels once per conversation: follow-up messages reuse its reference", async t => {
+  const doc = binary(5_000_000);
+  const cache = new Map();
+  const f = t.mock.method(globalThis, "fetch", success);
+  const first = await uploadAttachments({ attachments:[doc], messages:[{content:"résume"}] }, options({cache}));
+  assert.equal(f.mock.callCount(), 3);
+  // The next turn builds new attachment objects around the same content.
+  const again = { ...doc, fresh:false };
+  const progress = [];
+  const next = await uploadAttachments({ attachments:[again], messages:[{content:"traduis-le"}] },
+    options({cache, progress:n => progress.push(n)}));
+  assert.equal(f.mock.callCount(), 3);
+  assert.equal(next.attachments[0].upload_id, first.attachments[0].upload_id);
+  assert.equal(next.attachments[0].content, "");
+  assert.deepEqual(progress, []);
+  // Another file under the same name, or an expired reference, is sent again.
+  const other = { ...doc, content: Buffer.alloc(5_000_000, 66).toString("base64") };
+  await uploadAttachments({ attachments:[other] }, options({cache}));
+  assert.equal(f.mock.callCount(), 6);
+  const clock = t.mock.method(Date, "now", () => 1e12);
+  const timed = new Map();
+  await uploadAttachments({ attachments:[doc] }, options({cache:timed}));
+  clock.mock.mockImplementation(() => 1e12 + 24 * 60_000);
+  await uploadAttachments({ attachments:[doc] }, options({cache:timed}));
+  assert.equal(f.mock.callCount(), 9);
+  clock.mock.mockImplementation(() => 1e12 + 26 * 60_000);
+  await uploadAttachments({ attachments:[doc] }, options({cache:timed}));
+  assert.equal(f.mock.callCount(), 12);
+  // Another conversation has its own references.
+  await uploadAttachments({ attachments:[doc] }, options());
+  assert.equal(f.mock.callCount(), 15);
+});
+
+test("a short network drop is retried with backoff and a manual resend continues from the failed part", async t => {
+  const doc = binary(5_000_000);
+  const cache = new Map(), waits = [], seen = [];
+  let down = 0;
+  const f = t.mock.method(globalThis, "fetch", async (_, init) => {
+    const p = JSON.parse(init.body);
+    seen.push(p.part);
+    if (p.part === 1 && down-- > 0) throw new TypeError("network");
+    if (p.part) assert.equal(p.upload_id, id);
+    return success();
+  });
+  const wait = async ms => { waits.push(ms); };
+  down = 3;
+  await uploadAttachments({ attachments:[doc] }, options({cache, wait}));
+  assert.deepEqual(seen, [0,1,1,1,1,2]);
+  assert.deepEqual(waits, [1000,2000,4000]);
+  // A longer cut ends the attempt after five tries; the parts already sent are not sent again.
+  seen.length = waits.length = 0;
+  down = 99;
+  const second = new Map();
+  await assert.rejects(uploadAttachments({ attachments:[doc] }, options({cache:second, wait})), {code:"attachment_upload"});
+  assert.deepEqual(seen, [0,1,1,1,1,1]);
+  assert.deepEqual(waits, [1000,2000,4000,8000]);
+  seen.length = 0;
+  down = 0;
+  const progress = [];
+  const out = await uploadAttachments({ attachments:[{...doc}] }, options({cache:second, wait, progress:n => progress.push(n)}));
+  assert.deepEqual(seen, [1,2]);
+  assert.equal(out.attachments[0].upload_id, id);
+  assert.ok(progress[0] > 30 && progress.at(-1) === 100);
+  // A resumed transfer the server no longer has starts again from its first part, once.
+  seen.length = 0;
+  const third = new Map();
+  down = 99;
+  await assert.rejects(uploadAttachments({ attachments:[doc] }, options({cache:third, wait})), {code:"attachment_upload"});
+  seen.length = 0;
+  let gone = true;
+  f.mock.mockImplementation(async (_, init) => {
+    const p = JSON.parse(init.body);
+    seen.push(p.part);
+    if (p.upload_id && gone) { gone = false; return Response.json({detail:{code:"attachment_invalid"}},{status:410}); }
+    return success();
+  });
+  await uploadAttachments({ attachments:[doc] }, options({cache:third, wait}));
+  assert.deepEqual(seen, [1,0,1,2]);
+  assert.equal(f.mock.callCount() > 0, true);
+});
+
+test("an upload rate limit pauses and continues the same upload instead of failing the turn", async t => {
+  const doc = binary(2_000_001);
+  const waits = [], paused = [], seen = [];
+  let limited = 1;
+  const f = t.mock.method(globalThis, "fetch", async (_, init) => {
+    const p = JSON.parse(init.body);
+    seen.push(p.part);
+    if (p.part === 1 && limited-- > 0)
+      return Response.json({detail:{code:"rate_limited", retry_after:60}}, {status:429, headers:{"Retry-After":"3"}});
+    return success();
+  });
+  const opts = () => options({ wait: async ms => { waits.push(ms); }, paused: n => paused.push(n) });
+  const out = await uploadAttachments({ attachments:[doc] }, opts());
+  assert.equal(out.attachments[0].upload_id, id);
+  assert.deepEqual(seen, [0,1,1]);
+  assert.deepEqual(waits, [1000,1000,1000]);
+  assert.deepEqual(paused, [3,2,1,0]);
+  // A limit that never lifts ends with its own code, after bounded waits.
+  seen.length = 0;
+  f.mock.mockImplementation(async () => Response.json({detail:{code:"rate_limited"}},{status:429,headers:{"Retry-After":"1"}}));
+  await assert.rejects(uploadAttachments({ attachments:[doc] }, opts()), {code:"rate_limited"});
+  assert.equal(f.mock.callCount(), 3 + 4);
 });
 
 test("canceling or switching account stops the transfer without modifying the source", async t => {
@@ -196,6 +301,27 @@ test("progress in the activity line is available in both languages", () => {
       const view = activityText({ui:{streamNotice:"att.uploading",uploadPercent:45}});
       assert.match(view.text,/45\s*%/);
       assert.match(view.text,lang==="fr"?/Envoi/:/Uploading/);
+      const wait = activityText({ui:{streamNotice:"att.paused",uploadPercent:42}});
+      assert.match(wait.text,lang==="fr"?/en pause · reprise dans 42 s/:/paused · resuming in 42 s/);
     }
   } finally {state.prefs.lang=before;}
+});
+
+test("an empty file is refused when it is attached, in both languages", async () => {
+  const old = state.health;
+  try {
+    state.health = { limits };
+    for (const name of ["vide.pdf", "vide.txt", "vide.docx"]) {
+      const refused = await readDocument({ name, size: 0, type: "", arrayBuffer() { assert.fail("read"); } }, uploadLimit(limits));
+      assert.equal(refused.error, "att.doc.empty");
+      for (const lang of ["fr", "en"]) {
+        const text = makeT(() => lang)(refused.error, { name: refused.name });
+        assert.ok(text.includes(name) && !text.includes("{"));
+      }
+    }
+    const blank = await readDocument({ name: "blanc.txt", size: 3, type: "text/plain", arrayBuffer: async () => new TextEncoder().encode(" \n ").buffer });
+    assert.equal(blank.error, "att.doc.empty");
+    const ok = await readDocument({ name: "note.txt", size: 4, type: "text/plain", arrayBuffer: async () => new TextEncoder().encode("abcd").buffer });
+    assert.equal(ok.content, "abcd");
+  } finally { state.health = old; }
 });

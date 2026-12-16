@@ -444,8 +444,28 @@ export const computerFile = (name, health = state.health) =>
   Array.isArray(health?.computer_files) && health.computer_files.includes(extOf(name));
 
 // Project imports stay inline. Only chat can opt into a larger, staged upload.
+// The browser encodes a picked file off the main thread: typing stays responsive while a 20 MB PDF is read.
+async function base64Of(file) {
+  if (typeof FileReader === "function" && typeof Blob === "function" && file instanceof Blob) {
+    const url = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    return url.slice(url.indexOf(",") + 1);
+  }
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000)
+    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 export async function readDocument(file, maxBinary = INLINE_BYTES) {
   const name = safeName(file.name, "document.txt");
+  // An empty file would show « prêt » and then never reach the model.
+  if (file.size === 0) return { error: "att.doc.empty", name, size: 0 };
   if (BINARY_EXT.test(name) || computerFile(name)) {
     if (file.size > maxBinary)
       return {
@@ -454,11 +474,7 @@ export async function readDocument(file, maxBinary = INLINE_BYTES) {
         limit: maxBinary / 1_000_000,
         size: file.size,
       };
-    const buf = new Uint8Array(await file.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < buf.length; i += 0x8000)
-      bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    return { name, size: file.size, content: btoa(bin), encoding: "base64" };
+    return { name, size: file.size, content: await base64Of(file), encoding: "base64" };
   }
   if (
     TEXT_EXT.test(name) ||
@@ -468,6 +484,7 @@ export async function readDocument(file, maxBinary = INLINE_BYTES) {
     // never file.text(): it reads UTF-8 only, and a UTF-16 export (Aerogest, Excel « Unicode text ») came out as
     // « D□a□t□e » with its accents lost (owner's report, 04/12/2026)
     const text = decodeText(new Uint8Array(await file.arrayBuffer()));
+    if (!text.trim()) return { error: "att.doc.empty", name, size: file.size };
     return {
       name: /\.[A-Za-z0-9]{1,8}$/.test(name) ? name : `${name}.txt`,
       size: file.size,
@@ -503,6 +520,8 @@ export function docCard(doc, { onRemove, status, compact, excerpt, onOpen, paire
     {
       class: `att-card att-doc ${k.cls}${compact ? " is-compact" : ""}${onOpen ? " cx-openable" : ""}`,
       tabindex: "0",
+      role: "group",
+      "aria-label": doc.name,
       title: doc.name,
       "data-att": doc.name,
       ...open,

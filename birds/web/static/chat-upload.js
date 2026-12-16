@@ -4,11 +4,45 @@ import { INLINE_BYTES, binaryBytes, uploadLimit } from "./sync-data.js";
 const PART_CHARS = 2_400_000; // 1,800,000 bytes, an exact number of base64 groups.
 const MAX_BODY = 4_200_000; // Below the 4.5 MB edge limit, including conversation metadata.
 
+// The server keeps an upload for 30 minutes from its first part. A reference is reused a little less long.
+const KEEP_MS = 25 * 60_000;
+const BACKOFF = [1000, 2000, 4000, 8000]; // A short mobile drop must not lose the parts already sent.
+const OFFLINE_MS = 120_000;
+const MAX_PAUSES = 3;
+
 export class UploadError extends Error {
-  constructor(code = "attachment_upload") {
+  constructor(code = "attachment_upload", status = 0) {
     super(code);
     this.code = code;
+    this.status = status;
   }
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const stop = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+// Wait for the connection instead of burning the retries of a part while the device is offline.
+function online(signal) {
+  if (globalThis.navigator?.onLine !== false || !globalThis.addEventListener) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const end = fn => () => {
+      clearTimeout(timer);
+      globalThis.removeEventListener("online", back);
+      signal.removeEventListener("abort", stop);
+      fn();
+    };
+    const back = end(resolve), stop = end(() => reject(signal.reason));
+    const timer = setTimeout(end(resolve), OFFLINE_MS);
+    globalThis.addEventListener("online", back);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+  });
 }
 
 // Include images, previous deliverables and canvas media in the inline budget.
@@ -56,10 +90,13 @@ async function digest(content) {
 const SERVER_ERRORS = new Set(["access_code", "unauthorized", "attachment_type", "attachment_invalid",
   "plan_restricted", "rate_limited", "pair_required", "pair_invalid", "pair_locked"]);
 
-async function sendPart(payload, { signal, headers, check }) {
+async function sendPart(payload, { signal, headers, check, wait, paused }) {
   // A repeated fragment is idempotent. Never retry chat itself or a policy refusal.
-  for (let retry = 0; retry < 2; retry++) {
+  for (let failures = 0, pauses = 0; ;) {
     check();
+    await online(signal);
+    check();
+    let hold = 0;
     try {
       const response = await fetch("/api/chat/upload", {
         method: "POST", headers, credentials: "same-origin", redirect: "error", cache: "no-store",
@@ -73,19 +110,39 @@ async function sendPart(payload, { signal, headers, check }) {
         return id;
       }
       const code = result?.detail?.code;
-      if (SERVER_ERRORS.has(code)) throw new UploadError(code);
-      if (response.status === 413) throw new UploadError("attachment_total");
-      if (![502, 503, 504].includes(response.status)) throw new UploadError();
+      if (response.status === 429 && code === "rate_limited") {
+        // The limit is a sliding minute: wait as asked and continue the same upload.
+        const asked = Number(response.headers.get("Retry-After")) || Number(result.detail.retry_after) || 60;
+        hold = Math.min(120, Math.max(1, Math.ceil(asked)));
+      } else {
+        if (SERVER_ERRORS.has(code)) throw new UploadError(code, response.status);
+        if (response.status === 413) throw new UploadError("attachment_total", 413);
+        if (![502, 503, 504].includes(response.status)) throw new UploadError();
+      }
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof UploadError) throw error;
     }
+    if (hold) {
+      if (++pauses > MAX_PAUSES) throw new UploadError("rate_limited", 429);
+      for (let left = hold; left > 0; left--) {
+        paused(left);
+        await wait(1000, signal);
+        check();
+      }
+      paused(0);
+      continue;
+    }
+    if (failures >= BACKOFF.length) throw new UploadError();
+    await wait(BACKOFF[failures++], signal);
   }
-  throw new UploadError();
 }
 
+// A transfer that stopped on the network or on a stop keeps its parts for the next attempt.
+const RESUMABLE = new Set(["attachment_upload", "stopped", "rate_limited"]);
+
 export async function uploadAttachments(body, {
-  limits, headers, signal, allowed, progress, cache,
+  limits, headers, signal, allowed, progress, cache, paused = () => {}, wait = sleep,
 }) {
   const docs = transferPlan(body, limits);
   if (!docs.length) return body;
@@ -99,29 +156,46 @@ export async function uploadAttachments(body, {
   for (const k of ["X-Bird-Access", "X-Bird-Lang", "X-Bird-Mode"]) if (headers[k]) access[k] = headers[k];
   const refs = new Map();
   const total = docs.reduce((n, a) => n + a.content.length, 0);
+  const now = Date.now();
+  for (const [key, entry] of cache) if (entry.until <= now) cache.delete(key);
   let sent = 0;
   // Sequential requests establish the guest's same-origin cookie before the next file.
   for (const doc of docs) {
     const { name, content } = doc;
-    const saved = cache.get(doc);
-    if (saved && saved.until > Date.now() && saved.name === name && saved.content === content) {
+    const key = name + "\n" + content.length;
+    let saved = cache.get(key);
+    if (saved && saved.content !== content) saved = null;
+    if (saved?.done) {
       refs.set(doc, saved.id);
       sent += content.length;
       continue;
     }
-    progress(Math.floor(sent * 100 / total));
-    const sha256 = await digest(content);
     const size = binaryBytes(content);
-    let id;
-    for (let i = 0, part = 0; i < content.length; i += PART_CHARS, part++) {
-      const chunk = content.slice(i, i + PART_CHARS);
-      id = await sendPart({ name, size, sha256, part, content: chunk, upload_id: id }, { signal, headers: access, check });
-      check();
-      sent += chunk.length;
-      progress(Math.floor(sent * 100 / total));
+    const at = part => Math.floor((sent + Math.min(content.length, part * PART_CHARS)) * 100 / total);
+    // A resumed transfer the server no longer has starts again from its first part, once.
+    for (let fresh = !saved; ; fresh = true) {
+      progress(at(saved?.next || 0));
+      saved ||= { content, sha256: await digest(content), id: undefined, next: 0, done: false, until: Date.now() + KEEP_MS };
+      cache.set(key, saved);
+      try {
+        for (let part = saved.next, i = part * PART_CHARS; i < content.length; i += PART_CHARS, part++) {
+          saved.id = await sendPart({ name, size, sha256: saved.sha256, part, content: content.slice(i, i + PART_CHARS),
+            upload_id: saved.id }, { signal, headers: access, check, wait, paused });
+          saved.next = part + 1;
+          check();
+          progress(at(saved.next));
+        }
+        break;
+      } catch (error) {
+        const refused = error instanceof UploadError && !RESUMABLE.has(error.code);
+        if (refused) cache.delete(key);
+        if (fresh || !refused || error.status !== 410) throw error;
+        saved = null;
+      }
     }
-    refs.set(doc, id);
-    cache.set(doc, { name, content, id, until: Date.now() + 9 * 60_000 });
+    saved.done = true;
+    refs.set(doc, saved.id);
+    sent += content.length;
   }
   check();
   return { ...body, attachments: body.attachments.map(a => refs.has(a)

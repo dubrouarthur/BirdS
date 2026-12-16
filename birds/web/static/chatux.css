@@ -77,6 +77,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.qu-files {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.qu-files .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
 .qu-acts {
   flex: none;
   display: inline-flex;
