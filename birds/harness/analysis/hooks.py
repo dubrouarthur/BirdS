@@ -252,7 +252,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                         _profile_numbers(prof), lang, None, {"source": planned.source, **planned.meta,
                                                              "asked": ask["kind"]}, True, ask)  # fmt: skip
         if result:
-            note = NOTE[lang].format(name=name, rows=f.n, cols=len(f.columns), title=result["title"],
+            note = NOTE[lang].format(name=name, rows=f.n, cols=sum(not c.derived for c in f.columns),
+                                     title=result["title"],
                                      table=result_text(result, lang), method=result.get("method") or "")  # fmt: skip
             if chart is None:  # agent vs Qwen Code: the note says « avec son graphique » only when one is drawn
                 note = note.replace(", avec son graphique.]", ".]").replace(", with its chart.]", ".]")
@@ -485,6 +486,22 @@ def _settle(run) -> None:
         run.plan = taskplan.settle(run.plan, run.answer)
 
 
+def _program_numbers(run) -> list[float]:
+    """The figures printed this turn by programs the model ran on Bird's computer (run_python, run_command) and that
+    ended well: computed on the file, like the harness's own result."""
+    from birds.harness.analysis.verify import numbers_in
+
+    steps = list(getattr(run, "steps", None) or [])
+    tools = [m for m in getattr(run, "messages", None) or [] if isinstance(m, dict) and m.get("role") == "tool"]
+    texts = [str(m.get("content") or "") for m in tools[-len(steps):]] if len(tools) >= len(steps) else \
+        [str(s.result or "") for s in steps]
+    out: list[float] = []
+    for step, text in zip(steps, texts, strict=False):
+        if step.tool in ("run_python", "run_command") and not step.error and not re.match(r"\s*\[exit code [1-9]", text):
+            out += [float(v) for v, _ in numbers_in(text[:20_000])]
+    return out
+
+
 def finish(run, prep: Prep | None, request: str = "") -> None:
     """Chart, card and the number check, on the finished ``run`` (an agent Run)."""
     if prep is None:
@@ -532,6 +549,17 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
         return
     allowed = prep.allowed + [float(prep.frame.n)]
     bad = check_numbers(answer, allowed, request) if answer else []
+    if prep.result is not None and answer.strip() and (bad or not _quotes_file(answer, allowed)):
+        # The model computed something the planner had no column for (a ratio, a product of two columns) with a
+        # program on Bird's computer, and answers with that program's figures: they are computed on the file too.
+        # Production, 16/12/2026: the revenue per region it had computed was replaced by the total quantity.
+        program = _program_numbers(run)
+        if program and _quotes_file(answer, program) and not check_numbers(answer, allowed + program, request):
+            if not _quotes_file(answer, allowed):
+                prep.card.pop("answer", None)  # the harness's own result is another measure: not shown beside it
+                prep.plan = None
+            run.report = {**(getattr(run, "report", None) or {}), "data_check": {"program": True}}
+            return
     if prep.result is not None and (bad or not answer.strip()):
         log.info("answer numbers not in the computed result: %s", bad[:5])
         run.answer = explain(prep.result, lang, prep.name) + CHECKED[lang].format(name=prep.name)

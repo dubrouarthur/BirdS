@@ -468,7 +468,7 @@ def test_word_xml_escaping_spacing_and_reopening_with_style_boundaries():
 
 
 @pytest.mark.parametrize("fault", ["bad_number", "missing", "overflow", "unsupported", "unsafe_field"])
-def test_unverified_translation_never_delivers_partial_word(backend_fixture, monkeypatch, fault):
+def test_unverified_translation_keeps_the_source_passage_or_refuses_word(backend_fixture, monkeypatch, fault):
     doc = Document()
     for i in range(37):
         doc.add_paragraph(f"Power {i + 1} MW")
@@ -491,6 +491,16 @@ def test_unverified_translation_never_delivers_partial_word(backend_fixture, mon
         backend_fixture, monkeypatch, "Traduis ce Word en français", "Power.docx", src, translate,
         limit=512 if fault == "overflow" else 3_000_000,
     )
+    if fault in ("bad_number", "missing"):
+        # Owner decision 16/12/2026: one unconfirmed passage out of 37 is asked once more, keeps its source wording
+        # and is named in the answer. The other 36 are delivered.
+        (file,) = result["files"]
+        texts = [p.text for p in Document(io.BytesIO(base64.b64decode(file["data"]))).paragraphs]
+        assert sum(t.startswith("Puissance ") for t in texts) == 36 and sum(t.startswith("Power ") for t in texts) == 1
+        assert "800" not in " ".join(texts)
+        assert "1 passage a gardé sa formulation d’origine : à relire." in result["content"]
+        assert [len(c) for c in calls] == [32, 5, 1]
+        return
     assert not result.get("files")
     assert "intact" in result["content"] and "PowerPoint" not in result["content"]
     assert len(calls) == (0 if fault in ("unsupported", "unsafe_field") else 2)

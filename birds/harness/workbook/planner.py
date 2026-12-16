@@ -358,6 +358,30 @@ def _analysis_schema(frame) -> dict:
 # ---------------------------------------------------------------- validation (and one repair)
 
 
+def _chart_series(state, patch: dict) -> str:
+    """'' or why a planned chart cannot be read: Excel plots the first column of the range as labels and every next
+    column as a series, so a text column among them draws nothing. Live 16/12/2026: « fais un graphique en barres »
+    under a revenue per region charted the whole table (Commandes!A1:F121: client and product names as series)."""
+    from birds.harness.workbook.ops import PatchError, resolve
+
+    for op in (patch or {}).get("ops") or []:
+        if not isinstance(op, dict) or op.get("op") != "add_chart" or \
+                (op.get("type") or "bar") not in ("bar", "hbar", "line", "pie", "donut"):  # fmt: skip
+            continue
+        try:
+            a = resolve(state, op.get("data") or "")
+        except PatchError:
+            continue  # ops.apply says why
+        for c in range(a.c0 + 1, a.c1 + 1):
+            cells = [state.book.value(a.sheet, r, c) for r in range(a.r0 + 1, min(a.r1, a.r0 + 60) + 1)]
+            if cells and not any(isinstance(v, int | float) and not isinstance(v, bool) for v in cells):
+                head = str(state.book.value(a.sheet, a.r0, c) or "")[:40]
+                return (f"invalid chart: the column « {head} » of {op.get('data')} holds no number. A chart range is "
+                        "one label column then only number columns, one bar per row. For totals by category (a sum "
+                        "per region, per product), answer with intent query and its analysis and chart instead")
+    return ""
+
+
 def check(state, obj) -> tuple[dict | None, str]:
     """(plan, '') for a usable answer, (None, why) otherwise. The patch and the query are validated for real
     (``ops.validate``, ``query.run_query``): an answer the harness cannot run is refused here, never half-applied."""
@@ -389,6 +413,9 @@ def check(state, obj) -> tuple[dict | None, str]:
             plan["patch"] = validate({k: v for k, v in p.items() if k in ("title", "ops")}, state)
         except PatchError as e:
             return None, f"invalid patch: {e}"
+        why = _chart_series(state, plan["patch"])
+        if why:
+            return None, why
     elif plan["intent"] == "query" and obj.get("query") is not None:
         try:
             run_query(state, obj["query"])

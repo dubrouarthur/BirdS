@@ -51,6 +51,7 @@ class Column:
     cumulative: bool = False  # a running total (« Total cumulé 123:45 »): never added up row by row
     merged: dict = field(default_factory=dict)  # {« Lyon »: [« LYON », « lyon »]}: spellings read as one group
     sheet: str = ""  # a column looked up in another sheet of the workbook (« Direction », sheet « Services »)
+    derived: bool = False  # computed by Bird from two columns of the file (« Montant (Quantité × Prix unitaire) »)
 
     @property
     def role(self) -> str:
@@ -287,7 +288,36 @@ def frame_of(table: Table) -> Frame:
     f = Frame(table.name, cols, len(table.rows), {k: v for k, v in table.meta.items() if k not in ("others", "units")})
     f.others = [frame_of(t) for t in table.meta.get("others") or []]
     _join_lookups(f)
+    _derive_amount(f)
     return f
+
+
+_QUANTITY = re.compile(r"^(?:quantites?|qtes?|quantity|qty|units?(?: sold)?|nombre|nb)\b")
+_UNIT_PRICE = re.compile(r"\b(?:prix unitaire|pu|unit price|price per unit|prix de vente|prix|price)\b")
+_AMOUNT_NAME = re.compile(r"\b(?:ca|chiffre|ventes?|montant|revenue|sales|total|turnover|recettes?|amount|cout|cost|"
+                          r"marge|margin)\b")
+
+
+def _derive_amount(f: Frame) -> None:
+    """An order file with a quantity and a unit price but no amount column (« Quantité », « Prix unitaire »): the
+    amount of each row is their product, added as a column whose name says how it is computed. Without it « chiffre
+    d'affaires par région » could only be answered on the quantity (production, 16/12/2026: 761 units given as the
+    revenue). One quantity, one unit price and no amount already there: never a guess between several candidates."""
+    nums = [c for c in f.columns if c.type == "number" and not c.cumulative]
+    qty = [c for c in nums if _QUANTITY.search(plain(c.name))]
+    price = [c for c in nums if c not in qty and _UNIT_PRICE.search(plain(c.name))]
+    if len(qty) != 1 or len(price) != 1 or len(f.columns) >= 60:
+        return
+    q, p = qty[0], price[0]
+    if any(_AMOUNT_NAME.search(plain(c.name)) for c in nums if c is not q and c is not p) or q.unit in ("%", "h"):
+        return
+    values = [round(a * b, 6) if isinstance(a, int | float) and isinstance(b, int | float) else None
+              for a, b in zip(q.values, p.values, strict=True)]
+    if sum(v is not None for v in values) < 2:
+        return
+    english = bool(re.search(r"quantity|qty|units?", plain(q.name)))
+    name = f"{'Amount' if english else 'Montant'} ({q.name} × {p.name})"
+    f.columns.append(Column(name, "number", values, unit=p.unit or "", decimal=p.decimal, derived=True))
 
 
 def _join_lookups(f: Frame) -> None:

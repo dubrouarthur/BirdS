@@ -5644,6 +5644,9 @@ class Agent:
                             # the person's own attachment (tools/files.read_file says so): see _read_untrusted
                             ctx.own_reads = int(getattr(ctx, "own_reads", 0) or 0) + 1
                         ctx.read_own = False
+                    elif name in ("run_python", "run_command") and not re.match(r"\s*\[exit code [1-9]", result):
+                        # what a program printed on Bird's computer this turn: figures a chart may plot (make_chart)
+                        ctx.computed = [*(getattr(ctx, "computed", None) or []), result[:20_000]][-8:]
                     if guard.scan_injection(result):
                         step.flags.append("possible_injection")
                         step.flagged_excerpt = guard.injection_excerpt(result)

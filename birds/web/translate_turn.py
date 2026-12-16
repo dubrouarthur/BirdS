@@ -50,6 +50,11 @@ _PDF_LANGS = {**_LANGS, "allemand": "German", "german": "German", "chinois": "Ch
               "chinese": "Chinese", "chinois simplifie": "Chinese", "simplified chinese": "Chinese"}
 _CODES = {"French": "FR", "English": "EN", "German": "DE", "Chinese": "ZH"}
 _PDF_NAMES = {"French": "français", "English": "anglais", "German": "allemand", "Chinese": "chinois simplifié"}
+# Word and PowerPoint copies take more targets (birds/web/office_translate.py). The PDF path keeps _PDF_LANGS.
+from .office_translate import CODES as _OFFICE_CODES, NAMES_FR as _OFFICE_NAMES  # noqa: E402, I001
+
+_CODES = {**_OFFICE_CODES, **_CODES}
+_PDF_NAMES = {**_OFFICE_NAMES, **_PDF_NAMES}
 _PDF_LANG = "(?:" + "|".join(sorted(_PDF_LANGS, key=len, reverse=True)) + ")"
 _PDF_PAIR = re.compile(
     rf"(?P<action>(?:tradui[st]|traduisez|traduire|traduction|translate)(?:[- ](?:le|la|it))?"
@@ -147,7 +152,10 @@ def _pdf_request(words, new, old, made, history):
 def target(words, ext):
     """Only take explicit whole-file requests with one clear target. Leave other tasks to the normal agent."""
     text = " ".join(unicodedata.normalize("NFKD", words.lower()).encode("ascii", "ignore").decode().split())
-    text = re.sub(r"\b(?:en|in) (?:anglais|francais|english|french) (?=(?:vers|into|to|en) )", "", text)
+    # « en anglais vers le français »: the first language is the source's. Only before a second language
+    # (« en anglais en gardant la mise en page » keeps its target).
+    text = re.sub(r"\b(?:en|in) (?:anglais|francais|english|french) "
+                  r"(?=(?:vers|into|to|en) (?:le |l'? ?)?(?:anglais|francais|english|french)\b)", "", text)
     text = re.sub(r"\b(?:do not|don'?t) (?:change|modify|alter) (?:the )?(?:layout|formatting|design)\b", "", text)
     if ext == ".docx":
         # _source verifies the filename. "Conclusion.docx" does not mean just the conclusion.
@@ -239,6 +247,10 @@ def _groups(mapping):
 
 class Incomplete(Exception):
     """No partial delivery, including when a later batch has failed."""
+
+
+class _AlreadyTranslated(Exception):
+    """A Word or PowerPoint file whose text the model returned unchanged, passage by passage."""
 
 
 class CopiedPassage(Incomplete):
@@ -849,6 +861,11 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
         return {key: raw.replace(raw.strip(), edits[original], 1)
                 for key, raw in mapping.items() if (original := aliases.get(key, key)) in edits}
 
+    if not pdf:
+        from . import office_translate
+
+        # Word / PowerPoint: best effort per passage, never a refusal for one of them.
+        return office_translate.best_effort(run, mapping, groups, language, generate)
     changes, seen = {}, {}
     for batch in groups:
         out = generate(batch)
@@ -866,11 +883,13 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
 def plan(agent, words, new, old, made, history=()):
     if choice := _pdf_request(words, new, old, made, history):
         return choice if {"read_file", "make_document"} <= agent._allowed() else None
-    rel = _source(new, old, made, words)
+    from . import office_translate
+
+    # Word / PowerPoint: more targets, several copies, one attachment designated among several.
+    rel, language = office_translate.plan(words, new, old, made)
     if not rel:
         return None
     ext = Path(rel).suffix.lower()
-    language = target(words, ext)
     slides = ext == ".pptx"
     if not language or not {"read_file", "make_slides" if slides else "make_document"} <= agent._allowed():
         return None
@@ -1092,6 +1111,11 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
         changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf",
                              recompose=pdf_plan is not None, fits=fits)
         if not changes:
+            if ext != ".pdf":
+                from . import office_translate
+
+                if office_translate.already(mapping, language):
+                    raise _AlreadyTranslated
             raise Incomplete
         ctx.check()
         review = set()
@@ -1167,6 +1191,16 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
             )
         if review:
             run.answer += " " + _overflow_note(review, fr)
+        if ext != ".pdf" and getattr(run, "office_kept", None):
+            from . import office_translate
+
+            run.answer += " " + office_translate.note(run.office_kept, lang)
+    except _AlreadyTranslated:
+        # Every passage came back as it was: the file is already in that language. Not a failure.
+        name = _PDF_NAMES[language] if fr else language
+        run.answer = (f"Le texte de ce fichier semble déjà en {name} : je n’ai pas créé de copie. L’original est intact."
+                      if fr else
+                      f"This file's text already seems to be in {name}: I did not create a copy. The original is unchanged.")
     except Incomplete as exc:
         step.error = "incomplete_translation"
         run.answer = (
