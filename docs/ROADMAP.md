@@ -2,6 +2,22 @@
 
 ## Suivi du 16 décembre 2026
 
+### Pièces jointes du chat
+
+- Porter à 20 Mo cumulés les documents binaires envoyés au chat, y compris les
+  documents précédents encore transmis. Pour les sources volumineuses, envoyer
+  des fragments de 1,8 Mo avec progression et reprise. Vérifier le propriétaire,
+  la taille et l’empreinte SHA-256 avant de traiter la demande. Les références
+  expirent après 30 minutes. Le stockage chiffré suit le cycle de purge du moteur.
+- Conserver les limites propres aux images, aux imports de projet, aux archives
+  décompressées, aux fichiers produits et à la synchronisation de l’historique.
+  Sans stockage partagé, le chat garde le transfert direct de 2 Mo par document.
+- En local, rouvrir des PDF synthétiques de 5, 12 et 20 Mo avec le lecteur de
+  l’agent et un modèle simulé. Contrôler 5,2 Mo dans Chromium à 360 et 1 280 px
+  en trois fragments et un seul envoi du message. Les cinq parcours ciblés
+  passent, dont les interruptions du stockage et le quota atteint. En démo,
+  signaler la réception du binaire sans afficher ses octets comme du texte lu.
+
 ### Contrôles visuels et fermeture du navigateur
 
 [Campagne, limites et résultats par parcours](AUDIT-2026-12-16-vision.md)

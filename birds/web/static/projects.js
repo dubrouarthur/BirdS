@@ -166,7 +166,7 @@ async function addFiles(p, files, who) {
       break;
     }
     if (doc.error) {
-      toast(t(doc.error, { name: doc.name }), "error");
+      toast(t(doc.error, { name: doc.name, limit: doc.limit }), "error");
       continue;
     }
     if (doc.encoding === "text" && doc.content.length > maxChars) {

@@ -1,4 +1,5 @@
 import { familyOf } from "./workbook-family.js";
+import { inlineRoom as room } from "./sync-data.js";
 import { editIntent } from "./photo-intent.js";
 export { photoFollowUp, photoSource, attachOriginal, editIntent } from "./photo-intent.js";
 
@@ -72,12 +73,6 @@ const sameVersion = (target, item) => {
   const { family, version } = office(item?.name);
   return family === target.family && version === target.version;
 };
-
-function room(health, docs, images) {
-  return (health?.limits?.max_binary_chars || 3_400_000) - 200_000 -
-    docs.reduce((n, a) => n + (a.encoding === "base64" ? a.content.length : 0), 0) -
-    (images || []).reduce((n, i) => n + (i.url || "").length, 0);
-}
 
 export function reviewDocs(docs, target, project = false) {
   return docs.filter((a) => a.content && !a.lost && !(target?.family && (a.sent || project) && sameVersion(target, a)));

@@ -7,6 +7,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from birds.attachment_limits import MAX_ATTACHMENT_BYTES
 from birds.harness import wordbody
 from birds.harness.guard import Blocked, ToolError
 
@@ -408,6 +409,15 @@ def _own(ctx, p: Path) -> bool:
     return p.resolve().parent in (root, root / "pieces-jointes")
 
 
+def _check_read_size(ctx, path: Path) -> None:
+    size = path.stat().st_size
+    limit = ctx.config.max_file_bytes
+    if size > limit and path.resolve() in getattr(ctx.config, "upload_paths", ()):
+        limit = MAX_ATTACHMENT_BYTES
+    if size > limit:
+        raise ToolError(f"file too large ({size} bytes; limit {limit})")
+
+
 def _office_map(args: dict, ctx) -> str | None:
     """An office file read by the agent (Bird 35B, « l'agent a la main »): its structural map with ids, the newest
     version of the file, by pages (officetools.read_map). None: not an office file of the conversation, or a turn
@@ -428,8 +438,7 @@ def _office_map(args: dict, ctx) -> str | None:
             raise ToolError("a targeted read needs an existing .pptx or .xlsx file; check its path")
         return None
     path, version, fam = got
-    if path.stat().st_size > ctx.config.max_file_bytes:
-        raise ToolError(f"file too large ({path.stat().st_size} bytes; limit {ctx.config.max_file_bytes})")
+    _check_read_size(ctx, path)
     # the person's file, or a version Bird made from it: theirs (see _own)
     ctx.read_own = any(_own(ctx, f) for f in fam.values())
     return officetools.read_map(ctx, path, version, fam, start, focus=focus)
@@ -464,10 +473,9 @@ def read_file(args: dict, ctx) -> str:
         names = _workspace_names(ctx)
         raise ToolError(f"file not found in the workspace: {args['path']}"
                         + (f" (files here: {', '.join(names)})" if names else ""))  # fmt: skip
-    size, suffix = p.stat().st_size, p.suffix.lower()
+    suffix = p.suffix.lower()
     ctx.read_own = _own(ctx, p)
-    if size > ctx.config.max_file_bytes:
-        raise ToolError(f"file too large ({size} bytes; limit {ctx.config.max_file_bytes})")
+    _check_read_size(ctx, p)
     if suffix in READERS:
         try:
             text = READERS[suffix](p)

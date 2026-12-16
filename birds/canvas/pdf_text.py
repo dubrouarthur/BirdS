@@ -15,6 +15,8 @@ import re
 import threading
 from dataclasses import dataclass
 
+from birds.attachment_limits import MAX_ATTACHMENT_BYTES
+
 _LOCK = threading.Lock()  # PDFium calls from concurrent requests must not overlap.
 _MAX_BYTES = 12_000_000
 _MAX_PAGES = 64
@@ -276,7 +278,7 @@ def _work(data, changes):
     from pypdf import PdfReader, PdfWriter
     from pypdf.generic import ByteStringObject, DecodedStreamObject, NameObject
 
-    if not isinstance(data, bytes) or len(data) > _MAX_BYTES or not data.startswith(b"%PDF-"):
+    if not isinstance(data, bytes) or len(data) > MAX_ATTACHMENT_BYTES or not data.startswith(b"%PDF-"):
         raise ValueError("invalid or oversized PDF")
     source = PdfReader(io.BytesIO(data), strict=True)
     if source.is_encrypted or not 1 <= len(source.pages) <= _MAX_PAGES:
@@ -313,6 +315,8 @@ def _work(data, changes):
     if not changes or not changes.keys() <= mapping.keys():
         raise ValueError("unknown or stale PDF text id")
     if all(value == mapping[key] for key, value in changes.items()):
+        if len(data) > _MAX_BYTES:
+            raise ValueError("oversized edited PDF")
         return data
     writer = PdfWriter()
     for page, (content, lines, _, _) in zip(source.pages, pages, strict=True):

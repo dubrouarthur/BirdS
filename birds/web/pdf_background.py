@@ -22,6 +22,7 @@ from pypdf.generic import (
     NumberObject,
 )
 
+from birds.attachment_limits import MAX_ATTACHMENT_BYTES
 from birds.canvas import pdf_text
 from birds.web import pdf_layout
 
@@ -196,7 +197,7 @@ def background(data: bytes, pages: list[pdf_layout.Page]) -> bytes:
     """Return a separate PDF with no source text layer, annotations or electronic signature."""
     import pypdfium2 as pdfium
 
-    if not isinstance(data, bytes) or len(data) > 12_000_000 or not 1 <= len(pages) <= pdf_layout._MAX_PAGES:
+    if not isinstance(data, bytes) or len(data) > MAX_ATTACHMENT_BYTES or not 1 <= len(pages) <= pdf_layout._MAX_PAGES:
         raise ValueError("invalid PDF background input")
     try:
         reader = PdfReader(io.BytesIO(data), strict=True)

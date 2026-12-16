@@ -257,6 +257,14 @@ def test_inline_file_size_cap():
     assert file["data"] is None and file["error"] == "too_large" and file["size"] > 100
 
 
+def test_demo_does_not_report_binary_documents_as_text(client):
+    doc = {"name": "note.pdf", "content": "JVBERi0xLjQK", "encoding": "base64"}
+    events = chat(client, "Résume ce document", attachments=[doc])
+    assert "note.pdf" in one(events, "answer")["content"]
+    assert not any(e.get("tool") == "read_file" for e in events)
+    assert doc["content"] not in str(events)
+
+
 def test_attachment_is_read_as_a_document(client):
     doc = {"name": "../../notes réunion.md", "content": "Point projet du 3 mars\nDécision : on décale.\n"}
     events = chat(client, "Résume ce document", attachments=[doc])
@@ -997,6 +1005,16 @@ def test_static_payload_budget():
     workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js", "workbook-address.js")}
     assert sum(p.stat().st_size for p in workbook_ui) < 197_000
     revisions |= workbook_ui
+    # Hashing and segmented transport are fetched on demand for binary attachments only.
+    transfer = STATIC_DIR / "chat-upload.js"
+    assert transfer.stat().st_size < 6_200
+    assert 'import("./chat-upload.js")' in (STATIC_DIR / "app.js").read_text()
+    assert 'from "./chat-upload.js"' not in (STATIC_DIR / "app.js").read_text()
+    place = STATIC_DIR / "brief-place.js"
+    assert place.stat().st_size < 2_500
+    assert 'import("./brief-place.js")' in (STATIC_DIR / "app.js").read_text()
+    assert 'from "./brief-place.js"' not in (STATIC_DIR / "app.js").read_text()
+    revisions.update({transfer, place})
     files = [p for p in files if p != dev_form and p not in image_ui]
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
@@ -1446,7 +1464,9 @@ def test_static_payload_budget():
     # Move the 54 kB receipt and energy labels out of the first-screen budget.
     # Both the API controls and their translations load on demand.
     # Keep an extra 6 kB out of the initial page after the file sync update.
-    assert total < 4_453_819, f"static payload is {total} bytes"
+    # Upload progress, owner checks and bilingual errors, net of moving the morning
+    # brief's location code to first use (+1,073 bytes over the former ceiling).
+    assert total < 4_455_200, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

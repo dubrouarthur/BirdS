@@ -23,7 +23,7 @@ SUITES = (
     "office_install", "workbook_chart_move", "native_reading", "workbook_add_sheet", "native_target",
     "native_guides", "workbook_selection", "ms365_pair", "ms365", "native_filmstrip", "native_alignment", "composer_split",
     "github_connector", "office_tabs", "native_mobile_text", "workbook_draft", "pagecheck", "pagecheck_steps", "admin_contacts",
-    "project_recovery", "studio_draft_recovery", "studio_conflicts", "chat_file_batch", "chat_storage_failure", "chat_quota",
+    "project_recovery", "studio_draft_recovery", "studio_conflicts", "chat_file_batch", "chat_large_pdf", "chat_storage_failure", "chat_quota",
     "chat_pptx_preview", "kpi", "kpi_trend", "kpi_compare", "native_covers",
     "native_find", "native_layers", "native_themes", "native_arrange", "workbook_entry", "code_refresh", "atelier_game_touch", "canvas_three_zip",
     "chat_slice_resume", "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "monthly_badge", "upgrade",

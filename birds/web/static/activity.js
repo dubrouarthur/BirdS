@@ -71,7 +71,7 @@ export function summaryNodes(text) {
 /** What Bird is doing now, in words: `{ state, tool, text, ctx }` (ctx: the quiet line under it). */
 export function activityText(turn) {
   if (turn.ui?.streamNotice)
-    return { state: "waiting", tool: "", text: t(turn.ui.streamNotice), ctx: "" };
+    return { state: "waiting", tool: "", text: t(turn.ui.streamNotice, { percent: turn.ui.uploadPercent }), ctx: "" };
   const now = A.activityNow(turn);
   let text;
   const working = now.state === "tool" ? workNowText(turn) : ""; // « Modifie script.js », « Lance les tests »

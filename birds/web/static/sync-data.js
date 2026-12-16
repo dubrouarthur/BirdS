@@ -8,6 +8,27 @@ export const MAX_EXCERPT = { messages: 30, chars: 6000 };
 export const MEMORY_MIN_NEW = 5; // new messages of the person before a memory run is worth it
 export const ASK_AGAIN_DAYS = 14;
 
+// The chat request can include larger sources than account history keeps.
+export const INLINE_BYTES = 2_000_000;
+export const MAX_UPLOAD_BYTES = 20_000_000;
+export function uploadLimit(limits) {
+  const max = limits?.max_upload_bytes;
+  return Number.isSafeInteger(max) && max > 0 ? Math.min(max, MAX_UPLOAD_BYTES) : 0;
+}
+
+export function binaryBytes(content) {
+  return content.length / 4 * 3 - (content.endsWith("==") ? 2 : content.endsWith("=") ? 1 : 0);
+}
+
+export function inlineRoom(health, docs, images) {
+  const available = (health?.limits?.max_binary_chars || 3_400_000) - 200_000 -
+    (images || []).reduce((n, i) => n + (i.url || "").length, 0);
+  // Large sources travel by reference and must not hide an earlier deliverable.
+  const staged = uploadLimit(health?.limits);
+  return available - docs.reduce((n, a) =>
+    a.encoding === "base64" && !(staged && binaryBytes(a.content) > INLINE_BYTES) ? n + a.content.length : n, 0);
+}
+
 /** The owner tag of a signed-in person: 16 hex characters of SHA-256 of their address (never the address itself). */
 export async function ownerOf(email, subtle = globalThis.crypto?.subtle) {
   const text = String(email || "").trim().toLowerCase();

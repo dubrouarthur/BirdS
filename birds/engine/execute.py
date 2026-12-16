@@ -147,6 +147,9 @@ class Turn:
                            search=getattr(backend, "search", None), extras=list(extras or []) or None)  # fmt: skip
         st = session.get("state") or {}
         own = [r for r, f in (st.get("files") or {}).items() if isinstance(f, dict) and f.get("own")]
+        if "max_file_bytes" not in conf and own:
+            root = workspace.resolve()
+            cfg.upload_paths = frozenset(root / rel for rel in own if _rel_ok(rel))
         ctx = Context(config=cfg, http=self.agent.http, search=self.agent.search, lang=self.lang,
                       request=str(session.get("request") or ""), message=str(session.get("message") or ""),
                       said=str(session.get("said") or ""), attached=bool(own))  # fmt: skip

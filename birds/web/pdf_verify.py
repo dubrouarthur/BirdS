@@ -12,6 +12,7 @@ import math
 import unicodedata
 from contextlib import closing
 
+from birds.attachment_limits import MAX_ATTACHMENT_BYTES
 from birds.canvas import pdf_text
 
 _Box = tuple[float, float, float, float]
@@ -157,8 +158,10 @@ def verify(data: bytes, result: bytes, plans: list[list[tuple[str, _Box]]]) -> N
     from pypdf import PdfReader
 
     try:
-        if not 1 <= len(plans) <= 64 or any(not isinstance(b, bytes) or len(b) > 12_000_000 or
-                                           not b.startswith(b"%PDF-") for b in (data, result)):
+        limits = ((data, MAX_ATTACHMENT_BYTES), (result, 12_000_000))
+        if not 1 <= len(plans) <= 64 or any(
+            not isinstance(b, bytes) or len(b) > limit or not b.startswith(b"%PDF-") for b, limit in limits
+        ):
             raise ValueError("invalid or oversized PDF")
         source = PdfReader(io.BytesIO(data), strict=True)
         output = PdfReader(io.BytesIO(result), strict=True)

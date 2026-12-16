@@ -121,6 +121,8 @@ class Config:
     pin_dns: bool = True  # connect to the IP we validated (set False only behind an egress proxy that filters itself)
     # files and code
     max_file_bytes: int = 10_000_000
+    # Paths of original uploads checked by the transport. Keep generated and local files under max_file_bytes.
+    upload_paths: frozenset[Path] = field(default_factory=frozenset, repr=False)
     python_wall_s: float = 10.0
     python_cpu_s: int = 5
     # energy

@@ -16,6 +16,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 
+from birds.attachment_limits import MAX_ATTACHMENT_BYTES
 from birds.canvas import pdf_text
 
 _MAX_PAGES = 64
@@ -352,7 +353,7 @@ def _extract(data, *, plain=False):
 
 def extract(data: bytes, *, plain=False) -> list[Page]:
     """Extract native text and geometry, or raise ValueError without producing partial output."""
-    if not isinstance(data, bytes) or len(data) > 12_000_000 or not data.startswith(b"%PDF-"):
+    if not isinstance(data, bytes) or len(data) > MAX_ATTACHMENT_BYTES or not data.startswith(b"%PDF-"):
         raise ValueError("invalid or oversized PDF")
     with pdf_text._LOCK:
         try:

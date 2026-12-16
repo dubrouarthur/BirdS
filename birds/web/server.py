@@ -41,7 +41,7 @@ from birds.harness import cachepolicy
 from birds.harness.tools.scope import parse as scope_parse  # « + Outils » › Recherche
 
 from . import accounts as accounts_mod
-from . import assets, outbound_stats, search_stats, session_web, tokens
+from . import assets, chat_upload, outbound_stats, search_stats, session_web, tokens
 from . import contact as contact_mod
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
@@ -232,6 +232,7 @@ class WbSelection(BaseModel):
 class Attachment(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     content: str
+    upload_id: str | None = Field(default=None, pattern=r"^[a-z2-7]{26}$", max_length=26)
     encoding: Literal["text", "base64"] = "text"  # base64: an office file or PDF, read by read_file on the server
     # what an earlier turn of this conversation read on the scanned pages of this PDF ({"2": "text"}): sent back by
     # the browser so the pages are not read again. Untrusted like the file itself: capped and defanged on use.
@@ -1756,6 +1757,7 @@ def create_app(
                 "max_attachments": s.max_attachments,
                 "max_attachment_chars": s.max_attachment_chars,
                 "max_binary_chars": s.max_binary_chars,
+                "max_upload_bytes": chat_upload.MAX_UPLOAD_BYTES if app.state.engine["store"] is not None else 0,
                 "max_seconds": s.max_seconds,
                 "rate_per_minute": s.rate_limit,
             },
@@ -2429,6 +2431,10 @@ def create_app(
 
             repo_in = await asyncio.to_thread(codegit_web.turn_repo, body.repo, request, body.lang)
         images = [{"name": sanitize_filename(i.name), "url": check_image(i.url)} for i in body.images]
+        # Only the small references count towards the HTTP transport. Reconstitute before
+        # hashing the turn or charging for it, so retries bind to the same original bytes.
+        if any(a.upload_id is not None for a in body.attachments):
+            await chat_upload.resolve(request, body.attachments, ApiError)
         messages = [m.model_dump(exclude_none=True) for m in body.messages]
         attachments = [
             {
@@ -3393,6 +3399,8 @@ def create_app(
                         store=getattr(app.state, "engine_store", None), client_ip=client_ip,
                         extras_of=engine_extras.Resolver(connectors_cfg, studio_cfg,
                                                          http_factory=getattr(app.state, "engine_mcp_http", None)))  # fmt: skip
+    chat_upload.register(app, s, same_origin=same_origin, check_access=check_access, client_ip=client_ip,
+                         api_error=ApiError)
     # moteur (Atelier): the engine's model relay, machine tokens only, the model's key stays here (docs/ENGINE.md):
     # 404 while the engine's « atelier » mode is off
     from . import engine_relay_web

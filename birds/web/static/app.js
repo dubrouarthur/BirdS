@@ -1,7 +1,6 @@
 import { accountHistory, openingHealth, selectedRow, selectionMark } from "./chat-memory.js";
-import { accountFile, deviceOnly } from "./sync-data.js";
+import { accountFile, deviceOnly, INLINE_BYTES, binaryBytes, uploadLimit } from "./sync-data.js";
 // Bird chat (ES modules).
-import { placePayload } from "./brief-place.js"; // the morning brief's place
 import {
   $,
   activeMode,
@@ -59,8 +58,10 @@ import { accountEmail, initAccount, loadAccount, openPanel as openAccountPanel, 
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
   addImage,
+  BINARY_EXT,
   bindLightbox,
   busyImages,
+  computerFile,
   docCard,
   imageCard,
   isImageFile,
@@ -153,6 +154,7 @@ import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPa
 
 // Load conversation modules at idle or first use. afterEngine redraws the active view.
 let MA = null; // made-data.js
+let placePayload; // brief-place.js, first needed by the first message
 let T = null; // turns.js
 let V = null; // views.js
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl"; // shortcut tooltips
@@ -206,9 +208,11 @@ function engine() {
       import("./followups.js"),
       import("./modules.js"),
       import("./richcode.js"),
+      import("./brief-place.js"),
       import("./delight.js"), // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
       loadAllCss(),
-    ]).then(([turns, made, views, agents, plan, research, followups, modules, richcode]) => {
+    ]).then(([turns, made, views, agents, plan, research, followups, modules, richcode, place]) => {
+      placePayload = place.placePayload;
       [T, V, AG, PL, RS, FU, MA] = [turns, views, agents, plan, research, followups, made];
       for (const set of engineSetup) set({ turns, views, modules, richcode });
       afterEngine();
@@ -2663,9 +2667,16 @@ const saveIfStarted = () => state.conv.turns.length && saveConv();
 
 function addAttachment(name, content, encoding = "text", size = 0) {
   const limits = state.health?.limits || {};
+  const maxBytes = uploadLimit(limits);
   const maxChars = limits.max_attachment_chars || 60_000;
   const maxCount = limits.max_attachments || 4;
   const list = state.conv.attachments;
+  if (maxBytes && encoding === "base64") {
+    const pendingBytes = list.reduce((n, a) =>
+      !a.lost && !a.sent && a.encoding === "base64" ? n + binaryBytes(a.content) : n, 0);
+    if (pendingBytes + binaryBytes(content) > maxBytes)
+      return toast(t("error.attachment_total"), "error");
+  }
   if (
     list.filter((a) => !a.lost).length >= maxCount &&
     !list.some((a) => a.lost)
@@ -2816,7 +2827,7 @@ async function attachBatch(files, here) {
       images.push(addImage(file, () => (renderAttachments(), updateComposer(), renderEmpty())));
       continue;
     }
-    if (file.size > 2_000_000 && !/\.(pdf|docx|xlsx|xlsm|xls|pptx)$/i.test(file.name)) {
+    if (file.size > INLINE_BYTES && !BINARY_EXT.test(file.name) && !computerFile(file.name)) {
       toast(
         t("composer.attach.toolarge", {
           name: file.name,
@@ -2827,10 +2838,10 @@ async function attachBatch(files, here) {
       );
       continue;
     }
-    const doc = await readDocument(file);
+    const doc = await readDocument(file, uploadLimit(state.health?.limits) || INLINE_BYTES);
     if (!here()) return;
     if (doc.error) {
-      toast(t(doc.error, { name: doc.name }), "error");
+      toast(t(doc.error, { name: doc.name, limit: doc.limit }), "error");
       continue;
     }
     addAttachment(doc.name, doc.content, doc.encoding, doc.size);
@@ -4322,9 +4333,10 @@ const backOnline = (ms, signal) =>
       })
     : Promise.resolve();
 
-function streamNotice(turn, key) {
-  if (turn.ui?.streamNotice === key) return;
+function streamNotice(turn, key, percent) {
+  if (turn.ui?.streamNotice === key && turn.ui?.uploadPercent === percent) return;
   (turn.ui ||= {}).streamNotice = key;
+  turn.ui.uploadPercent = percent;
   if (state.conv?.turns.includes(turn)) updateTurn(turn);
 }
 
@@ -4631,6 +4643,9 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   const ticker = window.setInterval(tick, 1000);
   let stalled = false, posting = false, lastByte, lastFrame, attempt, watchdog;
   const sentCheckpoints = new Set();
+  const uploaded = new WeakMap(); // Reuse only within this run, never in the saved transcript.
+  const sameAccess = (current = requestHeaders()) => !leavingAccount && owner === accountEmail() &&
+    Object.keys({ ...headers, ...current }).every(k => k === "X-Bird-Lang" || headers[k] === current[k]);
   const pendingCheckpoint = () => turn.workNext || (!turn.crew?.done && turn.crew?.next);
   // Allow for uploads and closing, even with heartbeats.
   const budgetMs = ((Number(state.health?.limits?.max_seconds) || 300) + 45) * 1000;
@@ -4648,7 +4663,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     due = lastByte + budgetMs;
     document.addEventListener("visibilitychange", onVisible);
     watchdog = window.setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || turn.ui?.streamNotice === "att.uploading") return;
       const now = Date.now();
       if ((!posting && now - lastByte > STALL_MS) || (now >= due && now - lastFrame > STALL_MS)) {
         stalled = true;
@@ -4668,8 +4683,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     const activeOffer = pinned ? pinned.cloudOffer(model, state.health, "server") : MP?.offer();
     const visible = pinned ? route : displayedFactory();
     const current = requestHeaders();
-    if (owner !== accountEmail() ||
-        Object.keys({ ...headers, ...current }).some(k => k !== "X-Bird-Lang" && headers[k] !== current[k])) {
+    if (!sameAccess(current)) {
       turn.status = "error";
       turn.error = { code: reattachOnly ? "dropped" : "stopped" };
       return;
@@ -4692,6 +4706,25 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     }
     attempt = linkedAbort(controller);
     if (!reattachOnly) {
+      if (body.attachments?.some(a => a.encoding === "base64")) {
+        const { uploadAttachments, UploadError } = await import("./chat-upload.js");
+        try {
+          body = await uploadAttachments(body, {
+            limits: state.health?.limits, headers: current, signal: attempt.signal, allowed: sameAccess,
+            progress: percent => streamNotice(turn, "att.uploading", percent), cache: uploaded,
+          });
+          controller.signal.throwIfAborted();
+          if (!sameAccess()) throw new UploadError("stopped");
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          const code = error instanceof UploadError ? error.code : "attachment_upload";
+          turn.status = "error";
+          turn.error = { code, message: errorText(code, t, turn.mode) };
+          return;
+        } finally {
+          streamNotice(turn);
+        }
+      }
       const token = body.agent_slice || body.approved?.[0] || body.denied?.[0];
       if (token) sentCheckpoints.add(token);
       due = Date.now() + budgetMs;
@@ -4969,6 +5002,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     window.clearInterval(ticker);
     if (turn.ui) {
       delete turn.ui.streamNotice;
+      delete turn.ui.uploadPercent;
       delete turn.ui.vm;
     }
     const stopWatch = () => {
@@ -5075,9 +5109,9 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   }
 }
 
-/** A plan or quota refused this request. Return the message and its files to the original composer. */
+/** Return the message and its files to the original composer when dispatch was refused. */
 function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
-  if (turn.error?.continuing || !["quota_reached", "monthly_limit_reached", "monthly_unavailable", "plan_restricted", "factory_notice_required", "cloud_price_changed"].includes(turn.error?.code)) return;
+  if (turn.error?.continuing || !["quota_reached", "monthly_limit_reached", "monthly_unavailable", "plan_restricted", "factory_notice_required", "cloud_price_changed", "attachment_upload", "attachment_total"].includes(turn.error?.code)) return;
   const n = conv.turns.length;
   const user = conv.turns[n - 2];
   if (conv.turns[n - 1] !== turn || user?.role !== "user") return;
@@ -5108,6 +5142,7 @@ function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
   updateComposer();
   saveConv(conv);
   if (["monthly_unavailable", "cloud_price_changed"].includes(turn.error.code)) toast(turn.error.message, "info", { ms: 9000 });
+  if (["attachment_upload", "attachment_total"].includes(turn.error.code)) toast(turn.error.message, "error", { ms: 9000 });
   if (turn.error.code === "factory_notice_required") {
     if (MP?.factory()) $("factory-held").hidden = false;
     else toast(turn.error.message, "info", { ms: 9000 });

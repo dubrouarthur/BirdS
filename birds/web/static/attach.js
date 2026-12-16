@@ -2,6 +2,7 @@
 // Images are decoded, oriented (EXIF), downscaled and re-encoded HERE, in the browser; they are sent once with
 // the message that carries them and never stored (localStorage keeps only their name and size).
 import { blobs as keptBlobs } from "./keep.js";
+import { INLINE_BYTES } from "./sync-data.js";
 import {
   $,
   activeMode,
@@ -23,7 +24,6 @@ export const IMAGE_TYPES = /^image\/(png|jpeg|webp|heic|heif|gif|bmp|avif)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp|heic|heif|gif|bmp|avif)$/i;
 const MAX_SIDE = 1568; // long side sent to the model: 1568 px = 49 patches of 32 px (Qwen3.5 vision: 16 px x merge 2)
 const MAX_IMAGES = 3;
-const MAX_BINARY = 2_000_000; // bytes of one PDF / Office file (base64 grows it by a third; Vercel caps requests at 4.5 MB)
 
 export const KINDS = {
   pdf: { label: "PDF", cls: "k-pdf" },
@@ -443,13 +443,15 @@ export function decodeText(bytes, again = true) {
 export const computerFile = (name, health = state.health) =>
   Array.isArray(health?.computer_files) && health.computer_files.includes(extOf(name));
 
-export async function readDocument(file) {
+// Project imports stay inline. Only chat can opt into a larger, staged upload.
+export async function readDocument(file, maxBinary = INLINE_BYTES) {
   const name = safeName(file.name, "document.txt");
   if (BINARY_EXT.test(name) || computerFile(name)) {
-    if (file.size > MAX_BINARY)
+    if (file.size > maxBinary)
       return {
         error: /\.(xlsx|xlsm|xls)$/i.test(name) ? "att.sheet.toolarge" : "att.doc.toolarge",
         name,
+        limit: maxBinary / 1_000_000,
         size: file.size,
       };
     const buf = new Uint8Array(await file.arrayBuffer());

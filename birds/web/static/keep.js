@@ -1,4 +1,5 @@
 import { accountHistory, sessionFiles } from "./chat-memory.js";
+import { MAX_UPLOAD_BYTES } from "./sync-data.js";
 // Hosted chats use RAM. Standalone history and project files use IndexedDB.
 import { familyOf, officeFamily } from "./workbook-family.js";
 
@@ -59,8 +60,10 @@ const sizeOf = (v) => (typeof v === "string" ? v.length : v?.size || 0);
 
 export async function keep(conv, kind, name, value) {
   const rec = { key: `${conv}/${kind}/${name}`, conv, kind, name, value, bytes: sizeOf(value.content ?? value.blob), at: Date.now() };
-  if (rec.bytes > KEEP_BYTES / 4) return false; // one file never takes the room of the others
-  if (accountHistory && !isProjectRow(rec)) {
+  const inMemory = accountHistory && !isProjectRow(rec);
+  const largeDoc = inMemory && kind === "doc" && value.encoding === "base64";
+  if (rec.bytes > (largeDoc ? 4 * Math.ceil(MAX_UPLOAD_BYTES / 3) : KEEP_BYTES / 4)) return false;
+  if (inMemory) {
     sessionFiles.set(rec.key, rec);
     for (const key of planPrune([...sessionFiles.values()])) sessionFiles.delete(key);
     return sessionFiles.has(rec.key);

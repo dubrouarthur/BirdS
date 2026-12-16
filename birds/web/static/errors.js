@@ -4,7 +4,7 @@ export const FRIENDLY_ERRORS = new Set(
     "waking endpoint_down network offline dropped stopped access_code rate_limited confirm_invalid agent_state_used " +
     "quota_reached plan_restricted plan_unavailable unauthorized wrong_route unconfirmed " +
     "unknown_model blocked disabled not_configured host_not_allowed https_only invalid_url address bad_request " +
-    "demo invalid_model invalid_token port server timeout unreachable attachment_invalid attachment_too_long " +
+    "demo invalid_model invalid_token port server timeout unreachable attachment_invalid attachment_too_long attachment_upload attachment_total " +
     "attachment_type cross_origin image_invalid image_too_large image_too_small image_type invalid_mode " +
     "invalid_request message_too_long request_too_large too_large too_many_attachments too_many_messages " +
     "pair_required pair_invalid pair_locked context_too_long context_full models_disabled factory_notice_required"

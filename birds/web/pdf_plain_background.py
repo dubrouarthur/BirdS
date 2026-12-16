@@ -15,6 +15,7 @@ from PIL import ImageChops
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, IndirectObject, NameObject
 
+from birds.attachment_limits import MAX_ATTACHMENT_BYTES
 from birds.canvas import pdf_text
 
 from . import pdf_background, pdf_layout, pdf_type, pdf_verify
@@ -236,7 +237,7 @@ def background(data: bytes, pages: list[pdf_layout.Page]) -> bytes:
     import pypdfium2.raw as api
 
     try:
-        if not isinstance(data, bytes) or len(data) > _MAX_BYTES or not 1 <= len(pages) <= pdf_layout._MAX_PAGES:
+        if not isinstance(data, bytes) or len(data) > MAX_ATTACHMENT_BYTES or not 1 <= len(pages) <= pdf_layout._MAX_PAGES:
             raise ValueError("invalid PDF background input")
         source = PdfReader(io.BytesIO(data), strict=True)
         if source.is_encrypted or len(source.pages) != len(pages):

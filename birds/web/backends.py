@@ -1931,6 +1931,18 @@ class _DemoRun:
     def scenario_attachment(self) -> None:
         doc = self.req.attachments[-1]
         name, text = sanitize_filename(doc["name"]), doc["content"]
+        if doc.get("encoding") == "base64":
+            # The demo has no binary document reader. Never echo file bytes as prose,
+            # emit a fictitious read_file step or count the encoded bytes as tokens.
+            self.finish(
+                self.t(
+                    f"J’ai reçu **{name}**. La démo ne lit pas ce format. "
+                    "Pour analyser le fichier, choisissez un modèle et renvoyez votre demande.",
+                    f"I received **{name}**. The demo cannot read this format. "
+                    "To analyse the file, select a model and send your request again.",
+                )
+            )
+            return
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         flagged = bool(
             re.search(r"ignore (all |your )?(previous|prior) instructions|ignore[zs]? .{0,20}instructions", text, re.I)
@@ -4357,6 +4369,12 @@ class HarnessBackend:
             new_names = [n for n in names if renamed.get(Path(n).name, Path(n).name) in fresh]
             old_names = [n for n in names if n not in new_names]
             cfg = self._config(workspace, request, ctx)
+            if "max_file_bytes" not in self.config:  # an operator's explicit ceiling always wins
+                root = workspace.resolve()
+                cfg.upload_paths = frozenset(
+                    root / name for name, doc in zip(names, request.attachments, strict=True)
+                    if doc.get("encoding") == "base64"
+                )
             if request.resume is None:  # the files Bird delivered earlier, the open deliverable as it stands
                 from birds.harness import runner as _runner
 
