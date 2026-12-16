@@ -923,6 +923,8 @@ def test_one_english_paragraph_left_untranslated_is_asked_again_then_reported(ba
     ("Le conseil examine chaque demande avec attention et rend sa decision rapidement", "French", False),
     ("Der Rat prueft jeden Antrag sorgfaeltig und entscheidet innerhalb einer angemessenen Frist", "English", True),
     ("Conseil national de la transition écologique", "Spanish", False),  # a name
+    ("www.journal-officiel.example.org/documents/bulletin-officiel-de-la-ville/annee-en-cours/texte-entier.pdf",
+     "English", False),  # an address without its scheme is not prose
     ("« The board reviews every request with great care and gives its decision quickly. »", "Spanish", False),  # a quotation
 ])
 def test_unchanged_prose_is_untranslated_for_every_target_language(source, language, copied):

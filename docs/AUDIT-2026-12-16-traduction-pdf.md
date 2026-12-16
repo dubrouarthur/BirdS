@@ -62,3 +62,17 @@ Sur le livret, 303 blocs sont traduits ; un essai garde quatre libellés d’ori
 Restent refusés, avec un message qui le dit : signatures sans emplacement vérifiable, contenus actifs, champs de formulaire remplis ou à remplir, pièces jointes, calques optionnels, texte masqué, pages tournées par l’attribut de page, texte translucide, PDF protégé, document numérisé, plus de 64 pages. Un PDF signé reçoit toujours une copie distincte, marquée comme non signée.
 
 La mise en page des copies recomposées reste perfectible : paragraphes coupés aux passages en gras, appels de note collés au mot, alignements mêlés, léger flou sous un titre remplacé. Les liens et les signets ne sont pas recréés. Le fond illustré est limité à 2,25 Mo : au-delà de trente pages A4 très illustrées, sa définition baisse. La traduction des fichiers Word et PowerPoint garde son contrôle strict. Les suites de conversation en dehors des formulations reconnues relèvent du choix d’outil par le modèle et ne sont pas couvertes ici.
+
+## 16 décembre 2026 (nuit) — revue de sécurité de la livraison par défaut
+
+Une revue hostile de la branche n’a trouvé aucun élément actif dans une copie livrée. Elle a relevé cinq défauts, tous corrigés avec un test de régression chacun (`tests/test_pdf_translation_delivery.py`, section « Security review ») :
+
+- Un paragraphe de plus de 4 000 caractères interrompait le tour après un appel payé. Il compte désormais comme texte non traduit ; un document surtout fait de tels passages est refusé avant tout appel. Un défaut imprévu se termine par un refus propre, sans fichier.
+- Un texte anglais renvoyé tel quel vers l’espagnol, l’italien, le portugais ou le néerlandais était livré comme traduit. Huit mots de prose inchangés sont maintenant redemandés une fois puis signalés, pour toutes les langues cibles ; au-delà de la moitié du texte, la copie est refusée.
+- La comparaison des chiffres se fait sur 24 heures (« 14h » n’est pas « 2 a.m. »), garde l’ordre des chiffres de même nature (« pages 3 et 12 » n’est pas « 12 and 3 »), garde le jour avec son mois (« le 12 décembre » n’est pas « in December »), n’accepte une date numérique inversée que si la convention de la langue l’explique, et garde le signe moins. Un bloc qui échoue garde son texte d’origine, avec la note.
+- Un lien ou un signet qui porte aussi une action (lancement, fichier distant, adresse `file:` ou `javascript:`, adresse avec saut de ligne) refuse le fichier sur les trois voies, avant tout appel.
+- Après une erreur de connexion, Bird n’envoie plus le reste du document au service.
+
+Ajouts de la même passe : les domaines sans `http` et les adresses de courriel entières sont protégés ; un PDF modifiable sur place suit les mêmes règles qu’une copie recomposée avant que son texte n’atteigne le modèle (actions des signets, pièces associées, texte blanc sur blanc, hors page, microscopique ou recouvert).
+
+Limite connue : un texte presque blanc sur fond blanc (gris à 99 %) reste lu comme du texte visible.

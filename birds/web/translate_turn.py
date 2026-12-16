@@ -291,10 +291,10 @@ class TooLong(Incomplete):
 
 def _check_passage(source, value, language, seen):
     """Check coverage without imposing a single translation on different contexts."""
-    words = re.findall(r"[^\W\d_]+", _PROTECTED.sub("", source))
+    words = re.findall(r"[^\W\d_]+", _ADDRESS.sub("", source))
     if len(words) < 2 or not any(word.islower() for word in words):
         return  # A name, acronym or standalone label can legitimately stay the same.
-    output = re.findall(r"[^\W\d_]+", _PROTECTED.sub("", value))
+    output = re.findall(r"[^\W\d_]+", _ADDRESS.sub("", value))
     copied = " ".join(words).casefold() == " ".join(output).casefold()
     # Keep figures, names and URLs in the identity. Formatting alone is not a translation.
     passage = " ".join(source.split())
@@ -306,7 +306,7 @@ def _check_passage(source, value, language, seen):
             and not re.search(r"[\u3400-\u9fff]", value)):
         raise CopiedPassage
     # A quotation may stay in its language; what surrounds it is judged.
-    prose = re.findall(r"[^\W\d_]+", re.sub(r"«[^»]*»|\"[^\"]*\"|“[^”]*”", " ", _PROTECTED.sub("", source)))
+    prose = re.findall(r"[^\W\d_]+", re.sub(r"«[^»]*»|\"[^\"]*\"|“[^”]*”", " ", _ADDRESS.sub("", source)))
     if not copied or len(prose) < 8:
         return
     if language not in {"English", "French"}:
