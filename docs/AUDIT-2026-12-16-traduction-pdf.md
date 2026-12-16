@@ -15,3 +15,11 @@ Sur la version ddf96ed9 de www.askbird.io, un PDF de test d’une page contenant
 ## Limites
 
 Le fond illustré est réencodé. Les libellés inclus dans les pixels des images restent dans leur langue d’origine. Les liens ne sont pas actifs, les polices et les retours à la ligne peuvent varier. L’original reste intact. Cette voie exclut les contenus actifs, les signatures, les pages sans texte sélectionnable et les dispositions dont la visibilité ou la géométrie ne sont pas vérifiables. Les contrôles locaux ne certifient pas la qualité linguistique du modèle hébergé.
+
+## Vérification en production et contrôle visuel complémentaire
+
+Sur 207567ab, quatre essais sur le compte de test avec des fichiers synthétiques ont livré chacun un PDF. Le titre en italique refusé avant la correction a été traduit en 3,3 s. Les autres cas portent sur un document illustré de deux pages (3 s), un PDF de 3,9 Mo transmis en trois parties (4,7 s après transfert) et une demande de traduction après un historique de résumé simulé (2,8 s une fois la langue précisée). Les fichiers ont été rouverts. Les contrôles de la VM privée avant et après publication ont vérifié la reprise, les captures à 360 et 1 280 pixels et la suppression de la VM.
+
+La lecture des chaînes du PDF ne révélait pas que des lettres du titre subsistaient dans les pixels du fond. Le second correctif traite les peintures de texte en double et compare la silhouette des lettres aux ombres vectorielles avant de les retirer. Un rectangle de même taille reste visible. Les chiffres d’une quantité répartie entre plusieurs objets suivent désormais la phrase. Les dates décalées d’une frise restent à leur place.
+
+Après ces ajustements, 569 tests du dépôt et deux essais privés de recomposition passent. La brochure de 8 pages garde 126 blocs. Le livret de 19 pages en compte désormais 355 après regroupement. Le contrôle visuel de la page 6 du livret vérifie les quatre titres sur fond vert et la quantité scindée. La page 3 de la brochure vérifie les trois dates de la frise. Ces deux copies locales ne permettent pas de certifier l’identité binaire des pièces jointes de la conversation.

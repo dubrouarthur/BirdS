@@ -99,3 +99,69 @@ def test_repair_only_the_block_that_exceeds_its_zone(backend_fixture, monkeypatc
     assert len(calls) == 2 and seen[-1] == ["Legende"]
     file, = result["files"]
     assert len(PdfReader(io.BytesIO(base64.b64decode(file["data"]))).pages) == 2
+
+
+def test_shadow_does_not_survive_inside_the_background_image():
+    # A text-only re-read cannot detect the original title baked into pixels.
+    plan = pdf_illustrated.prepare(_spread())
+    raster = render(plan.layer).convert("L")
+    assert raster.crop((28, 145, 370, 220)).getextrema() == (255, 255)
+    assert raster.getpixel((280, 720)) < 240
+    assert list(plan.mapping.values()).count("Rapport annuel") == 1
+
+
+def _heading_with_path(decoration):
+    # Approximate the export of a heading with a separate vector shadow.
+    # Both versions have the same box. Only one follows the letter contours.
+    title = _text(30, 400, "Annual report", 1, 21)
+    mask = render(_pdf(title)).convert("L").point(lambda x: 255 if x < 210 else 0)
+    left, top, right, bottom = mask.getbbox()
+    path = []
+    for y in range(top, bottom):
+        start = None
+        for x in range(left, right + 1):
+            if x < right and (decoration or mask.getpixel((x, y))):
+                if start is None:
+                    start = x
+            elif start is not None:
+                path.append(f"{start / 2 + 2} {498 - (y + 1) / 2} {(x - start) / 2} 0.5 re")
+                start = None
+    source = _pdf("q /Banner Do Q\n" + title + _text(40, 100, "Remaining text"))
+    writer = PdfWriter(clone_from=io.BytesIO(source))
+    obj = DecodedStreamObject()
+    obj.update(_dict(Type="XObject", Subtype="Form", BBox=RectangleObject([0, 0, 400, 500]), Resources=_dict()))
+    obj.set_data(("0.5 g " + " ".join(path) + " f").encode())
+    writer.pages[0]["/Resources"][NameObject("/XObject")] = _dict(Banner=writer._add_object(obj))
+    result = io.BytesIO()
+    writer.write(result)
+    return result.getvalue()
+
+
+@pytest.mark.parametrize("decoration", [False, True])
+def test_vector_shadow_has_to_match_the_actual_letters(decoration):
+    source = _heading_with_path(decoration)
+    region = (50, 150, 360, 230)
+    assert render(source).convert("L").crop(region).getextrema()[0] < 60
+    plan = pdf_illustrated.prepare(source)
+    cleared = render(plan.layer).convert("L").crop(region)
+    assert (cleared.getextrema()[0] < 180) == decoration
+    assert "Annual report" in plan.mapping.values()
+
+
+def test_split_quantity_reflows_as_one_value_without_touching_page_number():
+    extra = _text(50, 100, "Mass: ") + _text(81, 100, "8") + _text(90, 100, "618 kg") + _text(200, 20, "27")
+    original = _spread(extra=extra)
+    plan = pdf_illustrated.prepare(original)
+    assert "Mass: 8 618 kg" in plan.mapping.values()
+    assert "27" not in plan.mapping.values()
+    background = render(plan.layer).convert("L")
+    assert background.crop((152, 775, 176, 808)).getextrema() == (255, 255)
+    assert background.crop((396, 940, 435, 970)).getextrema()[0] < 100
+
+
+def test_offset_year_badge_stays_in_the_timeline():
+    extra = _text(80, 105, "2026", 1, 14) + _text(119, 108, "First reports", 0, 11)
+    plan = pdf_illustrated.prepare(_spread(extra=extra))
+    assert "First reports" in plan.mapping.values()
+    assert not any("2026" in s for s in plan.mapping.values())
+    assert render(plan.layer).convert("L").crop((158, 760, 225, 798)).getextrema()[0] < 100

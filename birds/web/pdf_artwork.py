@@ -9,7 +9,7 @@ import ctypes
 import math
 from contextlib import closing
 
-from PIL import ImageChops
+from PIL import Image, ImageChops
 from pypdf.generic import ContentStream, IndirectObject
 
 from . import pdf_plain_background, pdf_verify
@@ -105,7 +105,7 @@ def _pointer(obj):
     return ctypes.cast(obj, ctypes.c_void_p).value
 
 
-def _objects(api, page, layer):
+def _objects(api, page, layer, unindexed):
     """Require the text layer and all visible objects (including nested forms) to agree."""
     pending = [(api.FPDFPage_GetObject(page, i), 0) for i in range(api.FPDFPage_CountObjects(page))]
     objects = {}
@@ -137,7 +137,137 @@ def _objects(api, page, layer):
         text = bytes(buf)[:-2].decode("utf-16-le").strip()
         if text:
             objects[_pointer(obj)] = (obj, text.isdecimal() or text in ("↘", "→", "•"))
+        else:
+            unindexed.append(obj)
+    _join_quantities(api, layer, objects)
     return objects
+
+
+def _join_quantities(api, layer, objects):
+    # A typesetter can put the first digits of a quantity in a separate
+    # run. Reflow these with the sentence, leaving isolated page numbers
+    # and map labels in the artwork.
+    previous = None
+    for i in range(layer.count_chars()):
+        c = chr(api.FPDFText_GetUnicode(layer, i))
+        if c in "\r\n":
+            previous = None
+        if c.isspace():
+            continue
+        ptr = _pointer(api.FPDFText_GetTextObject(layer, i))
+        if previous is not None:
+            j, prior, char = previous
+            if ptr != prior and (c.isdecimal() or char.isdecimal()):
+                x, y, _, v = layer.get_charbox(i)
+                _, b, right, t = layer.get_charbox(j)
+                h = max(v - y, t - b)
+                # Keep timeline badges and superscripts fixed, even if the
+                # text extractor reads them as part of the neighbouring line.
+                dummy, first, second = ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
+                if (-h * .2 <= x - right <= h and api.FPDFText_GetCharOrigin(layer, j, dummy, first)
+                        and api.FPDFText_GetCharOrigin(layer, i, dummy, second)
+                        and abs(first.value - second.value) <= .1 * h):
+                    for key, glyph in ((ptr, c), (prior, char)):
+                        if glyph.isdecimal() and key in objects:
+                            objects[key] = (objects[key][0], False)
+        previous = i, ptr, c
+
+
+def _bounds(api, obj):
+    coords = [ctypes.c_float() for _ in range(4)]
+    if not api.FPDFPageObj_GetBounds(obj, *coords) or not all(math.isfinite(c.value) for c in coords):
+        raise ValueError("invalid artwork bounds")
+    return tuple(c.value for c in coords)
+
+
+def _duplicates(api, objects, unindexed):
+    # PDFium suppresses the Unicode of a second painting of the same word.
+    # An outline and a fill can also have slightly different bounds. Group
+    # only a unique same-font neighbour. Validate other empty runs by pixels.
+    if not unindexed:
+        return [], []
+    targets = {}
+    for obj, keep in objects.values():
+        font = _pointer(api.FPDFTextObj_GetFont(obj))
+        if font and not keep:
+            targets.setdefault(font, []).append(_bounds(api, obj))
+    copies, unknown = [], []
+    budget = 1_000_000
+    for obj in unindexed:
+        box = _bounds(api, obj)
+        nearby = targets.get(_pointer(api.FPDFTextObj_GetFont(obj)), ())
+        budget -= len(nearby)
+        if budget < 0:
+            raise ValueError("oversized PDF text overlay")
+        matches = sum(all(abs(a - b) <= 1.5 for a, b in zip(box, other, strict=True)) for other in nearby)
+        (copies if matches == 1 else unknown).append(obj)
+    return copies, unknown
+
+
+def _shadow_groups(api, page, removed):
+    """Some exporters paint a masked rectangle just before an outlined heading."""
+    entries = [api.FPDFPage_GetObject(page, i) for i in range(api.FPDFPage_CountObjects(page))]
+    for i, form in enumerate(entries):
+        if (api.FPDFPageObj_GetType(form) != api.FPDF_PAGEOBJ_FORM or api.FPDFFormObj_CountObjects(form) != 1
+                or api.FPDFPageObj_GetType(api.FPDFFormObj_GetObject(form, 0)) != api.FPDF_PAGEOBJ_PATH):
+            continue
+        shadow = left, b, r, t = _bounds(api, form)
+        runs = []
+        for obj in entries[i + 1:i + 33]:
+            if _pointer(obj) not in removed:
+                break
+            x, y, u, v = _bounds(api, obj)
+            if x < left - 5 or y < b - 5 or u > r + 5 or v > t + 5:
+                break
+            runs.append((x, y, u, v))
+        if not runs:
+            continue
+        title = x, y, u, v = tuple(f(row[j] for row in runs) for j, f in enumerate((min, min, max, max)))
+        if (r - left >= 20 and t - b >= 5 and abs((u - x) - (r - left)) <= 2 and abs((v - y) - (t - b)) <= 2
+                and all(abs(a - b) <= 5 for a, b in zip(title, shadow, strict=True))):
+            yield form, title, shadow
+
+
+def _matches_ink(text, shadow):
+    """Require the actual glyph silhouette, not merely a title-sized rectangle."""
+    def mask(delta):
+        red, green, blue = delta.split()
+        return ImageChops.lighter(red, ImageChops.lighter(green, blue)).point(lambda c: 255 if c > 40 else 0)
+
+    a = mask(text).resize(shadow.size, Image.Resampling.NEAREST)
+    b = mask(shadow)
+    both = ImageChops.darker(a, b).histogram()[255]
+    either = ImageChops.lighter(a, b).histogram()[255]
+    return 40 <= either < .7 * a.width * a.height and both >= .75 * either
+
+
+def _without_shadows(api, page, removed, pixels, diff, render):
+    if not hasattr(api, "FPDFPageObj_SetIsActive"):
+        return pixels
+    groups = list(_shadow_groups(api, page, removed))
+    if not groups or len(groups) > 32:
+        return pixels
+    w, h = page.get_size()
+    sx, sy = pixels.width / w, pixels.height / h
+
+    def rect(box):
+        left, b, r, t = box
+        return int(left * sx) - 1, int((h - t) * sy) - 1, int(r * sx) + 2, int((h - b) * sy) + 2
+
+    for form, _, _ in groups:
+        if not api.FPDFPageObj_SetIsActive(form, False):
+            return pixels
+    # One extra render at most. Keep the original art if any difference is unexplained.
+    clean = render()
+    delta = ImageChops.difference(pixels, clean)
+    for _, title, shadow in groups:
+        if any(not (0 <= x < u <= w and 0 <= y < v <= h) for x, y, u, v in (title, shadow)):
+            return pixels
+        box = rect(shadow)
+        if not _matches_ink(diff.crop(rect(title)), delta.crop(box)):
+            return pixels
+        delta.paste((0, 0, 0), box)
+    return pixels if delta.getbbox() else clean
 
 
 def prepare_page(api, page, layer, number):
@@ -147,7 +277,9 @@ def prepare_page(api, page, layer, number):
             or page.get_bbox() != (0, 0, width, height) or api.FPDFPage_GetAnnotCount(page)
             or not 1 <= layer.count_chars() <= 30_000):
         raise ValueError("unsupported artwork page")
-    objects = _objects(api, page, layer)
+    unindexed = []
+    objects = _objects(api, page, layer, unindexed)
+    copies, unknown = _duplicates(api, objects, unindexed)
     seen, protected, boxes = set(), set(), []
     for i in range(layer.count_chars()):
         char = chr(api.FPDFText_GetUnicode(layer, i))
@@ -176,10 +308,17 @@ def prepare_page(api, page, layer, number):
             return bitmap.to_pil().convert("RGB")
 
     before = render()
-    for obj, keep in objects.values():
-        if not keep and not api.FPDFTextObj_SetTextRenderMode(obj, api.FPDF_TEXTRENDERMODE_INVISIBLE):
+    removed = [obj for obj, keep in objects.values() if not keep] + copies
+    for obj in removed:
+        if not api.FPDFTextObj_SetTextRenderMode(obj, api.FPDF_TEXTRENDERMODE_INVISIBLE):
             raise ValueError("cannot separate artwork from text")
     pixels = render()
+    if unknown:
+        for obj in unknown:
+            if not api.FPDFTextObj_SetTextRenderMode(obj, api.FPDF_TEXTRENDERMODE_INVISIBLE):
+                raise ValueError("cannot isolate empty PDF text")
+        if ImageChops.difference(pixels, render()).getbbox():
+            raise ValueError("unaccounted text in PDF background")
     diff = ImageChops.difference(before, pixels)
     sx, sy = pixels.width / width, pixels.height / height
     remaining = pixels.width * pixels.height * 6
@@ -189,4 +328,4 @@ def prepare_page(api, page, layer, number):
         remaining -= (rect[2] - rect[0]) * (rect[3] - rect[1])
         if remaining < 0 or not diff.crop(rect).getbbox():
             raise ValueError(f"invisible text in artwork on page {number}")
-    return pixels, protected
+    return _without_shadows(api, page, {_pointer(o) for o in removed}, pixels, diff, render), protected
