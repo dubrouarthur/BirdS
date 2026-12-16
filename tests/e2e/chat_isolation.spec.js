@@ -81,7 +81,9 @@ async function check(browser, change) {
     }
   } else {
     assert.equal(posts.length, 0, "a different " + change + " cannot receive this request");
-    await page.locator('.notice[data-error="stopped"] [data-act="retry"]').waitFor();
+    // the turn is stopped, never sent elsewhere: the stopped notice, or (an account change stops the running
+    // turn itself) the interrupted answer with its « Relancer »
+    await page.locator('.notice[data-error="stopped"] [data-act="retry"], .turn-bird [data-act="restart"]').first().waitFor();
     assert.match(await page.locator("#conversation").innerText(), /Question A/);
   }
   assert.deepEqual(errors, []);

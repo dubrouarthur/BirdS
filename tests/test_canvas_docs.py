@@ -330,6 +330,21 @@ def test_an_adopted_word_document_opens_in_the_canvas_with_one_card():
     assert run.answer.startswith("Le document de cadrage est prêt.") and run.answer.endswith("l'ajuster.")
 
 
+def test_a_version_of_the_persons_own_file_keeps_its_card_next_to_the_canvas_document():
+    """Real-model run, 16/12/2026: « maintenant traduis-le en espagnol » called make_document and edit_office_file.
+    The canvas reference listed both .docx as its own files: the card of rapport_ventes-v2.docx disappeared and the
+    browser stopped sending that version with the next messages."""
+    from birds.web import canvas_web
+
+    args = {"title": "Informe trimestral", "sections": [{"heading": "Resultados", "content": "Ventas."},
+                                                         {"heading": "Puntos clave", "content": "- a\n- b"}]}
+    run = SimpleNamespace(steps=[SimpleNamespace(tool="make_document", error=None, arguments=args)], canvas=None,
+                          answer="C'est fait.", files=["bird_out/informe-trimestral.docx", "bird_out/rapport_ventes-v2.docx"])
+    ctx = SimpleNamespace(office_reports=[{"file": "rapport_ventes-v2.docx", "name": "rapport_ventes.docx", "version": 2}])
+    canvas_web.adopt_files(run, ctx, "fr", "maintenant traduis-le en espagnol")
+    assert canvas_web.ref(run)["files"] == ["informe-trimestral.docx"]
+
+
 def test_a_deck_made_by_the_trained_tool_opens_in_the_canvas_as_one_card():
     """« un ppt sur … » (a phrasing the canvas hint misses): the model's make_slides deck opens in the canvas, its
     card replaces the old file card and the « Fichier : t.pptx » line, as a document does."""

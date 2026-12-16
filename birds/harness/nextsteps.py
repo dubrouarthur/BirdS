@@ -876,7 +876,8 @@ DEMO = {
         # autre source » followups.js forbids; each one a version the demo really makes (audit 4)
         "search": [
             ("Fais-en une note", "Fais une note de synthèse sur la consommation d'énergie des petits modèles"),
-            ("Fais-en une présentation", "Fais une présentation sur la consommation d'énergie des petits modèles"),
+            ("Fais-en une présentation",
+             "Fais une présentation en cinq diapositives sur la consommation d'énergie des petits modèles"),
         ],
         "chart": [
             ("En camembert", "Mets ce graphique en camembert."),

@@ -716,7 +716,14 @@ def test_translation_resolves_one_unambiguous_presentation_family():
     assert not choose([], [], [v2, dict(v2, turn=1)])
     assert not choose([], [], [v2, dict(v3, name="Budget-v3.pptx")])
     assert not choose([], [], [v2, dict(v3, name="Plan-v3.pdf")])
-    assert not choose([], ["Plan.pptx"], both)
+    # The person's own file now travels next to the versions made from it (made-data.js withOriginals): the family
+    # is still one edit history, the newest version unless another one is asked for.
+    assert choose([], ["Plan.pptx"], both).endswith("/0009/Plan-v3.pptx")
+    assert choose([], ["Plan.pptx"], both, "Traduis la V1 en français") == "Plan.pptx"
+    assert not choose([], ["Plan.pptx"], both, "Traduis le fichier joint en anglais")
+    assert not choose([], ["Plan.pptx"], both, "Traduis l’original en anglais")
+    assert not choose([], ["Plan.pptx"], [dict(v2, name="Plan-EN.pptx")])
+    assert not choose([], ["Plan.pptx", "Autre.pptx"], both)
     assert not choose([], ["Plan.pptx", "Plan-v2.pptx"], [])
     assert choose(["new.pptx"], [], both) == "new.pptx"
     assert choose(["Bilan-2026.pptx"], [], [], "Traduis Bilan 2026.pptx en français") == "Bilan-2026.pptx"

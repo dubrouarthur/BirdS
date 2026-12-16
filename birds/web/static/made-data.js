@@ -1,5 +1,5 @@
 import { familyOf } from "./workbook-family.js";
-import { inlineRoom as room } from "./sync-data.js";
+import { inlineRoom as room, binaryBytes, uploadLimit, INLINE_BYTES } from "./sync-data.js";
 import { editIntent } from "./photo-intent.js";
 export { photoFollowUp, photoSource, attachOriginal, editIntent } from "./photo-intent.js";
 
@@ -82,27 +82,62 @@ export function reviewDocs(docs, target, project = false) {
 const historyAsked = /\b(?:compar\w*|versions|(?<!mise en page )original\w*(?! (?:layout|formatting|design)\b)|fichier joint|attached file|(?:previous|earlier|prior|old|first|premi[eè]re|ancienne) version|version (?:initiale|pr[eé]c[eé]dente|d['’]origine))\b/i;
 const requested = text => new Set(Array.from(String(text).matchAll(/\bv(?:ersion\s*)?([1-9]\d?)\b/gi), m => +m[1]));
 
+// `edited`: the person's own revision replaces the upload. `generated`: Bird made a later version from it.
+function superseded(conv, target, text, docs) {
+  const edited = new Set(), generated = new Set();
+  const uploads = docs.map(a => ({name:a.name,...office(a.name)}));
+  for (const t of target ? [{role:"assistant", files:[target.file]}] : conv.turns) {
+    if (visible(t)) {
+      for (const f of t.files) {
+        if (f?.nativeEdit && f.originalUpload) edited.add(f.originalUpload);
+        const {family,version} = office(f?.name);
+        if (version > 1) for (const a of uploads)
+          if (a.family === family && a.version < version) generated.add(a.name);
+      }
+    } else if (t?.role === "user" && !t.hidden && !t.shared) {
+      // A new upload already has sent=true when prepareTurn runs.
+      for (const a of t.attachments || []) { edited.delete(a?.name); generated.delete(a?.name); }
+    }
+  }
+  return { edited, generated };
+}
+
 export function turnDocs(conv, target, text = "") {
   const docs = reviewDocs(conv.attachments || [], target);
   if (target?.header) text = text.replace(target.header, "").replace(footer, "");
   if (!docs.length || historyAsked.test(text)) return docs;
   const named = requested(text);
-  const replaced = new Set();
-  const uploads = docs.map(a => ({name:a.name,...office(a.name)}));
-  for (const t of target ? [{role:"assistant", files:[target.file]}] : conv.turns) {
-    if (visible(t)) {
-      for (const f of t.files) {
-        if (f?.nativeEdit && f.originalUpload) replaced.add(f.originalUpload);
-        const {family,version} = office(f?.name);
-        if (version > 1) for (const a of uploads)
-          if (a.family === family && a.version < version) replaced.add(a.name);
-      }
-    } else if (t?.role === "user" && !t.hidden && !t.shared) {
-      // A new upload already has sent=true when prepareTurn runs.
-      for (const a of t.attachments || []) replaced.delete(a?.name);
-    }
+  const { edited, generated } = superseded(conv, target, text, docs);
+  return docs.filter(a => !a.sent || !(edited.has(a.name) || generated.has(a.name)) || named.has(office(a.name).version));
+}
+
+const madeChars = (payload) => (payload?.made || []).reduce((n, f) => n + f.content.length, 0) +
+  Object.values(payload?.canvas_media || {}).reduce((n, d) => n + d.length, 0);
+
+/** The turn's documents plus the person's own files that a version made by Bird had replaced (« rapport.docx »
+ * beside « rapport-v2.docx », audit MT-2). Newer versions keep the priority: an original travels in the room
+ * `payload` (madePayload) leaves, or by reference when large. The server reads it as « name-v1 ». */
+export function withOriginals(conv, docs, { target = null, health, images, payload, others = [] } = {}) {
+  if (target || !payload) return docs;
+  const all = reviewDocs(conv.attachments || [], null);
+  const sent = new Set(docs.map(a => a.name));
+  const { edited, generated } = superseded(conv, null, "", all);
+  const back = all.filter(a => a.sent && !sent.has(a.name) && generated.has(a.name) && !edited.has(a.name));
+  if (!back.length) return docs;
+  const staged = uploadLimit(health?.limits);
+  let left = room(health, docs.concat(others), images) - madeChars(payload);
+  const keep = new Set();
+  for (const a of back) {
+    const inline = !(a.encoding === "base64" && staged && binaryBytes(a.content) > INLINE_BYTES);
+    if (inline && a.content.length > left) continue;
+    if (inline) left -= a.content.length;
+    keep.add(a.name);
   }
-  return docs.filter(a => !a.sent || !replaced.has(a.name) || named.has(office(a.name).version));
+  if (!keep.size) return docs;
+  // The conversation's order: the server names the files as they were attached.
+  const byName = new Map(docs.map(a => [a.name, a]));
+  const out = all.filter(a => byName.has(a.name) || keep.has(a.name)).map(a => byName.get(a.name) || a);
+  return out.concat(docs.filter(a => !out.includes(a)));
 }
 
 export function reviewError(target, conv, state, images, blocked = false, text) {
@@ -188,7 +223,7 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
   return out;
 }
 
-export function madePayload(conv, turn, { target, docs, images, health, canvas, lastUser, resend, sent }) {
+export function madePayload(conv, turn, { target, docs, images, health, canvas, lastUser, sent }) {
   // An open canvas could rebuild a different version under the same name on the server.
   const payload = target ? {} : canvas?.payload(conv) || {};
   if (images?.length && !target && !payload.canvas && !docs.length && !conv.repo && !conv.project && !conv.studio &&
@@ -209,7 +244,8 @@ export function madePayload(conv, turn, { target, docs, images, health, canvas, 
   }
   const media = aid && namesFormat(lastUser?.content) ? canvas.mediaFor?.(conv, budget / 2) || {} : {};
   if (Object.keys(media).length) payload.canvas_media = media;
-  const made = resend && !target ? [] : madeFiles(prior, {
+  // A regenerated answer gets the same files as the first one (audit MT-3): the earlier deliveries too.
+  const made = madeFiles(prior, {
     budget: budget - Object.values(media).reduce((n, d) => n + d.length, 0),
     stale: (tn, f) => {
       const {family,version} = latest.size ? office(f.name) : {};

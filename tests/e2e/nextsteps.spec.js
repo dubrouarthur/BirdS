@@ -87,7 +87,8 @@ async function shot(page, file) {
     const early = await page.evaluate(() => {
       const t = [...document.querySelectorAll(".turn-bird")].at(-1);
       // the ghost row (followups.js, aria-hidden) holds the place while the chips come: only real chips count
-      return { chips: t.querySelectorAll(".chips-row:not(.chips-ghost)").length, stop: !document.querySelector("#btn-stop")?.hidden,
+      // (a deck's own chips, « Notes de l'orateur »…, come with the answer: Bird's next steps are the .mchip-next)
+      return { chips: t.querySelectorAll(".chips-row:not(.chips-ghost) .mchip-next").length, stop: !document.querySelector("#btn-stop")?.hidden,
                actions: t.querySelectorAll("[data-act]").length };
     });
     if (early.chips || early.stop || !early.actions)

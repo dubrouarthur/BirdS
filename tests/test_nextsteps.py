@@ -571,3 +571,14 @@ def test_a_mail_or_a_deck_behind_a_short_answer_can_still_be_shortened():
     nexts = json.dumps(obj(("Raccourcis la présentation", "Raccourcis la présentation à 5 diapositives.")))
     got = N.generate(Probeable([], nexts=nexts), Tok(), "Fais 5 diapos", "La présentation est prête.", made=True)
     assert [x["label"] for x in got["items"]] == ["Raccourcis la présentation"]
+
+
+def test_the_demo_steps_of_one_answer_are_never_near_twins():
+    """The page drops a next step that is a near twin of the one before it (followups.js nearTwin, the same rule as
+    ``_near_twin``): a scripted pair that close would show one chip where two are promised."""
+    from itertools import combinations
+
+    for lang, kinds in N.DEMO.items():
+        for kind, steps in kinds.items():
+            for (_, a), (_, b) in combinations(steps, 2):
+                assert not N._near_twin(a, b), (lang, kind, a, b)
