@@ -153,8 +153,9 @@ async function home(browser, opts) {
       })(),
     };
   });
-  // UX audit 03/12/2026: no « Commencer par » row repeating the home's cards right behind the dialog
-  check(w.open && w.caps === 0, `${tag}: welcome opens, without a second row of starters`);
+  // 16/12/2026: the welcome teaches by example (three on a phone, four on a desk: tests/e2e/welcome.spec.js);
+  // the former « Commencer par » row of starters stays out (UX audit 03/12/2026)
+  check(w.open && w.caps === 0, `${tag}: welcome opens (its examples: welcome.spec.js)`);
   check(w.cta, `${tag}: « Commencer » is on screen without scrolling the welcome`);
   check(
     fr
@@ -164,7 +165,7 @@ async function home(browser, opts) {
   );
   if (opts.phone)
     check(
-      w.h <= 740 * 0.75 + 1 && Math.abs(w.bottom - 740) < 2,
+      w.h <= 740 * 0.88 + 1 && Math.abs(w.bottom - 740) < 2,
       `${tag}: welcome is a bottom sheet (${Math.round(w.h)} px)`,
     );
   await p.screenshot({ path: path.join(SHOTS, `home-welcome-${tag}.png`) });

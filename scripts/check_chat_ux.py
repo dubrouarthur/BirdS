@@ -31,7 +31,7 @@ SUITES = (
     "admin_subscriptions", "admin_quality", "admin_overview", "cloud_center", "account_history_tabs", "chat_reload",
     "atelier_resume", "atelier_completion", "repo_manager", "chat_compaction", "workspace_live",
     "factory_notice", "admin_factory", "admin_model_profiles", "admin_image_name", "admin_cloud_pricing", "admin_plan_models",
-    "personal_brief",
+    "personal_brief", "welcome",
 )
 
 

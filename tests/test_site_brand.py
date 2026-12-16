@@ -147,12 +147,16 @@ def test_home_sections_match_in_both_languages():
 
 def test_chat_welcome_tells_the_same_story_in_both_languages():
     i18n = text(STATIC / "i18n.js")
-    for key in ("welcome.where", "welcome.where.p", "about.where", "about.where.p"):
+    keys = ("welcome.credo", "welcome.try", "welcome.note.file", "welcome.note.ways", "welcome.note.private")
+    for key in (*keys, "welcome.tour", "about.where", "about.where.p"):
         assert i18n.count(f'"{key}":') == 2, key
-    assert "la liberté d'installer nos modèles où vous voulez" in i18n
-    assert "the freedom to install our models wherever you want" in i18n
+    # « c'est ça Bird »: what it is, then lightness and the freedom to install
+    assert "C'est ça Bird : un assistant de travail léger, et la liberté d'installer nos modèles où vous voulez" in i18n
+    assert "That's Bird: a light work assistant, and the freedom to install our models wherever you want" in i18n
     views = text(STATIC / "views.js")
-    assert 'value("find_places", "welcome.where")' in views and "welcome.fast" not in i18n + views
+    assert 'note("monitor", "welcome.note.ways"' in views and "welcome.fast" not in i18n + views
+    # the examples are the quick actions' own requests (one catalogue), never a second list written here
+    assert "template(key, t, { demo: isDemo() })" in views and "hooks.onQuickAction?.(key)" in views
 
 
 def test_runtime_system_keeps_the_trained_text_and_adds_the_brand():

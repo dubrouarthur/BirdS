@@ -19,6 +19,7 @@ import {
   h,
   hasEnergy,
   icon,
+  isDemo,
   resetPrefs,
   savePrefs,
   state,
@@ -34,7 +35,7 @@ import { fmtDay } from "./footprint-data.js"; // « 10/12/2026 » / « 10 Dec 20
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
-import { startersFor } from "./quick-actions.js"; // the one catalogue of quick actions
+import { startersFor, template } from "./quick-actions.js"; // the one catalogue of quick actions
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { availableChoices, isLimited } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
@@ -1969,6 +1970,15 @@ const svgFrom = (markup) => {
   return wrap.firstChild;
 };
 
+// The welcome's examples: a quick action's key and its icon. The request itself is the catalogue's template
+// (quick-actions.js), the one the home's starters and « / » write.
+const WELCOME_EXAMPLES = [
+  ["deck", "make_slides"],
+  ["chart", "make_chart"],
+  ["code", "terminal"],
+  ["search", "lookup_entity"],
+];
+
 function setWelcomeLang(lang) {
   if (state.prefs.lang !== lang) {
     state.prefs.lang = lang;
@@ -1987,16 +1997,33 @@ export function openWelcome({ focusLang } = {}) {
     text: t("welcome.start"),
     onclick: () => dialog.close(),
   });
-  // Short on purpose: brand, the promise, three strengths, one button. The story lives on the « À propos » site;
-  // the starters wait on the empty screen behind the dialog (no second row of them here: UX audit 03/12/2026).
-  const value = (ico, key) =>
-    h(
+  // One screen, read in a few seconds: what Bird is (the brand line and its promise), what to ask it (four examples
+  // from the quick actions' catalogue: a click writes one in the message box, nothing is sent), then three plain
+  // facts (files, where it runs for you, privacy). The story itself lives on the « À propos » site.
+  const example = ([key, ico]) => {
+    const say = template(key, t, { demo: isDemo() }).text;
+    return h(
       "li",
-      { class: "w-value" },
-      h("span", { class: "w-vicon" }, icon(ico)),
-      h("b", { text: t(key) }),
-      h("span", { text: t(`${key}.p`) }),
+      null,
+      h(
+        "button",
+        {
+          class: "w-ex",
+          type: "button",
+          "data-try": key,
+          "aria-describedby": "welcome-try-hint",
+          onclick: () => {
+            dialog.close();
+            hooks.onQuickAction?.(key); // the composer holds the example, its subject selected: edit, then send
+          },
+        },
+        h("span", { class: "w-ex-icon" }, icon(ico)),
+        h("b", { class: "w-ex-name", text: t(`qa.${key}`) }),
+        h("span", { class: "w-ex-say", text: say }),
+      ),
     );
+  };
+  const note = (ico, key, cls = "") => h("li", { class: `w-note ${cls}`.trim() }, h("span", { class: "w-note-icon" }, icon(ico)), h("span", { text: t(key) }));
   const site = state.health?.site_url;
   put(
     $("welcome-body"),
@@ -2049,27 +2076,56 @@ export function openWelcome({ focusLang } = {}) {
       ),
       svgFrom(ENERGY_ILL),
       h("h2", { id: "welcome-title", class: "w-title", text: t("welcome.title") }),
-      h("p", { id: "welcome-lead", class: "w-lead", text: t("welcome.credo") }),
+      h(
+        "p",
+        { id: "welcome-lead", class: "w-lead" },
+        t("welcome.credo"),
+        site && " ",
+        site && h("a", { class: "w-more", href: sitePage(site, state.prefs.lang) || site, text: t("welcome.more") }),
+      ),
+      h(
+        "div",
+        { class: "w-try", role: "group", "aria-labelledby": "welcome-try" },
+        h(
+          "p",
+          { class: "w-try-head" },
+          h("b", { id: "welcome-try", text: t("welcome.try") }),
+          h("span", { id: "welcome-try-hint", text: t("welcome.try.hint") }),
+        ),
+        h("ul", { class: "w-examples" }, WELCOME_EXAMPLES.map(example)),
+      ),
       h(
         "ul",
-        { class: "w-values", "aria-label": t("welcome.values") },
-        value("leaf", "welcome.light"),
-        value("find_places", "welcome.where"),
-        value("eye", "welcome.clear"),
+        { class: "w-notes", "aria-label": t("welcome.notes") },
+        note("clip", "welcome.note.file"),
+        note("monitor", "welcome.note.ways", "w-note-ways"),
+        note("shield", "welcome.note.private"),
       ),
       h(
         "div",
         { class: "w-actions" },
+        // optional: the dialog closes, then three or four coach marks point at the real interface (welcome-tour.js)
         h(
-          "p",
-          { class: "w-foot" },
-          site &&
-            h("a", { class: "w-more", href: sitePage(site, state.prefs.lang) || site, text: t("welcome.more") }),
+          "button",
+          {
+            id: "welcome-tour",
+            class: "btn btn-quiet w-tour",
+            type: "button",
+            onclick: () => {
+              const back = dialog.returnTo; // reopened from Réglages or À propos: the tour gives the focus back there
+              dialog.close();
+              import("./welcome-tour.js").then((m) => m.startTour({ returnTo: back }), () => {});
+            },
+          },
+          icon("spark"),
+          h("span", { class: "btn-label", text: t("welcome.tour") }),
         ),
         start,
       ),
     ),
   );
+  // a click beside the sheet closes it, like the app's other dialogs (its padding is on .w-step: the target is the backdrop)
+  dialog.onclick = (e) => e.target === dialog && dialog.close();
   if (!dialog.open) {
     dialog.returnTo = document.activeElement;
     dialog.showModal();
