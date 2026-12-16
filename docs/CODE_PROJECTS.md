@@ -350,6 +350,16 @@ confirmer sa suppression. Le ZIP contient les fichiers et le bundle conserve l�
 La suppression ne vise que la copie Bird de la version confirmée. Un changement entre la liste et
 la confirmation impose une actualisation. Le dépôt GitHub d’origine reste intact.
 
+Pour vider la liste, effacer d’abord toute recherche puis choisir **Supprimer tous les dépôts locaux**
+en bas de la fenêtre. Le terme « locaux » désigne les copies Git internes du compte Bird, accessibles
+sur les autres appareils. Exporter au préalable les bundles à conserver. La confirmation indique le
+nombre de dépôts et demande de cocher une case. Les conversations restent dans le compte.
+
+Bird envoie une seule demande par version signée, dans l’ordre de la liste. Une erreur de version ou de
+réseau interrompt la série. Les suppressions confirmées sont définitives. Actualiser avant une nouvelle
+tentative si le dernier résultat est incertain. Les créations postérieures à la confirmation et les
+réservations restent hors de la série. La fermeture de la fenêtre arrête les demandes suivantes.
+
 Les versions antérieures à la création des fiches chiffrées peuvent ne plus avoir de clé d’ouverture
 dans les conversations. Le propriétaire peut en consulter les informations et en exporter le contenu
 avec une référence signée limitée à sa version. L’édition ou le renommage exige la clé du projet.

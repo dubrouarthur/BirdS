@@ -16,10 +16,12 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
   const live=h("p",{class:"rm-live",role:"status"});
   const xbtn=(ic,text,fn)=>button("btn-quiet btn-icon rm-tool",ic,text,fn);
   const refresh=xbtn("retry",l("Actualiser","Refresh"),reload);
+  const all=button("btn-quiet rm-all","trash",l("Supprimer tous les dépôts locaux","Delete all local repositories"),
+    ()=>askDelete(all),{hidden:true,"aria-haspopup":"dialog"});
   const dlg=h("dialog",{class:"modal rm",id:"repo-manager","aria-labelledby":"rm-heading"},
     row("top",row("head",h("h2",{id:"rm-heading",text:title}),refresh,
       xbtn("cross",l("Fermer","Close"),()=>dlg.close())),usage,row("query",icon("search"),search)),
-    live,body);
+    live,body,all);
   const active=()=>dlg.open && valid();
   const controller=new AbortController();
   const signal=controller.signal;
@@ -51,7 +53,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
   }
   async function run(label,fn) {
     if (busy || !active()) return;
-    busy=body.inert=refresh.disabled=search.readOnly=true;
+    busy=body.inert=all.disabled=refresh.disabled=search.readOnly=true;
     status(label);
     let focus;
     try {
@@ -61,6 +63,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
       if (e.status===412 || e.status===401) {
         body.replaceChildren();
         items=[];
+        all.hidden=true;
         usage.replaceChildren();
         status(l("Reconnectez-vous au compte.","Sign in again."),true);
       } else status([404,409].includes(e.status)?
@@ -68,7 +71,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
         l("Action non confirmée. Actualisez la liste avant de réessayer.","Action not confirmed. Refresh the list before trying again."),true);
       focus=refresh;
     } finally {
-      busy=body.inert=refresh.disabled=search.readOnly=false;
+      busy=body.inert=all.disabled=refresh.disabled=search.readOnly=false;
       if (active()) focus?.focus();
     }
   }
@@ -101,12 +104,37 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
   const normalize=s=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
   function draw() {
     const q=normalize(search.value.trim());
+    all.hidden=!!q || !items.length || items.some(r=>!r.ref);
     const list=items.filter(r=>!q || normalize([r.name,r.code,r.source?.full_name,r.branch].join(" ")).includes(q));
     body.replaceChildren(...list.map(card));
     if(!list.length) body.append(row("empty",q?l("Aucun résultat.","No matches."):
       l("Vos dépôts de code apparaîtront ici dès leur création.","Your code repositories will appear here once created.")));
   }
   search.oninput=()=>{ status(); draw(); };
+  async function askDelete(trigger,single) {
+    const targets=single?[single.r]:items.slice();
+    if(!targets.length || !active()) return;
+    const blocked=()=>state.busy && (!single || single.r.project===state.conv?.repo?.id);
+    const wait=()=>status(l("Attendez la fin de la réponse.","Wait for the reply to finish."),true);
+    if(blocked()) return wait();
+    try {
+      const {confirmRemoval}=await import("./repo-removal.js");
+      if(!active() || dlg.querySelector(".rm-check") || targets.some(r=>!items.includes(r))) return;
+      confirmRemoval({dlg,l,trigger,single,targets,pending,active,run,status,focusTarget,refreshList,
+        async erase(r) {
+          if(blocked()) {wait(); return;}
+          const result=await request("delete",{ref:(single?.repo||r).ref,confirm:true});
+          if(result.ok!==true) throw Error();
+          items=items.filter(i=>i!==r);
+          if(totals.count) totals.count--;
+          if(Number.isFinite(totals.bytes)) totals.bytes=Math.max(0,totals.bytes-(r.bytes||0));
+          showUsage();
+          if(r.project) {entries.delete(r.project); change(r.project,null);}
+          draw();
+          return result;
+        }});
+    } catch { if(active()) status(l("Impossible d’ouvrir la confirmation.","Could not open confirmation."),true); }
+  }
   function card(r) {
     const entry=r.name && fromState(r);
     const project=r.project;
@@ -218,39 +246,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
       input.focus();
     }
     function confirmDelete(repo){
-      if (chosen && state.busy) return wait();
-      status();
-      const cancel=action("",l("Annuler","Cancel"),()=>ask.close(),"btn-outline");
-      cancel.autofocus=true;
-      const erase=action("",del,()=>{
-        ask.close();
-        run(l("Suppression…","Deleting…"),async()=>{
-          if (chosen && state.busy) return wait();
-          const result=await request("delete",{ref:repo.ref,confirm:true});
-          if(result.ok!==true) throw Error();
-          items=items.filter(i=>i!==r);
-          if(totals.count) totals.count--;
-          if(Number.isFinite(totals.bytes)) totals.bytes=Math.max(0,totals.bytes-(r.bytes||0));
-          showUsage();
-          draw();
-          if(project) { entries.delete(project); change(project,null); }
-          status(result.archive_removed===false?
-            l("Dépôt retiré du compte. Effacement de l’archive non confirmé.","Repository removed from the account. Archive deletion is unconfirmed."):
-            l("Dépôt supprimé.","Repository deleted."),result.archive_removed===false);
-          return focusTarget;
-        });
-      },"btn-danger-solid");
-      const ask=h("dialog",{class:"modal rm-check",role:"alertdialog","aria-labelledby":"rm-what","aria-describedby":"rm-why"},
-        h("h2",{id:"rm-what",text:l("Supprimer « "+repo.name+" » ?","Delete “"+repo.name+"”?")}),
-        h("div",{id:"rm-why"},row("meta",details),
-          h("p",{text:l("Les fichiers et l’historique Git seront définitivement supprimés de Bird.",
-            "Files and Git history will be permanently deleted from Bird.")}),
-          repo.source?.kind==="github" && l("Le dépôt GitHub restera intact.","The GitHub repository will be unchanged.")),
-        row("actions",erase,cancel));
-      ask.onclose=()=>{ ask.remove(); if(!busy && active()) remove.focus(); };
-      dlg.append(ask);
-      ask.showModal();
-      cancel.focus();
+      return askDelete(remove,{repo,r,details});
     }
     function exportAs(format) {
       run(l("Préparation…","Preparing…"),async()=>{

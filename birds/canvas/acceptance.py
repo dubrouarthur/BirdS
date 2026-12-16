@@ -186,6 +186,8 @@ class Result:
     reason: str = ""
     outcomes: tuple[Outcome, ...] = ()
     seconds: float = 0.0
+    # Request-local pixels. Never include these in lines(), as_dict() or the saved suite.
+    after: pagecheck.Shot | None = field(default=None, repr=False, compare=False)
 
     @property
     def ran(self) -> bool:
@@ -427,7 +429,31 @@ def _untouched(check: dict) -> bool:
             and not (check.get("expect") or {}).get("changed"))  # fmt: skip
 
 
-def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None, ctx=None) -> Result:
+def _preview_pair(batch: list[dict]) -> list[dict]:
+    """Pair the existing first action with a passive baseline, without changing its assertion."""
+    from birds.workshop.preview_stdio import flow_checks, launch_with_waits
+
+    first = batch[0]
+    # The runner groups two loads at a time (an ordinary two-item batch is serial).
+    # Never add a scheduling group, replace an action or trigger its separate touch replay.
+    launch = launch_with_waits(first)
+    if (len(batch) not in (1, 2, 3, 5) or first.get("page") or (not launch and len(first["steps"]) != 1)
+            or any(c["name"] in ("before", "after") for c in batch[1:])):
+        return []
+    step = dict(first["steps"][0])
+    if step["do"] not in ("click", "press") or step.pop("times", 1) != 1 or step.get("key") == "Tab":
+        return []
+    if re.search(r"password|passcode|secret|credential|token|mot de passe|api[_-]?key|e-?mail|@", step.get("target", ""), re.I):
+        return []
+    try:
+        before, _ = flow_checks({"steps": [step], "expect": {"changed": True} if launch else first["expect"]})
+    except ValueError:
+        return []
+    return [before, {**first, "name": "after"}, *batch[1:]]
+
+
+def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None, ctx=None,
+        preview: bool = False) -> Result:
     """Play ``checks`` (``clean``'s) on ``doc`` in Bird Runner's browser. Never raises. The checks a call's 15 s had
     no time even to start can be sent again, up to ``ROUNDS`` calls. Missing results never authorize a replay."""
     checks = clean(checks)
@@ -450,7 +476,8 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     done: dict[int, Outcome] = {}
     todo = list(range(len(checks)))
     # The page with no input. A check of the model's own that only waits already shows it (« the game runs by
-    # itself »): its text is used, nothing is added. Otherwise ``AT_LOAD_CHECK`` is played ALONE, in a call of its
+    # itself »): its text is used, nothing is added. An optional paired preview can supply the same baseline.
+    # Otherwise ``AT_LOAD_CHECK`` is played ALONE, in a call of its
     # own after the model's checks, when they left a call of ``ROUNDS`` unused: the runner shares a call's 15 s out
     # evenly between the checks it is sent, and on a heavy page (three.js in software WebGL) one more check in the
     # same call left none of them time to finish (micro measure 11/12/2026: probe first, 5 checks sent, 0 played;
@@ -461,19 +488,36 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     entry = str(((doc or {}).get("code") or {}).get("entry") or "")
     here = [not c.get("page") or c["page"] == entry for c in checks]
     idle = next((i for i, c in enumerate(checks) if here[i] and _untouched(c)), None)
+    # Forms have their own intermediate-state probe, and no typed value belongs in a preview.
+    preview = preview and idle is None and not any(s["do"] == "type" for c in checks for s in c["steps"])
     # Software WebGL can spend almost the entire runner deadline on a single action.
     # Split up front within the same request cap, preserving the original order and receipts.
     files = (doc.get("code") or {}).get("files") or []
     animated = bool(files) and pagecheck._animated(files)
     calls = 0
     reason = ""
+    after = None
+    load_text = ""
     for _ in range(ROUNDS):
         if ctx is not None and not pagecheck._can_check(ctx, retry=True):
             reason = "time"
             break
         size = (len(todo) + ROUNDS - calls - 1) // (ROUNDS - calls) if animated else len(todo)
         sent, later = todo[:size], todo[size:]
-        got = _post(cfg, doc, frame, [checks[i] for i in sent], session, client)
+        batch = [checks[i] for i in sent]
+        paired = _preview_pair(batch) if preview and not calls else []
+        if paired:
+            got = _post(cfg, doc, frame, paired, session, client, preview=True)
+            if got.outcomes:
+                baseline, *outcomes = got.outcomes
+                if baseline.ran and not baseline.timed and baseline.facts.get("text_changed") is not True:
+                    load_text = str(baseline.facts.get("text_after") or "")
+                if outcomes:
+                    outcomes[0] = dataclasses.replace(outcomes[0], name=batch[0]["name"])
+                    after = got.after
+                got = dataclasses.replace(got, outcomes=tuple(outcomes))
+        else:
+            got = _post(cfg, doc, frame, batch, session, client)
         calls += 1
         if not got.ran:
             if not done and not later:
@@ -492,11 +536,10 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     for i in todo:
         done.setdefault(i, Outcome(checks[i]["name"], passed=False, ran=False, why=_NOT_STARTED, timed=True,
                                    not_started=True))
-    load_text = ""
     probe = None
     if idle is not None and idle in done and done[idle].ran and not done[idle].timed:
         load_text = str(done[idle].facts.get("text_after") or "")
-    elif (idle is None and calls < ROUNDS and not any(o.timed for o in done.values())
+    elif (idle is None and not load_text and calls < ROUNDS and not any(o.timed for o in done.values())
           and (ctx is None or pagecheck._can_check(ctx, retry=True))):
         candidate = _intermediate_probe(checks, done, here)
         probes = [AT_LOAD_CHECK] + ([candidate[1]] if candidate else [])
@@ -516,19 +559,24 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
                 and not middle.passed and _norm(checks[index]["expect"]["text"]) in _norm(middle.facts.get("text_after"))):
             judged[index] = dataclasses.replace(outcome, passed=False, vacuous=True, why=PREMATURE)
     _verified_returns(checks, judged, probe)
-    out = Result(status="ran", reason=reason, outcomes=tuple(judged.values()), seconds=time.monotonic() - t0)
+    first = judged[0]
+    out = Result(status="ran", reason=reason, outcomes=tuple(judged.values()), seconds=time.monotonic() - t0,
+                 after=after if first.ran and first.passed and not first.timed and not first.vacuous else None)
     _LOG.info("acceptance: %d passed, %d completed, %d unverified, %.1fs",
               out.passed, len(out.played), out.skipped, out.seconds)
     return out
 
 
-def _post(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], session: str, client) -> Result:
+def _post(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], session: str, client, *,
+          preview: bool = False) -> Result:
     t0 = time.monotonic()
     try:
         body = pagecheck.request_body(doc, frame, session or runner.session_of(cfg), 0, RUN_S)
     except OSError:
         return unavailable("failed")
     body.update(widths=[1280], shot=0, clicks=False, accept=checks)
+    if preview:
+        body.update(shots=[1280], after_shot=True)
     post = client.post if client is not None else httpx.post
     kw = {} if client is not None else {"follow_redirects": False}
     try:
@@ -557,4 +605,11 @@ def _post(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], session: s
                    or (row.get("pass") is True and row.get("ran") is not True)
                    for row, check in zip(rows, checks, strict=False))):
         return unavailable("failed")
-    return parse(got, time.monotonic() - t0, checks)
+    result = parse(got, time.monotonic() - t0, checks)
+    if preview and len(rows) == len(checks) and not result.skipped:
+        # Enforce the same before/after evidence and image checks as Atelier, using
+        # only the receipts from this HTTP response. An old runner may supply none.
+        measured = pagecheck.parse(got, checks=checks)
+        if measured.checked and measured.rendered and not measured.errors_total:
+            result = dataclasses.replace(result, after=next((s for s in measured.shots if s.after), None))
+    return result

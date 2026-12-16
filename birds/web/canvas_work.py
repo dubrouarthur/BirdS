@@ -604,19 +604,21 @@ def _organize(repo, st: dict, extra: dict, doc: dict | None, lang: str) -> dict 
         return doc
     files = codefiles.files_of(doc)
     # Keep a small project as generated. Don't create an extra Git step just for a short example.
-    if (extra.get("new") and len(files) < 3 and not any(webfiles.substantial(f["text"]) for f in files)
-            and not webfiles.separate(extra.get("words") or "")):
-        return doc
+    small = (extra.get("new") and len(files) < 3 and not any(webfiles.substantial(f["text"]) for f in files)
+             and not webfiles.separate(extra.get("words") or ""))
     base = None
     if not extra.get("new"):
         base = _files_at(repo, st.get("base"), extra.get("names") or [])
         if not base:
             return doc
-    ready = webfiles.organize(files, extra.get("words") or "", before=base)
+    organized = files if small else webfiles.organize(files, extra.get("words") or "", before=base)
+    ready = webfiles.protect_hidden(organized) if extra.get("new") and not st.get("base") else organized
     if ready == files:
         return doc
     updated = {**doc, "code": codefiles.make_code(ready)}
     msg = "Relie les styles et les scripts de la page" if lang != "en" else "Link the page's styles and scripts"
+    if ready != organized:
+        msg = "Respecte les écrans masqués" if lang != "en" else "Respect hidden screens"
     sha = project_pictures.save(extra["token"], head, repo.head_branch(), files, updated, [], msg, new_sources=True)
     st["head"] = sha
     st.setdefault("made", []).append(sha)
@@ -641,6 +643,18 @@ def _prior_js(page: dict, scope: dict) -> str:
             where += f":{item['line']}"
         detail = f"{where} « {item['text']} »"
     return workmod.unforge(guard.defang(guard.redact(detail)))[:360]
+
+
+def _startup_error(errors, code: dict) -> bool:
+    """Only an uncaught load exception located in this project's entry or script."""
+    for e in errors:
+        if e.phase != "load" or not e.line or not e.text.startswith(("Uncaught SyntaxError:", "Uncaught TypeError:")):
+            continue
+        if not e.file or not (e.file == code["entry"] or e.file.lower().endswith((".js", ".mjs"))):
+            continue
+        if any(f["name"] == e.file and 1 <= e.line <= f["text"].count("\n") + 1 for f in code["files"]):
+            return True
+    return False
 
 
 def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=None, extra=None, live=None):
@@ -764,16 +778,29 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 return f"Browser retry unavailable ({c.reason}). " + workmod.PRIOR_JS["en"].format(error=prior)
             return f"The page could not be checked ({c.reason}). Carry on; say it was not checked in a browser."
         problems = c.problems(8)
+        _, binding_hint = pagecheck.dom_call_failure(c, doc)
+        if binding_hint:
+            problems.append(binding_hint)
         defects: list[str] = []
         can, why_not = acceptance.offered(agent.cfg)  # a runner older than v10 plays none: said, never owed
+        preview = (live is not None and sees and c.ok and not skip and not blocked and bool(head)
+                   and any(s.key == "1280" for s in c.shots))
+        # Each scenario reloads the page, often in its own browser for WebGL. Give the
+        # author the mapped startup error first. A single diagnostic, inspections and
+        # independent pages still run. Never infer a load failure from a console warning.
+        defer = (can and c.rendered and not inspecting and len(playable) > 1
+                 and all(k.get("page", scope["entry"]) == scope["entry"] for k in playable)
+                 and _startup_error(c.errors, doc["code"]))
 
         def play():
             if not checks:
                 return acceptance.unavailable("none" if can else why_not)
             if not c.rendered:
                 return acceptance.unavailable("not_rendered")
+            if defer:
+                return acceptance.unavailable("script_load_error")
             return acceptance.run(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), playable,
-                                  session=session, ctx=budget)
+                                  session=session, ctx=budget, preview=preview)
 
         review = {}
 
@@ -786,7 +813,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 return result
             return pagecheck.look(agent.llm, c, words, source=doc, deadline=time.monotonic() + pagecheck.LOOK_S)
 
-        if sees and c.shots and can and checks and c.rendered:
+        if sees and c.shots and can and checks and c.rendered and not defer:
             # The first browser has finished. Only the model reading its screenshots overlaps the next browser.
             from concurrent.futures import ThreadPoolExecutor
             from contextvars import copy_context
@@ -886,6 +913,10 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         # Missing measurements are a coverage gap, never evidence that the author should rewrite the site.
         gaps = not c.complete or pending_actions or bool(blocked)
         repairs = [*c.problems(8, include_gaps=False), *defects, *failed, *owed][:8]
+        if binding_hint and repairs:
+            # Keep the explanation during a handoff without inflating the issue counter.
+            pos = next((i for i, item in enumerate(repairs) if "is not a function" in item), 0)
+            repairs[pos] += " " + binding_hint
         st["last_page"] = {"checked": True, "ok": ok and not gaps, "head": head, "problems": repairs,
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {}),
                                       **({"omitted": omitted} if omitted else {})},
@@ -906,7 +937,12 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             st["last_page"]["coverage"] = status
         if live is not None and c.shots:
             # Only the current request holds the pixels. Neither project nor signed resume state contains them.
-            live["page_preview"] = (st["last_page"], c)
+            # The simultaneous vision review saw only the initial views. Never mark this extra frame as reviewed.
+            report = c
+            if (preview and acc.after and acc.after.after and repo.ref() == head
+                    and all(s.data != acc.after.data and not s.after for s in c.shots)):
+                report = dataclasses.replace(c, shots=(*c.shots, acc.after))
+            live["page_preview"] = (st["last_page"], report)
         if visual_edit and missing:
             st["last_page"]["visual_warning"] = site_review.warning(missing, lang)
             st["last_page"]["card"]["status"] = "issues"
@@ -930,6 +966,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             text += f"\nCompleted button clicks: {c.clicked}."
         if checks or not can:
             text += "\n" + acc.lines()
+            if defer:
+                text += " Fix the startup error first, then call check_page without arguments to run the saved checks."
             if failed and not blocked:
                 text += "\n" + ON_FAILED
             if omitted and not inspecting:

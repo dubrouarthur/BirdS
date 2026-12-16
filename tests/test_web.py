@@ -933,6 +933,9 @@ def test_static_payload_budget():
     assert 'import("./workspace-consent.js")' in (STATIC_DIR / "workspace.js").read_text()
     repositories = {STATIC_DIR / name for name in ("repo-manager.js", "repo-manager.css")}
     assert sum(p.stat().st_size for p in repositories) <= 16_000
+    removal = STATIC_DIR / "repo-removal.js"
+    assert removal.stat().st_size <= 5_000
+    assert 'import("./repo-removal.js")' in (STATIC_DIR / "repo-manager.js").read_text()
     # Load account settings only for signed-in workspaces, with a separate cap.
     account_settings = STATIC_DIR / "workspace-prefs.js"
     assert account_settings.stat().st_size <= 5_000
@@ -965,7 +968,7 @@ def test_static_payload_budget():
     sandbox_access = STATIC_DIR / "sandbox-access.js"
     assert sandbox_access.stat().st_size < 5_000
     optional = cloud | center | repositories | footprint | canvas | upgrade | api_controls | {
-        sandbox_access,
+        sandbox_access, removal,
         labels, consent, memory_editor, marks_sso, draft_sso, account_settings, studio_editor,
     }
     names = {p.name for p in optional}

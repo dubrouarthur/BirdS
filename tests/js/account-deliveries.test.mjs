@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { accountCopy, accountFile, deliveryKey, eligible, slimForSync, MAX_CONV_BYTES, KEEP_FILE_B64 } from "../../birds/web/static/sync-data.js";
+import { MADE_SUFFIX } from "../../birds/web/static/made-data.js";
 
 const chat = files => ({
   id: "c1", title: "Budget à réviser",
@@ -13,6 +14,23 @@ const files = conv => conv.turns[1].files;
 const deck = { name: "Budget.pptx", data: "UEsD" + "A".repeat(KEEP_FILE_B64) };
 const picture = { name: "bird-image-a7dd1234-v3.jpg", data: "/9j/" + "B".repeat(800_000) };
 const sheet = { name: "ratios.xlsx", data: "UEsD" };
+
+test("account: retain all supported generated formats above 300 kB, never client uploads", () => {
+  for (const ext of ["ZIP", "xlsm", "csv", "tsv", "json", "txt", "md", "gif"]) {
+    const file = { ...deck, name: "Compte rendu." + ext };
+    assert.ok(MADE_SUFFIX.test(file.name));
+    const input = chat([file]);
+    input.attachments = [{ name: file.name, encoding: "base64", content: file.data }];
+    const packed = accountCopy(input);
+    assert.deepEqual(files(packed.conv), [file], ext);
+    assert.deepEqual(packed.conv.attachments, []);
+    assert.deepEqual(files(accountCopy(JSON.parse(JSON.stringify(packed.conv))).conv), [file]);
+    assert.deepEqual(files(packed.smaller()), []);
+    assert.equal(files(slimForSync(input))[0].data, null);
+  }
+  for (const name of ["../base.zip", "docs\\base.txt", "base.exe", "a.html", ".csv", "a\nfile.md"])
+    assert.deepEqual(files(accountCopy(chat([{ ...deck, name }])).conv), []);
+});
 
 test("account: keep complete originals, their revisions and file order across a second save", () => {
   const edit = { ...deck, nativeEdit: true, data: deck.data.replace(/A$/, "C") };

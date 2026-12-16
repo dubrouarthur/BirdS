@@ -25,6 +25,7 @@ async function run(browser, mobile) {
   const probe = hold();
   const sent = [];
   let email = "test@example.test", phase = "first", healthCalls = 0;
+  const repairs = [];
   const rows = ["Sauge", "Lilas"].map((title, i) => {
     const id = "ctest00000" + i, updated = Date.now() - 60000 - i;
     const meta = { title, n: 2, created: updated - 100 };
@@ -57,7 +58,7 @@ async function run(browser, mobile) {
         return send({ enabled: true, account: null, ...(boot ? { health: { ...health, model_state: "probing" } } : {}) });
       if (phase === "first") await first.wait;
       const auth = { enabled: true, account: { email, tier: "premium" }, ...(boot ? { health } : {}) };
-      if (phase === "down") return send({ ...auth, historyUnavailable: true });
+      if (["down", "intermittent", "declined"].includes(phase)) return send({ ...auth, historyUnavailable: true });
       const partial = phase === "partial";
       const history = { epoch: 0, items: partial ? index.slice(0, 1) : index, cursor: partial ? 1 : 2, more: partial };
       return send({ ...auth, workspace, ...(boot ? { history } : {}) });
@@ -72,7 +73,15 @@ async function run(browser, mobile) {
       if (phase === "restoring") return send({ ...health, model_label: "Bird35B" });
       return send(health);
     }
-    if (p === "/api/workspace") return send(workspace);
+    if (p === "/api/workspace") {
+      if (["down", "intermittent", "declined"].includes(phase)) {
+        assert.ok(r.headers()["x-bird-workspace"]);
+        repairs.push(phase);
+        if (phase === "down") return send({}, 503);
+        if (phase === "declined") return send({ ...workspace, sync: { ...workspace.sync, history: false } });
+      }
+      return send(workspace);
+    }
     if (p === "/api/workspace/changes") {
       const since = Number(url.searchParams.get("since"));
       changes.push(since);
@@ -232,6 +241,20 @@ async function run(browser, mobile) {
     assert.equal(await retry.count(), 0);
   }
   assert.deepEqual(changes.slice(-3), [1, 1, 0]);
+  // The account may be signed in even if the bundled workspace lookup failed.
+  // Restore once from the authenticated state without assuming a choice.
+  phase = "intermittent";
+  await page.reload(nav);
+  await settled();
+  assert.equal(await list.locator(".conv-open").count(), 2);
+  assert.deepEqual(repairs, ["down", "intermittent"]);
+  const count = changes.length;
+  phase = "declined";
+  await page.reload(nav);
+  await settled();
+  assert.equal(await list.locator(".conv-open").count(), 0);
+  assert.equal(changes.length, count);
+  assert.deepEqual(repairs, ["down", "intermittent", "declined"]);
   if (mobile) {
     // Guest pages can be restored in place. Signed-in tabs reload on BFCache restore.
     // Hold the original probe until the restored page has displayed its newer catalogue.

@@ -330,6 +330,18 @@ def flow_failure(rows, checks, status):
     return None
 
 
+def launch_with_waits(check):
+    """One launch followed by the project's existing bounded observation window."""
+    steps, expect = check.get("steps"), check.get("expect")
+    if (not isinstance(steps, list) or not 2 <= len(steps) <= 4 or not isinstance(steps[0], dict)
+            or not isinstance(expect, dict) or expect.get("moving") is not True or set(expect) - {"moving", "gone"}):
+        return False
+    first = steps[0]
+    return (first.get("do") in ("click", "press") and first.get("times", 1) == 1
+            and all(isinstance(s, dict) and s.get("do") == "wait" and type(s.get("ms")) is int
+                    and 0 < s["ms"] <= 1500 for s in steps[1:]))
+
+
 def can_capture(checks):
     """Only the first isolated scenario. Never include a field value in an action screenshot."""
     if not isinstance(checks, (list, tuple)) or len(checks) < 2:
@@ -340,8 +352,8 @@ def can_capture(checks):
             or before.get("steps") != [] or before.get("page") != after.get("page")):
         return False
     steps = after.get("steps")
-    return isinstance(steps, list) and 1 <= len(steps) <= 4 and all(
-        isinstance(s, dict) and s.get("do") in ("click", "press") for s in steps)
+    return launch_with_waits(after) or (isinstance(steps, list) and 1 <= len(steps) <= 4 and all(
+        isinstance(s, dict) and s.get("do") in ("click", "press") for s in steps))
 
 
 def verified_after(result, checks):
@@ -353,6 +365,15 @@ def verified_after(result, checks):
     narrow = widths.get("360") if isinstance(widths, dict) else None
     if _touch_replay(checks[1]) and (not isinstance(narrow, dict) or narrow.get("rendered") is not True):
         return False
+    if launch_with_waits(checks[1]):
+        # A passive wait is not a second gesture. Require actual motion as well as
+        # the same idle, input-handler and pixel evidence as a single "changed" check.
+        if not isinstance(rows, list) or len(rows) < 2 or not isinstance(rows[1], dict):
+            return False
+        facts = rows[1].get("facts")
+        if not isinstance(facts, dict) or facts.get("moving_after") is not True:
+            return False
+        checks = [checks[0], {**checks[1], "steps": checks[1]["steps"][:1], "expect": {"changed": True}}]
     return (isinstance(desktop, dict) and desktop.get("rendered") is True
             and isinstance(rows, list) and flow_status(rows[:2], checks[:2]) == "passed"
             and rows[1]["facts"].get("pixels_changed") is True)
@@ -473,6 +494,44 @@ def _number(value):
     return value if type(value) is int and 0 <= value <= 100_000_000 else None
 
 
+class _ElementIds(HTMLParser):
+    """Compare only actual attributes. Comments and script bodies can contain example markup."""
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name == "id" and value:
+                self.ids.add(value)
+
+
+DOM_CALL_HINT = (
+    "The called identifier also matches an HTML id. Check for a DOM element shadowing the function. "
+    "Give the element reference and the helper distinct names, define the helper and update its calls. "
+    "A CSS class does not supply a JavaScript function. Keep the original behavior and retest the same action."
+)
+
+
+def dom_call_collision(message, doc):
+    """One possible cause, never an instruction or a name from an untrusted page."""
+    match = re.fullmatch(r"(?:Uncaught (?:\(in promise\) )?)?TypeError: ([a-zA-Z_$][\w$]{0,79}) is not a function",
+                         message)
+    if not match:
+        return False
+    code = (doc or {}).get("code") or {}
+    entry = next((f for f in code.get("files", ()) if f["name"].lower().endswith((".html", ".htm"))
+                  and (not code.get("entry") or f["name"] == code["entry"])), None)
+    if not entry:
+        return False
+    parser = _ElementIds()
+    try:
+        parser.feed(entry["text"][:150_000])
+    except (ValueError, AssertionError):
+        return False
+    return match[1] in parser.ids
+
+
 def _js_diagnostics(errors, doc):
     """Only fixed categories and bounded source coordinates. No messages, names or paths."""
     if not isinstance(errors, list):
@@ -511,6 +570,8 @@ def _js_diagnostics(errors, doc):
                 item["cause"] = "null or undefined property access"
             elif message.endswith(" is not a function"):
                 item["cause"] = "value is not callable"
+                if dom_call_collision(error["text"], doc):
+                    item["hint"] = DOM_CALL_HINT
         if item not in diagnostics:
             diagnostics.append(item)
             if len(diagnostics) == 3:

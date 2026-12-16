@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleanPlan, planNews } from "../../birds/web/static/plan.js";
+import { cleanPlan, planNews, planFiles, planHead } from "../../birds/web/static/plan.js";
 import { state } from "../../birds/web/static/core.js";
 
 state.prefs.lang = "fr";
@@ -24,6 +24,36 @@ test("a plan of one item, or a malformed one, is not shown", () => {
   assert.equal(cleanPlan(null), null);
   assert.equal(cleanPlan({ items: "x" }), null);
   assert.equal(cleanPlan({ items: [{ label: "mail", status: "todo" }] }), null);
+});
+
+test("live project changes are distinct from the model's confirmed steps", () => {
+  const edit = (path, plus = 1) => ({
+    tool: "project_edit", status: "done", info: {work:{kind:"edit", files:[{path, plus, minus:0}]}},
+  });
+  const plan = cleanPlan(event(["running", "todo", "todo"], {source:"model"}));
+  const steps = [
+    {...edit("draft.js"), status:"running"}, {...edit("bad.js"), status:"error"},
+    {...edit("other.js"), agent:"agent1"}, edit("ignored.js", 0),
+    {tool:"project_write", status:"done", arguments:{path:"missing.css"}},
+    {tool:"check_page", status:"done", info:{pagecheck:{errors:1}}},
+  ];
+  const turn = {status:"running", plan, steps};
+  assert.equal(planFiles(turn), "");
+  steps.push(edit("index.html"),edit("index.html",4));
+  assert.equal(planFiles(turn), "1 fichier modifié");
+  steps.push(edit("app.js"));
+  assert.equal(planFiles(turn), "2 fichiers modifiés");
+  try {
+    state.prefs.lang = "en";
+    assert.equal(planFiles(turn), "2 files changed");
+  } finally { state.prefs.lang = "fr"; }
+  assert.equal(planHead(plan, turn.status).done, 0);
+  assert.equal(planNews(null, plan), "");
+  assert.equal(planFiles({...turn, plan:{...plan, source:"canvas"}}), "");
+  assert.equal(planFiles({...turn,status:"done",plan:{...plan, final:true, partial:true}}), "2 fichiers modifiés");
+  assert.equal(planFiles({...turn,status:"done",plan:cleanPlan(event(["done","done","done"], {source:"model",final:true}))}), "");
+  for (const status of ["stopped", "error", "confirm", "slice"])
+    assert.equal(planFiles({...turn, status}), "");
 });
 
 test("unknown statuses become « to do », labels are capped, at most 8 items", () => {

@@ -34,7 +34,7 @@ def test_command_size_and_artifact(strict, relay):
 
 @pytest.mark.parametrize("case", ["old", "other", "missing", "new", "probe", "broken", "symlink"])
 @pytest.mark.parametrize("name,ranges", [("OLD", "_COPY"), ("PREVIOUS", "_PREVIOUS_COPY"),
-                                         ("GEOMETRY", "_GEOMETRY_COPY")])
+                                         ("GEOMETRY", "_GEOMETRY_COPY"), ("CONTRAST", "_CONTRAST_COPY")])
 def test_only_known_pair_is_patched_atomically(tmp_path, monkeypatch, case, name, ranges):
     # Construct a preimage for the copy ranges, without depending on a Git checkout.
     goal = boot.CHECKER.read_bytes()

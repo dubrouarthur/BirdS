@@ -75,6 +75,7 @@ class _Page(HTMLParser):
         self.has_base = False
         self.has_script = False
         self.inline_script = False
+        self.hidden_panels = set()
         self.feed(src)
         self.close()
 
@@ -88,6 +89,12 @@ class _Page(HTMLParser):
         if self.skip:
             return
         attrs = dict(attrs)
+        if (tag in {"div", "section", "aside", "main"} and "hidden" in attrs
+                and (attrs["hidden"] or "").lower() in ("", "hidden")):
+            for name in (attrs.get("class") or "").split():
+                self.hidden_panels.add("." + name)
+            if attrs.get("id"):
+                self.hidden_panels.add("#" + attrs["id"])
         if tag in {"head", "html"}:
             self.head = self.pos() + len(self.get_starttag_text())
         if tag == "base":
@@ -247,6 +254,56 @@ def organize(files: list[dict], words: str, *, before: list[dict] | None = None,
     if len(src) > code.MAX_FILE or sum(len(f["text"]) for f in out) > code.MAX_TOTAL:
         return files
     return out
+
+
+def protect_hidden(files: list[dict]) -> list[dict]:
+    """Keep an explicitly hidden screen out of view until the generated script opens it.
+
+    A plain display:grid on an overlay wins over the browser's default hidden
+    style. Repair only a matching, simple panel rule on a freshly authored page.
+    Never add a stylesheet just to the preview, or override a custom hidden state.
+    """
+    pages = [f for f in files if f["lang"] == "html"]
+    if len(pages) != 1 or "/" in pages[0]["name"] or "hidden" not in pages[0]["text"].lower():
+        return files
+    page = pages[0]
+    src = page["text"]
+    try:
+        tags = _Page(src)
+    except (AssertionError, ValueError):
+        return files
+    if tags.unsafe or tags.pending or tags.skip or not tags.hidden_panels or not tags.has_script:
+        return files
+    scripts = [src[a:b] for tag, _, a, b in tags.inline if tag == "script"]
+    sheets = [(page, b, src[a:b]) for tag, _, a, b in tags.inline if tag == "style"]
+    for f in files:
+        link = tags.links.get(f["name"])
+        if not link:
+            continue
+        if f["lang"] == "js":
+            scripts.append(f["text"])
+        if f["lang"] == "css":
+            if re.search(r"\b(?:integrity|alternate|media|disabled)\b", link, re.I):
+                return files
+            sheets.append((f, len(f["text"]), f["text"]))
+    if not any(re.search(r"""\.hidden\s*=(?!=)|\.(?:toggle|remove|set)Attribute\(\s*['"]hidden['"]""", js)
+               for js in scripts) or any(re.search(r"\[\s*hidden\b", css, re.I) for _, _, css in sheets):
+        return files
+    for target, at, css in sheets:
+        panels = set()
+        css = re.sub(r"/\*.*?(?:\*/|\Z)", "", css, flags=re.S)
+        for selector, body in re.findall(r"(?:\A|(?<=\}))\s*([.#][A-Za-z_][\w-]{0,79})\s*\{([^{}]*)\}", css, re.ASCII):
+            if (selector in tags.hidden_panels
+                    and re.search(r"(?:^|;)\s*position\s*:\s*(?:fixed|absolute)\s*(?:;|$)", body, re.I)
+                    and re.search(r"(?:^|;)\s*display\s*:\s*(?:grid|flex|block)\s*(?:;|$)", body, re.I)):
+                panels.add(selector)
+        if panels:
+            selectors = ", ".join(s + '[hidden]:not([hidden="until-found" i])' for s in sorted(panels))
+            rule = "\n" + selectors + " { display: none !important; }\n"
+            text = target["text"]
+            if len(text) + len(rule) <= code.MAX_FILE and sum(len(f["text"]) for f in files) + len(rule) <= code.MAX_TOTAL:
+                return [{**f, "text": text[:at] + rule + text[at:]} if f is target else f for f in files]
+    return files
 
 
 def _tag(name, lang):

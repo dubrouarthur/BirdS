@@ -14,7 +14,7 @@ async function run(browser,width,lang){
   const errors=[], deleted=[], sent=[], assets=[];
   let repositories=[{...item(1,"Café Boréal"),source:{kind:"github",full_name:"demo/boreal"}},item(2,"Rapport trimestriel"),
     item(3,"Bilan du programme de transformation "+ "é".repeat(35)),{name:null,project:null,code:"403ca9f244",ref:"legacy",bytes:11000,updated:1740000000000}];
-  let conflict=true, pending=false, denial=false;
+  let conflict=true, pending=false, denial=false, changed="";
   const st=r=>({...r,files:[{path:"index.html",size:21,kind:"file"}],log:[],branches:["main"],head:"a".repeat(40)});
   page.setDefaultTimeout(7500);
   page.on("pageerror",e=>errors.push(e.message));
@@ -54,6 +54,10 @@ async function run(browser,width,lang){
     if(op==="rename") {repo.name=data.name;return ok(st(repo));}
     if(op==="delete") {
       deleted.push(data);
+      if(data.ref===changed) {
+        repositories.find(row=>row.ref===changed).ref="newer";
+        return ok({},409);
+      }
       if(conflict){conflict=false;return ok({detail:{message:"PRIVATE_ERROR"}},409);}
       repositories=repositories.filter(row=>row.ref!==data.ref);
       return ok({ok:true,archive_removed:data.ref!=="legacy"});
@@ -95,6 +99,7 @@ async function run(browser,width,lang){
   await shot("home");
   const search=locate(".rm-query input");
   await search.fill("403ca");
+  assert.ok(!await locate(".rm-all").isVisible());
   await press(".rm-danger");
   const prompt=page.getByRole("alertdialog");
   await prompt.waitFor();
@@ -189,6 +194,38 @@ async function run(browser,width,lang){
   await press(".rm-line .btn-outline");
   await locate(".ec-dialog").waitFor();
   await page.keyboard.press("Escape");
+  await press("#cl-repos");
+  const batch=async n=>{
+    await press(".rm-all");
+    await prompt.waitFor();
+    assert.match(await prompt.innerText(),/GitHub/);
+    assert.ok((await prompt.innerText()).includes("("+n+")"));
+    assert.ok(await locate(".rm-check .btn-outline").evaluate(el=>el===document.activeElement));
+    assert.ok(await locate(".rm-check .btn-danger-solid").isDisabled());
+  };
+  await batch(2);
+  await shot("all");
+  await page.keyboard.press("Escape");
+  await prompt.waitFor({state:"detached"});
+  const initial=deleted.length;
+  await batch(2);
+  await press(".rm-ack");
+  await press(".rm-check .btn-danger-solid");
+  await locate(".rm-empty").waitFor();
+  await locate(".rm-live").filter({hasText:"2 / 2"}).waitFor();
+  assert.deepEqual(deleted.slice(initial),[2,3].map(i=>({lang,ref:"revision-"+i,confirm:true})));
+  assert.ok(!await locate(".rm-all").isVisible());
+  repositories=[item(4,"Four"),item(5,"Five"),item(6,"Six")];
+  await press(".rm-head .btn:first-of-type");
+  await batch(3);
+  changed="revision-5";
+  repositories.push(item(7,"Created since confirmation"));
+  await press(".rm-ack");
+  await press(".rm-check .btn-danger-solid");
+  await locate(".rm-live.error").filter({hasText:"1 / 3"}).waitFor();
+  assert.equal(await locate(".rm-card").count(),3);
+  assert.deepEqual(repositories.map(r=>r.ref),["newer","revision-6","revision-7"]);
+  await page.keyboard.press("Escape");
   denial=true;
   await press("#cl-repos");
   await locate(".rm-live.error").waitFor();
@@ -270,6 +307,21 @@ async function local(browser){
     const list=await page.request.post(url+"/api/code/project/list",{data:{},headers:{Origin:url}});
     assert.equal(list.status(),200);
     assert.deepEqual((await list.json()).projects,[]);
+    for(let i=0;i<2;i++){
+      if(i===0) await page.keyboard.press("Escape");
+      await page.click("#rp-button");
+      await page.click('[data-act="rp-new"]');
+      await page.locator('[data-act="rp-new"]').waitFor({state:"hidden"});
+    }
+    await page.click("#rp-button");
+    await page.click('[data-act="rp-manage"]');
+    await page.click(".rm-all");
+    assert.equal(await page.locator(".rm-card").count(),2);
+    await page.click(".rm-ack");
+    await page.click(".rm-check .btn-danger-solid");
+    await page.locator(".rm-live").filter({hasText:"2 / 2"}).waitFor();
+    const empty=await page.request.post(url+"/api/code/project/list",{data:{},headers:{Origin:url}});
+    assert.deepEqual((await empty.json()).projects,[]);
     await page.keyboard.press("Escape");
     await page.click("#rp-button");
     assert.doesNotMatch(await page.innerText("#rp-menu"),/Atelier ouvert/);

@@ -39,10 +39,10 @@ export function eligible(conv, entry, ctx) {
   return true;
 }
 
-// Never recover a missing original by name or local key.
+// Match made-data.js's deliverable formats. Never recover an original by name or local key.
 export function accountFile(turn, file) {
   return turn?.role === "assistant" && !turn.shared && !turn.hidden && !LOCAL_MODES.includes(turn.mode) &&
-    typeof file?.name === "string" && /^[^/\\]+\.(pptx|docx|xlsx|pdf|png|jpe?g|webp)$/i.test(file.name) &&
+    typeof file?.name === "string" && /^[^/\\\x00-\x1f]+\.(docx|pptx|xlsx|xlsm|pdf|png|jpe?g|webp|gif|csv|tsv|json|txt|md|zip)$/i.test(file.name) &&
     typeof file.data === "string" && file.data.length <= MAX_CONV_BYTES;
 }
 

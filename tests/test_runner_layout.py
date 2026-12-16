@@ -12,8 +12,7 @@ BASE = """<!doctype html><meta charset=utf-8><style>
 </style>"""
 
 
-def measure(tmp_path, markup, widths=(360,)):
-    task = body(page(BASE + markup), "layout", clicks=False, widths=widths, budget_s=14)
+def render(tmp_path, task):
     source = tmp_path / "input.json"
     source.write_text(json.dumps(task))
     with tempfile.TemporaryDirectory(prefix="layout", dir="/tmp") as profile:
@@ -23,8 +22,65 @@ def measure(tmp_path, markup, widths=(360,)):
                                 capture_output=True, timeout=22)
     report = json.loads(result.stdout)
     assert report["ok"] and not report["timed_out"] and report["rendered"], report
+    return report
+
+
+def measure(tmp_path, markup, widths=(360,)):
+    task = body(page(BASE + markup), "layout", clicks=False, widths=widths, budget_s=14)
+    report = render(tmp_path, task)
     assert not report["errors_total"]
     return report["widths"]
+
+
+@needs_browser
+def test_audio_clock_during_click_and_real_javascript_errors(tmp_path):
+    # A headless host need not have a working audio device. Exercise the
+    # oscillator, clock and JS error channel in the same browser.
+    markup = BASE + '<button>Play</button><button>Broken</button><output></output><script src="app.js"></script>'
+    script = """
+        document.querySelector("button").onclick = async () => {
+          const audio = new AudioContext();
+          const oscillator = audio.createOscillator(), gain = audio.createGain();
+          gain.gain.value = 0.001;
+          oscillator.connect(gain).connect(audio.destination);
+          oscillator.onended = () => { document.querySelector("output").textContent = "Playing" };
+          await audio.resume();
+          oscillator.start();
+          oscillator.stop(audio.currentTime + 0.12);
+        };
+        document.querySelectorAll("button")[1].onclick = () => { throw new TypeError("actual error") };
+    """
+    checks = [{"name": label, "steps": [{"do": "click", "target": label}, {"do": "wait", "ms": 700}],
+               "expect": {"text": "Playing"}} for label in ("Play", "Broken")]
+    task = body(page(markup, **{"app.js": script}), "audio", clicks=False, widths=[360], budget_s=14,
+                shots=[360], accept=checks)
+    report = render(tmp_path, task)
+    ok, failed = report["accept"]
+    assert report["shots"] and ok["pass"], ok["why"]
+    assert not failed["pass"] and "actual error" in failed["why"]
+
+
+@needs_browser
+def test_click_reveals_dom_name_collision_then_same_action_passes(tmp_path):
+    from birds.canvas import pagecheck
+    from birds.workshop import preview_stdio
+
+    markup = BASE + '<button id="go">Go</button><div role="status" id="toast"></div><script src="app.js"></script>'
+
+    def attempt(script):
+        task = body(page(markup, **{"app.js": script}), "binding", clicks=True, budget_s=14)
+        return task["doc"], render(tmp_path, task)
+
+    doc, failed = attempt('document.querySelector("#go").onclick=()=>toast("Start")')
+    check = pagecheck.parse(failed)
+    error, hint = pagecheck.dom_call_failure(check, doc)
+    assert not check.ok and error.phase == "click" and error.file == "app.js" and hint
+    diagnostics = preview_stdio._js_diagnostics(failed["errors"], doc)
+    assert diagnostics[0]["hint"] == hint and "toast" not in str(diagnostics)
+    _, repaired = attempt('const toastEl=document.querySelector("#toast");'
+                          'function showToast(msg){toastEl.textContent=msg}'
+                          'document.querySelector("#go").onclick=()=>showToast("Start")')
+    assert pagecheck.parse(repaired).ok and repaired["clicks"]["clicked"] == 1
 
 
 @needs_browser

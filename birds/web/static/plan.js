@@ -1,12 +1,13 @@
-// A structured checklist from the server. Keep one compact summary while the turn is running.
 import { h, icon, t } from "./core.js";
 import { planProgress } from "./activity-data.js";
+import { changedFiles } from "./work-data.js";
+import { fileCount } from "./work-view.js";
 
 const MARK = {
   done: "check",
   failed: "cross",
   unavailable: "minus",
-  running: null, // a step under way (the research before a deck): the item says so, with its note
+  running: null,
   todo: null,
 };
 
@@ -15,7 +16,7 @@ export function cleanPlan(raw, previous) {
   if (raw === null && previous?.source === "model") return previous;
   if (!Array.isArray(raw?.items)) return null;
   const model = raw.source === "model";
-  const limit = model ? 20 : 8; // todo_write accepts 12 project tasks or 20 general tasks.
+  const limit = model ? 20 : 8;
   const items = raw.items
     .slice(0, limit)
     .filter((i) => i && typeof i.label === "string")
@@ -23,7 +24,6 @@ export function cleanPlan(raw, previous) {
       kind: String(i.kind || ""),
       label: i.label.slice(0, 60),
       status: Object.hasOwn(MARK, i.status) ? i.status : "todo",
-      // one plain line under the step (« Wikipédia · Wikidata — 2 sources », « aucune source trouvée »)
       note: typeof i.note === "string" ? i.note.slice(0, 60) : "",
     }));
   if (items.length < 2) return null;
@@ -38,7 +38,6 @@ export function cleanPlan(raw, previous) {
   };
 }
 
-/** What a screen reader hears when an item gets ticked: « Fait : présentation ». */
 export function planNews(before, after) {
   if (!after) return "";
   const was = new Map((before?.items || []).map((i) => [i.label, i.status]));
@@ -50,20 +49,17 @@ export function planNews(before, after) {
     : "";
 }
 
-function missingText(plan) {
+function missingText(plan, files) {
   const left = plan.missing.length
     ? plan.missing
     : plan.items.filter((i) => i.status !== "done").map((i) => i.label);
+  if (files) return t("wk.pending", { items:left.join(", ") });
   return left.length === 1
     ? t("plan.partial.one", { item: left[0] })
     : t("plan.partial.many", { items: left.join(", ") });
 }
 
-/**
- * The head of the checklist: the check only when every item is done, the alert when the turn ended short (a final
- * partial plan, or an answer that failed before the plan's last word: « 0 sur 2 faites » is never ticked), nothing
- * while it runs or once stopped by the reader.
- */
+// Only a complete plan earns a check. Stopping never implies failure.
 export function planHead(plan, status) {
   const total = plan.items.length;
   const done = plan.items.filter((i) => i.status === "done").length;
@@ -74,6 +70,14 @@ export function planHead(plan, status) {
   return { done, total, running, partial, icon };
 }
 
+// Count paths with a real diff, never guessed task completions.
+export function planFiles(turn) {
+  if (turn.plan?.source !== "model" || !["running","done"].includes(turn.status) ||
+      turn.plan.items.every(i => i.status === "done")) return "";
+  const n = changedFiles(turn).filter(f => f.plus || f.minus).length;
+  return n ? fileCount(n) : "";
+}
+
 export function renderPlan(turn) {
   const plan = turn.plan;
   if (!plan || !Array.isArray(plan.items) || plan.items.length < 2) return null;
@@ -81,6 +85,9 @@ export function renderPlan(turn) {
   turn.ui = turn.ui || {};
   const open = turn.ui.planOpen ?? partial;
   const { current, busy } = planProgress(plan, running);
+  const files = planFiles(turn);
+  const counts = { done, total: plan.items.length };
+  const items = partial ? plan.items.map(i => i.status === "running" ? {...i,status:"todo"} : i) : plan.items;
   const box = h(
     "details",
     {
@@ -89,30 +96,29 @@ export function renderPlan(turn) {
     },
     h(
       "summary",
-      { "data-act": "plan" },
+      { "data-act": "plan", class: !!files && "tplan-files" },
       icon("chevron", "chev"),
       head && icon(head, "tplan-head-icon"),
-      h("span", { class: "tplan-title", text: t("plan.title") }),
-      // the item Bird is on, said only when the harness saw it start (never guessed)
-      busy && plan.items[current] && h("span", { class: "tplan-now", text: plan.items[current].label }),
+      h("span", { class: "tplan-title", text: files || t("plan.title") }),
+      !files && busy && plan.items[current] && h("span", { class: "tplan-now", text: plan.items[current].label }),
       h(
         "span",
         { class: "tplan-bar", "aria-hidden": "true" },
-        plan.items.map((item, i) =>
+        items.map((item, i) =>
           h("span", { class: `tplan-seg is-${item.status}${i === current ? " is-current" : ""}` }),
         ),
       ),
       h(
         "span",
         { class: "tplan-count num" },
-        h("span", { "aria-hidden": "true", text: t("plan.count.short", { done, total: plan.items.length }) }),
-        h("span", { class: "sr-only tplan-count-sr", text: t("plan.count", { done, total: plan.items.length }) }),
+        h("span", { "aria-hidden": "true", text: t(files ? "wk.steps" : "plan.count.short", counts) }),
+        h("span", { class: "sr-only tplan-count-sr", text: (files ? t("plan.title") + " · " : "") + t("plan.count", counts) }),
       ),
     ),
     h(
       "ol",
       { class: "tplan-list" },
-      plan.items.map((item, i) =>
+      items.map((item, i) =>
         h(
           "li",
           {
@@ -142,14 +148,13 @@ export function renderPlan(turn) {
     "div",
     { class: "tplan-wrap" },
     box,
-    // an answer that failed says so in its own notice: the « manquent » line is for a plan that ended short
     partial &&
       plan.final &&
       h(
         "p",
         { class: "tplan-missing", role: "status" },
         icon("alert"),
-        h("span", { text: missingText(plan) }),
+        h("span", { text: missingText(plan, files) }),
       ),
   );
 }

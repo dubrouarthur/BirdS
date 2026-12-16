@@ -357,8 +357,7 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
   if (input.clicks !== false && width === Math.max(...input.widths) && Date.now() < deadline - 1500) {
     const before = { msgs: (await collected(page)).errors.length, page: seen.errors.length };
     const n = await page.evaluate((max) => {
-      const boxes = [];
-    const vis = (e) => {
+      const vis = (e) => {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
         return r.width > 2 && r.height > 2 && cs.visibility !== "hidden" && cs.display !== "none";
@@ -429,6 +428,14 @@ function safeAction(step) {
     !/password|passcode|secret|credential|token|mot de passe|api[_-]?key|e-?mail|@|:\/\//i.test(step.target);
 }
 
+// Capture the measured frame after existing waits only.
+function launchWithWaits(check) {
+  const [start, ...waits] = check.steps;
+  return check.expect?.moving === true && Object.keys(check.expect).every(k => k === "moving" || k === "gone") &&
+    safeAction(start) && (start.times ?? 1) === 1 && waits.length > 0 && waits.length <= 3 &&
+    waits.every(s => s?.do === "wait" && Number.isInteger(s.ms) && s.ms > 0 && s.ms <= 1500);
+}
+
 // Only the first paired walkthrough can supply a picture. Never relabel another page or
 // a later retry as its result. The ordinary width captures keep their original order.
 function wantsAfterShot(input, checks) {
@@ -439,7 +446,7 @@ function wantsAfterShot(input, checks) {
     before?.name === "before" && Array.isArray(before.steps) && before.steps.length === 0 &&
     after?.name === "after" && (before.page || "") === (after.page || "") &&
     Array.isArray(after.steps) && after.steps.length > 0 && after.steps.length <= 4 &&
-    after.steps.every(safeAction);
+    (after.steps.every(safeAction) || launchWithWaits(after));
 }
 
 // Match the evidence required by flow_status. A running timer or a no-op key on an
@@ -447,6 +454,8 @@ function wantsAfterShot(input, checks) {
 function visibleAction(expect, before, facts) {
   if (!facts.pixels_changed) return false;
   if (facts.control && facts.control !== "effect") return false;
+  if (expect.moving === true)
+    return facts.moving_after === true && facts.animated === false && facts.handlers > 0;
   const initial = norm(before.text + " " + before.values + " " + before.title);
   if (expect.gone) return facts.text_changed && initial.includes(norm(expect.gone));
   if (expect.text) return facts.text_changed && !initial.includes(norm(expect.text));
@@ -543,8 +552,7 @@ function signature() {
   const lines = String(document.body ? document.body.innerText : "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 400);
   const canv = [...document.querySelectorAll("canvas")].slice(0, 6).map((c) => {
     try {
-      // A game may redraw an invisible backing buffer while its actual screen stays frozen.
-      // Keep the index, but never count a hidden or off-viewport buffer as a visible layer.
+      // Ignore invisible buffers without changing canvas indices.
       const box = c.getBoundingClientRect();
       if (box.width <= 0 || box.height <= 0 || box.right <= 0 || box.bottom <= 0 ||
           box.left >= innerWidth || box.top >= innerHeight ||
@@ -594,25 +602,21 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
     await page.evaluate(wrapProps).catch(() => {});
     const errs0 = { msgs: (await collected(page)).errors.length, page: seen.errors.length };
     await page.mouse.move(1, 1).catch(() => {});
-    // Text alone needs neither pixel comparisons nor a PNG. An empty expectation
-    // still measures the idle baseline of a paired "changed" check.
+    // An empty expectation measures the idle baseline.
     const ex = check.expect || {};
     const textOnly = !keepFrame && (ex.text || ex.gone) && Object.keys(ex).every(k => k === "text" || k === "gone");
     let p1 = null, animated, idle = null, sig1 = null;
     if (!textOnly) {
       // does the page move by itself (a game loop, an animation)? then moving pixels prove nothing about the steps
       const p0 = await page.screenshot({ type: "png", timeout: 3000 });
-      // Both probes observe the idle page. Overlap the two sampling windows, keeping
-      // the full interval for delayed changes and time for the optional action image.
+      // Sample both idle baselines concurrently.
       const watchIdle = ex.changed === true && Date.now() < deadline - 2800;
       const sig0 = watchIdle ? await page.evaluate(signature).catch(() => null) : null;
       const idleStart = Date.now();
       await page.waitForTimeout(220);
       p1 = await page.screenshot({ type: "png", timeout: 3000 });
       animated = !p0.equals(p1);
-      // what the page changes BY ITSELF (a clock, a falling piece), element by element, over a second: a change
-      // the steps are credited with must be one the page does not make alone. Live 11/12/2026: a Tetris whose board
-      // stayed empty passed « play with the keyboard: changed » four times, its timer being the only thing that moved.
+      // Ignore autonomous changes such as a ticking game clock.
       if (sig0 && Date.now() < deadline - 1250) {
         await page.waitForTimeout(Math.max(0, 1150 - (Date.now() - idleStart)));
         sig1 = await page.evaluate(signature).catch(() => null);
@@ -630,16 +634,13 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
       if (st.do === "wait") { await page.waitForTimeout(Math.min(1500, Math.max(0, Number(st.ms) || 300))); continue; }
       if (st.do === "press") {
         const times = Math.min(20, Math.max(1, Number(st.times) || 1));
-        // A disappearing menu is not evidence that the game responds. Sample the
-        // scene *after* launching, then isolate the effect of this arrow key.
+        // Isolate the key effect after launch.
         const probe = check.steps.length === 2 && check.steps[0].do === "click" &&
           /^Arrow(Left|Right|Up|Down)$/.test(st.key) && ex.gone && ex.changed === true;
         if (probe) row.facts.control = "unobserved";
         if (probe && Date.now() < deadline - 1700) {
           const a = await page.evaluate(signature).catch(() => null);
-          // A visible canvas can still sit under an opaque overlay. Compare the rendered
-          // viewport after launch to the final frame, not the title screen. This baseline
-          // never leaves the runner. Overlap the capture with the idle sample.
+          // Compare visible post-launch pixels, accounting for overlays.
           const [screen] = await Promise.all([
             optional(deadline, 500, () => page.screenshot({ type: "png", timeout: 500 })),
             page.waitForTimeout(300),
@@ -695,8 +696,7 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
     const all = norm(after.text + " " + after.values + " " + after.title);
     const f = row.facts;
     if (beforeLast && !row.why && !jsErr && !row.timeout && after !== before) {
-      // Only a visible text transition counts here. A field value, a document title or an echo
-      // of the typed input which was already on screen before Submit cannot prove submission.
+      // Field echoes and title changes cannot prove submission.
       const visible = state => norm(state.text).includes(norm(ex.text || ex.gone));
       const start = Boolean(ex.gone);
       f.last_step = visible(before) === start && visible(beforeLast) === start && visible(after) !== start;
@@ -705,8 +705,7 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
       const current = await page.evaluate(signature).catch(() => null);
       if (current) {
         const keyed = ["keydown", "keyup"].some(k => (after.calls[k] || 0) > (control.state.calls[k] || 0));
-        // A countdown or score label outside a canvas may tick independently of the key.
-        // Require a previously stable canvas to change when this is a canvas game.
+        // Require a canvas change, not just a ticking score.
         const distinct = [...sigDiff(control.baseline, current)].some(k => {
           if (control.idle.has(k)) return false;
           if (!control.baseline.canv.length) return !current.canv.length;
@@ -830,7 +829,8 @@ if (require.main === module) (async () => {
   // session's user namespace; the session's namespaces, user and limits are the boundary), no network anywhere
   // (every host name resolves to nothing, no proxy, no background service, WebRTC limited to a proxy that does not
   // exist), shared memory in the run's own /tmp, software GL only.
-  const args = CHROMIUM_ARGS;
+  // Keep the Web Audio clock running without a hardware sink on headless workers.
+  const args = [...CHROMIUM_ARGS, "--disable-audio-output"];
   let browser;
   try {
     browser = await timed("launch", () => pw.chromium.launch({ executablePath: exe, args, headless: true, timeout: 8000,
@@ -874,13 +874,16 @@ if (require.main === module) (async () => {
       }
       pageHtml = withProbe(other.html, COLLECT + PROBE);
     }
-    const keep = !touch && i === 1 && wantsAfterShot(input, accept) ? png => { afterPng = png; } : null;
-    return acceptOne(browser, input, pageHtml, libs, cc, check, until, keep, touch);
+    const paired = !touch && i <= 1 && wantsAfterShot(input, accept);
+    const keep = paired && i === 1 ? png => { afterPng = png; } : null;
+    // Match idle duration to reject delayed autoplay.
+    const test = paired && i === 0 && launchWithWaits(accept[1])
+      ? { ...check, steps: accept[1].steps.slice(1) } : check;
+    return acceptOne(browser, input, pageHtml, libs, cc, test, until, keep, touch);
   }
   // Two independent contexts at most. Keep each journey's actions sequential,
   // keep receipt order deterministic, and never retry a partially played action.
-  // An isolated baseline has no steps. Let it load alongside the action so
-  // the longer launch + key probe does not lose its time to the idle page.
+  // Run the idle baseline alongside the action.
   for (let i = 0; i < accept.length; i += batch) {
     const left = deadline - Date.now();
     const groups = Math.ceil((accept.length - i) / batch);
@@ -888,8 +891,7 @@ if (require.main === module) (async () => {
     const pending = accept.slice(i, i + batch).map((_, offset) => runCheck(i + offset, until));
     out.accept.push(...await Promise.all(pending));
   }
-  // Keep the original desktop budget and order. The mobile attempt never reuses a desktop
-  // page or carries field contents, text or screenshots into its receipt. Missing means unverified.
+  // Isolated touch replay reports booleans only. Missing means unverified.
   for (const i of touch) {
     const row = out.accept[i];
     if (out.accept[i - 1].pass && row.pass && row.facts.last_step === true && Date.now() < deadline - TOUCH_MIN_MS) {
@@ -902,7 +904,7 @@ if (require.main === module) (async () => {
   if (afterPng) {
     const baseline = out.accept[0];
     const idle = baseline.facts;
-    const changeOnly = !accept[1].expect.text && !accept[1].expect.gone;
+    const changeOnly = accept[1].expect.moving === true || (!accept[1].expect.text && !accept[1].expect.gone);
     if (!baseline.pass || baseline.timeout || (changeOnly &&
         (idle.animated !== false || idle.text_changed !== false || idle.pixels_changed !== false))) afterPng = null;
   }
@@ -910,8 +912,7 @@ if (require.main === module) (async () => {
   out.rendered = rows.length === input.widths.length && rows.every((r) => r.rendered);
   out.fits_360 = out.widths[360] ? out.widths[360].overflow_px != null && out.widths[360].overflow_px <= 1 : null;
   out.handlers_ok = out.clicks.errors === 0;
-  // Encode only after every requested check has had its time. Reuse the exact post-action
-  // viewport measured above, never a later screenshot or a new load of the menu.
+  // Encode the measured frame last, without replaying actions.
   if (afterPng && out.rendered && !out.timed_out && !out.accept.some(row => row.timeout)) {
     const image = await timed("capture", () => optional(deadline, 500, () => measure(analysis, afterPng, { model: true })));
     if (image?.jpeg && Date.now() < deadline)

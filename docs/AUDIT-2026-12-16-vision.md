@@ -230,3 +230,82 @@ l’ouverture du code ont été relues aux formats mobile et ordinateur.
 | `workbook_single` | 1 | — |
 | `workspace_live` | 1 | — |
 | `workspace_studio` | 1 | — |
+
+## Contre-vérification sur le site et les deux environnements
+
+Le 16 décembre, la version `abe449dfebcf` de www.askbird.io et le Runner partagé
+ont servi la révision [1d863f26](https://github.com/dubrouarthur/BirdS/commit/1d863f268639dd85a612f67a229a3d3be51f2cb3).
+Les 14 fichiers du chat et 3 fichiers d’administration contrôlés correspondent
+octet pour octet aux sources. Le domaine court redirige vers le site. Les deux
+routes personnelles interrogées sans connexion renvoient 401 sans cache.
+Les 409 scénarios de référence hors ligne ont de nouveau réussi.
+
+**Sandbox partagée, modèle réel.** Deux conversations temporaires indépendantes
+sur le site avec la même page synthétique `light_grey_text` de
+`evals/visual_fix/cases.py` et la même demande d’ajout d’une ligne de contact.
+Après chaque essai, réouverture du fichier obtenu dans un Chromium local indépendant
+avec `scripts/code_check.cjs`. Les pourcentages sont la part des éléments de texte
+mesurables au seuil AA sur leur fond, arrondie au point de pourcentage.
+
+| Mesure | Avant, 6179eeee | Après, 1d863f26 |
+| --- | --- | --- |
+| Durée de la réponse | 29,3 s | 58,9 s |
+| Contrôles de page terminés | 1 | 3 |
+| Analyse des images par le modèle | Indisponible | Terminée, 360 clair, 360 sombre, 1 280 clair |
+| Ligne de contact ajoutée | Oui | Oui |
+| Contraste clair | 25 % | 100 % |
+| Contraste sombre | 92 % | 100 % |
+| Erreurs JavaScript | 0 | 0 |
+| Débordement horizontal à 360, 768 et 1 280 px | 0 px | 0 px |
+
+Les deux versions conservent 408 caractères visibles aux trois largeurs. Au second
+essai, une édition a échoué avant une nouvelle édition réussie. Le contrôle final
+du modèle ne signale aucun défaut. La concordance avec les mesures indépendantes
+sur cette page ne garantit pas l’absence de défaut sur d’autres documents. Les
+différences entre ces deux tours ne permettent pas de séparer l’effet des mesures,
+de la reconnaissance visuelle et de la variabilité du modèle.
+
+**VM privée de production.** Après publication, démarrage unique, reprise réussie,
+interaction en 5,94 s. Le cas volontairement défectueux a signalé l’erreur JavaScript
+et le chevauchement à 360 px seulement en 3,76 s. Les deux captures sont décodées.
+La VM éphémère a été supprimée. Cette sonde n’invoque pas le modèle.
+
+## Historique du compte, gestion Git et contrôle après interaction
+
+Essais de la série suivante sur la base de `1d863f26`. Les cas qui suivent sont locaux sauf mention
+contraire. Aucun fichier fourni par un utilisateur n’est inclus dans le dépôt.
+
+| Essai | Résultat |
+| --- | --- |
+| Première lecture du profil indisponible, puis rétablissement | 0 conversation sur 2 retrouvée avant correction, 2 sur 2 après |
+| Retour au premier onglet pendant l’écriture d’une réponse | 2 requêtes PUT avant correction, 1 après |
+| Nouveau profil, rechargement en français sur ordinateur et anglais sur mobile | 3 réglages actifs sur 3, refus explicites conservés |
+| Livrable ZIP fabriqué pour le test | 408 653 octets récupérés à l’identique depuis le second onglet sur API simulée |
+| Gestionnaire de dépôts, API locale et stockage Git isolé | 2 dépôts supprimés sur 2 après confirmation, liste relue vide |
+| Modification du deuxième dépôt entre affichage et confirmation, serveur simulé | 1 suppression sur 3, arrêt sur conflit, nouvelle révision et dépôt créé entre-temps conservés |
+| Chromium, erreur de démarrage localisée et trois actions prévues sur la même page WebGL | 4 lancements en 23,13 s avant, 1 en 8,47 s après. Les 3 actions ont réussi après correction et reprise |
+
+Le dernier chronométrage est un échantillon unique sur une page synthétique. Une erreur de chargement
+localisée rend les actions suivantes provisoirement inutiles. Elles restent à faire. Une erreur de clic
+ou un avertissement audio ne déclenche pas cette règle. Le plan distingue les fichiers effectivement
+modifiés des tâches validées. Après expiration du flux, il garde la liste et arrête son animation.
+
+Avec un périphérique ALSA synthétique en panne, le test de clic échouait malgré deux captures initiales.
+Chromium conserve désormais son horloge Web Audio sans sortie matérielle. Le clic passe dans ce test et
+une exception JavaScript volontaire remonte toujours. Le cas de contrôle du site exige désormais aussi
+le démarrage de Web Audio. Une mesure en VM privée éphémère a confirmé les interactions à 360 et 1 280 px,
+la persistance de la session, l’installation unique et les deux défauts témoins. Machine supprimée après essai.
+
+La capture supplémentaire est conditionnée au succès du geste comparé à l’état au repos. La comparaison
+refuse une animation autonome, une saisie, un champ de formulaire ou une révision différente. La première
+analyse visuelle ne reçoit que les vues initiales. Une image après action peut manquer sous charge même
+si le geste réussit. Un essai l’a montré, puis les 28 tests ciblés sont repassés au vert. Le décodage
+d’une image ne garantit pas à lui seul la jouabilité.
+
+Contrôle de publication de cette série, 1 640 tests JavaScript et 2 301 tests Python
+réussis, 32 ignorés, un avertissement de dépréciation, 409 références hors ligne réussies
+sur 409. Après le lancement du contrôle général, les variantes avec bail dynamique ont
+été vérifiées séparément, avec une révision courante et une révision modifiée. Le test
+de reprise attend maintenant que la neuvième tâche reste présente et cesse d’annoncer
+une exécution en cours à l’expiration du flux. Reprise et affichage du plan revérifiés en
+français et en anglais. Le gestionnaire Git a été testé à 320, 360 et 1 280 px.

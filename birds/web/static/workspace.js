@@ -26,8 +26,7 @@ export function fileInTab(id, turn, index) {
   return !historyOn() || !hasHistory(ws.info) || keptHere(id) ||
     omitted === true || !!omitted?.has(D.deliveryKey(turn, index));
 }
-/** Other things made on this device that join the account only with the person's yes, asked with the conversations
- * (step 2): {ready(): Promise (their pull), count(): n, note(nConvs): line, add(nConvs): button | null, settle(yes)}. */
+// Optional imports require a separate choice.
 export const adoptProviders = new Set();
 const adoptExtra = () => [...adoptProviders].reduce((n, p) => n + (p.count() || 0), 0);
 const adoptPending = () => !!ws.adopt && (ws.adopt.length || adoptExtra() || ws.studio);
@@ -70,11 +69,10 @@ const historyOnly = info => accountHistory && info?.sync?.available && info.sync
 const hasHistory = info => accountHistory && info?.sync?.history_available === true;
 export const historyOn = () => syncOn() || !!(historyOnly(ws.info) && ws.owner && !onLocalOrigin() && !ws.stopped);
 export const historyOff = () => !!(accountHistory && ws.owner && ws.info?.sync?.available && !historyOn() && !onLocalOrigin());
-// Keep guest chats separate from signed-in chats started while history was
-// off. Neither is backfilled. Only the latter may be used for optional memory.
+// Neither set is backfilled. Only signed-in chats can feed optional memory.
 const guestIds = new Set(), unsyncedIds = new Set();
 export const owner = () => (ws.account ? ws.owner : "");
-// Personalization can be enabled globally or per account. Recall requires sync.
+// Recall requires explicit sync.
 export const perso = () => ({
   on: state.health?.personalize === true || !!ws.info?.perso?.on,
   recall: !!ws.info?.perso?.recall && syncOn(),
@@ -124,8 +122,9 @@ async function api(path, { method = "GET", body, signal, keepalive = false } = {
 
 export async function initWorkspace(account, info, index, unavailable) {
   const first = ws.account?.email !== account?.email;
+  const previous = ws.info;
   if (first) { resetConsent(); omittedFiles.clear(); }
-  if (accountHistory && (first || !info?.sync?.on || info.sync.footprint !== ws.info?.sync?.footprint)) resetSettings();
+  if (accountHistory && first) resetSettings();
   if (accountHistory && first && account) {
     forgetPersonalPrefs(state.prefs);
     for (const fn of prefsListeners) fn();
@@ -143,14 +142,25 @@ export async function initWorkspace(account, info, index, unavailable) {
   if (ws.account !== account) return;
   ws.owner = owner;
   state.wsOwner = ws.owner;
+  // Retry only the failed profile read. Never infer consent.
+  if (accountHistory && unavailable && !info && owner && !onLocalOrigin()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const { ok, data } = await api("/api/workspace", { signal: controller.signal });
+    clearTimeout(timer);
+    if (ws.account !== account || ws.owner !== owner || ws.info) return;
+    if (ok && data?.sync && Number.isSafeInteger(data.epoch)) ws.info = info = data;
+  }
+  if (accountHistory && (!info?.sync?.on || info.sync.footprint !== previous?.sync?.footprint)) resetSettings();
   if (!info || onLocalOrigin() || !owner) {
     hooks.historyStatus?.(unavailable ? "failed" : "");
     return hooks.renderSidebar?.();
   }
-  let st = readState();
+  // Keep the same epoch object on focus so a pending PUT can settle.
+  let st = accountHistory && ws.st?.owner === owner ? ws.st : readState();
   if (!st || st.owner !== ws.owner) st = { owner: ws.owner, epoch: info.epoch, cursor: 0, pending: {}, last: 0, device: deviceId() };
   if (st.epoch !== info.epoch) {
-    // « Effacer mes conversations synchronisées » or « Désactiver » elsewhere: this device stops, keeps its copies
+    // Wipe or opt-out on another device.
     keepHere();
     st = { ...st, epoch: info.epoch, cursor: 0, pending: {}, last: 0 };
     ws.stopped = !info.sync?.on && !historyOnly(info);
@@ -160,9 +170,8 @@ export async function initWorkspace(account, info, index, unavailable) {
   saveState();
   hooks.renderSidebar?.();
   watch();
-  // The account API determines the default. Do not manufacture a consent
-  // record, upload preferences, or import any chat started before sign-in.
-  if (first && info.sync?.decided === false && (info.sync.default_on || (historyOnly(info) && !info.quota?.convs)))
+  // Announce defaults on an empty account only. Never write a consent.
+  if (first && !info.quota?.convs && info.sync?.decided === false && (info.sync.default_on || historyOnly(info)))
     toast(t(syncOn() ? "ws.sync.default" : "ws.history.default"), "info", { ms: 10000,
       action: { label: t("ws.sync.title"), run: () => $("history-settings")?.click() } });
   if (!historyOn()) hooks.historyStatus?.("");
@@ -174,8 +183,7 @@ export async function initWorkspace(account, info, index, unavailable) {
   if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown }) && questionsLeft()) openConsent();
 }
 
-// Drop only old, acknowledged cache entries of this authenticated account.
-// A legacy draft, unsent edit or local-only history may be its only copy.
+// Keep legacy drafts, unsent edits and local-only history.
 function retireCache(owner) {
   try {
     const sync = JSON.parse(localStorage.getItem(KEY) || "null");
@@ -184,7 +192,6 @@ function retireCache(owner) {
     const keep = old.filter(e => {
       if (!e?.id || e.own !== owner || !e.rev || e.device || sync.pending[e.id] ||
           localStorage.getItem("bird.draft." + e.id)) return true;
-      // Never discard content that the server hasn't acknowledged.
       const remote = state.convs.find(r => r.id === e.id && r.own === owner);
       if (!remote || remote.rev !== e.rev || remote.updated !== e.updated) return true;
       localStorage.removeItem("bird.conv." + e.id);
@@ -221,8 +228,7 @@ function keepHere() {
   for (const fn of keepListeners) fn({ owner: ws.owner });
 }
 
-// Sign-out always clears the tab, never the server. Drain a just-finished
-// turn before the cookie disappears. Never claim a failed save succeeded.
+// Drain pending saves before the session cookie disappears.
 export const waiting = () => !!Object.keys(ws.st?.pending || {}).length;
 export async function signingOut() {
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));

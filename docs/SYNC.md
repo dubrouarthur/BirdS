@@ -53,7 +53,9 @@ messages ne fait jamais partie de ces totaux.
 
 Le compte réserve la place aux messages, aux points de reprise et aux petits fichiers.
 Pour les livrables générés de plus de 300 ko, Bird conserve les octets complets des
-PDF, PPTX, DOCX, XLSX, PNG, JPEG et WebP qui tiennent encore dans les 3 Mo de JSON.
+PDF, PPTX, DOCX, XLSX, XLSM, PNG, JPEG, WebP, GIF, CSV, TSV, JSON, TXT, Markdown
+et ZIP qui tiennent encore dans les 3 Mo de JSON. Cette liste s’applique aussi au
+résultat d’une réponse autonome terminée après la fermeture du navigateur.
 Le calcul inclut le codage base64. Les réponses les plus récentes passent en premier,
 puis les aperçus Office reproductibles. Chaque fichier écarté est signalé sur sa carte
 dans l’onglet. Les PDF joints par la personne restent exclus de l’historique.
@@ -64,6 +66,11 @@ qui n’ont pas pu être sauvegardés. Les anciens fichiers déjà écartés ne 
 ## Historique de compte et options de synchronisation
 
 Le navigateur lit `workspace` dans `/api/auth/me` ou `GET /api/workspace` avant tout envoi.
+Si la session est reconnue mais que le service signale une erreur de lecture des réglages,
+le navigateur redemande une seule fois l’état du compte, avec un délai de 3,5 secondes.
+Sans confirmation, la sauvegarde reste suspendue et le bouton de reprise reste accessible.
+Un retour sur l’onglet pendant une écriture conserve la requête en cours pour ce même
+compte et cette même génération de synchronisation.
 `sync.available` signale la disponibilité pour ce compte. La valeur de `sync.decided`
 décrit l’existence d’un choix explicite. Elle ne suffit pas à déduire le mode actif.
 

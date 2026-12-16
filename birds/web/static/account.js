@@ -193,7 +193,8 @@ export function loadAccount(force = false) {
     if ($("account-panel")?.open) paintPanel();
     const workspace = hooks.onAccount?.(acc.account, data?.workspace || null, data?.history, data?.historyUnavailable);
     if (back) return settleReturn(workspace);
-    if (force) return workspace;
+    // Resolve a failed profile lookup before the first send.
+    if (force || (accountHistory && data?.historyUnavailable)) return workspace;
   }).finally(() => {
     // Quota rendering can start this request before app.init awaits it.
     // Keep the same promise until the provider return has consumed its nonce.

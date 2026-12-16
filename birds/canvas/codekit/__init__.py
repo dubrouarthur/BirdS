@@ -643,12 +643,14 @@ _KIT = {
     "fr": "[Kit de Bird] kit.css est fourni et relié par Bird (ne l'écris pas, garde <link rel=\"stylesheet\" "
           "href=\"kit.css\"> avant style.css) : thème clair / sombre automatique, variables --bg --surface --card "
           "--ink --muted --line --accent --accent-ink --accent-soft --ok --bad, et les classes " + _KIT_CLASSES +
-          ". Dans style.css, seulement ce qui distingue la page, avec ces variables (ne les redéclare pas ; jamais "
+          ". Le kit ne fournit aucune fonction JavaScript. Distingue les noms des éléments et des fonctions. "
+          "Dans style.css, seulement ce qui distingue la page, avec ces variables (ne les redéclare pas ; jamais "
           "de couleur de fond ou de texte en dur : le mode sombre doit suivre).",
     "en": "[Bird's kit] kit.css is provided and linked by Bird (do not write it, keep <link rel=\"stylesheet\" "
           "href=\"kit.css\"> before style.css): automatic light / dark theme, variables --bg --surface --card --ink "
           "--muted --line --accent --accent-ink --accent-soft --ok --bad, and the classes " + _KIT_CLASSES +
-          ". In style.css, only what sets the page apart, with these variables (do not redeclare them; never a "
+          ". The kit supplies no JavaScript functions. Use distinct names for elements and functions. "
+          "In style.css, only what sets the page apart, with these variables (do not redeclare them; never a "
           "hard-coded background or text colour: dark mode must follow).",
 }  # fmt: skip
 _RULES = {

@@ -25,6 +25,7 @@ async function test(browser, { background = false } = {}) {
   const user = "alpha@example.test";
   let email = user, rev = 0, failedQuota = false;
   let slowRead;
+  let holdSave, finalWrites = 0;
   // An existing explicit history-only choice must never upgrade to full sync.
   const info = { epoch: 0, sync: { available: true, history_available: true, history: true, on: false, decided: true },
     memory: { available: true, on: false, decided: false }, ask: false, quota: { convs: 0, max_convs: 100 } };
@@ -93,6 +94,10 @@ async function test(browser, { background = false } = {}) {
         return send(docs.get(id));
       }
       const body = req.postDataJSON();
+      if (background && body.conv?.turns?.at(-1)?.status === "done" && holdSave) {
+        finalWrites++;
+        if (finalWrites === 1) await holdSave;
+      }
       if (body.meta.title.includes("Cobalt limite")) return send({ detail: { code: "too_large" } }, 413);
       if (body.base_rev !== (docs.get(id)?.rev || 0)) return send({ detail: { rev: docs.get(id)?.rev } }, 409);
       docs.set(id, { ...body, id, rev: ++rev });
@@ -126,11 +131,23 @@ async function test(browser, { background = false } = {}) {
       code: { lang: "html", text: "<h1>Budget par région</h1>" } };
     const saved = first.waitForResponse(r => r.ok() && r.request().method() === "PUT" &&
       r.url().includes("/api/workspace/convs/") && r.request().postDataJSON().conv.turns.at(-1)?.status === "done");
+    // Regaining focus refreshes the account. An acknowledged revision must
+    // still belong to the original request even if the refresh wins the race.
+    let acknowledge;
+    holdSave = new Promise(resolve => { acknowledge = resolve; });
+    const saving = first.waitForRequest(r => r.method() === "PUT" && r.url().includes("/api/workspace/convs/") &&
+      r.postDataJSON().conv.turns.at(-1)?.status === "done");
     await first.evaluate(frames => window.finish(frames), [
       { type: "canvas", phase: "final", aid, kind: "code", open: true, project, doc },
       { type: "answer", content: "Budget prêt", canvas: { aid, version: 1, kind: "code" } },
     ]);
+    await saving;
+    await first.evaluate(async () => (await import("/static/account.js")).loadAccount(true));
+    acknowledge();
     await saved;
+    await first.locator("#history-settings").filter({ hasText: "Historique enregistré" }).waitFor();
+    assert.equal(finalWrites, 1, "a focus refresh did not duplicate the final save");
+    holdSave = null;
     assert.equal(await first.inputValue("#composer-input"), "Autre brouillon");
     assert.equal(await first.locator("#canvas:visible").count(), 0);
     const peer = await tab();
@@ -614,6 +631,8 @@ async function localServer(browser) {
     await b.goto(url + "/#reglages-donnees");
     await settingsSection(b, "#ws-sync");
     assert.ok(await b.isChecked("#sync-on"));
+    assert.ok(await b.isChecked("#ws-sync-extra") && await b.isChecked("#ws-footprint"));
+    assert.equal(await b.locator(".toast").filter({ hasText: "Bird enregistre désormais" }).count(), 0);
     await shot(b.locator("#ws-sync"), "history-account-fr");
     const mobile = await browser.newContext({
       storageState: { cookies: await context.cookies(), origins: [] }, locale: "en-GB",
@@ -631,6 +650,8 @@ async function localServer(browser) {
       await settingsSection(phone, "#ws-sync");
       await phone.locator("#ws-sync-extra").waitFor();
       assert.ok(await phone.isChecked("#ws-sync-extra"));
+      assert.ok(await phone.isChecked("#sync-on") && await phone.isChecked("#ws-footprint"));
+      assert.equal(await phone.locator(".toast").filter({ hasText: "Bird now saves" }).count(), 0);
       assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await shot(phone.locator("#ws-sync"), "history-account-en-mobile");
       await phone.tap("#sync-on");

@@ -10,6 +10,7 @@ import json
 import re
 import time
 
+from birds.web.made import SUFFIXES
 from birds.web.workspace import crypto
 from birds.web.workspace.api import MAX_CONV_JSON
 
@@ -20,7 +21,7 @@ _ANSWER = (
     "picture_subject", "code_checks", "widgets", "figures", "sig", "fallback", "reflexion",
 )
 _PENDING = {"confirm", "error", "work_continue", "agent_slice"}
-_OFFICE = re.compile(r"[^/\\]+\.(?:pptx|xlsx|docx|pdf|png|jpe?g|webp)", re.I)
+_DELIVERY = re.compile(r"[^/\\\x00-\x1f]+(?:" + "|".join(map(re.escape, SUFFIXES)) + ")", re.I)
 
 
 def _pick(data, keys):
@@ -81,7 +82,7 @@ def _files(turn, answer):
     for file in answer.get("files") or []:
         if not file.get("name") or not isinstance(file.get("data"), str):
             return False
-        if len(file["data"]) > 400_000 and not _OFFICE.fullmatch(file["name"]):
+        if len(file["data"]) > 400_000 and not _DELIVERY.fullmatch(file["name"]):
             return False
         if not any(f["name"] == file["name"] and f.get("data") == file["data"] for f in files):
             files.append(file)

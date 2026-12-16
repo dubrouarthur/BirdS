@@ -24,6 +24,46 @@ const checks = [
   ...["unavailable", "skipped"].map(review_state => ({ ...base, status:"verified", review_state, scenarios:{total:2,passed:2,pending:0} })),
 ];
 
+// A project can already have several edits while no planned outcome has been validated.
+async function projectPlan(page,lang,width,final) {
+  await page.locator(final?".turn-bird .tplan-wrap":".turn-bird .wk-end").last().evaluate(async (end,final)=>{
+    const {renderPlan,cleanPlan} = await import("/static/plan.js");
+    const files = ["index.html","style.css","app.js","utils.js"].map(path=>({path,plus:15,minus:2}));
+    const items = ["index.html","style.css","script.js","check_page"].map((label,i)=>({label,status:i?"todo":"running"}));
+    end.replaceWith(renderPlan({status:final?"done":"running",plan:cleanPlan({source:"model",items,final}),steps:[
+      {tool:"project_edit",status:"done",info:{work:{kind:"edit",files}}},
+      {tool:"check_page",status:"done",info:{pagecheck:{errors:1}}},
+    ]}));
+  },final);
+  const summary = page.locator(".tplan > summary").last();
+  assert.equal(await summary.locator(".tplan-title").innerText(),lang==="fr"?"4 fichiers modifiés":"4 files changed");
+  assert.equal(await summary.locator(".tplan-count [aria-hidden]").innerText(),lang==="fr"?"0/4 étapes validées":"0/4 steps done");
+  assert.equal(await summary.locator(".tplan-count-sr").textContent(),lang==="fr"?"Étapes demandées · 0 sur 4 faites":"Steps asked · 0 of 4 done");
+  assert.equal(await summary.locator(".is-done").count(),0);
+  if (!final) await summary.press("Enter");
+  else {
+    assert.equal(await page.locator(".tplan .is-running,.tplan [aria-busy=true]").count(),0);
+    const note = await page.locator(".tplan-missing").innerText();
+    assert.match(note,lang==="fr"?/^À vérifier · index.html.*check_page$/:/^To verify · index.html.*check_page$/);
+  }
+  assert.equal(await page.locator(".tplan[open] .tplan-item:visible").count(),4);
+  for (const w of new Set([width,320])) {
+    await page.setViewportSize({width:w,height:800});
+    const fits = await summary.evaluate(el=>{
+      const box = el.getBoundingClientRect(), title = el.querySelector(".tplan-title"), count = el.querySelector(".tplan-count");
+      return title.getBoundingClientRect().right <= count.getBoundingClientRect().left &&
+        [el,title,count].every(n=>{
+          const r = n.getBoundingClientRect();
+          return r.width>0 && n.scrollWidth<=n.clientWidth+1 && n.scrollHeight<=n.clientHeight+1 &&
+            r.left>=box.left && r.right<=box.right+1 && r.right<=innerWidth;
+        });
+    });
+    if (process.env.SHOTS) await summary.screenshot({path:path.join(process.env.SHOTS,`plan-${lang}-${w}-${final}.png`)});
+    assert.ok(fits,lang+" plan overflow at "+w+"px");
+  }
+  await page.setViewportSize({width,height:800});
+}
+
 async function check(browser,lang,width) {
   const page = await browser.newPage({viewport:{width,height:800},locale:lang,serviceWorkers:"block"});
   page.setDefaultTimeout(6000);
@@ -89,6 +129,8 @@ async function check(browser,lang,width) {
       assert.ok(await turn.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
       if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"check-"+lang+"-"+width+"-"+i+".png"),animations:"disabled"});
     }
+    await projectPlan(page,lang,width,false);
+    await projectPlan(page,lang,width,true);
     // Studio's "Test" view has its own timeline. It must use the same receipt.
     index = 4;
     if (width < 960) await page.click("#btn-menu");

@@ -90,6 +90,50 @@ def test_text_model_repairs_measured_overlap_and_only_new_receipt_can_pass(monke
     assert cards[0]["status"] == "verified" and cards[0]["fixed"] == 1 and not cards[0]["looked"]
 
 
+def test_conflicting_binding_is_repaired_instead_of_keeping_a_failed_first_attempt(monkeypatch):
+    broken = '<!doctype html><html><body><h1>Go</h1><p id="toast"></p><script>toast("Go")</script></body></html>'
+    repaired = broken.replace('toast("Go")',
+                              'function showToast(s){document.getElementById("toast").textContent=s}showToast("Go")')
+    error = pagecheck.PageError("Uncaught TypeError: toast is not a function", "index.html", 1)
+    calls = _script(monkeypatch, [checked([error]), checked()])
+    llm, _, final, cards = _turn([f"```html\n{v}\n```" for v in (broken, broken, repaired)])
+    assert "DOM element shadowing" in llm.prompts[1]
+    assert "showToast" in json.dumps(final["doc"]) and len(calls) == 2
+    assert cards[0]["status"] == "verified"
+
+
+@pytest.mark.parametrize("markup, msg", [
+    ('<p class="toast"></p>', 'toast'),
+    ('<script>const example = \'<div id="toast">\'</script>', 'toast'),
+    ('<!-- <p id=toast> -->', 'toast'),
+    ('<p id=toast>', 'api.toast'),
+    ('<p id=toast>', 'Toast'),
+])
+def test_only_direct_calls_matching_an_entry_element_are_flagged(markup, msg):
+    doc = {"code": {"entry": "index.html", "files": [
+        {"name": "other.html", "text": "<p id=toast>"}, {"name": "index.html", "text": markup}]}}
+    assert not preview_stdio.dom_call_collision(f"TypeError: {msg} is not a function", doc)
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_project_keeps_the_collision_hint_in_one_issue_across_handoff(tmp_path, monkeypatch, store):  # noqa: F811
+    from birds.web import canvas_work
+    from tests.test_code_path import PAGE as todo
+
+    token, repo = store.new("Liste", {"kind": "bird"})
+    markup = todo.replace("<script>", '<div id="toast"></div><script>toast("Start");')
+    repo.commit({"index.html": markup.encode()}, "Page")
+    error = pagecheck.PageError("Uncaught TypeError: toast is not a function", "index.html", 1)
+    script_checks(monkeypatch, [checked([error])])
+    script_accept(monkeypatch, [result(True, True)])
+    project = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", None, project, "Check")
+    reply = tool.run({"checks": CHECKS})
+    assert "DOM element shadowing" in reply
+    issue, = json.loads(json.dumps(project))["last_page"]["problems"]
+    assert "DOM element shadowing" in issue and error.text in issue
+
+
 def test_factory_uses_only_images_in_auxiliary_review_and_bounded_text_in_repair(monkeypatch):
     calls = _script(monkeypatch, [shot_checked(), shot_checked()])
     llm, _, _, cards = _turn([START, '{"issues":["contrast"]}', END, '{"issues":[]}'], spec=models.BIRD_35B_FACTORY)

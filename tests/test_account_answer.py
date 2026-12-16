@@ -34,6 +34,22 @@ def frames(*events):
     return ["data: " + json.dumps(event) + "\n\n" for event in events]
 
 
+@pytest.mark.parametrize("name", ["Budget.ZIP", "revenus.xlsm", "notes.md", "courbe.gif", "résumé.csv",
+                                  "tableau.tsv", "données.json", "équipe.txt"])
+def test_generated_files_beyond_small_file_boundary_follow_account_after_browser_close(name):
+    conv = pending()
+    file = {"name": name, "data": "YWJj" * 100_001}
+    assert account_answer.complete(conv, TID, frames({**ANSWER, "files": [file]}, END, DONE), 10)
+    assert account_answer.fits(conv)
+    assert conv["turns"][-1]["files"] == [file]
+
+
+@pytest.mark.parametrize("name", ["../base.zip", "docs\\base.txt", "base.exe", "a.html", ".csv", "a\nfile.md"])
+def test_large_file_with_unknown_or_invalid_name_stays_on_replay_path(name):
+    file = {"name": name, "data": "YWJj" * 100_001}
+    assert not account_answer.complete(pending(), TID, frames({**ANSWER, "files": [file]}, END, DONE), 10)
+
+
 def test_projection_has_no_actions_tickets_live_notes_or_duplicate_steps():
     conv = pending()
     raw = frames(

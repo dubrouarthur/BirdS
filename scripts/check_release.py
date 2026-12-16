@@ -95,6 +95,7 @@ def check(output):
          "tests/test_native_cover_metrics.py", "tests/test_live_turns.py", "tests/test_history_replay.py",
          "tests/test_detached_account.py", "tests/test_account_answer.py",
          "tests/test_pagecheck_geometry.py", "tests/test_pagecheck_recovery.py", "tests/test_runner_layout.py",
+         "tests/test_hidden_overlays.py", "tests/test_project_aftershot.py", "tests/test_work_load_error.py",
          "tests/test_product_layout.py",
          "tests/test_factory_review.py", "tests/test_factory_review_budget.py",
          "tests/test_atelier_visual.py::test_review_only_accepts_bounded_observations_and_preserves_playwright_facts",

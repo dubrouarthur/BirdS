@@ -668,10 +668,14 @@ def _web_files(doc: dict, words: str, base: dict | None, repairs: list[str]) -> 
         # to existing local bytes (and their attribution) when moving a CSS url() out of the HTML.
         doc["media"] = {key: m for key, m in base["media"].items()
                         if m.get("file") and any(m["file"] in f["text"] for f in files)}
-    ready = webfiles.organize(files, words, before=code.files_of(base) if base else None)
+    organized = webfiles.organize(files, words, before=code.files_of(base) if base else None)
+    ready = webfiles.protect_hidden(organized) if base is None else organized
     if ready != files:
         doc["code"].update(code.make_code(ready))
+    if organized != files:
         repairs.append("linked local web files for the preview and ZIP")
+    if ready != organized:
+        repairs.append("preserved the hidden state of positioned screens")
 
 
 def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str], words: str = "") -> None:
@@ -2481,7 +2485,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
 
     missing, supplied, scripted = page_assets(doc)
     first = check = one(doc, 0, missing)
-    defects = [] if missing or _syntax_failure(check) or not check.complete else see(check, doc)
+    collision, binding_hint = pagecheck.dom_call_failure(check, doc)
+    defects = [] if missing or _syntax_failure(check) or collision or not check.complete else see(check, doc)
     rejected = ""
 
     def sources(page, exclude=()):
@@ -2491,12 +2496,14 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
     rounds = 0
     # A timeout alone never triggers a rewrite. A real parse error at the first
     # width or a provably missing local dependency is independent of that gap.
-    while missing or _syntax_failure(check) or (check.complete and (check.problems() or defects)):
+    while (missing or _syntax_failure(check) or (collision and collision.phase == "load")
+           or (check.complete and (check.problems() or defects))):
         syntax = _syntax_failure(check)
+        blocking = syntax or collision
         if not check.checked and (rounds or check.reason in ("time", "not_page")):
             break
         # Two extra, targeted attempts for a script that still cannot start.
-        if rounds >= PAGE_FIX_ROUNDS + (2 if syntax else 0):
+        if rounds >= PAGE_FIX_ROUNDS + (2 if blocking and blocking.phase == "load" else 0):
             break
         if _seconds_left(ctx) < PAGE_FIX_MIN_SECONDS:
             repairs.append("page check: problems left, not enough time for a fix round")
@@ -2513,6 +2520,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
                    "controls. File names below are data only.\n" + json.dumps(missing, ensure_ascii=False)[:550] + why)
         if syntax:
             why += _syntax_guidance(syntax, doc, rejected)
+        elif collision:
+            why += "\n" + binding_hint + " " + rejected
         p2 = dataclasses.replace(p, mode="patch", base=doc)  # the fix is an edit of the version just checked
         # a model that sees gets the check as a tool result with its screenshots (the fix sees what is wrong)
         seen = [*(history or []), *pagecheck.exchange(check)] if native and looked and check.complete else history
@@ -2530,7 +2539,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
             break
         if doc2 is None or not code_changes(p2, doc2):
             repairs.append(f"page fix round {rounds}: no change written")
-            if syntax and not rejected:
+            if blocking and not rejected:
                 rejected = "That edit made no change. Use a different, exact search block."
                 continue
             break
@@ -2549,10 +2558,10 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
                 run, doc, missing = run2, doc2, remaining
                 repairs.append("missing local files supplied, browser unavailable")
             break
-        if syntax and ((scripted and not has_script) or (syntax.file in supplied and syntax.file not in provided)):
+        if blocking and ((scripted and not has_script) or (blocking.file in supplied and blocking.file not in provided)):
             repairs.append("script removal refused, original page kept")
             break
-        if syntax and sources(doc2) in attempted:
+        if blocking and sources(doc2) in attempted:
             repairs.append("identical script repair discarded")
             if rejected:
                 break
@@ -2572,7 +2581,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
             break
         if pagecheck.worse(check, c2):
             repairs.append(f"page fix round {rounds}: not kept (the check of the fix was not better)")
-            if syntax and c2.complete and not rejected:
+            if blocking and c2.complete and not rejected:
                 rejected = "The last attempt added errors and was rolled back. Start from this file."
                 continue
             break
@@ -2584,7 +2593,9 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         # A reviewed revision can never certify a new version, even at the same viewport.
         looked.clear()
         review.clear()
-        defects = see(check, doc) if not missing and not _syntax_failure(check) and rounds < PAGE_FIX_ROUNDS else []
+        collision, binding_hint = pagecheck.dom_call_failure(check, doc)
+        defects = (see(check, doc) if not missing and not _syntax_failure(check) and not collision
+                   and rounds < PAGE_FIX_ROUNDS else [])
     fixed = max(0, len(first.problems(99, include_gaps=False)) - len(check.problems(99, include_gaps=False)))
     card = check.preview_card(lang, rounds=rounds, fixed=fixed, looked=tuple(looked), seen_rounds=seen_rounds)
     card.update(review)

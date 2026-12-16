@@ -483,8 +483,9 @@ def _first_page(blob: bytes, layout: str) -> dict[str, bytes]:
         return {}
     try:
         entry = {"name": "index.html", "lang": "html", "text": blob.decode("utf-8")}
-        organized = webfiles.organize([entry], "", force_split=layout == "split")
-        if len(organized) < 2:
+        organized = [entry] if layout == "single" else webfiles.organize([entry], "", force_split=layout == "split")
+        organized = webfiles.protect_hidden(organized)
+        if organized == [entry]:
             return {}
         data = {f["name"]: f["text"].encode("utf-8") for f in organized}
         gitrepo.check_files(data)
@@ -551,7 +552,7 @@ def accept(repo: gitrepo.Repo, meta: dict, data: bytes, *, base: str | None, mes
         mode = gitrepo.MODE_EXEC if row.get("mode") == gitrepo.MODE_EXEC else gitrepo.MODE_FILE
         if files.get(path, ("",))[0] == gitrepo.MODE_GITLINK:
             continue
-        if (page_layout in ("auto", "split") and not head and not base and path == "index.html"
+        if (page_layout in ("auto", "split", "single") and not head and not base and path == "index.html"
                 and mode == gitrepo.MODE_FILE and len(meta["changed"]) == 1
                 and not any(meta.get(k) for k in ("conflicts", "skipped", "removed"))):
             organized = _first_page(blob, page_layout)

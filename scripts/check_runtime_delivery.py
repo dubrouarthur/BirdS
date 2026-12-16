@@ -95,9 +95,20 @@ def site_files(marker, broken=False):
 <link rel="stylesheet" href="style.css"><h1>Chambord</h1><button id="open">Open</button>
 <button id="save" hidden>Confirm</button><output></output><script src="script.js"></script>"""
     js = """const launch = document.getElementById('open'), save = document.getElementById('save');
-launch.onclick = () => { launch.hidden = true; save.hidden = false; };
-save.onclick = () => {
-  if (getComputedStyle(document.body).getPropertyValue('--probe').trim() === 'loaded')
+let audio;
+launch.onclick = () => {
+  audio = new AudioContext();
+  const source = audio.createOscillator(), gain = audio.createGain();
+  gain.gain.value = 0.001;
+  source.connect(gain).connect(audio.destination);
+  source.start();
+  source.stop(audio.currentTime + 0.1);
+  launch.hidden = true;
+  save.hidden = false;
+};
+save.onclick = async () => {
+  await audio.resume();
+  if (audio.state === 'running' && getComputedStyle(document.body).getPropertyValue('--probe').trim() === 'loaded')
     document.querySelector('output').textContent = 'Visit confirmed';
 };"""
     css = "body { --probe: loaded; color: #174139; }"

@@ -642,6 +642,7 @@ a.cite-bubble-title {
   background: var(--warn-ink);
 }
 .tplan > summary > .tplan-count {
+  flex-shrink: 0;
   margin-inline-start: 0;
   min-inline-size: 2.4em;
   text-align: end;
@@ -668,6 +669,8 @@ a.cite-bubble-title {
 @media (max-width: 480px) {
   .tplan-now { display: none }
   .tplan-title { white-space: normal }
+  .tplan-files .tplan-title { flex: 1 }
+  .tplan-files .tplan-bar { display: none }
 }
 @media (max-width: 640px) {
   /* the folded summary is read whole on a phone: it wraps instead of ending in « … » */

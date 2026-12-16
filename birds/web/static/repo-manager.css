@@ -32,6 +32,9 @@
 .rm-actions p,.rm-actions input {flex-basis:100%}
 .rm-actions .btn:last-child {margin-inline-start:auto}
 .rm .btn.rm-danger {color:var(--danger-ink)}
+.rm .rm-all {color:var(--danger-ink);margin:4px 12px 8px;flex:none}
+.rm-ack {display:flex;align-items:center;gap:10px;min-height:44px;margin-top:12px;cursor:pointer}
+.rm-ack input {width:20px;height:20px;flex:none}
 .modal.rm-check {padding:20px;font-size:1rem}
 .rm-check p {margin-top:14px}
 .rm-check .rm-actions {margin-top:20px;gap:10px}

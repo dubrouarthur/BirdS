@@ -130,11 +130,14 @@ async function exercise(browser,lang) {
       kind:"todo",label:"Task "+(i+1),status:i<8?"done":i===8?"running":"todo"}))});
     window.emit({type:"delta",content:"Partial result"});
   });
-  const checkPlan = async () => {
+  const checkPlan = async (active=true) => {
     const box = turn.locator(".tplan-wrap");
     await box.waitFor();
     assert.match(await box.locator(".tplan-count").innerText(), /8\s*\/\s*12/);
-    assert.equal(await box.locator(".tplan-item.is-running .tplan-label").textContent(),"Task 9");
+    const ninth = box.locator(".tplan-item").nth(8);
+    assert.equal(await ninth.locator(".tplan-label").textContent(),"Task 9");
+    assert.equal(await box.locator('.tplan-item.is-running,[aria-busy="true"]').count(),active?1:0);
+    assert.ok(await ninth.evaluate((e,live)=>e.classList.contains(live?"is-running":"is-todo"),active));
     assert.equal(await box.locator(".tplan-item").count(),12);
     assert(await box.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
   };
@@ -171,7 +174,7 @@ async function exercise(browser,lang) {
   await turn.locator('[data-act="continue"]').waitFor();
   assert.equal(await resume.count(),0);
   assert.match(await turn.innerText(),/Partial result/);
-  await checkPlan();
+  await checkPlan(false); // An expired stream keeps the list, but cannot still be working.
   assert.equal(await input.inputValue(),"Unsent draft");
   assert.deepEqual(await page.evaluate(()=>window.calls.reads),[["GET","4"],["GET","0"],["GET","0"]]);
   await shot("expired");

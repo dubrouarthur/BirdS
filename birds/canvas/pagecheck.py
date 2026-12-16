@@ -652,6 +652,16 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     return out
 
 
+def dom_call_failure(check: PageCheck, doc: dict):
+    """Check the current entry only. The picture alone cannot locate a broken binding."""
+    from birds.workshop.preview_stdio import DOM_CALL_HINT, dom_call_collision
+
+    for error in check.errors:
+        if dom_call_collision(error.text, doc):
+            return error, DOM_CALL_HINT
+    return None, ""
+
+
 def worse(a: PageCheck, b: PageCheck) -> bool:
     """``b`` (after a fix round) is worse than ``a``: it broke what drew, or shows more problems."""
     if not b.complete:

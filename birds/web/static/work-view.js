@@ -1,4 +1,3 @@
-// Work timeline and summary. Only render structured events from work-data.js as text.
 import { h, icon, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import * as W from "./work-data.js";
@@ -6,6 +5,8 @@ import * as W from "./work-data.js";
 const FR = {
   "wk.title": "Travail de Bird",
   "wk.todo.title": "Tâches",
+  "wk.steps": "{done}/{total} étapes validées",
+  "wk.pending": "À vérifier · {items}",
   "wk.todo.count": "{done}/{total}",
   "wk.todo.done": "fait",
   "wk.todo.doing": "en cours",
@@ -113,6 +114,8 @@ const FR = {
 const EN = {
   "wk.title": "Bird's work",
   "wk.todo.title": "To-do",
+  "wk.steps": "{done}/{total} steps done",
+  "wk.pending": "To verify · {items}",
   "wk.todo.count": "{done}/{total}",
   "wk.todo.done": "done",
   "wk.todo.doing": "in progress",
@@ -221,8 +224,8 @@ for (const [k, v] of Object.entries(FR)) STRINGS.fr[k] ??= v;
 for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;
 export const WORK_STRINGS = { fr: FR, en: EN };
 
-/** « +12 −3 », each side with its spoken label; null when nothing was counted. */
-// the heading of the results kept in the working area until the answer lands (turns.js heldResults)
+export const fileCount = n => n === 1 ? t("wk.end.files.one") : t("wk.end.files.many", { n });
+
 export function heldHead() {
   return [h("p", { class: "work-h act-held-h", text: t("wk.results.title") }), h("p", { class: "act-held-hint", text: t("wk.results.hint") })];
 }
@@ -232,7 +235,6 @@ export function diffStat(plus, minus) {
   return h(
     "span",
     { class: "wk-stat num" },
-    // a side with nothing to say is left out (a new file reads « +24 », never « +24 −0 »)
     plus ? h("span", { class: "wk-plus", "aria-label": t("wk.plus", { n: plus }), text: `+${plus}` }) : null,
     plus && minus ? " " : null,
     minus ? h("span", { class: "wk-minus", "aria-label": t("wk.minus", { n: minus }), text: `−${minus}` }) : null,
@@ -242,9 +244,7 @@ export function diffStat(plus, minus) {
 const TODO_ICON = { done: "check", in_progress: "play", pending: "minus" };
 const TODO_WORD = { done: "wk.todo.done", in_progress: "wk.todo.doing", pending: "wk.todo.pending" };
 
-/** The to-do list with its ticks; null when the turn keeps none. */
 export function todoList(turn) {
-  // the harness's own checklist of this turn (a `plan` event, drawn by plan.js) is the same list: never two
   if (Array.isArray(turn?.plan?.items) && turn.plan.items.length) return null;
   const todos = W.todosOf(turn);
   if (!todos.length) return null;
@@ -319,7 +319,6 @@ export function rowParts(row) {
   return { ico: row.steps[0]?.tool || "tool", text: row.label || t("wk.row.other") };
 }
 
-// Keep expanded step details across redraws.
 export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}, tail = 0 } = {}) {
   const all = W.workRows(turn.steps);
   if (!all.length) return null;
@@ -342,7 +341,6 @@ export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}
           { title: p.title || null },
           h("span", { class: "wk-ico", "aria-hidden": "true" }, row.status === "running" ? h("span", { class: "wk-spin" }) : icon(p.ico)),
           h("span", { class: `wk-text${p.mono ? " wk-mono" : ""}`, text: p.text }),
-          // « · 4 essais »: beside the text, never cut with it on a phone
           p.tries && h("span", { class: "wk-tries num", text: `· ${p.tries}` }),
           p.stat,
           p.verdict && h("span", { class: `wk-verdict${p.bad ? " is-bad" : p.good ? " is-good" : ""}`, text: p.verdict }),
@@ -370,7 +368,6 @@ export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}
   );
 }
 
-// Show only the latest check and tests.
 export function workEnd(turn) {
   const end = W.endState(turn);
   if (!end.files.length && !end.check && !end.tests) return null;
@@ -398,7 +395,7 @@ export function workEnd(turn) {
           h(
             "p",
             { class: "wk-h" },
-            h("span", { text: end.files.length === 1 ? t("wk.end.files.one") : t("wk.end.files.many", { n: end.files.length }) }),
+            h("span", { text: fileCount(end.files.length) }),
             diffStat(end.plus, end.minus),
           ),
           h(
@@ -412,13 +409,11 @@ export function workEnd(turn) {
   );
 }
 
-/** « Modifie script.js… » for the activity line; "" when no work step runs. */
 export function workNowText(turn) {
   const now = W.workNow(turn);
   return now ? t(now.key, now.vars) : "";
 }
 
-/** The folded line's words of a finished work turn (« 2 fichiers modifiés · +14 −3 · tests réussis »). */
 export function workSummaryText(turn) {
   return W.workSummary(turn)
     .map((p) => t(p.key, p.vars))
