@@ -189,8 +189,11 @@ def _source(new, old, made, words=""):
     if not choices:
         previous = [f"{MADE_DIR}/{int(m.get('turn') or 0):04d}/{m['name']}" for m in made or []]
         choices = [f for f in [*old, *previous] if Path(f).suffix.lower() in (".pdf", ".pptx", ".docx", ".xlsx")]
-    if not choices or (len(choices) > 1 and (new or any(f in old for f in choices))):
+    uploads = [f for f in choices if f in old]
+    if not choices or (len(choices) > 1 and (new or len(uploads) > 1)):
         return None  # Independent uploads are not an edit history.
+    if uploads and len(choices) > 1 and re.search(r"\b(?:fichier joint|attached file)\b", words, re.I):
+        return None  # The person's own file travels next to the versions made from it: which one is theirs to say.
     names = {name.casefold() for name in _FILE.findall(words)}
     if len(names) > 1:
         return None

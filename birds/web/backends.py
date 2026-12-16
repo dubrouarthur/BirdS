@@ -3399,9 +3399,9 @@ def own_words(content: str) -> str:
 _OCR_ASK = re.compile(
     r"\b(?:ocr|transcri\w*|retranscri\w*|recopi\w*|d[ée]chiffr\w*)\b"
     r"|\b(?:extrai\w*|extract\w*|copy|copie\w*|r[ée]cup[èe]r\w*|sors|donne|give)\b.{0,16}\b(?:texte|text)\b"
-    r"|qu.est.ce qu(?:i est |.il y a d.)[ée]crit|que dit|what does .{0,20}say|what.s written",
+    r"|qu.est.ce qu(?:i est |.il y a d.)[ée]crit|what.s written",
     re.I,
-)
+)  # « que dit le fichier sur… ? » is a question for the model, never a transcription (audit MT-4, 16/12/2026)
 _OTHER_WORK = re.compile(
     r"\b(?:tradu\w*|translat\w*|r[ée]sum\w*|summar\w*|analys\w*|expli\w*|calcul\w*|compar\w*|v[ée]rifi\w*|"
     r"check|corrig\w*|correct\w*|r[ée]pond\w*|reply|answer|total|combien|how much|how many|pourquoi|why|"
@@ -4772,8 +4772,10 @@ class HarnessBackend:
 
                     run = Run(lang=rl, answer=identity or data_prep.text, stop_reason="answer")
                     run.harness_answer = True
-                elif pure_ocr and (image_texts or names):
-                    docs = [(Path(n).name, document_text(workspace / n, rl)) for n in names]
+                elif pure_ocr and (image_texts or new_names or (api and names)):
+                    # the transcription is the answer for what THIS message brings; a document of an earlier
+                    # message is the model's to read (a follow-up never dumps every page of it)
+                    docs = [(Path(n).name, document_text(workspace / n, rl)) for n in (names if api else new_names)]
                     run = self._ocr_answer(image_texts + docs, image_usage, rl, cfg, time.monotonic() - t0)
                     image_usage = []  # already counted in run.report
                 else:

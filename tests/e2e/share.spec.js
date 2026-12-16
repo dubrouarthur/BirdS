@@ -195,9 +195,10 @@ async function flow(browser) {
   await V.click('[data-act="sh-resume-ok"]');
   await V.waitForSelector("#conversation .turn-bird", { timeout: 10000 });
   await sleep(600);
-  const own = await V.evaluate(() => {
-    const index = JSON.parse(localStorage.getItem("bird.convs") || "[]");
-    const conv = index[0] && JSON.parse(localStorage.getItem(`bird.conv.${index[0].id}`) || "null");
+  // With accounts the conversation lives in the tab (docs/SYNC.md), not in localStorage: read the open one.
+  const own = await V.evaluate(async () => {
+    const { state } = await import(document.querySelector('script[src$="/app.js"]').src.replace(/app\.js$/, "core.js"));
+    const conv = state.conv;
     return conv && { from: conv.from_share?.id, n: conv.turns.length, title: conv.title };
   });
   check(own && own.from && own.n === 2, `the visitor has their own copy (${JSON.stringify(own)})`);
@@ -243,7 +244,10 @@ async function flow(browser) {
   await A.page.goto(URL);
   await A.page.waitForSelector("#composer-input");
   await sleep(500);
-  const convId = await A.page.evaluate(() => localStorage.getItem("bird.current"));
+  // A reload starts a new conversation on a hosted tab without account history: share a fresh one.
+  await say(A.page, "Météo à Lyon ce week-end ?");
+  const convId = await A.page.evaluate(async () =>
+    (await import(document.querySelector('script[src$="/app.js"]').src.replace(/app\.js$/, "core.js"))).state.conv.id);
   const url2 = await makeLink(A);
   const before = await (await browser.newPage()).goto(url2);
   check(before.status() === 200, "the new link opens");

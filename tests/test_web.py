@@ -798,7 +798,8 @@ def test_static_payload_budget():
     # Keep the first-message transport separate from on-demand Office editors.
     # Native editing must never be fetched by a plain conversation.
     revisions = {STATIC_DIR / name for name in ("made-data.js", "workbook-family.js", "photo-intent.js")}
-    assert sum(p.stat().st_size for p in revisions) < 22_900
+    # Allow for keeping the person's original beside the versions Bird made from it (withOriginals).
+    assert sum(p.stat().st_size for p in revisions) < 25_000
     # The local cache indexes attachments on load. The ZIP comparison is
     # optional, even on a PowerPoint turn. Neither gets another eager import.
     cache = STATIC_DIR / "keep.js"
@@ -1471,7 +1472,10 @@ def test_static_payload_budget():
     # Attaching files: refusals said once when the file is attached (empty, total size, count,
     # several files of a batch), a reading card, files of a queued message, pasted documents, a
     # document sent alone and their bilingual texts (+11.6 kB; the transport itself is capped above).
-    assert total < 4_466_800, f"static payload is {total} bytes"
+    # Multi-turn audit (16/12/2026): the name of a sent document follows the conversation and is re-linked, the
+    # original stays beside Bird's versions, an idle tab follows the other one, Enter before the script has loaded
+    # is kept (+7.2 kB): measured 4471469, ceiling 4472500.
+    assert total < 4_472_500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -77,7 +77,16 @@ export function slimForSync(slimmed, extras) {
   delete conv.temp;
   delete conv.queue;
   delete conv.queuePaused;
-  conv.attachments = (conv.attachments || []).filter((a) => !a.lost && a.content !== null && a.encoding !== "base64");
+  conv.attachments = (conv.attachments || []).flatMap((a) => {
+    if (!a) return [];
+    if (!a.lost && a.content !== null && a.encoding !== "base64") return [a];
+    // A file's bytes never travel with the history. Its name does, once sent with a message: the tab that still
+    // holds the file links it again, every other tab or device says « à joindre de nouveau » instead of
+    // answering without it. A file still waiting in a composer belongs to that tab only.
+    if (!a.sent || a.queued || typeof a.name !== "string" || !a.name) return [];
+    const size = Number.isSafeInteger(a.size) && a.size > 0 ? { size: a.size } : {};
+    return [{ name: a.name.slice(0, 200), ...size, encoding: "base64", sent: true, content: null, lost: true }];
+  });
   const walk = list => (list || []).map(t => {
     if (!t || typeof t !== "object") return t;
     const out = { ...t };
