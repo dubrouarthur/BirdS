@@ -39,12 +39,12 @@ import { startersFor, template } from "./quick-actions.js"; // the one catalogue
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { availableChoices, isLimited } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
-import { openPanel as openAccountPanel, profile } from "./account.js"; // « Compte »: who is signed in, the panel
+import { accountEmail, openPanel as openAccountPanel, profile } from "./account.js"; // « Compte »: who is signed in, the panel
 import { companyBlock, companyEntry, showCompany } from "./company.js"; // « À propos » › « Bird dans mon entreprise »
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { sharesPanel } from "./share.js"; // « Liens partagés »
 export * as share from "./share.js"; // « Lien de partage »: app.js reaches it once the conversation's modules are here
-import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
+import { forgetPersonal, historyOn, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
 
 import { STRINGS } from "./i18n.js";
@@ -2099,7 +2099,8 @@ export function openWelcome({ focusLang } = {}) {
         { class: "w-notes", "aria-label": t("welcome.notes") },
         note("clip", "welcome.note.file"),
         note("monitor", "welcome.note.ways", "w-note-ways"),
-        note("shield", "welcome.note.private"),
+        // an account: what the product says of its history (saved to the account when it is on), never « this browser »
+        note("shield", !accountEmail() ? "welcome.note.private" : historyOn() ? "welcome.note.account" : "welcome.note.plain"),
       ),
       h(
         "div",

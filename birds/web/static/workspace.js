@@ -180,7 +180,8 @@ export async function initWorkspace(account, info, index, unavailable) {
     if (accountHistory && owner === ws.owner && historyOn()) retireCache(owner);
   }
   if (info.memory?.on) maybeRefreshMemory();
-  if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown }) && questionsLeft()) openConsent();
+  // never over the first visit's welcome: asked at the next refresh of the account
+  if (D.consentDue(info, { busy: state.busy, shown: ws.sheetShown }) && questionsLeft() && !$("welcome")?.open) openConsent();
 }
 
 // Keep legacy drafts, unsent edits and local-only history.

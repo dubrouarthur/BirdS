@@ -4903,6 +4903,10 @@ body.is-page-drop .page-drop {
   font-weight: 600;
   text-align: center;
 }
+.page-drop-box small {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
 .page-drop-box .icon {
   inline-size: 32px;
   block-size: 32px;

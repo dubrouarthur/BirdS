@@ -68,6 +68,7 @@ export function renderQueue(conv, busy, hooks) {
   box.classList.toggle("qu-paused", paused);
   const focusAfter = (sel) => requestAnimationFrame(() => (box.querySelector(sel) || document.getElementById("composer-input"))?.focus());
   const item = (q, i) => {
+    const files = hooks.docsOf?.(q.id) || [];
     if (editingId === q.id) {
       const area = h("textarea", { class: "qu-edit-input", rows: "2", maxlength: String(Q.MAX_TEXT), "aria-label": t("qu.edit.label") });
       area.value = editDraft;
@@ -114,6 +115,10 @@ export function renderQueue(conv, busy, hooks) {
       { class: "qu-item", "data-qu": q.id, "aria-label": t("qu.item", { n: i + 1, total: list.length }) },
       h("span", { class: "qu-n num", "aria-hidden": "true", text: String(i + 1) }),
       h("span", { class: "qu-text", text: q.text, title: q.text }),
+      // the files that leave with this message (app.js keeps them out of the composer meanwhile)
+      files.length > 0 &&
+        h("span", { class: "qu-files", title: files.join(", "), "aria-label": t(files.length > 1 ? "qu.files.many" : "qu.files.one", { n: files.length, name: files[0] }) },
+          icon("clip"), h("span", { class: "num", "aria-hidden": "true", text: String(files.length) })),
       h(
         "span",
         { class: "qu-acts" },

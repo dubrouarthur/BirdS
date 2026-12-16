@@ -147,7 +147,8 @@ def test_home_sections_match_in_both_languages():
 
 def test_chat_welcome_tells_the_same_story_in_both_languages():
     i18n = text(STATIC / "i18n.js")
-    keys = ("welcome.credo", "welcome.try", "welcome.note.file", "welcome.note.ways", "welcome.note.private")
+    keys = ("welcome.credo", "welcome.try", "welcome.note.file", "welcome.note.ways", "welcome.note.private",
+            "welcome.note.account", "welcome.note.plain")
     for key in (*keys, "welcome.tour", "about.where", "about.where.p"):
         assert i18n.count(f'"{key}":') == 2, key
     # « c'est ça Bird »: what it is, then lightness and the freedom to install

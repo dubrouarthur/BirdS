@@ -1,12 +1,16 @@
 // The first visit's welcome and its guided tour (views.js openWelcome, welcome-tour.js): what Bird is, four examples
 // that write a request in the message box, three plain facts, then (optional) coach marks on the real interface.
 // Shown once, closed by « Commencer », Escape or a click beside it; replayed from Réglages › Aide.
-// On the demo server (no model):
+// An account sees it too, once per browser, after its sync question and with its own privacy line.
+// On the demo server (no model); the account part runs on tests/fixtures/account_server.py --workspace, started
+// here on a free port unless BIRD_ACCOUNT_URL names one:
 //   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9476 &
 //   BIRD_URL=http://127.0.0.1:9476/ SHOTS=/tmp/shots node tests/e2e/welcome.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 const { chromium } = require("playwright");
+const { spawn } = require("child_process");
 const fs = require("fs");
+const net = require("net");
 const path = require("path");
 const { navTo, settingsSection } = require("./nav-ui");
 
@@ -21,7 +25,7 @@ function check(cond, what) {
   console.log(`  ok  ${what}`);
 }
 
-async function open(browser, { width = 1280, height = 800, scheme = "light", lang = "fr", prefs = {}, motion } = {}) {
+async function open(browser, { width = 1280, height = 800, scheme = "light", lang = "fr", prefs = {}, motion, url = URL } = {}) {
   const phone = width < 600;
   const ctx = await browser.newContext({
     viewport: { width, height },
@@ -35,7 +39,7 @@ async function open(browser, { width = 1280, height = 800, scheme = "light", lan
   p.external = [];
   p.on("pageerror", (e) => p.errors.push(String(e)));
   p.on("request", (r) => {
-    if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url())) p.external.push(r.url());
+    if (!r.url().startsWith(url) && !/^(data|blob):/.test(r.url())) p.external.push(r.url());
   });
   await p.addInitScript(
     ([l, extra]) => {
@@ -48,7 +52,7 @@ async function open(browser, { width = 1280, height = 800, scheme = "light", lan
     },
     [lang, prefs],
   );
-  await p.goto(URL);
+  await p.goto(url);
   // the whole style sheets are in: the layout measured is the final one
   await p.waitForFunction(() => !document.querySelector("link[data-all]"), null, { timeout: 15000 }).catch(() => {});
   return p;
@@ -321,8 +325,139 @@ async function tourExits(browser) {
   await p.context().close();
 }
 
+
+// ---- an account (tests/fixtures/account_server.py --workspace: the code is always 123456)
+async function accountServer() {
+  if (process.env.BIRD_ACCOUNT_URL) return { url: process.env.BIRD_ACCOUNT_URL, stop: () => {} };
+  const port = await new Promise((done) => {
+    const s = net.createServer().listen(0, "127.0.0.1", () => {
+      const { port: free } = s.address();
+      s.close(() => done(free));
+    });
+  });
+  const root = path.join(__dirname, "..", "..");
+  const python = process.env.BIRD_PYTHON || path.join(root, ".venv", "bin", "python");
+  const server = spawn(python, ["tests/fixtures/account_server.py", "--workspace", "--messages", "100", "--port", String(port)], {
+    cwd: root,
+    env: { ...process.env, BIRD_RATE_LIMIT: "0" },
+    stdio: "ignore",
+  });
+  const url = `http://127.0.0.1:${port}/`;
+  for (let i = 0; i < 150; i++) {
+    if (await fetch(`${url}api/health`).then((r) => r.ok, () => false)) return { url, stop: () => server.kill() };
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  server.kill();
+  throw new Error("FAILED: the account server did not start");
+}
+
+const dialogs = (p) => p.evaluate(() => [...document.querySelectorAll("dialog[open]")].map((d) => d.id));
+const lastNote = (p) => p.locator("#welcome .w-note").last().innerText();
+
+async function signIn(p, email, phone) {
+  if (phone) await p.tap("#btn-menu");
+  await navTo(p, "#nav-account");
+  await p.fill("#acct-email-panel", email);
+  await p.locator("#account-panel .acct-go").click();
+  await p.fill("#acct-code-panel", "123456");
+  await p.waitForSelector("#ws-consent[open]"); // the account's own question, right after the sign-in
+}
+
+/** The same browser, as on a first connection: signed in (the session's cookie), nothing remembered of the welcome. */
+async function firstConnection(p, lang = "fr") {
+  await p.evaluate((l) => localStorage.setItem("bird.prefs", JSON.stringify({ lang: l })), lang);
+  await p.reload();
+  await p.waitForFunction(() => !document.querySelector("link[data-all]"), null, { timeout: 15000 }).catch(() => {});
+}
+
+async function account(browser, url) {
+  console.log("account");
+  // a visitor who saw the welcome, then signs in: the account's question comes alone, the welcome never again
+  let p = await open(browser, { url });
+  await p.waitForSelector("#welcome[open]");
+  check(/gardées dans ce navigateur/.test(await lastNote(p)), "visitor: conversations kept in this browser");
+  await p.click("#welcome-start");
+  await signIn(p, "welcome-sync@example.org");
+  check((await dialogs(p)).join() === "ws-consent", "sign-in after the welcome: the sync question alone");
+  await p.click('#ws-consent [data-act="ws-sync-yes"]');
+  await p.click('#ws-consent [data-act="ws-memory-no"]');
+  await p.locator('#ws-consent [data-act="ws-done"]').click({ timeout: 5000 }).catch(() => {});
+  await p.waitForFunction(() => !document.querySelector("dialog[open]"), null, { timeout: 8000 });
+  await p.waitForTimeout(1200);
+  check((await dialogs(p)).length === 0 && (await welcomed(p)), "already welcomed on this browser: no second welcome for the account");
+
+  // the account's first connection on a browser: the welcome, once, with the account's privacy line
+  await firstConnection(p);
+  await p.waitForSelector("#welcome[open] .w-title", { timeout: 10000 });
+  await settled(p, "#welcome");
+  const first = await p.evaluate(() => ({
+    note: [...document.querySelectorAll("#welcome .w-note")].pop().innerText,
+    text: document.querySelector("#welcome").innerText,
+    signed: !!document.querySelector("#side-profile")?.innerText.includes("welcome-sync"),
+    scroll: document.querySelector("#welcome").scrollHeight - document.querySelector("#welcome").clientHeight,
+    cta: document.querySelector("#welcome-start").getBoundingClientRect().bottom <= innerHeight,
+  }));
+  check((await dialogs(p)).join() === "welcome", "account, first connection on this browser: the welcome, alone");
+  check(
+    /enregistrées dans votre compte et disponibles sur vos appareils/.test(first.note) && !/ce navigateur/.test(first.text),
+    `account with its history on: « ${first.note.trim()} »`,
+  );
+  check(first.scroll <= 2 && first.cta, "account: the whole sheet and « Commencer » on screen");
+  await p.screenshot({ path: path.join(SHOTS, "welcome-account-1280x800-light-fr.png") });
+  await p.click("#welcome-start");
+  await p.reload();
+  await p.waitForTimeout(2500);
+  check((await dialogs(p)).length === 0 && (await welcomed(p)), "account: shown once, a reload does not bring it back");
+  // signed out, then in again on the same browser: still once
+  await navTo(p, "#nav-signout");
+  await p.locator("dialog[open] .btn-primary, dialog[open] .btn-danger").first().click({ timeout: 3000 }).catch(() => {});
+  await p.waitForFunction(() => document.querySelector("#nav-signout-item")?.hidden !== false, null, { timeout: 10000 });
+  await p.waitForFunction(() => !document.querySelector("dialog[open]"), null, { timeout: 8000 });
+  await p.waitForTimeout(800);
+  check((await dialogs(p)).length === 0, "signed out: no welcome");
+  await navTo(p, "#nav-account");
+  await p.fill("#acct-email-panel", "welcome-sync@example.org");
+  await p.locator("#account-panel .acct-go").click();
+  await p.fill("#acct-code-panel", "123456");
+  await p.waitForFunction(() => document.querySelector("#nav-signout-item")?.hidden === false, null, { timeout: 10000 });
+  await p.waitForTimeout(2000);
+  check(!(await isOpen(p, "#welcome")) && (await welcomed(p)), "signed in again: no welcome");
+  check(p.errors.length === 0 && p.external.length === 0, `account: no script error, no third-party request ${p.errors.slice(0, 1)}`);
+  await p.context().close();
+
+  // a phone; the sync question still unanswered on a first connection: it is asked first, the welcome follows it
+  p = await open(browser, { url, width: 360, height: 740 });
+  await p.waitForSelector("#welcome[open]");
+  await p.tap("#welcome-start");
+  await signIn(p, "welcome-later@example.org", true);
+  await firstConnection(p);
+  await p.waitForSelector("#ws-consent[open]", { timeout: 10000 });
+  await p.waitForTimeout(1500);
+  check((await dialogs(p)).join() === "ws-consent", "first connection with the sync question due: the question alone, no welcome under it");
+  await p.tap('#ws-consent [data-act="ws-later-both"]');
+  await p.waitForSelector("#welcome[open] .w-title", { timeout: 10000 });
+  await settled(p, "#welcome");
+  check((await dialogs(p)).join() === "welcome", "the welcome follows the answered question");
+  const later = await p.evaluate(() => {
+    const d = document.querySelector("#welcome");
+    return { note: [...d.querySelectorAll(".w-note")].pop().innerText, text: d.innerText, scroll: d.scrollHeight - d.clientHeight, bottom: d.getBoundingClientRect().bottom };
+  });
+  check(
+    /aucun traceur, aucun service tiers/.test(later.note) && !/ce navigateur|dans votre compte/.test(later.text),
+    `account without saved history: « ${later.note.trim()} »`,
+  );
+  check(later.scroll <= 2 && Math.abs(later.bottom - 740) < 2, "account, phone: a bottom sheet, nothing to scroll");
+  await p.screenshot({ path: path.join(SHOTS, "welcome-account-360x740-light-fr.png") });
+  await p.tap("#welcome-start");
+  await p.waitForTimeout(1500);
+  check((await dialogs(p)).length === 0 && (await welcomed(p)), "account, phone: closed, remembered, nothing opens after it");
+  check(p.errors.length === 0, `account, phone: no script error ${p.errors.slice(0, 1)}`);
+  await p.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
+  let fixture = null;
   try {
     for (const [width, height] of [[1280, 800], [360, 740]])
       for (const scheme of ["light", "dark"])
@@ -333,8 +468,11 @@ async function tourExits(browser) {
       for (const scheme of ["light", "dark"])
         for (const lang of ["fr", "en"]) await tour(browser, { width, height, scheme, lang });
     await tourExits(browser);
+    fixture = await accountServer();
+    await account(browser, fixture.url);
     console.log(`\nwelcome.spec.js: ${checks} checks passed`);
   } finally {
+    fixture?.stop();
     await browser.close();
   }
 })().catch((e) => {
