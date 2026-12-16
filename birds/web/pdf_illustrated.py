@@ -21,6 +21,8 @@ from birds.canvas import pdf_text
 from . import pdf_copy, pdf_layout, pdf_segments
 from .pdf_layout import Block, Page
 
+_MAX_PIXELS = 48_000_000  # rendered background of the whole document, held in memory
+
 
 @dataclass(frozen=True)
 class _Letter:
@@ -147,6 +149,39 @@ def _page(api, layer, width, height, excluded):
     return Page(width, height, _paragraphs(rows), illustrated=True)
 
 
+def _visible_pages(data):
+    """A copy is rebuilt at the size a reader shows. Move a crop box, or a media box that
+    does not start at the origin, to (0, 0) in a private working copy of the file."""
+    from pypdf import PdfWriter, Transformation
+    from pypdf.generic import NameObject, RectangleObject
+
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=True)
+        if reader.is_encrypted or not 1 <= len(reader.pages) <= pdf_layout._MAX_PAGES:
+            return data
+        boxes = []
+        for page in reader.pages:
+            media, crop = [float(v) for v in page.mediabox], [float(v) for v in page.cropbox]
+            box = (max(media[0], crop[0]), max(media[1], crop[1]), min(media[2], crop[2]), min(media[3], crop[3]))
+            if page.rotation or page.user_unit != 1 or not (box[0] < box[2] and box[1] < box[3]):
+                return data
+            boxes.append(box)
+        if all(box[:2] == (0, 0) and page.cropbox == page.mediabox
+               for box, page in zip(boxes, reader.pages, strict=True)):
+            return data
+        writer = PdfWriter(clone_from=reader)
+        for page, (x0, y0, x1, y1) in zip(writer.pages, boxes, strict=True):
+            page.add_transformation(Transformation().translate(-x0, -y0))
+            for name in ("/CropBox", "/TrimBox", "/BleedBox", "/ArtBox"):
+                page.pop(name, None)
+            page[NameObject("/MediaBox")] = RectangleObject([0, 0, x1 - x0, y1 - y0])
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+    except Exception:  # noqa: BLE001 - the unchanged file then meets the usual checks
+        return data
+
+
 def prepare(data: bytes, *, check=lambda: None) -> pdf_copy.Copy:
     import pypdfium2 as pdfium
     import pypdfium2.raw as api
@@ -155,6 +190,7 @@ def prepare(data: bytes, *, check=lambda: None) -> pdf_copy.Copy:
 
     if not isinstance(data, bytes) or len(data) > MAX_ATTACHMENT_BYTES:
         raise ValueError("oversized illustrated PDF")
+    original, data = data, _visible_pages(data)
     pages, images, mapping = [], [], {}
     pixels = chars = 0
     try:
@@ -165,6 +201,12 @@ def prepare(data: bytes, *, check=lambda: None) -> pdf_copy.Copy:
             pdf_artwork.validate(reader)
         except Exception as exc:
             raise ValueError("invalid illustrated PDF") from exc
+        # A long brochure gets a coarser background instead of a refusal: the text is typeset
+        # anew at full sharpness, only photographs and drawings lose resolution.
+        area = sum(math.ceil(2 * float(p.mediabox.width)) * math.ceil(2 * float(p.mediabox.height)) for p in reader.pages)
+        zoom = min(1, math.sqrt(_MAX_PIXELS / max(1, area)))
+        if zoom < .55:
+            raise ValueError("oversized PDF artwork")
         with pdf_text._LOCK, pdfium.PdfDocument(data) as document:
             if len(document) != len(reader.pages) or api.FPDF_GetSignatureCount(document):
                 raise ValueError("inconsistent or signed PDF")
@@ -172,15 +214,15 @@ def prepare(data: bytes, *, check=lambda: None) -> pdf_copy.Copy:
                 check()
                 with closing(document[i]) as page:
                     w, h = pdf_layout_size(source, page)
-                    pixels += math.ceil(2 * w) * math.ceil(2 * h)
-                    if pixels > 48_000_000:
+                    pixels += math.ceil(2 * zoom * w) * math.ceil(2 * zoom * h)
+                    if pixels > 1.02 * _MAX_PIXELS:
                         raise ValueError("oversized PDF artwork")
                     with closing(page.get_textpage()) as layer:
                         count = layer.count_chars()
                         chars += count
                         if not 1 <= count <= 20_000 or chars > pdf_layout._MAX_CHARS:
                             raise ValueError("scan or oversized text layer")
-                        image, excluded = pdf_artwork.prepare_page(api, page, layer, i + 1)
+                        image, excluded = pdf_artwork.prepare_page(api, page, layer, i + 1, zoom)
                         images.append((w, h, image))
                         layout = _page(api, layer, w, h, excluded)
                 pdf_segments.zones(layout)
@@ -190,7 +232,7 @@ def prepare(data: bytes, *, check=lambda: None) -> pdf_copy.Copy:
                 if len(mapping) > pdf_layout._MAX_BLOCKS:
                     raise ValueError("oversized illustrated layout")
         check()
-        return pdf_copy.Copy(pages, pdf_art_layer.build(images), mapping)
+        return pdf_copy.Copy(pages, pdf_art_layer.build(images), mapping, None if data is original else data)
     finally:
         for _, _, image in images:
             image.close()
@@ -206,20 +248,4 @@ def pdf_layout_size(source, page):
     return w, h
 
 
-def fit_check(plan, language, aliases):
-    """Include every placement of a repeated header in the one bounded repair pass."""
-    targets = {}
-    for i, page in enumerate(plan.pages, 1):
-        for j, (block, box) in enumerate(zip(pdf_segments.blocks(page), pdf_segments.zones(page), strict=True), 1):
-            key = f"p{i}_b{j}"
-            targets.setdefault(aliases.get(key, key), []).append((page, block, box))
-
-    def fits(key, value):
-        try:
-            for page, block, box in targets[key]:
-                pdf_copy._emit(page, block, box, value, language == "Chinese")
-        except ValueError:
-            return False
-        return True
-
-    return fits
+fit_check = pdf_copy.fit_check

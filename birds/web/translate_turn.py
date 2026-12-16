@@ -46,26 +46,39 @@ _WORD_OTHER = re.compile(
 )
 
 
-_PDF_LANGS = {**_LANGS, "allemand": "German", "german": "German", "chinois": "Chinese",
-              "chinese": "Chinese", "chinois simplifie": "Chinese", "simplified chinese": "Chinese"}
-_CODES = {"French": "FR", "English": "EN", "German": "DE", "Chinese": "ZH"}
-_PDF_NAMES = {"French": "français", "English": "anglais", "German": "allemand", "Chinese": "chinois simplifié"}
+_PDF_LANGS = {**_LANGS, "allemand": "German", "german": "German", "chinois": "Chinese", "mandarin": "Chinese",
+              "chinese": "Chinese", "chinois simplifie": "Chinese", "simplified chinese": "Chinese",
+              "espagnol": "Spanish", "spanish": "Spanish", "italien": "Italian", "italian": "Italian",
+              "portugais": "Portuguese", "portuguese": "Portuguese", "neerlandais": "Dutch", "dutch": "Dutch"}
+_CODES = {"French": "FR", "English": "EN", "German": "DE", "Chinese": "ZH", "Spanish": "ES", "Italian": "IT",
+          "Portuguese": "PT", "Dutch": "NL"}
+_PDF_NAMES = {"French": "français", "English": "anglais", "German": "allemand", "Chinese": "chinois simplifié",
+              "Spanish": "espagnol", "Italian": "italien", "Portuguese": "portugais", "Dutch": "néerlandais"}
 _PDF_LANG = "(?:" + "|".join(sorted(_PDF_LANGS, key=len, reverse=True)) + ")"
 _PDF_PAIR = re.compile(
     rf"(?P<action>(?:tradui[st]|traduisez|traduire|traduction|translate)(?:[- ](?:le|la|it))?"
     rf"(?: (?:le|ce|mon|this|the) (?:pdf|document|fichier|file))? )?"
-    rf"(?:et |and |aussi |also )?(?:en|vers|into|in|to) (?:l')?(?P<a>{_PDF_LANG})"
-    rf"(?:(?: et | and |, | & )(?:en |in |into |to )?(?:l')?(?P<b>{_PDF_LANG}))?"
-    r"(?: aussi| as well| please| svp| s'il te plait| stp)?[.!?]*"
+    rf"(?:(?:et|and|aussi|also|puis|then|maintenant|now|pareil|idem|same) ){{0,2}}(?:en|vers|into|in|to) (?:l')?(?P<a>{_PDF_LANG})"
+    rf"(?P<b>(?:(?:,? et |,? and |, | & |,? puis |,? then )(?:en |in |into |to )?(?:l')?{_PDF_LANG}){{1,5}})?"
+    r"(?: aussi| as well| too| please| svp| s'il te plait| stp| maintenant| now)?"
+    r"(?:,? (?:en gardant|en conservant|sans changer|keeping|with) (?:la |the )?(?:meme )?(?:mise en page|layout)| ?(?:same|meme) layout)?"
+    r" ?[.!?]*"
 )
+
+
+def _pdf_languages(match):
+    names = re.findall(_PDF_LANG, match["a"] + (match["b"] or ""))
+    return tuple(dict.fromkeys(_PDF_LANGS[name] for name in names))
 
 
 _PDF_RETRY = re.compile(
     r"(?:(?:bah|ben|alors|oui|ok|allez|vas[- ]y|go ahead|yes|please),? ){0,3}"
     r"(?:(?:tradui[st]|traduisez)(?:[- ](?:le|la)| (?:ce|le) (?:pdf|document|fichier))"
-    r"|translate (?:it|(?:this|the) (?:pdf|document|file)))"
+    r"|translate (?:it|(?:this|the) (?:pdf|document|file))"
+    r"|reessa(?:ie|yez?)|recommence[zr]?|retente[zr]?|try again|retry)"
     r"(?:,? (?:quand meme|anyway|please|svp|stp|s'il te plait))? ?[.!?]*"
 )
+_PDF_AGAIN = re.compile(r"reessa|recommence|retente|try again|retry")
 _PDF_SUMMARY = re.compile(
     r"(?:(?:resume[rz]?(?:[- ]moi)?(?: (?:le|ce|mon) | du | de ce )|"
     r"(?:fais|faites)(?:[- ]moi)? un resume (?:du|de ce) )(?:doc(?:ument)?|pdf|fichier)"
@@ -102,6 +115,21 @@ def _pdf_previous(history, source):
     return _pdf_words(last)
 
 
+def _pdf_started(history, source):
+    """A verbless « et en espagnol » continues a translation of the same PDF, however many
+    languages were asked for one after the other since the request that named the action."""
+    turns = list(history)
+    for _ in range(8):
+        last = _pdf_previous(turns, source)
+        prior = _PDF_PAIR.fullmatch(last)
+        if target(last, ".pdf") or (prior and prior["action"]):
+            return True
+        if not prior:
+            return False
+        turns = turns[:-2]
+    return False
+
+
 def _pdf_request(words, new, old, made, history):
     """Allow a terse follow-up only with one unambiguous original and intent."""
     if len(new or old) != 1:
@@ -116,7 +144,9 @@ def _pdf_request(words, new, old, made, history):
         if _PDF_RETRY.fullmatch(text):
             previous = _pdf_previous(history, source)
             if _PDF_SUMMARY.fullmatch(previous):
-                return source, None  # Ask for the missing target before doing any work.
+                # « Traduis-le » after a summary lacks its target: ask before doing any work.
+                # « Réessaie » after a summary asks for the summary again, not for a translation.
+                return None if _PDF_AGAIN.search(text) else (source, None)
             match = _PDF_PAIR.fullmatch(previous)
             if not (match and match["action"] and not match["b"]):
                 return None
@@ -128,19 +158,18 @@ def _pdf_request(words, new, old, made, history):
     if not match:
         return None
     if not match["action"] and not answering:
-        last = _pdf_previous(history, source)
-        prior = _PDF_PAIR.fullmatch(last)
-        if new or not (target(last, ".pdf") or prior and prior["action"]):
+        if new or not _pdf_started(history, source):
             return None
     if not new and made:
         from .backends import sanitize_filename
 
         # Do not translate a translation, or pick an original among unrelated documents.
         stem = sanitize_filename(Path(source).stem)[:82]
-        if any(not re.fullmatch(re.escape(stem) + r"-(?:FR|EN|DE|ZH)(?:-unsigned|-non-signe)?\.pdf",
+        codes = "|".join(_CODES.values())
+        if any(not re.fullmatch(re.escape(stem) + rf"-(?:{codes})(?:-unsigned|-non-signe)?\.pdf",
                                m["name"], re.I) for m in made):
             return None
-    langs = tuple(dict.fromkeys(_PDF_LANGS[k] for k in (match["a"], match["b"]) if k))
+    langs = _pdf_languages(match)
     return source, (langs[0] if len(langs) == 1 else langs)
 
 
@@ -161,7 +190,9 @@ def target(words, ext):
         )
         if _WORD_OTHER.search(text):
             return None
-    if ext == ".pdf" and re.search(r"\b(?:german|allemand|chinese|chinois)\b", text):
+    if ext == ".pdf" and re.search(
+            r"\b(?:german|allemand|chinese|chinois|mandarin|espagnol|spanish|italien|italian|portugais|portuguese|"
+            r"neerlandais|dutch)\b", text):
         match = _pdf_intent(words)
         if match and match["action"] and not match["b"]:
             return _PDF_LANGS[match["a"]]
@@ -245,6 +276,18 @@ class CopiedPassage(Incomplete):
     """All keys may be present even when the model echoed part of the source."""
 
 
+class TimedOut(Incomplete):
+    """The time allowed for the turn ended before every part was translated."""
+
+    def __init__(self, done=0, parts=0):
+        super().__init__(done, parts)
+        self.done, self.parts = done, parts
+
+
+class TooLong(Incomplete):
+    """More text than one turn may translate."""
+
+
 def _check_passage(source, value, language, seen):
     """Check coverage without imposing a single translation on different contexts."""
     words = re.findall(r"[^\W\d_]+", _PROTECTED.sub("", source))
@@ -254,7 +297,7 @@ def _check_passage(source, value, language, seen):
     copied = " ".join(words).casefold() == " ".join(output).casefold()
     # Keep figures, names and URLs in the identity. Formatting alone is not a translation.
     passage = " ".join(source.split())
-    if seen.setdefault(passage, copied) != copied:
+    if seen is not None and seen.setdefault(passage, copied) != copied:
         raise CopiedPassage
     # In a mixed-language document most unchanged text is legitimate. Only flag
     # unambiguous French/English prose, not headings, short fragments or quotations.
@@ -642,9 +685,106 @@ _ENGLISH_CITATION = re.compile(
 )
 
 
+_MONTHS = {}
+for _number, _names in enumerate((
+    "janvier january jan januar enero gennaio janeiro januari", "février fevrier february feb februar febrero febbraio fevereiro februari",
+    "mars march mar märz marz marzo março maart", "avril april apr abril aprile", "mai may mayo maggio maio mei",
+    "juin june jun juni junio giugno junho", "juillet july jul juli julio luglio julho",
+    "août aout august aug agosto augustus", "septembre september sept sep septiembre settembre setembro",
+    "octobre october oct oktober octubre ottobre outubro", "novembre november nov noviembre",
+    "décembre decembre december dec dezember diciembre dicembre dezembro",
+), 1):
+    _MONTHS.update(dict.fromkeys(_names.split(), str(_number)))
+_NUMBER_WORDS = {}
+for _number, _names in enumerate((
+    "deux two zwei dos due dois duas twee", "trois three drei tres tre três drie", "quatre four vier cuatro quattro quatro",
+    "cinq five fünf cinco cinque vijf", "six sechs seis sei zes", "sept seven sieben siete sette sete zeven",
+    "huit eight acht ocho otto oito", "neuf nine neun nueve nove negen", "dix ten zehn diez dieci dez tien",
+    "onze eleven elf once undici", "douze twelve zwölf doce dodici doze twaalf",
+), 2):
+    _NUMBER_WORDS.update(dict.fromkeys(_names.split(), str(_number)))
+_NOON = re.compile(
+    r"\b(?:midi|minuit|noon|midday|midnight|mittags?|mitternacht|mediod[ií]a|medianoche|mezzogiorno|mezzanotte|"
+    r"meio-dia|meia-noite|middag|middernacht)\b|[中正]午|午夜", re.I)
+_CLOCK = re.compile(
+    r"(?<![\dA-Za-zÀ-ÿ.,:/-])(?:"
+    r"(?P<h1>[01]?\d|2[0-4])\s?[hH]\s?(?P<m1>[0-5]\d)?(?![A-Za-zÀ-ÿ\d])"                      # 12h, 22h30, 15 h 00
+    r"|(?P<h2>[01]?\d|2[0-4])(?:[:.](?P<m2>[0-5]\d))?\s?(?P<half>[aApP])\.?\s?[mM]\b\.?"    # 4 p.m., 10:30 pm
+    r"|(?P<h3>[01]?\d|2[0-4])(?:[:.](?P<m3>[0-5]\d))?\s?(?:Uhr|uur|o['’]clock)\b"           # 12 Uhr, 12.30 uur
+    r"|(?P<h4>[01]?\d|2[0-4])\s?[点點时時](?:(?P<m4>[0-5]?\d)\s?分|(?P<half4>半))?"             # 12点, 10点30分
+    r"|(?P<h5>[01]?\d|2[0-4]):(?P<m5>[0-5]\d)(?![\d:])"                                    # 12:00
+    r")")
+_NUMERIC_DATE = re.compile(r"(?<![\d.,/-])(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})(?![\d/-])|(\d{1,2})\s?月(?:\s?(\d{1,2})\s?[日号])?")
+_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[   .,'’]\d{3})+(?![\d])")
+
+
+def _number_tokens(text):
+    """Typed reading of the figures of one block: clock times modulo twelve hours, thousands
+    separators removed. Return the ordered tokens and the figures that words may stand for."""
+    text = _PROTECTED.sub(" ", text)
+    tokens, implied, dated = [], [], False
+    pieces, cursor = [], 0
+    for match in _CLOCK.finditer(text):
+        groups = match.groupdict()
+        hour = next(groups[k] for k in ("h1", "h2", "h3", "h4", "h5") if groups[k] is not None)
+        minute = next((groups[k] for k in ("m1", "m2", "m3", "m4", "m5") if groups[k] is not None), "0")
+        if groups["half4"]:
+            minute = "30"
+        pieces.append(text[cursor:match.start()])
+        pieces.append(f" ￼{len(tokens)}￼ ")
+        tokens.append(("clock", int(hour) % 12, int(minute)))
+        cursor = match.end()
+    text = "".join([*pieces, text[cursor:]])
+    if _NOON.search(text):
+        implied.extend(("clock", 0, 0) for _ in _NOON.findall(text))
+
+    def date(match):
+        nonlocal dated
+        dated = True
+        parts = [g for g in match.groups() if g and g.isdecimal()]
+        return " " + " ".join(str(int(g)) for g in parts) + " "
+
+    text = _NUMERIC_DATE.sub(date, text)
+    text = _THOUSANDS.sub(lambda m: re.sub(r"\D", "", m[0]), text)
+    ordered = []
+    for match in re.finditer(r"￼(\d+)￼|\d+", text):
+        ordered.append(tokens[int(match[1])] if match[1] else match[0])
+    for word in re.findall(r"[^\W\d_]+", text.lower()):
+        if word in _MONTHS:
+            implied.append(_MONTHS[word])
+            dated = True
+        elif word in _NUMBER_WORDS:
+            implied.append(_NUMBER_WORDS[word])
+    return ordered, implied, dated
+
+
+def _same_figures(source, value):
+    """12h = 12:00 = 12 p.m. = noon, 1 350 = 1,350, 11 juin 2021 = 11.06.2021 = 2021年6月11日.
+    Word order differs between languages, so figures may move. A changed, added or lost one may not."""
+    from collections import Counter
+
+    first, first_words, _ = _number_tokens(source)
+    second, second_words, _ = _number_tokens(value)
+    if first == second:
+        return True
+    if len(first) == len(second) and all(any(isinstance(t, tuple) for t in side) for side in (first, second)):
+        # "de 9h à 18h" can become "von 9 bis 18 Uhr": one marker for both hours, in the same order.
+        def alike(a, b):
+            if isinstance(b, tuple):
+                a, b = b, a
+            return a == b or (isinstance(a, tuple) and isinstance(b, str) and not a[2]
+                              and len(b) <= 2 and int(b) % 12 == a[1])
+
+        if all(alike(a, b) for a, b in zip(first, second, strict=True)):
+            return True
+    missing = Counter(first) - Counter(second)
+    added = Counter(second) - Counter(first)
+    return not (missing - Counter(second_words)) and not (added - Counter(first_words))
+
+
 def _layout_numbers(source, value, language):
     """Greek 'παρ. 1 άρθρου 3' becomes 'Article 3(1)'. Compare typed citations in place,
-    never a sorted bag of numbers that would permit changing a date, amount or article."""
+    never a sorted bag of numbers that would permit changing an amount or article."""
     def signature(text, pattern):
         cursor = 0
         parts = []
@@ -660,7 +800,14 @@ def _layout_numbers(source, value, language):
 
     if language == "English" and _GREEK_CITATION.search(source) and _ENGLISH_CITATION.search(value):
         return signature(source, _GREEK_CITATION) == signature(value, _ENGLISH_CITATION)
-    return re.findall(r"\d+", source) == re.findall(r"\d+", value)
+    if _GREEK_CITATION.search(source):
+        return re.findall(r"\d+", source) == re.findall(r"\d+", value)  # a legal reference keeps its order
+    return _same_figures(source, value)
+
+
+def _protected_tokens(text):
+    # A sentence can end right after an address: the final period is not part of it.
+    return sorted(token.rstrip(".,;:!?)»”’'\"。，；：！？）」』、") for token in _PROTECTED.findall(text))
 
 
 def _translated_value(source, value, language, seen, *, pdf, recompose):
@@ -676,8 +823,11 @@ def _translated_value(source, value, language, seen, *, pdf, recompose):
         or not value.strip()
         or "\n" in value
         or "\r" in value
-        or (not recompose and re.findall(r"\d", source) != re.findall(r"\d", value))
-        or _PROTECTED.findall(source) != _PROTECTED.findall(value)
+        or (not recompose and not pdf and re.findall(r"\d", source) != re.findall(r"\d", value))
+        or (not recompose and pdf and re.findall(r"\d", source) != re.findall(r"\d", value)
+            and (_GREEK_CITATION.search(source) or not _same_figures(source, value)))
+        or (_protected_tokens(source) != _protected_tokens(value) if pdf
+            else _PROTECTED.findall(source) != _PROTECTED.findall(value))
     ):
         raise Incomplete
     if recompose:
@@ -707,8 +857,13 @@ def _layout_headers(mapping):
     return aliases
 
 
-def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits=None):
-    """No speculative queue. Account for a complete wave before validating or launching the next."""
+def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits=None, *,
+                      recompose=True, kept=None):
+    """No speculative queue. Account for a complete wave before validating or launching the next.
+
+    A block that cannot be confirmed is asked again once. If it still cannot be confirmed it keeps
+    its source wording and is reported in ``kept``: one block never withholds the document.
+    """
     from concurrent.futures import ThreadPoolExecutor, wait
 
     from birds.harness.llm import EndpointError
@@ -717,56 +872,114 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fit
     workers = min(3, len(groups), max(1, getattr(agent.cfg, "max_calls_per_step", 1)))
     if getattr(profile, "key", None) == "bird-35b-fast":
         workers = 1  # single-slot llama.cpp
-    changes, seen, failed = {}, {}, {}
+    changes, seen, failed, first = {}, {}, {}, {}
+    copied, echoed = set(), {}
+    kept = set() if kept is None else kept
+    sources = {key: source for group in groups for key, source in group.items()}
+    total = sum(map(len, sources.values()))
     completed = 0
     # One correction per bad block at most, never another pass over the document.
-    repair_chars = min(8000, max(4000, sum(len(v) for group in groups for v in group.values()) // 10))
+    repair_chars = min(12000, max(4000, total // 4))
+
+    def confirmed(key, value, relaxed):
+        source = sources[key]
+        passage = " ".join(source.split())
+        try:
+            value = _translated_value(source, value, language, None, pdf=True, recompose=recompose)
+            if "".join(value.split()) == "".join(source.split()):
+                value = source.strip()  # spacing alone is not a translation
+            # Translated elsewhere in this document and echoed here: ask once. A short label that
+            # comes back unchanged a second time (« Restrictions », « 12h ») is the model's answer.
+            if value == source.strip() and passage in seen and not (relaxed and len(passage.split()) <= 3):
+                raise CopiedPassage
+        except CopiedPassage:
+            copied.add(key)
+            raise
+        if fits and not fits(key, value, relaxed):
+            raise Incomplete
+        if value == source.strip():
+            echoed.setdefault(passage, []).append(key)
+        else:
+            seen[passage] = True
+        return value
+
+    def unusable(keys):
+        return sum(len(sources[key]) for key in keys) * 2 > total
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for retry in (False, True):
+            if retry:
+                # The same passage came back translated in one place and untouched in another.
+                for key in [key for passage in echoed.keys() & seen.keys() for key in echoed.pop(passage)]:
+                    if len(failed) < 96 and len(sources[key]) <= repair_chars:
+                        repair_chars -= len(sources[key])
+                        failed[key] = sources[key]
+                    else:
+                        kept.add(key)
             pending = list(_groups(failed)) if retry else groups
-            if retry and len(pending) > 3:
-                raise Incomplete
+            if retry:
+                # One wave of corrections at most. What it cannot hold keeps its source wording.
+                kept.update(key for group in pending[3:] for key in group)
+                pending = pending[:3]
             for offset in range(0, len(pending), workers):
                 ctx.check()
                 if time.monotonic() >= deadline:
-                    raise Incomplete
+                    if not retry:
+                        raise TimedOut(completed, len(groups))
+                    kept.update(key for group in pending[offset:] for key in group)
+                    break
                 jobs = pending[offset:offset + workers]
                 futures = [pool.submit(generate, batch, retry) for batch in jobs]
                 wait(futures)  # each generation honours the shared deadline and cancellation
+                outputs = []
                 for future in futures:
-                    if future.exception() is None:
+                    error = future.exception()
+                    if error is None:
                         _translation_usage(run, future.result())
+                        outputs.append(future.result())
+                    elif isinstance(error, EndpointError):
+                        outputs.append(error)
+                    else:
+                        ctx.check()
+                        raise error
                 ctx.check()
-                try:
-                    outputs = [f.result() for f in futures]
-                except EndpointError as exc:
-                    # An ambiguous paid request must never be resubmitted.
-                    if not run.usage:
-                        raise
-                    run.report["tokens_exact"] = False
-                    raise Incomplete from exc
-                if time.monotonic() >= deadline:
-                    raise Incomplete
+                if time.monotonic() >= deadline and not retry:
+                    raise TimedOut(completed, len(groups))
                 for batch, out in zip(jobs, outputs, strict=True):
-                    result = _translation_result(out)
-                    # Unknown keys cannot add content. Recover only missing expected keys.
-                    if not result or (result.keys() - batch.keys() and not batch.keys() - result.keys()):
-                        raise Incomplete
+                    if isinstance(out, EndpointError):
+                        # An ambiguous paid request must never be resubmitted.
+                        if not run.usage:
+                            raise out
+                        run.report["tokens_exact"] = False
+                        kept.update(batch)
+                        continue
+                    try:
+                        result = _translation_result(out)
+                        # Unknown keys cannot add content. Recover only missing expected keys.
+                        if not result or (result.keys() - batch.keys() and not batch.keys() - result.keys()):
+                            raise Incomplete
+                    except Incomplete:
+                        result = {}
                     for key, source in batch.items():
                         try:
-                            value = _translated_value(source, result.get(key), language, seen, pdf=True, recompose=True)
-                            if fits and not fits(key, value):
-                                if retry:
-                                    raise ValueError("translation exceeds its available space")
-                                raise Incomplete
+                            value = confirmed(key, result.get(key), retry)
                         except Incomplete:
-                            if retry or len(failed) >= 32 or len(source) > repair_chars:
-                                raise
-                            repair_chars -= len(source)
-                            failed[key] = source
-                        else:
-                            if value != source:
-                                changes[key] = value
+                            if not retry and len(failed) < 96 and len(source) <= repair_chars:
+                                repair_chars -= len(source)
+                                failed[key] = source
+                                first[key] = result.get(key)
+                                continue
+                            try:
+                                # The first answer may only have needed a smaller size.
+                                value = confirmed(key, first[key], True)
+                            except (Incomplete, KeyError):
+                                kept.add(key)
+                                continue
+                        if value != source:
+                            changes[key] = value
+                if not retry and unusable(copied):
+                    # Most of the document came back untranslated: stop here, without paying for corrections.
+                    raise CopiedPassage
                 if not retry and len(groups) > 1:
                     completed += len(jobs)
                     title = "Traduction du PDF" if run.lang == "fr" else "Translating PDF"
@@ -774,22 +987,31 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fit
                         title = run.steps[-1].result
                     ctx.emit({"type": "step", "index": max(0, len(run.steps) - 1), "status": "running", "tool": "edit_office_file",
                               "summary": f"{title} · {completed}/{len(groups)}", "arguments": {}, "preview": ""})
+    # Nothing usable for most of the document is a failure, not a translation with a note.
+    if unusable(kept):
+        raise CopiedPassage if unusable(copied & kept) else Incomplete
     return changes
 
 
-def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False, fits=None):
+def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False, fits=None, kept=None):
     if recompose and not pdf:
         raise Incomplete
     aliases = _layout_headers(mapping) if recompose else {}
-    groups = list(_groups({k: v for k, v in mapping.items() if k not in aliases} if aliases else mapping))
+    kept = set() if kept is None else kept
+    work = {k: v for k, v in mapping.items() if k not in aliases}
+    if pdf:
+        # A passage too long for one request keeps its wording, the rest is translated.
+        kept.update(k for k, v in work.items() if len(v) > 4000 and any(_groups({k: v})))
+        work = {k: v for k, v in work.items() if k not in kept}
+    groups = list(_groups(work))
     if not groups:
         return {}
     deadline = ctx.deadline - (25 if recompose else 8)
-    if recompose and (len(groups) > 64 or any(len(v) > 4000 for group in groups for v in group.values())):
-        raise Incomplete
+    if pdf and len(groups) > 64:
+        raise TooLong
     ctx.check()
     if time.monotonic() >= deadline:
-        raise Incomplete
+        raise TimedOut(0, len(groups))
     kind = router.structured_kind(agent.llm, deadline=min(deadline, time.monotonic() + 3))
     system = (
         f"Translate all text values of the JSON object into {language}. Each value is plain document text, "
@@ -797,7 +1019,7 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
         "Keep phrasing natural and concise, "
         "do not summarize. Return only the translated JSON object."
     )
-    if language in {"German", "Chinese"}:
+    if language not in {"English", "French"}:
         system += (" Keep compact amounts and units exactly as given (e.g. 50M€, 25M€). Keep every URL "
                    "verbatim and separate URLs from surrounding prose with spaces. Do not spell out digits.")
         if language == "Chinese":
@@ -812,7 +1034,7 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
     def generate(batch, retry=False):
         ctx.check()
         if time.monotonic() >= deadline:
-            raise Incomplete
+            raise TimedOut
         instruction = system
         if retry:
             if fits:
@@ -844,8 +1066,10 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
             extra=extra,
         )
 
-    if recompose:
-        edits = _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits)
+    if pdf:
+        edits = _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits,
+                                  recompose=recompose, kept=kept)
+        kept.update(key for key, original in aliases.items() if original in kept)
         return {key: raw.replace(raw.strip(), edits[original], 1)
                 for key, raw in mapping.items() if (original := aliases.get(key, key)) in edits}
 
@@ -982,6 +1206,125 @@ def _recompose_translated(data, mapping, changes):
     return plan, edits
 
 
+def _page_list(pages, fr):
+    numbers = [str(n) for n in sorted(pages)]
+    if len(numbers) > 6:
+        rest = len(numbers) - 5
+        numbers = numbers[:5] + [f"{rest} autres" if fr else f"{rest} others"]
+    if len(numbers) == 1:
+        return "page " + numbers[0]
+    return "pages " + ", ".join(numbers[:-1]) + (" et " if fr else " and ") + numbers[-1]
+
+
+def _kept_note(kept, fr):
+    """One short sentence: what to read again, and where. No technical list."""
+    pages = {int(m[1]) for key in kept if (m := re.match(r"p(\d+)", key))}
+    if not kept or not pages:
+        return ""
+    where = _page_list(pages, fr)
+    if len(kept) == 1:
+        return (f" À relire : un passage est resté dans la langue d’origine, {where}." if fr
+                else f" To re-read: one passage was left in the original language, {where}.")
+    return (f" À relire : {len(kept)} passages sont restés dans la langue d’origine, {where}." if fr
+            else f" To re-read: {len(kept)} passages were left in the original language, {where}.")
+
+
+def _has_signature(data):
+    """A signature field, signed or not: the copy must stay separate and say so."""
+    import io
+
+    from pypdf import PdfReader
+
+    if b"/Sig" not in data and b"/ByteRange" not in data and b"/ObjStm" not in data:
+        return False
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        form = reader.root_object.get("/AcroForm")
+        todo = list(form.get_object().get("/Fields", [])) if form is not None else []
+        for _ in range(2000):
+            if not todo:
+                break
+            field = todo.pop().get_object()
+            if field.get("/FT") == "/Sig":
+                return True
+            todo.extend(field.get("/Kids", []))
+        return "/Perms" in reader.root_object
+    except Exception:  # noqa: BLE001 - an unreadable form is treated as protected
+        return True
+
+
+def _pdf_refusal(data, exc, fr):
+    """Say what really stopped the copy and what to do next. Local diagnosis, never a guess."""
+    import io
+
+    from pypdf import PdfReader
+
+    from . import pdf_layout
+
+    reasons = []
+    while exc is not None and len(reasons) < 6:
+        reasons.append(str(exc))
+        exc = exc.__cause__
+    text = " | ".join(reasons)
+    limit = pdf_layout._MAX_PAGES
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        encrypted = reader.is_encrypted
+        count = 0 if encrypted else len(reader.pages)
+    except Exception:  # noqa: BLE001 - an unreadable file gets the generic sentence
+        encrypted, count = False, 0
+    if encrypted:
+        return ("Ce PDF est protégé par un mot de passe ou un chiffrement : je ne peux pas en lire le texte. "
+                "L’original est intact. Une copie non protégée permettrait de le traduire."
+                if fr else
+                "This PDF is protected by a password or encryption, so I cannot read its text. "
+                "The original is unchanged. An unprotected copy would let me translate it.")
+    if count > limit:
+        return (f"Ce PDF compte {count} pages : la traduction avec mise en page est limitée à {limit} pages par fichier. "
+                f"L’original est intact. Envoyez-le en parties de {limit} pages au plus."
+                if fr else
+                f"This PDF has {count} pages: layout-preserving translation is limited to {limit} pages per file. "
+                f"The original is unchanged. Send it in parts of up to {limit} pages.")
+    if re.search(r"^scan or|scanned PDF|oversized artwork stream|oversized text layer|no translatable text", text):
+        return ("Je n’ai pas trouvé de texte exploitable sur toutes les pages. Le PDF original est intact. "
+                "Une version avec texte sélectionnable permettrait de reprendre la traduction."
+                if fr else
+                "I could not find usable text on every page. The original PDF is unchanged. "
+                "A copy with selectable text would let me try again.")
+    if re.search(r"oversized (?:PDF )?(?:artwork|raster|background|in-place)\b(?! stream)|oversized artwork raster", text):
+        return ("Les images de ce PDF sont trop lourdes pour que la copie traduite tienne dans le chat. "
+                "L’original est intact. Une version allégée (images compressées) ou envoyée en plusieurs parties "
+                "permettrait de le traduire."
+                if fr else
+                "The images of this PDF are too heavy for the translated copy to fit in the chat. "
+                "The original is unchanged. A lighter version (compressed images) or the file sent in several "
+                "parts would let me translate it.")
+    if re.search(r"hidden|invisible|not visible|unaccounted text", text):
+        return ("Ce PDF contient du texte masqué ou superposé à une image (par exemple la couche d’un document "
+                "numérisé) : je ne peux pas garantir que la copie reprendrait ce que vous voyez. L’original est intact. "
+                "Une version exportée depuis le logiciel d’origine, avec du texte sélectionnable, permettrait de le traduire."
+                if fr else
+                "This PDF contains hidden text or text laid over an image (such as the layer of a scanned document), "
+                "so I cannot guarantee that a copy would show what you see. The original is unchanged. "
+                "A version exported from the authoring software, with selectable text, would let me translate it.")
+    if re.search(r"interactive|signed|signature|layered|PDF form\b|PDF field|artwork action|annotation|unsupported page "
+                 r"transform or action", text):
+        return ("Ce PDF contient des éléments actifs ou protégés (formulaire à remplir, script, calques, pièce jointe "
+                "ou champ de signature) : par sécurité, je ne le recompose pas. L’original est intact. "
+                "Une version exportée à plat (« imprimer en PDF ») permettrait de le traduire."
+                if fr else
+                "This PDF contains active or protected elements (a fillable form, script, layers, an attachment "
+                "or a signature field), so for safety I do not rebuild it. The original is unchanged. "
+                "A flattened version (“print to PDF”) would let me translate it.")
+    if re.search(r"geometry|page rotation|page transform", text):
+        return ("Les pages de ce PDF sont pivotées ou recadrées d’une façon que je ne sais pas reproduire fidèlement. "
+                "L’original est intact. Une version exportée à plat (« imprimer en PDF ») permettrait de le traduire."
+                if fr else
+                "The pages of this PDF are rotated or cropped in a way I cannot reproduce faithfully. "
+                "The original is unchanged. A flattened version (“print to PDF”) would let me translate it.")
+    return ""
+
+
 def attempt(agent, ctx, lang, plan):
     from birds.harness.llm import EndpointError
 
@@ -1012,16 +1355,63 @@ def attempt(agent, ctx, lang, plan):
             label = _PDF_NAMES[language].capitalize() if lang == "fr" else language
             reports.append((label, run.answer))
     if reports:
-        if (len(run.files) == 2 and reports[0][1] == reports[1][1]
+        same = len({message for _, message in reports}) == 1
+        if (len(run.files) == len(targets) and same
                 and reports[0][1].startswith(("J’ai traduit le texte et recomposé", "I translated the text and rebuilt"))):
-            run.answer = (("J’ai traduit le texte et recomposé deux copies du PDF en "
-                           + " et en ".join(_PDF_NAMES[t] for t in targets) + ".")
-                          if lang == "fr" else
-                          "I translated and rebuilt two PDF copies in " + " and ".join(targets) + ".")
+            count = len(targets)
+            names = [_PDF_NAMES[t] for t in targets]
+            if lang == "fr":
+                number = "deux" if count == 2 else str(count)
+                run.answer = (f"J’ai traduit le texte et recomposé {number} copies du PDF en "
+                              + ", en ".join(names[:-1]) + " et en " + names[-1] + ".")
+            else:
+                number = "two" if count == 2 else str(count)
+                run.answer = (f"I translated and rebuilt {number} PDF copies in "
+                              + ", ".join(targets[:-1]) + " and " + targets[-1] + ".")
             run.answer += reports[0][1].partition(".")[2]
         else:
             run.answer = "\n\n".join(f"**{label}** — {message}" for label, message in reports)
     return run
+
+
+def _pdf_plan(data, exc, ctx, limit):
+    """A PDF whose text cannot be replaced in place gets a rebuilt copy: (plan, recomposed).
+
+    Passive navigation (links, bookmarks, an opening view, an empty form) never reaches a
+    rebuilt copy, so it does not stop it. Signatures keep their separate, labelled path.
+    """
+    from . import pdf_copy, pdf_illustrated
+
+    reason = str(exc)
+    if reason == "unsupported interactive, signed or layered PDF":
+        try:
+            return pdf_copy.prepare(data), False
+        except ValueError:
+            if _has_signature(data):
+                raise
+    elif reason not in _PLAIN_PDF | {"unsupported PDF form or graphical object", "oversized in-place PDF",
+                                     "unsupported rotated, hidden or clipped PDF text"}:
+        raise exc
+    if reason != "oversized in-place PDF":
+        try:
+            plan = pdf_copy.prepare(data, plain=True)
+            # A lossless background of photographs can outgrow the chat limit: re-encode it instead.
+            if len(plan.layer) <= .85 * limit:
+                return plan, True
+        except ValueError as layout_error:
+            if str(layout_error) not in {
+                "unsupported PDF form or graphical object", "scan or oversized PDF image",
+                "unsupported PDF grid", "unsupported PDF table",
+                "unsupported PDF text orientation, visibility or size",
+                "oversized PDF raster", "oversized PDF artwork", "oversized PDF background",
+                "unsupported PDF page geometry",
+            }:
+                raise
+    ctx.check()
+    plan = pdf_illustrated.prepare(data, check=ctx.check)
+    if len(plan.layer) > .97 * limit:
+        raise OverflowError  # known before any model work: the pictures alone are too heavy
+    return plan, True
 
 
 def _attempt_one(agent, ctx, lang, plan, run, multi):
@@ -1053,44 +1443,32 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
     pdf_plan = None
     fits = None
     recomposed = False
+    kept = set()
+    data = b""
     try:
         data = safe_path(workspace, rel).read_bytes()
         try:
             mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
+            if ext == ".pdf" and len(data) > .97 * ctx.max_inline_file_bytes:
+                # The in-place copy keeps every source image: it could not be attached.
+                raise ValueError("oversized in-place PDF")
         except ValueError as exc:
             if ext != ".pdf":
                 raise
             from . import pdf_copy
 
-            if str(exc) in _PLAIN_PDF | {
-                "unsupported PDF form or graphical object", "unsupported rotated, hidden or clipped PDF text",
-            }:
-                try:
-                    pdf_plan = pdf_copy.prepare(data, plain=True)
-                except ValueError as layout_error:
-                    if str(layout_error) not in {
-                        "unsupported PDF form or graphical object", "scan or oversized PDF image",
-                        "unsupported PDF grid", "unsupported PDF table",
-                        "unsupported PDF text orientation, visibility or size",
-                    }:
-                        raise
-                    from . import pdf_illustrated
-
-                    ctx.check()
-                    pdf_plan = pdf_illustrated.prepare(data, check=ctx.check)
-                    fits = pdf_illustrated.fit_check(pdf_plan, language, _layout_headers(pdf_plan.mapping))
-                recomposed = True
-            elif exc.args == ("unsupported interactive, signed or layered PDF",):
-                try:
-                    pdf_plan = pdf_copy.prepare(data)
-                except ValueError:
+            try:
+                pdf_plan, recomposed = _pdf_plan(data, exc, ctx, ctx.max_inline_file_bytes)
+            except ValueError as layout_error:
+                if str(exc) == "oversized in-place PDF":
+                    raise OverflowError from layout_error
+                if str(exc) == "unsupported interactive, signed or layered PDF":
                     pdf_notice = _signed_pdf_notice(data, fr)
-                    raise
-            else:
                 raise
+            fits = pdf_copy.fit_check(pdf_plan, language, _layout_headers(pdf_plan.mapping) if recomposed else ())
             mapping = pdf_plan.mapping
         changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf",
-                             recompose=pdf_plan is not None, fits=fits)
+                             recompose=pdf_plan is not None, fits=fits, kept=kept)
         if not changes:
             raise Incomplete
         ctx.check()
@@ -1113,6 +1491,12 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
                 ctx.check()
                 pdf_plan, repacked = _recompose_translated(data, mapping, changes)
                 recomposed = True
+                # The model has already answered: a passage that has no room keeps its source wording.
+                fits = pdf_copy.fit_check(pdf_plan, language)
+                kept.update(key for key, value in repacked.items() if not fits(key, value, True))
+                repacked = {key: value for key, value in repacked.items() if key not in kept}
+                if not repacked:
+                    raise ValueError("translation exceeds its available space") from exc
                 translated = pdf_copy.render(data, pdf_plan, repacked, language, check=ctx.check)
         if len(translated) > ctx.max_inline_file_bytes:
             raise OverflowError
@@ -1135,10 +1519,11 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
             run.answer = (
                 "J’ai traduit le texte et recomposé une copie du PDF. J’ai vérifié le nombre et le format des pages "
                 "ainsi que la position du texte. Les polices et les retours à la ligne peuvent différer. "
-                "Les liens ne sont plus actifs et les textes dans les images restent inchangés. L’original est intact."
+                "Les liens et les signets ne sont plus actifs et les textes dans les images restent inchangés. "
+                "L’original est intact."
                 if fr else
                 "I translated the text and rebuilt a PDF copy. I checked the page count, dimensions and text placement. "
-                "Fonts and line breaks may differ. Links are inactive and text in images is unchanged. "
+                "Fonts and line breaks may differ. Links and bookmarks are inactive and text in images is unchanged. "
                 "The original is intact."
             )
         elif pdf_plan is not None:
@@ -1167,6 +1552,7 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
             )
         if review:
             run.answer += " " + _overflow_note(review, fr)
+        run.answer += _kept_note(kept, fr)
     except Incomplete as exc:
         step.error = "incomplete_translation"
         run.answer = (
@@ -1174,13 +1560,41 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
             if fr
             else "I couldn't verify the complete translation. The original is unchanged."
         )
-        if isinstance(exc, CopiedPassage):
+        if ext == ".pdf":
             run.answer = (
-                "Un passage semble avoir été recopié sans être traduit. Je n’ai pas livré de copie partielle. "
-                "L’original est intact."
+                "Je n’ai pas obtenu de traduction exploitable pour la plus grande partie du document. "
+                "Je n’ai joint aucun fichier et l’original est intact. Vous pouvez relancer la traduction."
                 if fr else
-                "A passage appears to have been copied without translation. I withheld the partial copy. "
-                "The original is unchanged."
+                "I did not get a usable translation for most of the document. "
+                "No file was attached and the original is unchanged. You can ask for the translation again."
+            )
+        if isinstance(exc, TimedOut):
+            progress = ""
+            if exc.parts:
+                progress = (f" ({exc.done} partie{'s' if exc.done > 1 else ''} sur {exc.parts})" if fr
+                            else f" ({exc.done} of {exc.parts} parts)")
+            run.answer = (
+                f"La traduction n’a pas pu se terminer dans le temps imparti{progress}. Je n’ai joint aucun fichier "
+                "et l’original est intact. Relancez-la, ou envoyez le document en plusieurs parties."
+                if fr else
+                f"The translation could not finish in the time allowed{progress}. No file was attached and "
+                "the original is unchanged. Ask again, or send the document in several parts."
+            )
+        elif isinstance(exc, TooLong):
+            run.answer = (
+                "Ce document contient trop de texte pour une seule traduction. L’original est intact. "
+                "Envoyez-le en plusieurs parties."
+                if fr else
+                "This document holds too much text for a single translation. The original is unchanged. "
+                "Send it in several parts."
+            )
+        elif isinstance(exc, CopiedPassage):
+            run.answer = (
+                "La plus grande partie du texte m’est revenue recopiée sans être traduite. Je n’ai joint aucun fichier "
+                "et l’original est intact. Vous pouvez relancer la traduction."
+                if fr else
+                "Most of the text came back copied without translation. No file was attached and "
+                "the original is unchanged. You can ask for the translation again."
             )
         elif preserved and not any(_groups(mapping)):
             run.answer = (
@@ -1189,10 +1603,13 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
             ) + _preserved_notes(preserved, fr)
     except OverflowError:
         step.error = "file_too_large"
+        size = f"{ctx.max_inline_file_bytes / 1e6:.2g}"
         run.answer = (
-            "La copie traduite dépasse la taille que le chat peut joindre. L’original est intact."
+            f"La copie traduite dépasse la taille que le chat peut joindre ({size} Mo). L’original est intact. "
+            "Une version allégée (images compressées) ou envoyée en plusieurs parties permettrait de le traduire."
             if fr
-            else "The translated copy is too large to attach in chat. The original is unchanged."
+            else f"The translated copy is too large to attach in chat ({size} MB). The original is unchanged. "
+            "A lighter version (compressed images) or the file sent in several parts would let me translate it."
         )
     except (ValueError, OSError) as exc:
         step.error = "unsupported_layout"
@@ -1220,15 +1637,7 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
                 "I did not attach a file. The signed PDF is unchanged."
             )
         elif ext == ".pdf":
-            if str(exc).startswith(("scan or", "scanned PDF")):
-                pdf_notice = (
-                    "Je n’ai pas trouvé de texte exploitable sur toutes les pages. Le PDF original est intact. "
-                    "Une version avec texte sélectionnable permettrait de reprendre la traduction."
-                    if fr else
-                    "I could not find usable text on every page. The original PDF is unchanged. "
-                    "A copy with selectable text would let me try again."
-                )
-            run.answer = pdf_notice or (
+            run.answer = pdf_notice or _pdf_refusal(data, exc, fr) or (
                 "Je n’ai pas pu vérifier que la copie traduite reprendrait tout le texte visible. "
                 "Le PDF original est intact. Une version modifiable permettrait de reprendre la traduction."
                 if fr else

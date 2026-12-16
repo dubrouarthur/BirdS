@@ -103,14 +103,19 @@ def test_font_missing_glyph_reuses_validated_translation_only_once(backend_fixtu
     assert "signature" not in result["content"]
 
 
-def test_rebuilt_pdf_never_releases_an_incomplete_document(backend_fixture, monkeypatch):  # noqa: F811
+def test_rebuilt_pdf_keeps_the_source_wording_of_a_block_that_cannot_fit(backend_fixture, monkeypatch):  # noqa: F811
+    # Owner decision of 16 December 2026: one block without room no longer withholds the document.
     source = sample(_TAGGED)
     result, calls = request_file(
         backend_fixture, monkeypatch, "Traduis en anglais", "Rapport.pdf", source,
         lambda batch: {k: "annual" * 100 if v == "Bilan annuel" else _WORDS[v] for k, v in batch.items()},
     )
-    assert len(calls) == 1
-    assert not result.get("files") and "intact" in result["content"] and "signée" not in result["content"]
+    assert len(calls) == 2 and list(calls[1].values()) == ["Bilan annuel"]  # one correction request, never a loop
+    file, = result["files"]
+    text = PdfReader(io.BytesIO(base64.b64decode(file["data"]))).pages[0].extract_text()
+    assert "Bilan annuel" in text and "annualannual" not in text and "Green energy" in text
+    assert "À relire : un passage est resté dans la langue d’origine, page 1." in result["content"]
+    assert "signée" not in result["content"]
 
 
 def test_word_positioned_trailing_space_is_not_a_clipped_letter():

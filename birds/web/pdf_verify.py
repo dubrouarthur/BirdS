@@ -24,6 +24,78 @@ _ACTIONS = {"/GoTo", "/GoToR", "/GoToE", "/Launch", "/Thread", "/URI", "/Sound",
             "/Rendition", "/Trans", "/GoTo3DView", "/RichMediaExecute"}
 
 
+def _destination(value):
+    """A place in the same document: an explicit page view or a named destination."""
+    value = value.get_object() if hasattr(value, "get_object") else value
+    if isinstance(value, dict):
+        value = value.get("/D")
+        value = value.get_object() if hasattr(value, "get_object") else value
+    if isinstance(value, (str, bytes)):
+        return True
+    return (isinstance(value, list) and 1 <= len(value) <= 6
+            and all(isinstance(v, (int, float, str)) or v is None or type(v).__name__ in ("NullObject", "IndirectObject")
+                    for v in value))
+
+
+def _navigation(action):
+    """Go to a page of this document or name a web address. Nothing is launched, sent or run."""
+    action = action.get_object() if hasattr(action, "get_object") else action
+    if not isinstance(action, dict) or action.keys() - {"/Type", "/S", "/D", "/URI", "/IsMap", "/NewWindow"}:
+        return False
+    if action.get("/S") == "/GoTo":
+        return "/URI" not in action and "/D" in action and _destination(action["/D"])
+    target = action.get("/URI")
+    return (action.get("/S") == "/URI" and "/D" not in action and isinstance(target, (str, bytes))
+            and len(target) <= 2048
+            and str(target if isinstance(target, str) else target.decode("latin-1")).lower().startswith(
+                ("http://", "https://", "mailto:")))
+
+
+def _link(obj):
+    """A plain link rectangle. Its target is neither opened nor carried into a copy."""
+    obj = obj.get_object() if hasattr(obj, "get_object") else obj
+    if (not isinstance(obj, dict) or obj.get("/Subtype") != "/Link"
+            or obj.keys() & {"/AA", "/AP", "/FS", "/OC", "/Popup", "/RichMediaContent", "/PA"}):
+        return False
+    if "/A" in obj:
+        return "/Dest" not in obj and _navigation(obj["/A"])
+    return "/Dest" in obj and _destination(obj["/Dest"])
+
+
+def harmless(obj):
+    """Keys of one source dictionary that only navigate or describe (links, bookmarks, the opening
+    view, an empty form, alternative text). "" marks a dictionary that is itself such an object.
+
+    Rebuilt copies are made of pixels and newly typeset text: these objects are read to be told
+    apart from active content, then left behind. Scripts, launch or submit actions, real form
+    fields, embedded files, layers and signatures are never in this set.
+    """
+    fine = set()
+    if "/OpenAction" in obj:
+        first = obj["/OpenAction"]
+        first = first.get_object() if hasattr(first, "get_object") else first
+        if _destination(first) if isinstance(first, list) else (_navigation(first) and first.get("/S") == "/GoTo"):
+            fine.add("/OpenAction")
+    if "/AcroForm" in obj:
+        form = obj["/AcroForm"]
+        form = form.get_object() if hasattr(form, "get_object") else form
+        if (isinstance(form, dict) and not form.get("/Fields")
+                and not form.keys() - {"/Fields", "/DA", "/DR", "/NeedAppearances", "/Q"}):
+            fine.add("/AcroForm")
+    if "/A" in obj and _navigation(obj["/A"]):
+        fine.add("/A")
+    if "/Annots" in obj:
+        annots = obj["/Annots"]
+        annots = annots.get_object() if hasattr(annots, "get_object") else annots
+        if isinstance(annots, list) and len(annots) <= 256 and all(_link(a) for a in annots):
+            fine.add("/Annots")
+    if "/Alt" in obj and isinstance(obj["/Alt"], (str, bytes)) and len(obj["/Alt"]) <= 2000:
+        fine.add("/Alt")
+    if _link(obj) or (obj.get("/S") in ("/GoTo", "/URI") and _navigation(obj)):
+        fine.add("")
+    return fine
+
+
 def _passive(reader):
     """Examine even orphaned objects copied into the writer's cross-reference table."""
     from pypdf.generic import IndirectObject
@@ -98,23 +170,26 @@ def _check_lines(lines, plan, width, height):
     # Read in stream order, independently of column positions. A line break
     # may replace a space. Never strip spaces inside a line or reorder words.
     used = []
-    for value, box in plan:
+    for value, box, *turned in plan:
         target = _normal(value)
         x0, y0, x1, y1 = box
         if not target or not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
             raise ValueError("invalid PDF target")
         offset = 0
-        last_bottom = y0
+        # Lines of a quarter-turned caption follow one another from left to right.
+        vertical = bool(turned and turned[0])
+        last = x0 if vertical else y0
         while offset < len(target):
             line = next(lines, None)
             if line is None or not target.startswith(line[1], offset):
                 raise ValueError("missing, changed or reordered PDF text")
             obj, text, bounds = line
             left, top, right, bottom = bounds
-            if not (left >= x0 - _TOLERANCE and top >= last_bottom - _TOLERANCE
-                    and right <= x1 + _TOLERANCE and bottom <= y1 + _TOLERANCE):
+            if not (left >= x0 - _TOLERANCE and top >= y0 - _TOLERANCE
+                    and right <= x1 + _TOLERANCE and bottom <= y1 + _TOLERANCE
+                    and (left if vertical else top) >= last - _TOLERANCE):
                 raise ValueError("overlapping PDF lines or text outside its target")
-            last_bottom = bottom
+            last = right if vertical else bottom
             used.append((obj, bounds))
             offset += len(text)
             if target.startswith(" ", offset):
@@ -151,7 +226,7 @@ def _visible(api, page, lines, width, height):
             raise ValueError("PDF text not visible in rendering")
 
 
-def verify(data: bytes, result: bytes, plans: list[list[tuple[str, _Box]]]) -> None:
+def verify(data: bytes, result: bytes, plans: list[list[tuple]]) -> None:
     """Reject the entire derivative if any page fails. Never write to the source or emit its text."""
     import pypdfium2 as pdfium
     import pypdfium2.raw as api

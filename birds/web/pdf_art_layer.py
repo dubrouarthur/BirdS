@@ -17,7 +17,7 @@ def _encode(image, quality):
 
 def build(images):
     # Leave room for the two embedded faces and text in a 3 MB chat file.
-    for quality in (90, 80, 72, 62):
+    for quality in (90, 80, 72, 62, 52, 42):
         streams = [_encode(image, quality) for _, _, image in images]
         if sum(map(len, streams)) <= 2_250_000:
             break

@@ -61,10 +61,16 @@ class Page:
 
 def _annotations(reader):
     """Only passive, already signed widgets. Neither values nor appearances are extracted."""
+    from . import pdf_verify
+
     root = reader.root_object
-    if any(key in root for key in ("/Perms", "/OpenAction", "/AA", "/Names", "/OCProperties", "/AF")):
+    fine = pdf_verify.harmless(root)
+    names = root.get("/Names")
+    if names is not None and not (names.get_object().keys() - {"/Dests"}):
+        fine.add("/Names")  # named places in the document, nothing embedded or scripted
+    if any(key in root and key not in fine for key in ("/Perms", "/OpenAction", "/AA", "/Names", "/OCProperties", "/AF")):
         raise ValueError("interactive or layered PDF")
-    if "/AcroForm" not in root:
+    if "/AcroForm" not in root or "/AcroForm" in fine:
         return set()
     form = root["/AcroForm"]
     fields = form["/Fields"]
@@ -294,6 +300,8 @@ def _extract(data, *, plain=False):
     import pypdfium2.raw as api
     from pypdf import PdfReader
 
+    from . import pdf_verify
+
     source = PdfReader(io.BytesIO(data), strict=True)
     if source.is_encrypted or not 1 <= len(source.pages) <= _MAX_PAGES:
         raise ValueError("encrypted or oversized PDF")
@@ -316,10 +324,10 @@ def _extract(data, *, plain=False):
                     raise ValueError("unsupported PDF page geometry")
                 widgets = []
                 annots = original["/Annots"] if "/Annots" in original else []
-                if len(annots) > 16 or len(annots) != api.FPDFPage_GetAnnotCount(view):
+                if len(annots) > (256 if plain else 16) or len(annots) != api.FPDFPage_GetAnnotCount(view):
                     raise ValueError("unsupported PDF annotations")
                 for ref in annots:
-                    if plain and _web_link(ref.get_object()):
+                    if plain and (_web_link(ref.get_object()) or pdf_verify._link(ref)):
                         continue  # never open or transfer its target
                     key = ref.idnum, ref.generation
                     if key not in signatures:

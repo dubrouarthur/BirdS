@@ -1,0 +1,696 @@
+"""A translated PDF is delivered by default (owner decision of 16 December 2026).
+
+Synthetic files and a simulated model that answers like the production one: clock times
+rewritten, URLs and proper nouns left as they are, wording that does not fit. A quality check
+that cannot confirm one block keeps that block's source wording and adds one sentence to the
+answer. Signatures, active content, hidden text and encryption still refuse the file.
+"""
+
+import base64
+import io
+import re
+from types import SimpleNamespace
+
+import pytest
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    FloatObject,
+    NameObject,
+    NumberObject,
+    RectangleObject,
+    TextStringObject,
+)
+
+from birds.web import pdf_copy, pdf_illustrated, pdf_verify, translate_turn
+from tests.test_pdf_illustrated import _spread
+from tests.test_pdf_layout import _pdf, _text
+from tests.test_translate_turn import backend_fixture, request_file  # noqa: F401
+
+AGENT = SimpleNamespace(_allowed=lambda: {"read_file", "make_document"})
+BASE = {"Rapport annuel": "Annual report", "Voici nos ventes en 2025.": "Our sales in 2025.",
+        "Suite du rapport": "Continued", "Legende": "Key"}
+GERMAN = {"Rapport annuel": "Jahresbericht", "Voici nos ventes en 2025.": "Hier sind unsere Verkäufe im Jahr 2025.",
+          "Suite du rapport": "Fortsetzung", "Legende": "Legende"}
+CHINESE = {"Rapport annuel": "年度报告", "Voici nos ventes en 2025.": "这是我们2025年的销售额。",
+           "Suite du rapport": "报告续篇", "Legende": "图例"}
+DELIVERED = "J’ai traduit le texte et recomposé une copie du PDF."
+NOTE = "À relire : un passage est resté dans la langue d’origine, page 1."
+
+
+def _obj(**values):
+    """Like the layout helper, but a text string stays a text string."""
+    return DictionaryObject({NameObject("/" + k): NameObject("/" + v) if type(v) is str else v
+                             for k, v in values.items()})
+
+
+def _saved(writer):
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def _lines(*lines):
+    return _spread(extra="".join(_text(22, 330 - 14 * i, line) for i, line in enumerate(lines)))
+
+
+def _translate(backend, monkeypatch, data, answers, prompt="traduis en anglais", name="Rapport.pdf", **options):
+    model = answers if callable(answers) else (lambda batch: {k: answers.get(v, v) for k, v in batch.items()})
+    result, calls = request_file(backend, monkeypatch, prompt, name, data, model, **options)
+    files = {f["name"]: base64.b64decode(f["data"]) for f in result.get("files") or []}
+    return result["content"], calls, files
+
+
+def _page_text(data, page=0):
+    return " ".join(PdfReader(io.BytesIO(data), strict=True).pages[page].extract_text().split())
+
+
+# --- PDF-01, PDF-07: the same quantity in another notation is the same figure ----------------
+
+@pytest.mark.parametrize(("source", "translation"), [
+    ("12h", "12:00"), ("00h 6h", "00:00 6:00"), ("(de 12h à 15h00)", "(from 12:00 to 15:00)"),
+    ("20h 22h30", "20:00 22:30"), ("16h", "4 p.m."), ("22h30", "10:30 p.m."),
+    ("de 8h30 à 12h", "from 8:30 to 12:00"), ("de 8h30 à 12h", "from 8:30 a.m. to noon"),
+    ("ouvert de 9h à 18h", "geöffnet von 9 bis 18 Uhr"), ("à 14h", "下午2点"), ("de 8h30 a 12h et de 14h a 18h.", "为8h30至12h和14h至18h。"),
+    ("Altitude de 1400 ft", "Altitude of 1,400 ft"), ("1 350 m", "1,350 m"), ("4,2 M€", "€4.2M"),
+    ("DU 1ER", "FROM 1ST"), ("Edition mai 2022", "2022年5月版"),
+    ("Arrete du 14 mars 2019", "Verordnung vom 14.03.2019"), ("Du 1er avril au 30 septembre", "4月1日至9月30日"),
+    ("Pas plus de 3 avions", "No more than three aircraft"), ("le 14/03/2019", "14 March 2019"),
+    ("Les livraisons sont reçues au quai n° 3 avant 16h.", "Lieferungen werden vor 16h am Quai Nr. 3 angenommen."),
+])
+def test_localised_hours_dates_and_separators_are_the_same_figures(source, translation):
+    assert translate_turn._same_figures(source, translation)
+
+
+@pytest.mark.parametrize(("source", "translation"), [
+    ("Article 11", "Article 12"), ("3 avions", "4 aircraft"), ("12h", "13:00"), ("0,05", "0,5"),
+    ("en 2025", "in 2025 and 2026"), ("12 avions", "aircraft"), ("1400 ft", "13,000 ft"), ("22h30", "10:20 p.m."),
+])
+def test_a_changed_added_or_lost_figure_is_still_caught(source, translation):
+    assert not translate_turn._same_figures(source, translation)
+
+
+def test_protected_address_may_end_a_sentence():
+    text = "More information at https://www.example.org"
+    assert translate_turn._translated_value("Plus d'infos sur https://www.example.org.", text, "English", {},
+                                            pdf=True, recompose=True) == text
+    chinese = "更多信息见 https://www.example.org。"
+    assert translate_turn._translated_value("Plus d'infos sur https://www.example.org.", chinese, "Chinese", {},
+                                            pdf=True, recompose=True) == chinese
+    with pytest.raises(translate_turn.Incomplete):
+        translate_turn._translated_value("Plus d'infos sur https://www.example.org.",
+                                         "More information at https://www.example.com", "English", {},
+                                         pdf=True, recompose=True)
+
+
+@pytest.mark.parametrize(("line", "translation", "language", "words"), [
+    ("Ferme de 22h30 a 6h.", "Closed from 10:30 p.m. to 6 a.m.", "anglais", BASE),
+    ("Altitude de 1400 ft au point N.", "Altitude of 1,400 ft at point N.", "anglais", BASE),
+    ("Pas plus de 3 avions en tour de piste.", "No more than three aircraft in the circuit.", "anglais", BASE),
+    ("Plus d'infos sur https://www.example.org.", "More information at https://www.example.org", "anglais", BASE),
+    ("Edition mai 2022", "2022年5月版", "chinois", CHINESE),
+    ("Arrete du 14 mars 2019", "Verordnung vom 14.03.2019", "allemand", GERMAN),
+], ids=["hours", "thousands", "number-word", "url-then-period", "chinese-date", "german-date"])
+def test_model_that_localises_figures_gets_a_delivered_copy_in_one_call(
+    backend_fixture, monkeypatch, line, translation, language, words,  # noqa: F811
+):
+    content, calls, files = _translate(backend_fixture, monkeypatch, _lines(line), words | {line: translation},
+                                       prompt=f"traduis en {language}")
+    assert len(calls) == 1 and len(files) == 1 and "À relire" not in content
+    assert " ".join(translation.split()) in _page_text(next(iter(files.values())))
+
+
+def test_model_that_rewrites_hours_in_a_plain_pdf_gets_a_delivered_copy(backend_fixture, monkeypatch):  # noqa: F811
+    source = _pdf(_text(20, 400, "Accueil de 8h30 a 12h.") + _text(20, 370, "Livraisons avant 16h au quai 3."))
+    answers = {"Accueil de 8h30 a 12h.": "Reception from 8:30 to 12:00.",
+               "Livraisons avant 16h au quai 3.": "Deliveries at dock 3 before 4 p.m."}
+    content, calls, files = _translate(backend_fixture, monkeypatch, source, answers, name="Note.pdf")
+    assert len(calls) == 1 and "À relire" not in content
+    assert _page_text(files["Note-EN.pdf"]) == "Reception from 8:30 to 12:00. Deliveries at dock 3 before 4 p.m."
+
+
+def test_block_with_a_really_different_figure_keeps_its_wording_and_is_reported(backend_fixture, monkeypatch):  # noqa: F811
+    line = "Altitude de 1400 ft au point N."
+    content, calls, files = _translate(backend_fixture, monkeypatch, _lines(line),
+                                       BASE | {line: "Altitude of 1,500 ft at point N."})
+    assert [list(call.values()) for call in calls][1:] == [[line]]  # asked again once, never a loop
+    text = _page_text(files["Rapport-EN.pdf"])
+    assert line in text and "1,500" not in text and "Annual report" in text
+    assert content.startswith(DELIVERED) and content.endswith(NOTE)
+
+
+# --- PDF-06: a passage identical in both languages no longer refuses the document -----------
+
+def test_model_that_leaves_urls_and_names_untouched_gets_a_delivered_copy(backend_fixture, monkeypatch):  # noqa: F811
+    address = "Plus d'informations sur www.example.org/aerodrome et https://www.example.org"
+    name = "Direction des services de la navigation et de la securite du grand ensemble"
+    answers = GERMAN | {address: "Weitere Informationen auf www.example.org/aerodrome und https://www.example.org"}
+    source = _spread(extra=_text(22, 330, address, size=8) + _text(22, 290, name, size=8))
+    content, calls, files = _translate(backend_fixture, monkeypatch, source, answers, prompt="traduis en allemand")
+    text = _page_text(files["Rapport-DE.pdf"])
+    assert "www.example.org/aerodrome" in text and "https://www.example.org" in text and name in text
+    assert "Jahresbericht" in text
+    # The institution name stayed in French twice: one sentence says where to look.
+    assert [list(call.values()) for call in calls][1:] == [[name]]
+    assert content.endswith(NOTE)
+
+
+def test_untouched_address_alone_needs_neither_a_correction_nor_a_note(backend_fixture, monkeypatch):  # noqa: F811
+    content, calls, files = _translate(backend_fixture, monkeypatch,
+                                       _lines("https://www.example.org", "contact@example.org"), GERMAN,
+                                       prompt="traduis en allemand")
+    assert len(calls) == 1 and "https://www.example.org" not in calls[0].values()
+    assert "https://www.example.org" in _page_text(files["Rapport-DE.pdf"]) and "À relire" not in content
+
+
+def test_short_label_left_as_it_is_twice_is_accepted_without_a_note(backend_fixture, monkeypatch):  # noqa: F811
+    source = _pdf(_text(20, 440, "Restrictions") + _text(20, 400, "Rapport annuel") + _text(20, 360, "Restrictions")
+                  + _text(20, 320, "Ouvert de 12h a 16h, restrictions le dimanche pour tous les vols.")
+                  + _text(20, 280, "Suite du rapport")
+                  + _text(20, 240, "Ouvert de 12h a 16h, restrictions le dimanche pour tous les vols."))
+    long = "Open from 12:00 to 16:00, restrictions on Sundays for all flights."
+
+    def model(batch):
+        done, out = set(), {}
+        for key, value in batch.items():  # the first occurrence is translated, the next one echoed
+            first = value not in done and len(batch) > 2
+            done.add(value)
+            out[key] = BASE.get(value) or ((long if value.startswith("Ouvert") else "Limits") if first else value)
+        return out
+
+    content, calls, files = _translate(backend_fixture, monkeypatch, source, model)
+    assert [sorted(call.values()) for call in calls][1:] == [[
+        "Ouvert de 12h a 16h, restrictions le dimanche pour tous les vols.", "Restrictions"]]
+    text = _page_text(files["Rapport-EN.pdf"])
+    assert text.count("Restrictions") == 1 and "Limits" in text and long in text
+    # Only the sentence that stayed in French twice is worth a second look.
+    assert content.endswith(NOTE)
+
+
+# --- PDF-02: a quarter-turned caption on two lines -------------------------------------------
+
+def test_rotated_caption_wrapped_on_two_lines_is_delivered(backend_fixture, monkeypatch):  # noqa: F811
+    caption = "Key to the symbols used in the chart"
+    content, calls, files = _translate(backend_fixture, monkeypatch, _spread(), BASE | {"Legende": caption})
+    assert len(calls) == 1 and "À relire" not in content
+    data = files["Rapport-EN.pdf"]
+    stream = PdfReader(io.BytesIO(data)).pages[0].get_contents().get_data().decode()
+    assert stream.count(" -1 0 ") + stream.count(" -1 0.0 ") >= 2 or stream.count("0 1 -1 ") >= 2
+    assert caption in _page_text(data)
+
+
+def test_verification_still_rejects_overlapping_lines_of_turned_text():
+    left, right = (None, "ab", (10, 10, 20, 60)), (None, "cd", (15, 10, 25, 60))
+    plan = [("ab cd", (5, 5, 40, 70), True)]
+    with pytest.raises(ValueError, match="overlapping PDF lines"):
+        pdf_verify._check_lines(iter([left, right]), plan, 100, 100)
+    apart = (None, "cd", (22, 10, 32, 60))
+    assert len(pdf_verify._check_lines(iter([left, apart]), plan, 100, 100)) == 2
+    with pytest.raises(ValueError, match="overlapping PDF lines"):  # horizontal text keeps its own rule
+        pdf_verify._check_lines(iter([left, apart]), [("ab cd", (5, 5, 40, 70))], 100, 100)
+
+
+# --- PDF-03: passive navigation and presentation objects ------------------------------------
+
+def _writer(data):
+    return PdfWriter(clone_from=io.BytesIO(data))
+
+
+def _link(data, action=None):
+    writer = _writer(data)
+    action = action or _obj(Type="Action", S="URI", URI=TextStringObject("https://www.example.org"))
+    link = _obj(Type="Annot", Subtype="Link", Rect=RectangleObject([20, 350, 200, 380]),
+                Border=ArrayObject([NumberObject(0)] * 3), A=action)
+    writer.pages[0][NameObject("/Annots")] = ArrayObject([writer._add_object(link)])
+    return _saved(writer)
+
+
+def _open_page(data):
+    writer = _writer(data)
+    writer.root_object[NameObject("/OpenAction")] = ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])
+    return _saved(writer)
+
+
+def _outline(data):
+    writer = _writer(data)
+    writer.add_outline_item("Rapport", 0)
+    return _saved(writer)
+
+
+def _outline_action(data):
+    writer = _writer(data)
+    item = _obj(Title=TextStringObject("Rapport"),
+                A=_obj(S="GoTo", D=ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])))
+    ref = writer._add_object(item)
+    root = writer._add_object(_obj(Type="Outlines", First=ref, Last=ref, Count=NumberObject(1)))
+    item[NameObject("/Parent")] = root
+    writer.root_object[NameObject("/Outlines")] = root
+    return _saved(writer)
+
+
+def _empty_form(data):
+    writer = _writer(data)
+    writer.root_object[NameObject("/AcroForm")] = _obj(Fields=ArrayObject())
+    return _saved(writer)
+
+
+def _alt_text(data):
+    writer = _writer(data)
+    figure = _obj(Type="StructElem", S="Figure", Alt=TextStringObject("Photo d'un avion"),
+                  Pg=writer.pages[0].indirect_reference)
+    writer.root_object[NameObject("/StructTreeRoot")] = _obj(Type="StructTreeRoot",
+                                                             K=ArrayObject([writer._add_object(figure)]))
+    return _saved(writer)
+
+
+def _shading(data):
+    writer = _writer(data)
+    page = writer.pages[0]
+    function = _obj(FunctionType=NumberObject(2), Domain=ArrayObject([NumberObject(0), NumberObject(1)]),
+                    N=NumberObject(1), C0=ArrayObject([FloatObject(1), FloatObject(.9), FloatObject(.8)]),
+                    C1=ArrayObject([FloatObject(1), FloatObject(.5), FloatObject(.2)]))
+    shading = _obj(ShadingType=NumberObject(2), ColorSpace=NameObject("/DeviceRGB"),
+                   Coords=ArrayObject(map(NumberObject, (0, 0, 400, 0))), Function=function)
+    pattern = _obj(Type="Pattern", PatternType=NumberObject(2), Shading=shading)
+    page["/Resources"][NameObject("/Pattern")] = _obj(P0=writer._add_object(pattern))
+    stream = DecodedStreamObject()
+    stream.set_data(b"q /Pattern cs /P0 scn 0 440 400 60 re f Q\n" + page.get_contents().get_data())
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    return _saved(writer)
+
+
+def _artifact_footer(data):
+    writer = _writer(data)
+    page = writer.pages[1]
+    stream = DecodedStreamObject()
+    stream.set_data(page.get_contents().get_data()
+                    + b"\n/Artifact <</Type /Pagination /Subtype /Footer /Attached [/Bottom]>> BDC "
+                    + _text(190, 20, "2").encode() + b" EMC\n")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    return _saved(writer)
+
+
+def _named_properties(data):
+    writer = _writer(data)
+    page = writer.pages[1]
+    page["/Resources"][NameObject("/Properties")] = _obj(MC0=_obj(Metadata=TextStringObject("x")))
+    stream = DecodedStreamObject()
+    stream.set_data(b"/P /MC0 BDC " + page.get_contents().get_data() + b" EMC\n")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    return _saved(writer)
+
+
+def _crop_box(data):
+    writer = _writer(data)
+    for page in writer.pages:
+        page[NameObject("/CropBox")] = RectangleObject([10, 10, 390, 490])
+    return _saved(writer)
+
+
+def _offset_media_box(data):
+    writer = _writer(data)
+    writer.pages[1][NameObject("/MediaBox")] = RectangleObject([-5, -5, 395, 495])
+    return _saved(writer)
+
+
+@pytest.mark.parametrize("feature", [
+    _link, _open_page, _outline, _outline_action, _empty_form, _alt_text, _shading, _artifact_footer,
+    _named_properties, _crop_box, _offset_media_box,
+], ids=lambda f: f.__name__.strip("_"))
+def test_harmless_pdf_feature_does_not_refuse_an_illustrated_file(backend_fixture, monkeypatch, feature):  # noqa: F811
+    content, calls, files = _translate(backend_fixture, monkeypatch, feature(_spread()), BASE | {"2": "2"})
+    assert len(calls) == 1 and content.startswith(DELIVERED)
+    data = files["Rapport-EN.pdf"]
+    reader = PdfReader(io.BytesIO(data), strict=True)
+    assert "Annual report" in _page_text(data) and "Continued" in _page_text(data, 1)
+    # Nothing of the source object graph is carried over: no link, bookmark, action or form.
+    assert not any("/Annots" in page for page in reader.pages)
+    assert not {"/Outlines", "/OpenAction", "/AcroForm", "/StructTreeRoot", "/Names"} & set(reader.root_object)
+
+
+def test_links_and_bookmarks_of_a_plain_pdf_are_left_behind(backend_fixture, monkeypatch):  # noqa: F811
+    source = _outline(_link(_open_page(_pdf(_text(20, 400, "Rapport annuel") + _text(20, 370, "Suite du rapport")))))
+    content, calls, files = _translate(backend_fixture, monkeypatch, source, BASE)
+    assert len(calls) == 1 and "signets ne sont plus actifs" in content
+    reader = PdfReader(io.BytesIO(files["Rapport-EN.pdf"]), strict=True)
+    assert "Annual report" in reader.pages[0].extract_text() and "/Annots" not in reader.pages[0]
+    assert not {"/Outlines", "/OpenAction"} & set(reader.root_object)
+
+
+def test_cropped_copy_has_the_size_a_reader_shows():
+    data = _crop_box(_spread())
+    plan = pdf_illustrated.prepare(data)
+    assert (plan.pages[0].width, plan.pages[0].height) == (380, 480) and plan.source
+    title = next(b for b in plan.pages[0].blocks if b.text == "Rapport annuel")
+    assert title.x0 == pytest.approx(10, abs=2)  # 20 pt from the media box, 10 pt from the crop box
+    copy = pdf_copy.render(data, plan, {"p1_b1": "Annual report"}, "English")
+    assert [float(v) for v in PdfReader(io.BytesIO(copy)).pages[0].mediabox] == [0, 0, 380, 480]
+
+
+def _javascript(data):
+    writer = _writer(data)
+    writer.root_object[NameObject("/OpenAction")] = _obj(S="JavaScript", JS=TextStringObject("app.alert(1)"))
+    return _saved(writer)
+
+
+def _launch_link(data):
+    return _link(data, _obj(Type="Action", S="Launch", F=TextStringObject("calc.exe")))
+
+
+def _file_link(data):
+    return _link(data, _obj(Type="Action", S="URI", URI=TextStringObject("file:///etc/passwd")))
+
+
+def _chained_action(data):
+    return _link(data, _obj(Type="Action", S="URI", URI=TextStringObject("https://www.example.org"),
+                            Next=_obj(S="JavaScript", JS=TextStringObject("app.alert(1)"))))
+
+
+def _text_field(data):
+    writer = _writer(data)
+    field = _obj(Type="Annot", Subtype="Widget", FT="Tx", T=TextStringObject("nom"),
+                 Rect=RectangleObject([20, 300, 200, 320]))
+    ref = writer._add_object(field)
+    writer.pages[0][NameObject("/Annots")] = ArrayObject([ref])
+    writer.root_object[NameObject("/AcroForm")] = _obj(Fields=ArrayObject([ref]))
+    return _saved(writer)
+
+
+def _embedded_file(data):
+    writer = _writer(data)
+    writer.add_attachment("note.txt", b"secret")
+    return _saved(writer)
+
+
+def _layers(data):
+    writer = _writer(data)
+    group = writer._add_object(_obj(Type="OCG", Name=TextStringObject("Calque 1")))
+    writer.root_object[NameObject("/OCProperties")] = _obj(
+        OCGs=ArrayObject([group]), D=_obj(Order=ArrayObject([group]), ON=ArrayObject([group])))
+    return _saved(writer)
+
+
+def _hidden_text(data):
+    writer = _writer(data)
+    page = writer.pages[0]
+    stream = DecodedStreamObject()
+    stream.set_data(page.get_contents().get_data() + b"\nBT /F0 10 Tf 3 Tr 40 440 Td (Texte invisible) Tj ET\n")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    return _saved(writer)
+
+
+def _encrypted(data):
+    writer = _writer(data)
+    writer.encrypt("secret")
+    return _saved(writer)
+
+
+@pytest.mark.parametrize("feature", [
+    _javascript, _launch_link, _file_link, _chained_action, _text_field, _embedded_file, _layers, _hidden_text,
+    _encrypted,
+], ids=lambda f: f.__name__.strip("_"))
+@pytest.mark.parametrize("kind", ["illustrated", "plain"])
+def test_active_hidden_or_protected_content_is_still_refused_before_any_model_call(
+    backend_fixture, monkeypatch, feature, kind,  # noqa: F811
+):
+    source = _spread() if kind == "illustrated" else _pdf(_text(20, 400, "Rapport annuel") + _text(20, 370, "Legende"))
+    content, calls, files = _translate(backend_fixture, monkeypatch, feature(source), BASE)
+    assert not calls and not files and "intact" in content
+    if feature is _encrypted:
+        assert "mot de passe" in content
+    elif feature is _hidden_text:
+        assert "texte masqué" in content
+    else:
+        assert "éléments actifs ou protégés" in content
+
+
+@pytest.mark.parametrize("mode", ["field", "unsigned"])
+def test_signature_field_without_a_located_signature_is_still_refused(backend_fixture, monkeypatch, mode):  # noqa: F811
+    source = _pdf(_text(20, 400, "Rapport annuel", 1, 21) + _text(22, 370, "Voici nos ventes en 2025."), mode=mode)
+    content, calls, files = _translate(backend_fixture, monkeypatch, source, BASE)
+    assert not calls and not files and "champ de signature" in content
+
+
+def test_signed_pdf_still_gets_a_separate_unsigned_copy(backend_fixture, monkeypatch):  # noqa: F811
+    source = _pdf(_text(20, 400, "Rapport annuel", 1, 21) + _text(22, 370, "Voici nos ventes en 2025."), mode="signature")
+    content, calls, files = _translate(backend_fixture, monkeypatch, source, BASE)
+    assert list(files) == ["Rapport-EN-unsigned.pdf"] and "sans reprendre la signature électronique" in content
+
+
+@pytest.mark.parametrize(("obj", "expected"), [
+    ({"/OpenAction": ArrayObject([NumberObject(0), NameObject("/Fit")])}, {"/OpenAction"}),
+    ({"/OpenAction": _obj(S="GoTo", D=ArrayObject([NumberObject(0), NameObject("/Fit")]))}, {"/OpenAction"}),
+    ({"/OpenAction": _obj(S="JavaScript", JS=TextStringObject("x"))}, set()),
+    ({"/OpenAction": _obj(S="URI", URI=TextStringObject("https://example.org"))}, set()),
+    ({"/AcroForm": _obj(Fields=ArrayObject())}, {"/AcroForm"}),
+    ({"/AcroForm": _obj(Fields=ArrayObject(), XFA=TextStringObject("x"))}, set()),
+    ({"/AcroForm": _obj(Fields=ArrayObject([NumberObject(1)]))}, set()),
+    ({"/A": _obj(S="URI", URI=TextStringObject("javascript:alert(1)"))}, set()),
+    ({"/A": _obj(S="URI", URI=TextStringObject("mailto:contact@example.org"))}, {"/A"}),
+    ({"/A": _obj(S="GoToR", F=TextStringObject("other.pdf"), D=TextStringObject("x"))}, set()),
+    ({"/A": _obj(S="SubmitForm", F=TextStringObject("https://example.org"))}, set()),
+    ({"/Alt": TextStringObject("Photo")}, {"/Alt"}),
+], ids=["open-dest", "open-goto", "open-js", "open-uri", "empty-form", "xfa", "fields", "js-uri", "mailto",
+        "remote", "submit", "alt"])
+def test_only_navigation_and_description_are_harmless(obj, expected):
+    assert pdf_verify.harmless(DictionaryObject({NameObject(k): v for k, v in obj.items()})) == expected
+
+
+# --- PDF-04, PDF-05: long or heavy documents -------------------------------------------------
+
+def _a4_brochure(pages):
+    writer = PdfWriter()
+    font = writer._add_object(_obj(Type="Font", Subtype="Type1", BaseFont="Helvetica", Encoding="WinAnsiEncoding"))
+    form = DecodedStreamObject()
+    form.update(_obj(Type="XObject", Subtype="Form", BBox=RectangleObject([0, 0, 595, 842])))
+    form.set_data(b"0 0.6 1 rg 100 100 300 200 re f")
+    art = writer._add_object(form)
+    for i in range(pages):
+        page = writer.add_blank_page(595, 842)
+        stream = DecodedStreamObject()
+        stream.set_data(f"q /Art Do Q\nBT /F0 18 Tf 60 760 Td (Chapitre {i + 1}) Tj ET\n"
+                        "BT /F0 11 Tf 60 730 Td (Voici nos ventes annuelles.) Tj ET\n".encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        page[NameObject("/Resources")] = _obj(Font=_obj(F0=font), XObject=_obj(Art=art))
+    return _saved(writer)
+
+
+def _chapters(batch):
+    return {k: v.replace("Chapitre", "Chapter") if v.startswith("Chapitre") else "Here are our annual sales."
+            for k, v in batch.items()}
+
+
+def test_illustrated_brochure_of_thirty_a4_pages_is_delivered_with_a_coarser_background(
+    backend_fixture, monkeypatch,  # noqa: F811
+):
+    content, calls, files = _translate(backend_fixture, monkeypatch, _a4_brochure(30), _chapters, name="Brochure.pdf")
+    data = files["Brochure-EN.pdf"]
+    reader = PdfReader(io.BytesIO(data), strict=True)
+    assert len(reader.pages) == 30 and len(data) < 3_000_000 and content.startswith(DELIVERED)
+    assert "Chapter 30" in reader.pages[29].extract_text()
+    image = reader.pages[0]["/Resources"]["/XObject"]["/Art"]
+    assert 595 < image["/Width"] < 1190  # below two pixels per point, still above screen resolution
+
+
+def test_illustrated_pdf_beyond_the_page_limit_says_so(backend_fixture, monkeypatch):  # noqa: F811
+    content, calls, files = _translate(backend_fixture, monkeypatch, _a4_brochure(65), _chapters, name="Brochure.pdf")
+    assert not calls and not files
+    assert "65 pages" in content and "limitée à 64 pages" in content and "intact" in content
+
+
+def _photo_report(pages):
+    from PIL import Image, ImageFilter
+
+    writer = PdfWriter()
+    font = writer._add_object(_obj(Type="Font", Subtype="Type1", BaseFont="Helvetica", Encoding="WinAnsiEncoding"))
+    for i in range(pages):
+        noise = [Image.effect_noise((212, 300), 70 + 5 * c + i) for c in range(3)]
+        image = Image.merge("RGB", noise).resize((848, 1200), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(1.2))
+        encoded = io.BytesIO()
+        image.save(encoded, "JPEG", quality=85)
+        page = writer.add_blank_page(420, 595)
+        photo = DecodedStreamObject()
+        photo.set_data(encoded.getvalue())
+        photo.update(_obj(Type="XObject", Subtype="Image", Width=NumberObject(848), Height=NumberObject(1200),
+                          ColorSpace="DeviceRGB", BitsPerComponent=NumberObject(8), Filter="DCTDecode"))
+        page[NameObject("/Resources")] = _obj(XObject=_obj(Im0=writer._add_object(photo)), Font=_obj(F0=font))
+        stream = DecodedStreamObject()
+        stream.set_data(b"q 420 0 0 300 0 295 cm /Im0 Do Q\n"
+                        + f"BT /F0 18 Tf 40 250 Td (Chapitre {i + 1}) Tj ET\n"
+                          "BT /F0 11 Tf 40 220 Td (Voici nos ventes annuelles.) Tj ET\n".encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    return _saved(writer)
+
+
+def test_text_pdf_heavier_than_the_chat_limit_is_rebuilt_instead_of_refused_after_the_work(
+    backend_fixture, monkeypatch,  # noqa: F811
+):
+    source = _photo_report(12)
+    assert len(source) > 3_000_000
+    content, calls, files = _translate(backend_fixture, monkeypatch, source, _chapters)
+    data = files["Rapport-EN.pdf"]
+    assert len(calls) == 1 and len(data) <= 3_000_000 and content.startswith(DELIVERED)
+    reader = PdfReader(io.BytesIO(data), strict=True)
+    assert len(reader.pages) == 12 and "Chapter 12" in reader.pages[11].extract_text()
+
+
+def test_copy_that_cannot_fit_the_chat_is_refused_before_any_model_call(backend_fixture, monkeypatch):  # noqa: F811
+    content, calls, files = _translate(backend_fixture, monkeypatch, _photo_report(2), _chapters, limit=200_000)
+    assert not calls and not files and "dépasse la taille" in content and "allégée" in content
+
+
+# --- PDF-08: one block without room, bullets of a symbol font --------------------------------
+
+def _bullet(code):
+    raw = _pdf("q /Illustration Do Q\n" + _text(20, 400, "Rapport annuel", 1, 21)
+               + f"BT /F9 11 Tf 22 370 Td ({code}) Tj ET\n" + _text(36, 370, "Livraison gratuite"))
+    writer = _writer(raw)
+    resources = writer.pages[0]["/Resources"]
+    resources["/Font"][NameObject("/F9")] = writer._add_object(_obj(Type="Font", Subtype="Type1", BaseFont="ZapfDingbats"))
+    form = DecodedStreamObject()
+    form.update(_obj(Type="XObject", Subtype="Form", BBox=RectangleObject([0, 0, 400, 500])))
+    form.set_data(b"0 0.6 1 rg 100 100 80 80 re f")
+    resources[NameObject("/XObject")] = _obj(Illustration=writer._add_object(form))
+    return _saved(writer)
+
+
+@pytest.mark.parametrize(("code", "glyph", "drawn"), [("4", "✔", "✓"), ("n", "■", "•"), ("l", "●", "●")],
+                         ids=["tick", "square", "disc"])
+@pytest.mark.parametrize("keeps", [True, False], ids=["model-keeps-bullet", "model-drops-bullet"])
+def test_symbol_font_bullet_is_drawn_with_an_available_glyph(backend_fixture, monkeypatch, code, glyph, drawn, keeps):  # noqa: F811
+    source = f"{glyph} Livraison gratuite"
+    answers = {"Rapport annuel": "Annual report", source: (glyph + " " if keeps else "") + "Free delivery"}
+    content, calls, files = _translate(backend_fixture, monkeypatch, _bullet(code), answers)
+    assert len(calls) == 1 and "À relire" not in content
+    text = _page_text(files["Rapport-EN.pdf"])
+    expected = pdf_copy._drawable(drawn, {"•": 0, "●": 0, "-": 0}) if keeps else ""
+    assert f"{expected} Free delivery".strip() in text
+
+
+def test_block_that_never_fits_keeps_its_wording_and_the_document_is_delivered(backend_fixture, monkeypatch):  # noqa: F811
+    long = "Legend of every symbol, colour, hatching and abbreviation that is used anywhere in this chart " * 3
+    content, calls, files = _translate(backend_fixture, monkeypatch, _spread(), BASE | {"Legende": long.strip()})
+    assert [list(call.values()) for call in calls][1:] == [["Legende"]]
+    text = _page_text(files["Rapport-EN.pdf"])
+    assert "Legende" in text and "hatching" not in text and "Annual report" in text
+    assert content.startswith(DELIVERED) and content.endswith(NOTE)
+
+
+def test_unchanged_wording_is_always_drawn_even_in_a_narrow_column():
+    plan = pdf_illustrated.prepare(_lines("Aerodrome de Saint-Martin-le-Vieux"))
+    page = plan.pages[0]
+    block = next(b for b in page.blocks if b.text.startswith("Aerodrome"))
+    narrow = (block.x0, block.y0 - 2, block.x0 + 12, block.y1 + 40)
+    with pytest.raises(ValueError, match="exceeds its available space"):
+        pdf_copy._emit(page, block, narrow, block.text, False, 1)
+    text, commands = pdf_copy._emit(page, block, narrow, block.text, False, 2)
+    assert text == block.text and commands.count(" Tj ET") >= 5
+
+
+def test_narrow_no_break_hyphen_from_the_model_is_drawn(backend_fixture, monkeypatch):  # noqa: F811
+    line = "Aerodrome de Saint-Martin-le-Vieux"
+    content, calls, files = _translate(backend_fixture, monkeypatch, _lines(line),
+                                       BASE | {line: "Saint\u2011Martin\u2011le\u2011Vieux Aerodrome"})
+    assert len(calls) == 1 and "Saint-Martin-le-Vieux Aerodrome" in _page_text(files["Rapport-EN.pdf"])
+
+
+# --- PDF-09, PDF-10: follow-ups and languages ------------------------------------------------
+
+def _turns(*prompts):
+    history = []
+    for i, prompt in enumerate(prompts):
+        note = "\n\n[Fichier joint : Bilan.pdf]" if i == 0 else ""
+        history += [{"role": "user", "content": prompt + note}, {"role": "assistant", "content": "Voici la copie."}]
+    return history
+
+
+def _made(*codes):
+    return [{"name": f"Bilan-{code}.pdf", "turn": i + 1} for i, code in enumerate(codes)]
+
+
+def test_three_verbless_language_follow_ups_in_a_row_stay_on_the_translation_path():
+    plan = translate_turn.plan
+    first = _turns("traduis-le en anglais")
+    assert plan(AGENT, "et en allemand", [], ["Bilan.pdf"], _made("EN"), first) == ("Bilan.pdf", "German")
+    second = _turns("traduis-le en anglais", "et en allemand")
+    assert plan(AGENT, "et en espagnol", [], ["Bilan.pdf"], _made("EN", "DE"), second) == ("Bilan.pdf", "Spanish")
+    third = _turns("traduis-le en anglais", "et en allemand", "et en espagnol")
+    assert plan(AGENT, "maintenant en chinois ?", [], ["Bilan.pdf"], _made("EN", "DE", "ES"), third) == (
+        "Bilan.pdf", "Chinese")
+    # A chain that never named the action, or was interrupted by another request, is not a translation.
+    assert plan(AGENT, "et en espagnol", [], ["Bilan.pdf"], [], _turns("en anglais", "et en allemand")) is None
+    other = _turns("traduis-le en anglais", "résume la page 2")
+    assert plan(AGENT, "et en espagnol", [], ["Bilan.pdf"], _made("EN"), other) is None
+
+
+@pytest.mark.parametrize(("words", "expected"), [
+    ("traduis en espagnol", "Spanish"), ("traduis en italien", "Italian"), ("traduis en portugais", "Portuguese"),
+    ("traduis en néerlandais", "Dutch"), ("traduis en mandarin", "Chinese"), ("Translate into Dutch", "Dutch"),
+    ("traduis en anglais en gardant la mise en page", "English"),
+    ("traduis en anglais et en espagnol", ("English", "Spanish")),
+    ("traduis en anglais, allemand et chinois", ("English", "German", "Chinese")),
+    ("traduis en anglais puis en allemand", ("English", "German")),
+    ("Translate into English and Spanish", ("English", "Spanish")),
+])
+def test_requested_languages_are_all_taken(words, expected):
+    assert translate_turn.plan(AGENT, words, ["Bilan.pdf"], [], []) == ("Bilan.pdf", expected)
+
+
+@pytest.mark.parametrize("words", ["réessaie", "Recommence", "try again"])
+def test_retry_after_a_refusal_repeats_the_same_translation(words):
+    history = _turns("traduis en allemand")
+    assert translate_turn.plan(AGENT, words, [], ["Bilan.pdf"], [], history) == ("Bilan.pdf", "German")
+    assert translate_turn.plan(AGENT, words, [], ["Bilan.pdf"], [], _turns("résume ce document")) is None
+
+
+def test_three_languages_in_one_request_give_three_named_copies(backend_fixture, monkeypatch):  # noqa: F811
+    content, calls, files = _translate(backend_fixture, monkeypatch, _spread(), BASE,
+                                       prompt="traduis en anglais, en espagnol et en italien")
+    assert list(files) == ["Rapport-EN.pdf", "Rapport-ES.pdf", "Rapport-IT.pdf"] and len(calls) == 3
+    assert content.startswith("J’ai traduit le texte et recomposé 3 copies du PDF en anglais, en espagnol et en italien.")
+    for code, label in (("ES", "Copia traducida"), ("IT", "Copia tradotta")):
+        assert PdfReader(io.BytesIO(files[f"Rapport-{code}.pdf"])).metadata["/Title"] == label
+
+
+def test_spanish_follow_up_delivers_a_spanish_pdf(backend_fixture, monkeypatch):  # noqa: F811
+    spanish = {"Rapport annuel": "Informe anual", "Voici nos ventes en 2025.": "Estas son nuestras ventas en 2025.",
+               "Suite du rapport": "Continuación", "Legende": "Leyenda"}
+    content, calls, files = _translate(backend_fixture, monkeypatch, _spread(), spanish, prompt="traduis en espagnol")
+    assert "Informe anual" in _page_text(files["Rapport-ES.pdf"]) and "espagnol" not in content.lower()
+
+
+# --- PDF-11: a refusal names its cause and the next step -------------------------------------
+
+def test_time_limit_is_named_with_the_progress_made(backend_fixture, monkeypatch):  # noqa: F811
+    clock = translate_turn.time.monotonic
+    seen = []
+
+    def slow(batch):
+        seen.append(batch)
+        if len(seen) == 3:
+            monkeypatch.setattr(translate_turn.time, "monotonic", lambda: clock() + 10_000)
+        return _chapters(batch)
+
+    backend_fixture.model_key = "bird-35b-factory"
+    content, calls, files = _translate(backend_fixture, monkeypatch, _a4_brochure(64), slow, name="Brochure.pdf")
+    assert not files and re.search(r"temps imparti \(\d parties sur \d\)", content) and "intact" in content
+
+
+def test_empty_answers_are_reported_as_such(backend_fixture, monkeypatch):  # noqa: F811
+    content, calls, files = _translate(backend_fixture, monkeypatch, _spread(), lambda batch: {})
+    assert len(calls) == 2 and not files  # asked again once, never a third time
+    assert "pas obtenu de traduction exploitable" in content and "relancer" in content
+
+
+def test_english_interface_gets_the_same_note_in_english():
+    assert translate_turn._kept_note({"p3_b2"}, False) == (
+        " To re-read: one passage was left in the original language, page 3.")
+    assert translate_turn._kept_note({"p3_b2", "p12-t4-abc", "p3_b9"}, False) == (
+        " To re-read: 3 passages were left in the original language, pages 3 and 12.")
+    assert translate_turn._kept_note({"p3_b2", "p12-t4-abc"}, True) == (
+        " À relire : 2 passages sont restés dans la langue d’origine, pages 3 et 12.")
+    assert translate_turn._kept_note(set(), True) == ""
+    many = {f"p{n}_b1" for n in range(1, 10)}
+    assert translate_turn._kept_note(many, True).endswith("pages 1, 2, 3, 4, 5 et 4 autres.")
