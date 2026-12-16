@@ -1612,6 +1612,7 @@ def create_app(
         progress = cloud_pricing.public_usage(offer)
         selection = selector.selection()
         pending = selection in ("probing", "down")
+        initial_lookup = selector.switch.initial_lookup if not local and models_web.FACTORY in selector.extra else ""
         if pending:
             # A cold worker denies unconfirmed routes while the console choice is loading.
             # Don't probe them, or turn the empty set into an announcement of a deliberate pause.
@@ -1648,6 +1649,10 @@ def create_app(
             available.extend(partners)
             if hosted_state in ("off", "down"):
                 hosted_state = "ready"
+        # A cold worker can serve a working local route while the owner choice
+        # loads. Its paused fallback alone cannot establish a global outage.
+        if initial_lookup and not pending and hosted_state == "down" and not any(m["available"] for m in available):
+            pending, hosted_state, available = True, initial_lookup, []
         # A paused primary is still the selected model. During startup name the
         # model whose waiting indicator is shown, even if a fallback is enabled.
         starting = selector.extra_starting() if hosted_state == "waking" and not local else None

@@ -70,6 +70,7 @@ class ModelSwitch:
         self._value: frozenset[str] | None = env
         self._at = -1e18
         self._lookup = ""
+        self._confirmed = True
         self._lock = threading.Lock()
         self._writers = threading.Lock()
         self._revision = 0
@@ -79,6 +80,7 @@ class ModelSwitch:
             self.rpc = rpc
             self._at = -1e18
             self._lookup = "" if rpc is None else "probing"
+            self._confirmed = rpc is None
             self._revision += 1
             # A cold or failed read cannot authorise external inference on behalf of the owner.
             defaults = frozenset(models.REGISTRY) if self.env is None else self.env
@@ -88,6 +90,12 @@ class ModelSwitch:
     def shared(self) -> bool:
         """The choice reaches every instance (it is in Bird's database)."""
         return self.rpc is not None
+
+    @property
+    def initial_lookup(self) -> str:
+        """Only the first unconfirmed selection. A failed refresh leaves a known choice in place."""
+        with self._lock:
+            return "" if self._confirmed else self._lookup
 
     def _read(self, out) -> frozenset[str] | None:
         if not isinstance(out, dict) or "enabled" not in out:
@@ -130,6 +138,7 @@ class ModelSwitch:
             if revision == self._revision:
                 self._value = value
                 self._lookup = ""
+                self._confirmed = True
             elif fresh:
                 raise SwitchUnavailable("read superseded")
             return self._value
@@ -177,4 +186,5 @@ class ModelSwitch:
             self._revision += 1
             self._value, self._at = value, self.monotonic()
             self._lookup = ""
+            self._confirmed = True
         return value

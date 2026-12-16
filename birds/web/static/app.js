@@ -4430,8 +4430,7 @@ function followProject(conv) {
   }, 1600);
 }
 
-// A restored account chat can follow its existing server stream. Never send
-// a new prompt, replay an approval, or retry a missing receipt on each redraw.
+// Follow a saved stream once, without sending a prompt or approval.
 const followed = new Set();
 function followAccountTurn(conv) {
   const turn = conv?.turns?.at(-1);
@@ -4877,7 +4876,11 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
             if (turn.crew?.checkpoint === token) turn.crew.checkpoint = "";
           }
           turn.status = "error";
-          turn.error = { code: "dropped", message: t("error.dropped") };
+          // Resume fetches the one-use token again. Never save it.
+          if (following && turn.workNext) {
+            delete turn.workNext;
+            turn.error = { code: "dropped", handoff: true };
+          } else turn.error = { code: "dropped", message: t("error.dropped") };
           return;
         }
         turn.resume = null;
@@ -6520,7 +6523,7 @@ async function loadHealth() {
     return;
   }
   state.health = health;
-  if (startupReady && (health.model_state === "probing" || health.model_selection_pending)) settleProbe();
+  if (startupReady) checkOpeningModel();
   syncLegal();
   versionAt = Date.now();
   sawVersion(health.version); // a page older than its server reloads, or says so (update.js)
@@ -7169,7 +7172,7 @@ async function init() {
   if (state.health?.accounts) await loadAccount();
   if (!state.health?.accounts || activeMode() !== "server") historyStatus("");
   startupReady = true;
-  if (state.health?.model_state === "probing" || state.health?.model_selection_pending) settleProbe();
+  checkOpeningModel();
   syncProfile();
   healthSeenDone();
   renderChat();
@@ -7319,6 +7322,19 @@ window.addEventListener("focus", () => booted && !state.stale && checkVersion(fa
 window.addEventListener("pageshow", e => e.persisted && refreshCatalogue());
 window.addEventListener("online", () => booted && !state.stale && checkVersion(false, serverDown()));
 setInterval(() => booted && !document.hidden && !state.stale && checkVersion(false), 30 * 60 * 1000);
+
+function checkOpeningModel() {
+  const h = state.health;
+  if (h?.model_state === "probing" || h?.model_selection_pending) settleProbe();
+  else if (h?.model_state === "down" && !h.models_off && serverDown()) {
+    const owner = accountEmail();
+    for (const ms of [2500, 9000, 24000]) setTimeout(() => {
+      if (accountEmail() === owner && !document.hidden && !state.busy && !state.waitTurn &&
+          state.health?.model_state === "down" && !state.health.models_off && serverDown() &&
+          checkedDown !== state.health) recheckModel({background:true});
+    }, ms);
+  }
+}
 
 // A late probe must not overwrite a newer catalogue, a completed turn or another account.
 function settleProbe(tries = 13) {

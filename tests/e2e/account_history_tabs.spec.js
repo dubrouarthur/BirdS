@@ -18,8 +18,14 @@ async function shot(locator, name) {
   await locator.screenshot({ path: path.join(process.env.SHOTS, name + ".png") });
 }
 
-async function test(browser, { background = false } = {}) {
-  const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1400, height: 900 } });
+async function test(browser, { background = false, handoff = false, phone = false } = {}) {
+  const context = await browser.newContext(phone
+    ? { locale:"en-US", viewport:{width:360,height:780}, isMobile:true,hasTouch:true,colorScheme:"dark" }
+    : { locale: "fr-FR", viewport: { width: 1400, height: 900 } });
+  if (phone) await context.addInitScript(() => {
+    if (window === window.top && location.origin === "https://bird.test")
+      localStorage.setItem("bird.prefs", JSON.stringify({lang:"en",welcomed:true}));
+  });
   context.setDefaultTimeout(7500); // below the fallback poll interval
   const errors = [], forbidden = [], docs = new Map(), resumed = [];
   const user = "alpha@example.test";
@@ -38,6 +44,7 @@ async function test(browser, { background = false } = {}) {
       if (new URL(input, location.href).pathname !== "/api/chat") return original(input, init);
       const live = init.body.includes("Cobalt 2") ? "resume-lost" : "resume-cobalt";
       window.sentCanvas = JSON.parse(init.body).canvas;
+      (window.sentWork ||= []).push(JSON.parse(init.body).approved || []);
       return new Response(new ReadableStream({
         start(c) {
           window.finish = frames => {
@@ -75,6 +82,12 @@ async function test(browser, { background = false } = {}) {
       const key = url.searchParams.get("turn");
       resumed.push(key);
       if (key === "resume-lost") return send({ detail: { code: "turn_gone" } }, 404);
+      if (handoff) {
+        const frames = Array.from({length:23}, (_,index) => ({type:"step",index,status:"done",tool:"project_read"}));
+        frames.push({type:"work_continue",token:"test-handoff",step:23,max:40}, {type:"done"});
+        return route.fulfill({contentType:"text/event-stream", headers:{"X-Bird-Turn":key},
+          body:frames.map(e => "data: " + JSON.stringify(e) + "\n\n").join("")});
+      }
       return route.fulfill({ contentType: "text/event-stream", headers: { "X-Bird-Turn": key },
         body: 'data: {"type":"answer","content":"Fichier Cobalt"}\n\ndata: {"type":"final"}\n\ndata: {"type":"done"}\n\n' });
     }
@@ -121,6 +134,39 @@ async function test(browser, { background = false } = {}) {
     await page.waitForFunction(() => !!window.finish);
   }
   const row = (page, word) => page.locator("#conv-list .conv-open").filter({ hasText: word }).first();
+  if (handoff) {
+    const a = await tab();
+    const stored = a.waitForResponse(r => r.ok() && r.request().method() === "PUT" &&
+      r.url().includes("/api/workspace/convs/") && r.request().postDataJSON().conv.turns.at(-1)?.resume?.id);
+    await send(a, "Site Cobalt");
+    await stored;
+    await a.close();
+    const b = await tab();
+    const following = b.waitForResponse(r => r.url().includes("/api/chat/resume?turn=") && r.ok());
+    if (phone) await b.locator("#btn-menu").tap();
+    await row(b,"Site Cobalt").click();
+    const card = b.locator("#conversation:not(.is-busy) [data-error]");
+    await following;
+    await card.waitFor();
+    assert.match(await card.innerText(), phone ? /23 steps completed/ : /23 étapes terminées/);
+    assert.doesNotMatch(await card.innerText(), /interrompue|réessayer|erreur|interrupted|try again|error/i);
+    assert.equal(await b.evaluate(() => !!window.sentWork), false);
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await shot(card, phone ? "history-next-step-en" : "history-next-step");
+    const resume = card.locator('[data-act="resume-turn"]');
+    if (phone) await resume.tap();
+    else await resume.press("Enter");
+    await b.waitForFunction(() => !!window.finish);
+    assert.deepEqual(await b.evaluate(() => window.sentWork), [["test-handoff"]]);
+    await b.evaluate(() => window.finish());
+    await b.locator("#conversation:not(.is-busy)").getByText("Fichier Cobalt",{exact:true}).first().waitFor();
+    assert.equal(await b.locator("#conversation .turn-bird").count(), 1);
+    assert.ok(!JSON.stringify([...docs.values()]).includes("test-handoff"));
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log("Account handoff: 23 completed steps, one signed continuation and no duplicate question");
+    return;
+  }
   if (background) {
     const first = await tab();
     await send(first, "Budget trimestriel");
@@ -781,5 +827,11 @@ async function localServer(browser) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || process.env.BROWSER_PATH || undefined });
-  try { await test(browser, { background: true }); await test(browser); await localServer(browser); } finally { await browser.close(); }
+  try {
+    await test(browser, { handoff:true });
+    await test(browser, { handoff:true, phone:true });
+    await test(browser, { background: true });
+    await test(browser);
+    await localServer(browser);
+  } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

@@ -343,3 +343,41 @@ Deux échecs plus difficiles à voir ont conduit à renforcer les contrôles.
 Les contrôles ciblés du relais, de la sonde et de la sauvegarde ont donné
 141 réussites. La reprise après fermeture demande une vérification séparée sur
 le site après publication du correctif.
+
+### Compte Premium, fermeture pendant un projet et démarrage du catalogue
+
+Sur le site à la révision `2a7e9ec5`, la première vérification de disponibilité
+a échoué. Une fenêtre mobile indiquait une pause au démarrage et l’envoi restait
+désactivé au bout de 28 secondes. Aucun message n’est parti depuis cette fenêtre.
+Une lecture publique séparée et un nouveau chargement ont retrouvé Bird35B actif.
+La sonde suivante a vérifié les deux largeurs et la capture après interaction,
+la reprise de la VM et son retrait. La durée du contrôle de la page était de
+6,23 s. Les défauts témoins JavaScript et de chevauchement mobile ont été détectés.
+
+Sur le compte Premium de test, une seule demande de mini-site a été envoyée.
+Chromium s’est fermé environ quatre secondes après la sauvegarde de l’identifiant
+du tour. Une relecture authentifiée du même tour après 145 secondes a répondu
+HTTP 200. Le flux a livré 257 événements et 23 étapes, puis une demande de suite
+signée. Il n’y avait pas de réponse finale à enregistrer à ce stade. La session de
+test a expiré et une nouvelle connexion a atteint une limite HTTP 429. La poursuite
+du travail depuis une nouvelle fenêtre en production reste à vérifier.
+
+Deux reproductions locales ont conduit aux changements suivants.
+
+- Pendant la première lecture du choix des modèles, un modèle local en pause pouvait
+  faire annoncer une indisponibilité générale. Ce résultat a été reproduit avec et
+  sans tarification gérée. Le catalogue attend la confirmation si aucune route
+  disponible ne permet de répondre. Les routes locales utilisables restent visibles.
+  Le navigateur revérifie un état indisponible au démarrage à 2,5 s, 9 s et 24 s
+  au maximum, sans envoyer le brouillon. Le scénario a échoué avant correction,
+  puis réussi sur mobile en français et sur ordinateur en anglais.
+- Après fermeture entre deux parties du travail, le second onglet annonçait une
+  connexion interrompue et proposait aussi de recommencer. Avec un flux simulé
+  de 23 étapes, il propose maintenant de poursuivre. Sur ordinateur au clavier
+  et sur mobile au toucher, la lecture initiale n’envoie rien et le bouton transmet
+  exactement une fois la suite signée. La conversation garde une seule question.
+
+Le contrôle de publication a validé 2 321 tests Python, avec 32 tests ignorés
+et un avertissement, et 409 scénarios hors ligne sur 409. Après ajustement de la
+carte de reprise, les 1 640 tests JavaScript et 125 contrôles Python ciblés, dont
+le budget des fichiers servis, ont été rejoués avec succès.

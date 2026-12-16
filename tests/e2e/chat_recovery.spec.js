@@ -283,6 +283,25 @@ async function paused(browser, lang) {
   console.log(lang, "paused Fast, original draft and file, manual recovery OK");
 }
 
+async function coldOutage(browser, lang) {
+  const c = await setup(browser, lang, "down"), {page} = c;
+  const line = page.locator("#model-status [data-check-model]");
+  await line.waitFor();
+  const draft = "Planifier le trimestre";
+  await page.fill("#composer-input", draft);
+  assert.ok(await page.isDisabled("#btn-send"));
+  const probes = c.probes;
+  c.status = "ready";
+  await line.waitFor({state:"hidden"});
+  assert.equal(c.probes, probes + 1);
+  assert.equal(await page.inputValue("#composer-input"), draft);
+  assert.ok(await page.isEnabled("#btn-send"));
+  assert.deepEqual(c.posts, []);
+  assert.deepEqual(c.errors, []);
+  if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"cold-"+lang+".png")});
+  await page.close();
+}
+
 async function transientCatalogue(browser, lang) {
   const c = await setup(browser, lang, "probing", false, false, {pending:true}), {page} = c;
   const status = page.locator("#model-status"), sheet = page.locator("dialog.bp-sheet[open]");
@@ -451,6 +470,7 @@ async function streamRecovery(browser) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    for (const lang of ["fr", "en"]) await coldOutage(browser,lang);
     for (const lang of ["fr", "en"]) await transientCatalogue(browser,lang);
     await streamRecovery(browser);
     await firstVisit(browser);

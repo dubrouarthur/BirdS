@@ -2302,6 +2302,7 @@ function renderError(turn, isLast) {
   const waiting = state.waitTurn === turn.id;
   // Resume reads the saved stream. Continue generates a new suffix.
   const live = isLast && !busyNow() && state.online !== false && !!handlers.canResume?.(turn);
+  const handoff = live && turn.error.handoff;
   const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn) && !live;
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
   // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
@@ -2335,18 +2336,18 @@ function renderError(turn, isLast) {
       role: calm || received || live ? "status" : "alert",
       "data-error": code,
     },
-    icon(live ? "retry" : received ? "check" : calm ? "moon" : "alert"),
+    icon(handoff ? "play" : live ? "retry" : received ? "check" : calm ? "moon" : "alert"),
     h(
       "div",
       { class: "notice-text" },
       h("strong", {
-        text: live ? t("rs.lost") : received ? t("rs.received") : down
+        text: handoff ? t("rs.next") : live ? t("rs.lost") : received ? t("rs.received") : down
             ? t(ownDown ? "error.pause.own.title" : "error.pause.title")
             : calm
               ? t("error.waking.title")
               : t("turn.error"),
       }),
-      h("p", { text: live ? t("rs.resume.hint") : text }),
+      h("p", { text: handoff ? t(done === 1 ? "rs.step" : "rs.steps", { n: done }) : live ? t("rs.resume.hint") : text }),
       !live && before,
       waiting && h("p", { class: "notice-wait", text: t("error.notify.on") }),
       until > 0 &&
@@ -2390,7 +2391,7 @@ function renderError(turn, isLast) {
           "data-act": "continue",
         }),
       // Retry starts over.
-      !busyNow() && code !== "plan_restricted" &&
+      !handoff && !busyNow() && code !== "plan_restricted" &&
         !config &&
         button(
           calm || resume || live ? "btn-ghost btn-small" : "btn-outline btn-small",

@@ -147,6 +147,75 @@ def test_factory_only_cold_worker_never_reports_an_unconfirmed_shutdown(managed,
         assert not hosted.extra[FACTORY].llm.prompts
 
 
+@pytest.mark.parametrize("managed", [True, False])
+@pytest.mark.parametrize("local_ready", [False, True])
+def test_cold_worker_does_not_mistake_a_paused_fallback_for_the_final_catalogue(managed, local_ready):
+    db = DB()
+    app, _ = make(db, cloud_metering=managed, model_choice=managed, monthly_tracking=True, accounts=True)
+    hosted = app.state.hosted
+    for key in (FULL, FACTORY):
+        hosted.extra[key] = _backend(FakeClient([]), key)
+        hosted.status[key] = _Up()
+    if not local_ready:
+        hosted.status[FULL].value = "down"
+        hosted.status[FULL].paused = True
+    now, reads = [0.0], []
+    started, release = Event(), Event()
+
+    def read(*_):
+        reads.append(now[0])
+        if len(reads) == 1:
+            started.set()
+            release.wait(10)
+            raise RuntimeError("unavailable")
+        return {"enabled": [FACTORY]}
+
+    def fallback(body, phase):
+        assert not body["models_off"] and not body["models_paused"]
+        if local_ready:
+            assert body["model_state"] == "ready" and "model_selection_pending" not in body
+            assert [m["id"] for m in body["models"] if m["available"]] == [FULL]
+        else:
+            assert body["model_state"] == phase and body["model_selection_pending"]
+            assert body["models"] == []
+
+    with TestClient(app) as c, ThreadPoolExecutor(max_workers=1) as pool:
+        assert sign_in(c).status_code == 200
+        hosted.switch = ModelSwitch(frozenset({FULL, FACTORY}), monotonic=lambda: now[0])
+        hosted.switch.attach(read)
+        first = pool.submit(c.get, "/api/health")
+        try:
+            assert started.wait(5)
+            fallback(c.get("/api/auth/me", headers={"X-Bird-Boot": "chat"}).json()["health"], "probing")
+        finally:
+            release.set()
+        fallback(first.result().json(), "down")
+        assert not hosted.on(FACTORY)
+        now[0] = 2.0
+        body = c.get("/api/health").json()
+        assert body["model_state"] == "ready" and "model_selection_pending" not in body
+        assert [m["id"] for m in body["models"] if m["available"]] == [FACTORY]
+        assert reads == [0.0, 2.0] and not db.records
+        assert all(not hosted.extra[k].llm.prompts for k in (FULL, FACTORY))
+
+
+def test_confirmed_provider_pause_survives_failed_catalogue_refresh(env):
+    c, _ = env
+    assert sign_in(c).status_code == 200
+    hosted = c.app.state.hosted
+    hosted.status[FULL].value = "down"
+    hosted.status[FULL].paused = True
+    now, reply = [0.0], {"enabled": [FULL]}
+    hosted.switch = ModelSwitch(monotonic=lambda: now[0])
+    hosted.switch.attach(lambda *_: reply)
+    for _ in range(2):
+        body = c.get("/api/health").json()
+        assert body["model_state"] == "down" and body["models_paused"]
+        assert "model_selection_pending" not in body
+        now[0] += hosted.switch.ttl
+        reply.clear()
+
+
 @pytest.mark.parametrize("route", [FACTORY, GPT])
 def test_public_probe_neither_wakes_disabled_default_nor_calls_paid_provider(env, route):
     c, _ = env

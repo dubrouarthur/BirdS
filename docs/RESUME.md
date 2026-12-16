@@ -5,8 +5,10 @@ Après une coupure, Bird peut relire un tour tant que le serveur le garde et que
 
 ## Après fermeture de la page
 
-Quand le serveur constate le départ du dernier lecteur et termine la réponse, il peut
-compléter directement la conversation synchronisée. Il doit retrouver le même tour en
+Quand le serveur termine la réponse, il peut compléter directement la conversation
+synchronisée. Un intermédiaire HTTP peut continuer à lire après la fermeture du navigateur.
+Si un lecteur semble encore présent, le serveur laisse d’abord deux secondes à la page
+pour enregistrer ses informations. Il doit ensuite retrouver le même tour en
 attente, dans le même compte, avec son identifiant déjà sauvegardé. Une seule écriture
 chiffrée est tentée, avec contrôle de révision, de consentement et des quotas du compte.
 Le serveur ne recrée jamais une conversation supprimée.
@@ -16,6 +18,13 @@ technique de reprise demeure limitée à 15 minutes. Elle reste utile en cas de 
 de confirmation attendue, de réponse tronquée, de suite à exécuter ou de fichier trop
 volumineux. Fermer le navigateur avant la première synchronisation ou interrompre le
 processus serveur avant son dernier événement peut empêcher la récupération.
+
+Si un travail long atteint une étape de relais, la page qui l’a lancé poursuit
+automatiquement le travail. Une autre fenêtre qui retrouve cette étape commence par
+relire le flux. Elle affiche **Poursuivre le travail**, le nombre d’étapes terminées
+et **Reprendre**. Une lecture seule ne consomme pas le jeton à usage unique, car la
+première fenêtre peut encore travailler. Une action sur **Reprendre** relit le reçu
+et demande la suite signée. Le jeton ne fait pas partie du message enregistré.
 
 ## Quand le serveur tarde à répondre
 
