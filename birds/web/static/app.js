@@ -83,6 +83,7 @@ import {
   autoTitle,
   cleanTitle,
   contextDocs,
+  relinkDocs,
   convLangToSend,
   convText,
   deliverableTitle,
@@ -594,7 +595,7 @@ function saveResult(conv, saved) {
 }
 
 function saveConv(conv = state.conv) {
-  if (leavingAccount) return;
+  if (leavingAccount || replacedByOtherTab.has(conv)) return; // (a late event of a copy this tab no longer shows)
   if (!conv || pz.isTemp(conv)) return; // a temporary chat is never written to this browser
   let persisted;
   if (!conv.turns.length) {
@@ -688,7 +689,34 @@ window.addEventListener("storage", e => {
   const id = e.key.slice("bird.conv.".length);
   const conv = state.conv?.id === id ? state.conv : running.get(id)?.conv;
   if (conv) changedElsewhere.add(conv);
+  if (state.conv?.id === id) otherTabSoon(id);
 });
+
+// Another tab of this browser went on with the open conversation (history kept in this browser, no account
+// sync): an idle tab shows the newer copy, so its next message continues that conversation instead of forking it.
+let otherTabTimer = 0;
+const replacedByOtherTab = new WeakSet();
+function otherTabSoon(id) {
+  clearTimeout(otherTabTimer);
+  otherTabTimer = setTimeout(() => {
+    const mine = state.conv;
+    if (accountHistory || leavingAccount || switchingChat || mine?.id !== id) return;
+    if (state.busy || state.editing || state.waitTurn || running.has(id) || pendingSave(id) || laterBodies.has(id) ||
+        document.querySelector(".dr[data-modified]")) return;
+    const next = loadConv(id);
+    if (!next || next === mine || !(next.updated > mine.updated)) return;
+    if (next.turns.some((x) => x.resume || x.pending)) return; // still being written there: its end comes next
+    relinkDocs(next, mine);
+    state.conv = next;
+    replacedByOtherTab.add(mine);
+    restoreKept(next);
+    forgetRendered();
+    renderChat();
+    renderSidebar();
+    updateComposer();
+    scrollToEnd(true);
+  }, 400);
+}
 
 function writeBody(conv) {
   const key = `bird.conv.${conv.id}`, body = slim(conv);
@@ -2514,6 +2542,11 @@ function updateComposer() {
   why.replaceChildren(
     reason || blocked ? h("span", { text: blocked || t(reason, { name: lostDoc?.name || "" }) }) : "",
     blocked && !monthlyLimit() ? upgradeButton() : "",
+    // One tap from the sentence that holds Send: the file picker, then the same name takes its place back.
+    reason === "cx.ctx.lost.block" && !blocked
+      ? h("button", { class: "link", type: "button", "data-act": "lost-reattach", text: t("cx.ctx.reattach"),
+          onclick: () => $("file-input").click() })
+      : "",
     reason === "composer.send.pending"
       ? h("button", {
           class: "link",
@@ -4629,6 +4662,9 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
     target, docs: docs.concat(inProject.attachments), images: extra.images, health: state.health,
     canvas: lazy.mods.canvas, lastUser, resend, sent: (tn) => sentImages.get(tn) || [],
   });
+  // The person's own file stays next to the versions Bird made from it, in the room the newer ones leave.
+  if (files && !photo && !target)
+    docs = MA.withOriginals(conv, docs, { health: state.health, images: extra.images, payload: files, others: inProject.attachments });
   if (!files) {
     const message = photo ? t("error.rate.file") : problem || t("error.attachment_too_long");
     turn.status = "error";
@@ -7063,10 +7099,13 @@ async function init() {
       if (state.conv?.id !== id || running.has(id) || document.querySelector(".dr[data-modified]")) return;
       const conv = loadConv(id);
       if (!conv) return;
+      // The copy of another tab or device carries no file: the ones this tab holds stay attached.
+      relinkDocs(conv, state.conv);
       state.conv = conv;
       forgetRendered();
       renderChat();
       renderSidebar();
+      restoreKept(conv);
       followAccountTurn(conv);
     },
     runningIds: () => [...running.keys()],
@@ -7376,6 +7415,13 @@ async function init() {
   autosize();
   scrollToEnd(true);
   document.body.classList.add("ready");
+  // Enter typed before this script had loaded (theme.js kept the intent): the message is sent now
+  const earlySend = document.documentElement.dataset.earlySend;
+  delete document.documentElement.dataset.earlySend;
+  if (earlySend && (earlySend === "mod" || !cx.touchNewline()) && $("composer-input").value.trim() && !state.busy) {
+    $("composer-input").value = $("composer-input").value.replace(/\n+$/, "");
+    send($("composer-input").value);
+  }
   // Load chat and connector hooks at first interaction or idle time, then the canvas.
   const early = () => (loadConnectorsData().catch(() => null), engine().catch(() => null));
   for (const type of ["pointerdown", "keydown", "focusin"])

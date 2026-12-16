@@ -34,8 +34,8 @@ def _setup(transform, *, limit=3, profile="bird-35b-factory"):
                              model_spec=SimpleNamespace(key=profile))
     agent = SimpleNamespace(llm=client, cfg=SimpleNamespace(cache_salt="private", max_calls_per_step=limit))
 
-    def submit(mapping, lang="English"):
-        return translate._translate(agent, ctx, run, mapping, lang, pdf=True, recompose=True)
+    def submit(mapping, lang="English", kept=None):
+        return translate._translate(agent, ctx, run, mapping, lang, pdf=True, recompose=True, kept=kept)
 
     return submit, ctx, run, calls, events
 
@@ -106,10 +106,14 @@ def test_only_invalid_keys_or_values_are_repaired_once_and_accounted():
     "Άρθρο 11", "Article 12", "Article 11 with additional data at https://unknown.example",
     "Article 11, les dispositions de la loi sont dans le texte et les règles les plus importantes.",
 ])
-def test_repeated_failure_never_delivers_partial_translation(bad):
+def test_repeated_failure_keeps_the_source_wording_of_that_block_only(bad):
+    # Owner decision of 16 December 2026: one block that cannot be confirmed no longer withholds
+    # the document. It is asked again once, then stays as it was and is reported.
     submit, _, run, calls, _ = _setup(lambda batch, _: _english(batch) | {"p1_b6": bad})
-    with pytest.raises(translate.Incomplete):
-        submit({"p1_b5": "Άρθρο 10", "p1_b6": "Άρθρο 11"})
+    kept = set()
+    assert submit({"p1_b5": "Άρθρο 10", "p1_b6": "Άρθρο 11", "p1_b7": "Άρθρο 12"}, kept=kept) == {
+        "p1_b5": "Article 10", "p1_b7": "Article 12"}
+    assert kept == {"p1_b6"}
     assert calls[1] == {"p1_b6": "Άρθρο 11"} and len(calls) == len(run.usage) == 2
 
 
@@ -117,28 +121,63 @@ def test_repeated_failure_never_delivers_partial_translation(bad):
     {"finish_reason": "content_filter"}, {"finish_reason": "length"}, {"refusal": "blocked"},
     {"text": "not JSON"}, {"text": '{"p1_b5":"Article 0","p1_b5":"Article 0"}'},
 ])
-def test_no_retry_after_refusal_truncation_or_malformed_output(meta):
+def test_unusable_batch_is_asked_again_once_then_keeps_its_wording(meta):
     def transform(batch, retry):
         return {"_meta": meta} if "p1_b5" in batch else _english(batch)
 
     submit, _, run, calls, _ = _setup(transform)
+    source = _body(130)
+    kept = set()
+    result = submit(source, kept=kept)
+    assert kept == set(list(source)[:32]) and result == _english({k: v for k, v in source.items() if k not in kept})
+    assert len(calls) == len(run.usage) == 6 and list(calls[5]) == list(source)[:32]
+    assert run.report["completion_tokens"] == 78
+
+
+def test_unusable_answer_for_most_of_the_document_is_still_a_refusal():
+    submit, _, run, calls, _ = _setup(lambda batch, _: {"_meta": {"text": "not JSON"}})
     with pytest.raises(translate.Incomplete):
-        submit(_body(130))
-    assert len(calls) == len(run.usage) == 3
-    assert run.report["completion_tokens"] == 39
+        submit(_body(40))
+    assert len(calls) == len(run.usage) == 4  # two batches, asked again once, never a third time
 
 
-def test_one_failed_request_preserves_the_other_responses_without_retry():
+def test_one_failed_request_is_never_resubmitted_and_keeps_its_wording():
+    source = _body(128)
+    last = list(source)[-1]
+
     def transform(batch, retry):
-        if "p1_b5" in batch:
+        if last in batch:
             raise EndpointError("timeout", "timeout")
         return _english(batch)
 
     submit, _, run, calls, _ = _setup(transform)
-    with pytest.raises(translate.Incomplete):
-        submit(_body(128))
-    assert len(calls) == 3 and len(run.usage) == 2
-    assert run.report["completion_tokens"] == 26 and not run.report["tokens_exact"]
+    kept = set()
+    result = submit(source, kept=kept)
+    assert kept == set(list(source)[96:]) and len(result) == 96
+    assert len(calls) == 4 and len(run.usage) == 3
+    assert run.report["completion_tokens"] == 39 and not run.report["tokens_exact"]
+
+
+def test_endpoint_failure_that_leaves_most_of_the_document_untranslated_is_a_connection_error():
+    def transform(batch, retry):
+        if "p1_b5" not in batch:
+            raise EndpointError("timeout", "timeout")
+        return _english(batch)
+
+    submit, _, run, calls, _ = _setup(transform)
+    with pytest.raises(EndpointError):
+        submit(_body(32 * 40))
+    assert len(calls) == 3 and len(run.usage) == 1  # one wave, not forty requests
+
+
+def test_first_request_failing_before_any_answer_is_reported_as_a_connection_error():
+    def transform(batch, retry):
+        raise EndpointError("timeout", "timeout")
+
+    submit, _, run, calls, _ = _setup(transform, limit=1)
+    with pytest.raises(EndpointError):
+        submit(_body(40))
+    assert len(calls) == 1 and not run.usage
 
 
 def test_timeout_or_cancellation_prevents_continuation_after_a_wave(monkeypatch):
@@ -158,9 +197,10 @@ def test_timeout_or_cancellation_prevents_continuation_after_a_wave(monkeypatch)
 
 def test_excessive_work_rejected_before_first_call_and_bad_bulk_never_replayed():
     submit, _, _, calls, _ = _setup(lambda batch, _: batch)
-    for data in (_body(64 * 32 + 1), {"p1_b5": "A" * 4001}):
-        with pytest.raises(translate.Incomplete):
-            submit(data)
+    with pytest.raises(translate.TooLong):
+        submit(_body(64 * 32 + 1))
+    with pytest.raises(translate.TooLong):
+        submit({"p1_b5": "A" * 4001})  # a single passage too long for one request, and nothing else
     assert not calls
     with pytest.raises(translate.CopiedPassage):
         submit(_body(97))

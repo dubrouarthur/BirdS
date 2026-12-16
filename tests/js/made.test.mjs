@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
   MADE_MAX, madeFiles, mediaWithin, namesFormat, bindReview, madePayload,
-  reviewDocs, reviewError, reviewFor, reviewName, selectForReview, nextOfficeName, turnDocs,
+  reviewDocs, reviewError, reviewFor, reviewName, selectForReview, nextOfficeName, turnDocs, withOriginals,
 } from "../../birds/web/static/made-data.js";
 import { workbookDocs, workbookRecord, setOpenWorkbook } from "../../birds/web/static/workbook-core.js";
 
@@ -346,4 +346,52 @@ test("the person's own pictures of earlier messages travel with the next one (he
   assert.deepEqual(madeFiles(turns, { budget: 1000, sent }), [{ name: "affiche.jpg", content: "QUJD", turn: 0 }]);
   assert.deepEqual(madeFiles(turns, { budget: 2, sent }), []); // over the budget: left out
   assert.deepEqual(madeFiles(turns, { budget: 1000 }), []); // after a reload the page no longer holds it
+});
+
+// Audit MT-2 / MT-3 (16/12/2026): « traduis en anglais », « traduis-le en espagnol » (delivered as -v2), then « relis
+// le document que j'ai joint »: the request carried the two copies and no original; a regenerate carried nothing.
+test("the person's file stays at hand next to the versions Bird made from it, the newest first within the budget", () => {
+  for (const ext of ["docx", "pptx"]) {
+    const original = { name: "rapport_ventes." + ext, content: "T1JJRw==", encoding: "base64", sent: true };
+    const annex = { name: "note.pdf", content: "UERG", encoding: "base64", sent: true };
+    const en = file("rapport_ventes-EN." + ext, "RU4="), es = file("rapport_ventes-v2." + ext, "RVM=");
+    const lastUser = me("relis le document que j'ai joint et donne-moi mot pour mot sa première phrase"), turn = bird();
+    const conv = { attachments: [original, annex], turns: [me("traduis"), bird(en), me("en espagnol"), bird(es), lastUser, turn] };
+    const roomy = { limits: { max_binary_chars: 3_400_000 } };
+    const send = (health = roomy, extra = {}) => {
+      const docs = turnDocs(conv, null, lastUser.content);
+      const payload = madePayload(conv, turn, { docs, lastUser, health, ...extra });
+      return [withOriginals(conv, docs, { health, payload }).map(a => a.name), payload.made?.map(f => f.name)];
+    };
+    const both = [[original.name, annex.name], [es.name, en.name]];
+    assert.deepEqual(send(), both);
+    // The regenerated answer gets what the first one got.
+    assert.deepEqual(send(roomy, { resend: true }), both);
+    // No room for both: the newer version wins, the original waits (never the other way round).
+    const tight = { limits: { max_binary_chars: 200_000 + annex.content.length + es.data.length + en.data.length + 4 } };
+    assert.deepEqual(send(tight), [[annex.name], [es.name, en.name]]);
+    // A large original travels by reference: it does not count against the inline room.
+    const large = { ...original, content: "A".repeat(2_800_000) };
+    conv.attachments = [large, annex];
+    const staged = { limits: { ...tight.limits, max_upload_bytes: 20_000_000 } };
+    assert.deepEqual(send(staged), both);
+    conv.attachments = [original, annex];
+    // The person's own edit in the editor still takes the upload's place.
+    conv.turns.splice(4, 0, bird({ ...file("rapport_ventes-v3." + ext, "TUU="), nativeEdit: true, originalUpload: original.name }));
+    assert.deepEqual(send()[0], [annex.name]);
+  }
+});
+
+test("a selected review keeps its exact documents: no original is added back", () => {
+  const old = { name: "Original.docx", content: "YQ==", encoding: "base64", sent: true };
+  const revision = file("Original-v2.docx", "A".repeat(12));
+  const conv = { turns: [bird(revision)], attachments: [old] };
+  const { target, prompt } = prepare(conv, revision);
+  const docs = turnDocs(conv, target, prompt);
+  assert.deepEqual(docs, []);
+  const turn = bird(), lastUser = me(prompt);
+  conv.turns.push(lastUser, turn);
+  const payload = madePayload(conv, turn, { target, docs, lastUser, health: ui.health });
+  assert.equal(withOriginals(conv, docs, { target, health: ui.health, payload }), docs);
+  assert.equal(withOriginals(conv, docs, { health: ui.health, payload: null }), docs);
 });

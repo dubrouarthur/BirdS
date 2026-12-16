@@ -26,7 +26,10 @@ def _check_stream(stream):
             props = args[1] if op == b"BDC" else {}
             if args[0] == "/PlacedPDF" and isinstance(props, str) and props.startswith("/MC"):
                 props = {}  # Placed artwork metadata. No source properties are imported.
-            if not isinstance(props, dict) or props.keys() - {"/Lang", "/MCID", "/BBox", "/O", "/ActualText"}:
+            if isinstance(props, str) and props.startswith("/"):
+                props = {}  # A named property list is checked with every other object of the file.
+            if not isinstance(props, dict) or props.keys() - {"/Lang", "/MCID", "/BBox", "/O", "/ActualText",
+                                                               "/Type", "/Subtype", "/Attached"}:
                 raise ValueError("ambiguous artwork properties")
             actual = props.get("/ActualText")
             if actual is not None and (args[0] != "/Span" or not isinstance(actual, str) or not actual.isspace()):
@@ -49,12 +52,15 @@ def _check_stream(stream):
 
 
 def _check_dictionary(obj):
-    if (obj.keys() & (pdf_verify._ACTIVE_KEYS - {"/A"} | {"/OC", "/Alt", "/Annots"})
-            or obj.get("/Type") in ("/Sig", "/DocTimeStamp", "/EmbeddedFile", "/Action", "/Annot")
+    fine = pdf_verify.harmless(obj)
+    if ((obj.keys() & (pdf_verify._ACTIVE_KEYS - {"/A"} | {"/OC", "/Alt", "/Annots"})) - fine
+            or obj.get("/Type") in ("/Sig", "/DocTimeStamp", "/EmbeddedFile")
+            or (obj.get("/Type") in ("/Action", "/Annot") and "" not in fine)
             or obj.get("/Subtype") == "/Widget" or obj.get("/FT") == "/Sig"
-            or obj.get("/S") in pdf_verify._ACTIONS or "/PatternType" in obj):
+            or (obj.get("/S") in pdf_verify._ACTIONS and "" not in fine)
+            or ("/PatternType" in obj and obj["/PatternType"] != 2)):
         raise ValueError("interactive, signed or layered artwork")
-    if "/A" in obj:
+    if "/A" in obj and "/A" not in fine:
         # In a tagged PDF /A may also hold layout attributes, never import an action.
         attr = obj["/A"]
         if (obj.get("/S") not in ("/Figure", "/Span") or not isinstance(attr, dict)
@@ -270,11 +276,11 @@ def _without_shadows(api, page, removed, pixels, diff, render):
     return pixels if delta.getbbox() else clean
 
 
-def prepare_page(api, page, layer, number):
+def prepare_page(api, page, layer, number, zoom=1.0):
     """Return a fresh RGB background and the character indices already painted on it."""
     width, height = page.get_size()
     if (page.get_rotation() or not 1 <= min(width, height) <= max(width, height) <= 4000
-            or page.get_bbox() != (0, 0, width, height) or api.FPDFPage_GetAnnotCount(page)
+            or page.get_bbox() != (0, 0, width, height)
             or not 1 <= layer.count_chars() <= 30_000):
         raise ValueError("unsupported artwork page")
     unindexed = []
@@ -295,13 +301,17 @@ def prepare_page(api, page, layer, number):
             continue
         box = layer.get_charbox(i)
         left, bottom, right, top = box
+        if right <= 0 or left >= width or top <= 0 or bottom >= height:
+            # Printer's marks beyond the visible page: not shown, so neither kept nor translated.
+            protected.add(i)
+            continue
         if not (0 <= left < right <= width and 0 <= bottom < top <= height):
             raise ValueError("invalid artwork text bounds")
         pdf_plain_background._check_clip(api, obj, box)
         boxes.append(box)
     if seen != set(objects) or not boxes:
         raise ValueError("unverified artwork text")
-    scale = min(2, 2200 / max(width, height))
+    scale = min(2, 2200 / max(width, height)) * zoom
 
     def render():
         with closing(page.render(scale=scale, may_draw_forms=False, draw_annots=False)) as bitmap:

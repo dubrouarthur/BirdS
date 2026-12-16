@@ -195,6 +195,29 @@ export function contextDocs(attachments) {
   };
 }
 
+/** A newer copy of the open conversation arrived (another tab, another device): this tab keeps the files it
+ * still holds. The copy names them without their bytes (sync-data.js slimForSync); a file waiting in this
+ * tab's composer is not in it at all. Returns true when something was linked. */
+export function relinkDocs(next, before) {
+  if (!Array.isArray(next?.attachments) || !Array.isArray(before?.attachments) || next === before) return false;
+  let linked = false;
+  const held = before.attachments.filter((a) => a && !a.lost && typeof a.content === "string" && a.content);
+  for (const doc of next.attachments) {
+    if (!doc?.lost) continue;
+    const mine = held.find((a) => a.name === doc.name && (a.encoding || "text") === "base64");
+    if (!mine) continue;
+    Object.assign(doc, { content: mine.content, encoding: "base64", size: mine.size || doc.size, lost: false },
+      mine.ocr ? { ocr: mine.ocr } : {});
+    linked = true;
+  }
+  for (const mine of held) {
+    if (mine.sent || next.attachments.some((a) => a?.name === mine.name)) continue;
+    next.attachments.push(mine);
+    linked = true;
+  }
+  return linked;
+}
+
 // Preserve the server's language across UI switches. A legacy pin without a source must be redetected.
 export function convLangToSend(conv) {
   if (!conv) return {};

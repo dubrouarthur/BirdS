@@ -241,7 +241,7 @@ def _repeated_pdf(pages):
 
 
 @pytest.mark.parametrize("incomplete_last_batch", [False, True])
-def test_factory_translates_a_34_page_pdf_in_chat_or_returns_no_partial_copy(
+def test_factory_translates_a_34_page_pdf_in_chat_and_reports_a_block_left_as_it_was(
     backend_fixture, monkeypatch, incomplete_last_batch,
 ):
     backend_fixture.model_key = "bird-35b-factory"
@@ -260,24 +260,25 @@ def test_factory_translates_a_34_page_pdf_in_chat_or_returns_no_partial_copy(
     result, calls = request_file(
         backend_fixture, monkeypatch, "traduis le doc en anglais et met le en pdf", "Bilan.pdf", source, translate,
     )
-    assert [len(batch) for batch in calls] == [32, 32, 4]
-    assert [key for batch in calls for key in batch] == list(expected)
-    if incomplete_last_batch:
-        assert not result.get("files") and "intact" in result["content"]
-        return
+    # A block the model leaves out is asked again once, then keeps its source wording (owner decision
+    # of 16 December 2026): the copy is delivered and the answer names the page to read again.
+    assert [len(batch) for batch in calls] == [32, 32, 4] + [1] * incomplete_last_batch
+    assert [key for batch in calls[:3] for key in batch] == list(expected)
     (file,) = result["files"]
     assert file["name"] == "Bilan-EN.pdf"
+    assert ("À relire : un passage est resté dans la langue d’origine, page 34." in result["content"]) == incomplete_last_batch
     translated = PdfReader(io.BytesIO(base64.b64decode(file["data"])), strict=True)
     original = PdfReader(io.BytesIO(source))
     assert len(translated.pages) == len(original.pages) == 34
-    for before, after in zip(original.pages, translated.pages, strict=True):
-        assert after.extract_text().splitlines() == ["Green energy", "Local power", "2025"]
+    for number, (before, after) in enumerate(zip(original.pages, translated.pages, strict=True), 1):
+        second = "Énergie locale" if incomplete_last_batch and number == 34 else "Local power"
+        assert after.extract_text().splitlines() == ["Green energy", second, "2025"]
         assert after.mediabox == before.mediabox
         assert after["/Resources"]["/XObject"]["/Logo"].get_data() == before["/Resources"]["/XObject"]["/Logo"].get_data()
 
 
 @pytest.mark.parametrize("copied_batch", [1, 2, 3])
-def test_factory_declines_full_json_with_copied_passages_across_pdf_pages(
+def test_factory_asks_again_once_for_a_batch_of_copied_passages(
     backend_fixture, monkeypatch, copied_batch,
 ):
     backend_fixture.model_key = "bird-35b-factory"
@@ -295,9 +296,24 @@ def test_factory_declines_full_json_with_copied_passages_across_pdf_pages(
     result, calls = request_file(
         backend_fixture, monkeypatch, "traduis le doc en anglais et met le en pdf", "Bilan.pdf", source, translate,
     )
-    assert len(calls) == max(2, copied_batch)
-    assert not result.get("files") and "recopié" in result["content"] and "intact" in result["content"]
+    # The copied batch is under half of the document: one correction request, then a complete copy.
+    assert len(calls) == 4 and set(calls[3]) <= set(calls[copied_batch - 1])
+    (file,) = result["files"]
+    assert "À relire" not in result["content"]
+    assert list(pdf_text.map_text(base64.b64decode(file["data"])).values()) == ["Green energy", "Local power", "2025"] * 34
     assert list(pdf_text.map_text(source).values()) == ["Électricité verte", "Énergie locale", "2025"] * 34
+
+
+def test_factory_declines_a_pdf_that_mostly_comes_back_copied(backend_fixture, monkeypatch):
+    backend_fixture.model_key = "bird-35b-factory"
+    source = _repeated_pdf(34)
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "traduis le doc en anglais et met le en pdf", "Bilan.pdf", source,
+        lambda batch: {key: value.replace(" ", "  ") for key, value in batch.items()},
+    )
+    assert len(calls) == 3  # no correction request is paid for an answer that is plainly not a translation
+    assert not result.get("files") and "pas obtenu de traduction exploitable" in result["content"]
+    assert "intact" in result["content"]
 
 
 @pytest.mark.parametrize(("line", "refused"), [
@@ -716,7 +732,14 @@ def test_translation_resolves_one_unambiguous_presentation_family():
     assert not choose([], [], [v2, dict(v2, turn=1)])
     assert not choose([], [], [v2, dict(v3, name="Budget-v3.pptx")])
     assert not choose([], [], [v2, dict(v3, name="Plan-v3.pdf")])
-    assert not choose([], ["Plan.pptx"], both)
+    # The person's own file now travels next to the versions made from it (made-data.js withOriginals): the family
+    # is still one edit history, the newest version unless another one is asked for.
+    assert choose([], ["Plan.pptx"], both).endswith("/0009/Plan-v3.pptx")
+    assert choose([], ["Plan.pptx"], both, "Traduis la V1 en français") == "Plan.pptx"
+    assert not choose([], ["Plan.pptx"], both, "Traduis le fichier joint en anglais")
+    assert not choose([], ["Plan.pptx"], both, "Traduis l’original en anglais")
+    assert not choose([], ["Plan.pptx"], [dict(v2, name="Plan-EN.pptx")])
+    assert not choose([], ["Plan.pptx", "Autre.pptx"], both)
     assert not choose([], ["Plan.pptx", "Plan-v2.pptx"], [])
     assert choose(["new.pptx"], [], both) == "new.pptx"
     assert choose(["Bilan-2026.pptx"], [], [], "Traduis Bilan 2026.pptx en français") == "Bilan-2026.pptx"

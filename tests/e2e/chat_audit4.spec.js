@@ -154,9 +154,11 @@ async function ask(p, words) {
         await new Promise((r) => setTimeout(r, 400));
         const t = document.querySelector("#toasts > *")?.getBoundingClientRect();
         const s = document.querySelector("#conv-search")?.getBoundingClientRect();
-        return t && s ? { t: [t.top, t.bottom], s: [s.top, s.bottom] } : null;
+        return t && s ? { t: [t.top, t.bottom, t.left, t.right], s: [s.top, s.bottom, s.left, s.right] } : null;
       });
-      check(!toast || toast.t[1] <= toast.s[0] || toast.t[0] >= toast.s[1], `toast off the drawer's search ${JSON.stringify(toast)}`);
+      // beside the sidebar (a computer) or under it (a phone): the two boxes never intersect
+      const apart = !toast || toast.t[1] <= toast.s[0] || toast.t[0] >= toast.s[1] || toast.t[3] <= toast.s[2] || toast.t[2] >= toast.s[3];
+      check(apart, `toast off the drawer's search ${JSON.stringify(toast)}`);
       await p.shot("side-toast");
       await close(p);
     }

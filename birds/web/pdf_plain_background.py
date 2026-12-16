@@ -92,10 +92,12 @@ def _passive(reader):
                         and isinstance(page, IndirectObject) and isinstance(kids, list) and len(kids) == 1
                         and kids[0] in spaces.get(page.idnum, ())):
                     raise ValueError("ambiguous PDF replacement text")
-            if (obj.keys() & (pdf_verify._ACTIVE_KEYS - {"/A"} | {"/OC", "/Alt"})
+            fine = pdf_verify.harmless(obj)
+            if ((obj.keys() & (pdf_verify._ACTIVE_KEYS - {"/A"} | {"/OC", "/Alt"})) - fine
+                    or ("/A" in obj and "/A" not in fine and pdf_verify._action(obj["/A"]))
                     or obj.get("/Type") in ("/Sig", "/DocTimeStamp", "/EmbeddedFile")
                     or obj.get("/Subtype") in ("/Widget", "/Form") or obj.get("/FT") == "/Sig"
-                    or obj.get("/S") in (pdf_verify._ACTIONS - {"/URI"})
+                    or (obj.get("/S") in pdf_verify._ACTIONS and "" not in fine)
                     or ("/PatternType" in obj and obj["/PatternType"] != 2)):
                 raise ValueError("interactive or layered PDF")
             values = obj.values()

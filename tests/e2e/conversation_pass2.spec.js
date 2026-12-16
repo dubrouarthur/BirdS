@@ -8,6 +8,7 @@
 // Enter writes a new line on a phone; a draft stays with its conversation (and goes with « Effacer les conversations »);
 // a file dropped on the canvas joins the message; the shortcuts dialog lists the new keys.
 const { chromium } = require("playwright");
+const { settingsSection } = require("./nav-ui"); // Réglages is in sections: a phone lists them first
 const path = require("path");
 const fs = require("fs");
 
@@ -80,17 +81,21 @@ async function run(cfg) {
   if (!(await bar.count())) fail("no bar over the table");
   else {
     const labels = await bar.locator("button").allInnerTexts();
-    if (labels.map((x) => x.trim()).join("|") !== "Copier|CSV|Excel") fail(`table bar buttons: ${labels.join("|")}`);
-    const size = await bar.locator("button").first().boundingBox();
+    // « Tableur », « Copier », then CSV and Excel under one « Télécharger ▾ » (C7)
+    const names = labels.map((x) => x.trim().split("\n")[0]).join("|");
+    if (!/^(?:Tableur|Ouvrir[^|]*)\|Copier\|Télécharger\|CSV[^|]*\|Excel[^|]*$/.test(names)) fail(`table bar buttons: ${names}`);
+    const copyBtn = bar.locator("button", { hasText: "Copier" }).first();
+    const size = await copyBtn.boundingBox();
     if (phone && size.height < 44) fail(`table button ${size.height}px high on a phone`);
     await bar.scrollIntoViewIfNeeded();
     await shot("table-bar");
-    await bar.locator("button").first().click();
+    await copyBtn.click();
     await page.waitForTimeout(300);
     const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
     if (!/^Action\tResponsable\tÉchéance\nPrévenir le client/.test(clip)) fail(`table copy: ${JSON.stringify(clip.slice(0, 80))}`);
     else ok("table copied as tab-separated columns");
-    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), bar.locator("button").nth(1).click()]);
+    await bar.locator("button", { hasText: "Télécharger" }).first().click();
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), bar.locator("button", { hasText: "CSV" }).first().click()]);
     const csv = fs.readFileSync(await dl.path(), "utf8");
     if (!/\.csv$/.test(dl.suggestedFilename()) || !csv.includes("Action;Responsable;Échéance")) fail(`csv ${dl.suggestedFilename()}`);
     else ok(`CSV downloaded (${dl.suggestedFilename()})`);
@@ -288,6 +293,7 @@ async function run(cfg) {
   const before = await draftKeys();
   // « Effacer toutes les conversations » lives in Réglages › Données (UX audit 03/12/2026)
   await page.evaluate(() => document.querySelector("#nav-settings")?.click());
+  await settingsSection(page, '[data-act="clear-all"]');
   await page.click('[data-act="clear-all"]');
   await page.click('[data-act="confirm-ok"]');
   await page.waitForTimeout(400);

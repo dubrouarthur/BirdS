@@ -48,7 +48,7 @@ word.sources	tests/test_word_citations.py::test_word_keeps_the_number_at_the_cla
 word.traduction	tests/test_translate_word.py::test_chat_preserves_word_structure_and_checks_units	Traduire un document dans le chat en gardant sa structure et ses unités
 word.revision-traduite	tests/test_translate_word.py::test_translated_words_cannot_drift_outside_their_revision_or_comment	Garder les mots traduits dans les limites des commentaires et des révisions
 word.corps	tests/test_word_delivery_body.py::test_illustrated_cover_is_not_a_report	Distinguer une couverture illustrée d’un rapport complet
-word.echec	tests/test_translate_word.py::test_unverified_translation_never_delivers_partial_word	Retenir une traduction incomplète au lieu de la livrer
+word.echec	tests/test_translate_word.py::test_unverified_translation_keeps_the_source_passage_or_refuses_word	Garder le passage d’origine non vérifié ou retenir une traduction inutilisable
 pdf.style	tests/test_pdf_text.py::test_preserves_images_fonts_graphics_coordinates_and_native_text	Corriger le texte natif en préservant images, polices et positions
 pdf.pages	tests/test_pdf_text.py::test_seven_page_document_preserves_all_other_lines_and_page_sizes	Changer une ligne d’un PDF de sept pages sans toucher aux autres
 pdf.chevauchement	tests/test_pdf_text.py::test_refuse_new_overlap_even_when_only_a_few_letters_were_added	Empêcher un texte corrigé de recouvrir la ligne voisine
@@ -330,7 +330,7 @@ chat.salutation-courte	tests/test_prompt_economy.py::test_opening_with_web_noteb
 agent.reprise-reseau	tests/test_work_loop.py::test_interrupt_after_a_saved_file_retries_only_the_pending_generation	Reprendre la génération interrompue sans écrire deux fois le fichier
 studio.brouillon-mensuel	tests/test_birdcloud_metering.py::test_studio_debits_a_monthly_receipt_only_for_a_successful_model_draft	Comptabiliser le brouillon accepté sans compter le script de secours
 web.site-complet	tests/test_work_new_project.py::test_linked_files_are_finished_before_a_site_can_be_verified	Compléter les styles et les scripts avant de valider la page
-pdf.traduction-longue	tests/test_translate_turn.py::test_factory_translates_a_34_page_pdf_in_chat_or_returns_no_partial_copy	Traduire trente-quatre pages sans remettre une copie partielle
+pdf.traduction-longue	tests/test_translate_turn.py::test_factory_translates_a_34_page_pdf_in_chat_and_reports_a_block_left_as_it_was	Traduire trente-quatre pages et signaler le passage resté dans la langue d’origine
 slides.chronologie-dense	tests/test_birddeck_timeline_fit.py::test_two_dense_timelines_keep_the_requested_eight_slides_and_the_editable_copy	Conserver les huit diapositives et deux chronologies denses dans un seul fichier éditable
 slides.emphase-multitour	tests/test_pptx_translation_emphasis.py::test_chat_followup_preserves_both_highlights_in_the_delivered_presentation	Conserver les deux passages en évidence après une traduction puis une retouche
 excel.plage-nommee	tests/test_excel_named_charts.py::test_rebinding_a_workbook_name_keeps_the_native_link_live_on_the_next_edit	Mettre à jour un graphique lié à un nom du classeur après deux modifications
@@ -341,7 +341,7 @@ atelier.reprise-privee	tests/test_work_new_project.py::test_only_the_original_ac
 web.navigateur-vm	tests/test_work_new_project.py::test_browser_instructions_and_checks_follow_the_selected_runner	Proposer les contrôles du navigateur de la machine réellement disponible
 agent.flux-vide	tests/test_llm_stream_progress.py::test_empty_frames_after_output_time_out_without_replaying	Interrompre les battements sans progression après la première sortie sans rejouer les outils
 agent.appel-inacheve	tests/test_llm_stream_progress.py::test_open_tool_stall_never_flushes_or_replays_the_call	Écarter un appel d’outil tronqué même si le serveur reste connecté
-pdf.passages-recopies	tests/test_translate_turn.py::test_factory_declines_full_json_with_copied_passages_across_pdf_pages	Détecter une traduction partielle même quand toutes les pages sont renvoyées
+pdf.passages-recopies	tests/test_translate_turn.py::test_factory_declines_a_pdf_that_mostly_comes_back_copied	Détecter une traduction partielle même quand toutes les pages sont renvoyées
 slides.traduction-contexte	tests/test_translate_turn.py::test_same_pptx_batch_allows_contextual_translations_but_never_fills_a_copy_from_another_slide	Respecter les traductions différentes d’un même titre selon son contexte
 atelier.vm-disparue	tests/test_project_runner.py::test_stale_private_machine_is_replaced_and_rechecked_before_any_command	Revalider l’isolation avant la première commande après la perte de la machine
 web.delai-double	tests/test_pagecheck_recovery.py::test_timeout_at_both_widths_retries_measurement_once_without_replaying_clicks	Reprendre le rendu aux deux largeurs sans reproduire les clics ni perdre une erreur JavaScript

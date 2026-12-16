@@ -27,7 +27,7 @@ def test_large_chat_pdf_regroups_after_one_model_call(backend_fixture, monkeypat
     assert tuple(original.values()) == french
     result, calls = request_file(
         backend_fixture, monkeypatch, "traduis en anglais", "Livret.pdf", source,
-        lambda batch: dict(zip(batch, english, strict=True)),
+        lambda batch: dict(zip(batch, english, strict=True)), limit=4_200_000,
     )
     assert calls == [original]
     assert "recomposé" in result["content"]

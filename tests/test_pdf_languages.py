@@ -73,7 +73,8 @@ def test_both_languages_through_chat(backend_fixture, monkeypatch, fail):  # noq
     backend_fixture.run(req, RunContext(events.append, threading.Event(), lambda _: "signed", time.monotonic() + 180,
                                         max_inline_file_bytes=3_000_000))
     answer, = [e for e in events if e["type"]=="answer"]
-    assert calls == ["German", "Chinese"]
+    # An empty answer is asked again once for that language only.
+    assert calls == [language for language in ("German", "Chinese") for _ in range(1 + (language == fail))]
     results = {f["name"]:PdfReader(io.BytesIO(base64.b64decode(f["data"]))).pages[0].extract_text() for f in answer["files"]}
     assert len(results) == 2 - bool(fail), answer["content"]
     if fail != "German":
@@ -81,7 +82,7 @@ def test_both_languages_through_chat(backend_fixture, monkeypatch, fail):  # noq
     if fail != "Chinese":
         assert "年度报告" in results["Bilan-ZH.pdf"]
     if fail:
-        assert "pas pu" in answer["content"] and "deux copies" not in answer["content"]
+        assert "pas obtenu de traduction exploitable" in answer["content"] and "deux copies" not in answer["content"]
     steps = [e for e in events if e["type"] == "step" and e["status"] in ("done","error")]
     assert [s["index"] for s in steps] == [0,1]
 

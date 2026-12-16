@@ -41,7 +41,7 @@ messages ne fait jamais partie de ces totaux.
 |---|---|
 | Conversations (tours, versions ‹1/2›, `canvas` et toutes ses versions, pièces jointes texte, fichiers produits ≤ 400 ko base64 et originaux plus grands si la place le permet) | Avec l’historique seul ou la synchronisation étendue. Chiffrées, 3 Mo de JSON au plus par conversation |
 | Index (titre chiffré, dates, `n`, `att`, épinglage, archivage en clair) | Avec l’historique seul ou la synchronisation étendue |
-| PDF et fichiers bureautiques joints, vignettes d’images | Non. Sur le service avec comptes, les copies de la conversation restent en mémoire dans l’onglet. Après rechargement, il faut joindre de nouveau ces fichiers. |
+| PDF et fichiers bureautiques joints, vignettes d’images | Non. Sur le service avec comptes, les copies de la conversation restent en mémoire dans l’onglet. Seuls le nom et la taille d’un fichier déjà envoyé suivent la conversation (jamais ses octets) : un autre onglet du même compte retrouve le fichier qu’il a en mémoire, sinon la conversation l’affiche « à joindre de nouveau » (envoi bloqué, bouton « Joindre de nouveau » en un geste) au lieu de continuer sans lui. Après rechargement, il faut joindre de nouveau ces fichiers. |
 | Réglages autorisés, dont la langue, le thème et les instructions personnalisées | Avec la synchronisation étendue |
 | Historique d'empreinte | Avec la synchronisation étendue et « Inclure mon historique d'empreinte » coché |
 | `endpoint, token, model, access, mode, localBase`, couplage, conversation ouverte | **Jamais** |
