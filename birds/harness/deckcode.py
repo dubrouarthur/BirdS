@@ -166,7 +166,8 @@ filename. Literal strings only, no paths or URLs. Credits embedded. AI art is no
 s = d.custom(title) returns a python-pptx slide. Draw inside d.area (x,y,w,h inches), Arial ≥14 pt. Only \
 birddeck, pptx and plain standard modules. No file or network access. Fix clipping or overlap by changing \
 layout or splitting without losing facts. Rerun, recheck, report missing previews or checks.
-Edit these decks via `path` filename and full new `code` or `replace` (exact script replacements). No \
+Edit these decks via `path` filename and full new `code` or `replace` (exact script replacements). To add \
+a slide (a chart, a table…) send `path` and `add`: only the new d.…(…) lines, placed after `after_slide`. No \
 minimum slide count. Apply only requested changes to their slides, including native data and message. Sync \
 notes, respect notes-only edits. Preserve other slides, order, charts and images.""" + design_options(
     atlas="big number then comparison", iris="question then labelled diagram", print_="timeline then turning point",
@@ -183,6 +184,12 @@ def schema() -> dict:
                      "description": "The whole birddeck script."},
             "path": {"type": "string", "maxLength": 200,
                      "description": "Only to change a deck made earlier with make_deck: its file name."},
+            "add": {"type": "string", "minLength": 5, "maxLength": 8000,
+                    "description": "With path: only the lines of the NEW slide(s), e.g. d.chart(…). Bird places "
+                                   "them in the deck's script. The other slides are untouched."},
+            "after_slide": {"type": "integer", "minimum": 1, "maximum": 300,
+                            "description": "With add: the number of the slide the new one follows. Default: "
+                                           "before the closing slide."},
             "replace": {"type": "array", "maxItems": 30, "items": {
                 "type": "object", "additionalProperties": False, "required": ["old", "new"],
                 "properties": {"old": {"type": "string", "minLength": 1, "maxLength": 8000},
@@ -848,9 +855,100 @@ def _replace(code: str, edits: list[dict]) -> str:
         n = code.count(old)
         if n != 1:
             raise guard.ToolError(f"replace {i}: `old` appears {n} times in the deck's script (it must appear "
-                                  "exactly once): copy it exactly from the script, or send the whole `code`")
+                                  "exactly once): copy it exactly from the script, or send the whole `code`. "
+                                  "To add a slide, send `path` and `add` (the new slide's lines only) instead.")
         code = code.replace(old, new)
     return code
+
+
+_SLIDE_CALLS = frozenset({"cover", "section", "bullets", "big_number", "kpis", "two_columns", "compare", "table",
+                          "image_text", "timeline", "steps", "flow", "roadmap", "heatmap", "dumbbell", "custom",
+                          "chart", "quote", "closing"})  # fmt: skip
+
+
+def _deck_call(node, name: str) -> str:
+    """The Deck method a top-level statement calls (« d.chart(…) », « s = d.custom(…) »), or ''."""
+    value = getattr(node, "value", None) if isinstance(node, ast.Expr | ast.Assign) else None
+    func = getattr(value, "func", None) if isinstance(value, ast.Call) else None
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == name:
+        return func.attr
+    return ""
+
+
+def _insert(code: str, add: str, after: int | None = None, manifest: dict | None = None) -> str:
+    """The deck's script with the new slide's lines placed after slide ``after`` (default: before the closing
+    slide, else before d.save()). The model writes the new slide only: nothing of the delivered script is retyped,
+    so a slide added to a deck can no longer break the others (production, 16/12/2026: a whole script rewritten
+    for one chart ended on a syntax error after 12 000 tokens, nothing delivered)."""
+    import textwrap
+
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        raise guard.ToolError("the deck's script cannot be read again: send the whole `code` with path") from None
+    add = textwrap.dedent(_unfence(add)).strip("\n")
+    try:
+        new = ast.parse(add)
+    except SyntaxError as exc:
+        raise guard.ToolError(f"add: syntax error line {exc.lineno}: {exc.msg}. Send only the complete lines of the "
+                              'new slide, e.g. d.chart("Title", "column", ["A", "B"], {"Series": [1, 2]}).') from None
+    name = next((t.id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
+                 and getattr(n.value.func, "id", getattr(n.value.func, "attr", "")) == "Deck"
+                 for t in n.targets if isinstance(t, ast.Name)), "d")  # fmt: skip
+    # The new lines only: an import, a second Deck(…), d.save() or a second closing slide the model repeated is
+    # dropped (a deck ends once).
+    rows = add.splitlines()
+    has_closing = any(_deck_call(n, name) == "closing" for n in tree.body)
+    kept = [n for n in new.body if not isinstance(n, ast.Import | ast.ImportFrom)
+            and not (isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
+                     and getattr(n.value.func, "id", getattr(n.value.func, "attr", "")) == "Deck")
+            and _deck_call(n, name) not in ("save", "cover", *(("closing",) if has_closing else ()))]  # fmt: skip
+    if not any(_deck_call(n, name) in _SLIDE_CALLS for n in kept):
+        raise guard.ToolError(f"add: give the new slide as {name}.<layout>(…) lines (e.g. {name}.chart, {name}.table, "
+                              f"{name}.bullets), nothing else")
+    block = "\n".join("\n".join(rows[n.lineno - 1:n.end_lineno]) for n in kept) + "\n"
+    slides = [n for n in tree.body if _deck_call(n, name) in _SLIDE_CALLS]
+    save = next((n for n in tree.body if _deck_call(n, name) == "save"), None)
+    titles = [str(s.get("title") or "") for s in (manifest or {}).get("slides") or []]
+    # where a slide goes when no place is given or the place cannot be found: before the closing slide, else
+    # before d.save(). Never after the closing slide (after_slide past the end, a title that is not in the script).
+    if not slides and save is None:
+        # slides built inside a function or a loop: no line of the script is a place Bird can name
+        raise guard.ToolError("add: this deck's script builds its slides inside a function or a loop; send the "
+                              "whole `code` with path instead")
+    end = slides[-1] if slides and _deck_call(slides[-1], name) == "closing" else save
+    target = end  # the statement the block goes before
+    if after is not None and slides:
+        index = None
+        if len(titles) == len(slides) or not titles:
+            index = after  # one statement per slide: its number is its place
+        elif 1 <= after <= len(titles) and titles[after - 1]:
+            # a list spread over two slides, a sources slide: found by the title of the slide it follows
+            hits = [i for i, n in enumerate(slides) if repr(titles[after - 1]) in ast.unparse(n)
+                    or json.dumps(titles[after - 1], ensure_ascii=False) in "\n".join(code.splitlines()[n.lineno - 1:n.end_lineno])]
+            index = hits[-1] + 1 if hits else None
+        if index is not None and 0 <= index < len(slides) and slides[index] is not end:
+            target = slides[index]
+    lines = code.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    at = target.lineno - 1 if target is not None else len(lines)
+    return "".join([*lines[:at], block, *lines[at:]])
+
+
+def _newest(ctx) -> str:
+    """The newest deck of the conversation that still has its make_deck script, for an `add` sent without path."""
+    from birds.harness import officetools
+
+    try:
+        fams = [f for f in officetools.context_families(ctx) if f["latest"].lower().endswith(".pptx")]
+    except Exception:  # noqa: BLE001
+        return ""
+    for f in fams[::-1]:
+        got = officetools.resolve_for(ctx, f["latest"])
+        if got is not None and current(ctx, got[0]):
+            return f["latest"]
+    return ""
 
 
 def _slug(title: str) -> str:
@@ -975,7 +1073,12 @@ def run(agent, args: dict, run_, ctx) -> str:
     path = str(args.get("path") or "").strip()
     code = str(args.get("code") or "")
     edits = list(args.get("replace") or [])
+    add = str(args.get("add") or "")
     previous_path = getattr(ctx, "_deck_path", "")
+    if add.strip() and not code and not edits and not path:
+        path = previous_path or _newest(ctx)
+        if not path:
+            raise guard.ToolError("`add` needs `path`: the file name of the deck the slide is added to")
     if not path and code and runs:
         path = previous_path
     if runs == MAX_RUNS and path and path != previous_path:
@@ -993,9 +1096,13 @@ def run(agent, args: dict, run_, ctx) -> str:
     base = None
     if path:
         base = _base(ctx, path)
-        if not code:
+        if not code and add.strip() and not edits:
+            after = args.get("after_slide")
+            code = _insert(base[3], add, after if type(after) is int else None, base[4])
+        elif not code:
             if not edits:
-                raise guard.ToolError("give the whole new `code`, or `replace` with exact changes of the script")
+                raise guard.ToolError("give the whole new `code`, `replace` with exact changes of the script, or "
+                                      "`add` with the lines of a new slide")
             code = _replace(base[3], edits)
     elif edits:
         last = getattr(ctx, "_deck_code", "") if runs else ""
@@ -1273,11 +1380,15 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
 CONTEXT = {
     "fr": "présentation écrite en code par make_deck : {name} (version {v}). Pour la changer (diapo ajoutée, ordre, "
           "style, texte), appelle make_deck avec path=« {name} » et replace (remplacements exacts dans son script) "
-          "ou code (le script entier) : la version suivante du même fichier est faite. Son script :\n```python\n"
+          "ou code (le script entier) ; pour AJOUTER une diapositive (graphique, tableau…), path=« {name} » et add "
+          "(seulement les lignes d.…(…) de la nouvelle diapositive, after_slide = le numéro de celle qu'elle suit) : "
+          "la version suivante du même fichier est faite. Son script :\n```python\n"
           "{code}\n```",
     "en": "deck written in code by make_deck: {name} (version {v}). To change it (a slide added, the order, the style, "
           "a text), call make_deck with path=\"{name}\" and replace (exact replacements in its script) or code (the "
-          "whole script): the next version of the same file is made. Its script:\n```python\n{code}\n```",
+          "whole script); to ADD a slide (a chart, a table…), path=\"{name}\" and add (only the d.…(…) lines of the "
+          "new slide, after_slide = the number of the slide it follows): the next version of the same file is made. "
+          "Its script:\n```python\n{code}\n```",
 }
 CONTEXT_CODE = 14_000
 

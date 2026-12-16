@@ -231,12 +231,27 @@ def headlines(part: dict, lang: str = "fr") -> list[str]:
             ratio = round(top[1] / low[1], 1)
             out.append(f"{top[0]} : {fmt(ratio, lang)} × {low[0]}" if not en else f"{top[0]}: {fmt(ratio, lang)}× {low[0]}")
         return out[:3]
-    last = rows[-1]
-    vals = [(str(cols[j]), _num(last[j])) for j in range(1, len(cols)) if j < len(last) and _num(last[j]) is not None]
-    if vals:
-        top = max(vals, key=lambda p: p[1])
-        out.append(f"{'In' if en else 'En'} {last[0]}, {top[0]} {'leads' if en else 'en tête'} "
-                   f"({fmt(top[1], lang, unit)})")  # fmt: skip
+    # Several series. Comparing them on the last row is only true for periods (« En 2025, B en tête ») and for series
+    # in one unit: « Orders » against « Revenue (k€) » on the last region is no finding (audit 16/12/2026, DOC-6).
+    own = [m[1].strip().lower() if (m := re.search(r"\(([^()]{1,12})\)\s*$", str(c))) else "" for c in cols[1:]]
+    if shape == "time" and len(set(own)) == 1:
+        last = rows[-1]
+        vals = [(str(cols[j]), _num(last[j])) for j in range(1, len(cols)) if j < len(last) and _num(last[j]) is not None]
+        if vals:
+            top = max(vals, key=lambda p: p[1])
+            out.append(f"{'In' if en else 'En'} {last[0]}, {top[0]} {'leads' if en else 'en tête'} "
+                       f"({fmt(top[1], lang, unit)})")  # fmt: skip
+        return out[:3]
+    if shape == "time":
+        return out
+    # Categories: the leader of each series, with that series' own figure (its unit is in its name).
+    for j in range(1, len(cols)):
+        pts = [(str(r[0]), _num(r[j])) for r in rows if j < len(r) and _num(r[j]) is not None]
+        if len(pts) >= 2:
+            top = max(pts, key=lambda p: p[1])
+            shared = unit if len(set(own)) == 1 and not own[0] else ""
+            out.append(f"{cols[j]}{': ' if en else ' : '}{top[0]} {'leads' if en else 'en tête'} "
+                       f"({fmt(top[1], lang, shared)})")  # fmt: skip
     return out[:3]
 
 

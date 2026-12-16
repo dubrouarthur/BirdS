@@ -957,3 +957,34 @@ def test_block_whose_figures_were_swapped_keeps_its_wording_and_is_reported(back
     assert [list(call.values()) for call in calls][1:] == [[line]]
     text = _page_text(files["Rapport-EN.pdf"])
     assert line in text and "12 and 3" not in text and content.endswith(NOTE)
+
+
+# --- Word and PowerPoint follow-ups take the same native copy path ---------------------------
+
+def _office_turns(name, *prompts):
+    history = []
+    for i, prompt in enumerate(prompts):
+        note = f"\n\n[Fichier joint : {name}]" if i == 0 else ""
+        history += [{"role": "user", "content": prompt + note}, {"role": "assistant", "content": "Voici la copie."}]
+    return history
+
+
+@pytest.mark.parametrize("name", ["rapport.docx", "plan.pptx"])
+def test_verbless_follow_up_on_an_office_file_restarts_from_the_uploaded_original(name):
+    agent = SimpleNamespace(_allowed=lambda: {"read_file", "make_document", "make_slides"})
+    stem, ext = name.split(".")
+    copies = [{"name": f"{stem}-EN.{ext}", "turn": 1}]
+    plan = translate_turn.plan
+    first = _office_turns(name, "traduis en anglais")
+    assert plan(agent, "et en espagnol", [], [name], copies, first) == (name, "Spanish")
+    second = _office_turns(name, "traduis en anglais", "et en espagnol")
+    copies.append({"name": f"{stem}-ES.{ext}", "turn": 2})
+    assert plan(agent, "maintenant en chinois ?", [], [name], copies, second) == (name, "Chinese")
+    assert plan(agent, "réessaie", [], [name], [], _office_turns(name, "traduis en allemand")) == (name, "German")
+    # Not a translation under way, or another document made since: the request is the agent's.
+    assert plan(agent, "et en espagnol", [], [name], [], _office_turns(name, "résume ce document")) is None
+    assert plan(agent, "réessaie", [], [name], [], _office_turns(name, "résume ce document")) is None
+    other = [{"name": f"autre.{ext}", "turn": 1}]
+    assert plan(agent, "et en espagnol", [], [name], other, first) is None
+    # A language that is only mentioned is not a second target.
+    assert plan(agent, "traduis ce contrat en anglais. L'original est en allemand.", [name], [], []) in (None, (name, "English"))

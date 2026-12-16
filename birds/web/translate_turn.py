@@ -47,14 +47,10 @@ _WORD_OTHER = re.compile(
 )
 
 
-_PDF_LANGS = {**_LANGS, "allemand": "German", "german": "German", "chinois": "Chinese", "mandarin": "Chinese",
-              "chinese": "Chinese", "chinois simplifie": "Chinese", "simplified chinese": "Chinese",
-              "espagnol": "Spanish", "spanish": "Spanish", "italien": "Italian", "italian": "Italian",
-              "portugais": "Portuguese", "portuguese": "Portuguese", "neerlandais": "Dutch", "dutch": "Dutch"}
-_CODES = {"French": "FR", "English": "EN", "German": "DE", "Chinese": "ZH", "Spanish": "ES", "Italian": "IT",
-          "Portuguese": "PT", "Dutch": "NL"}
-_PDF_NAMES = {"French": "français", "English": "anglais", "German": "allemand", "Chinese": "chinois simplifié",
-              "Spanish": "espagnol", "Italian": "italien", "Portuguese": "portugais", "Dutch": "néerlandais"}
+# One table of languages for PDF, Word and PowerPoint copies (birds/web/office_translate.py).
+from .office_translate import CODES as _CODES, LANGS as _OFFICE_LANGS, NAMES_FR as _PDF_NAMES  # noqa: E402, I001
+
+_PDF_LANGS = {**_LANGS, **_OFFICE_LANGS, "mandarin": "Chinese"}
 _PDF_LANG = "(?:" + "|".join(sorted(_PDF_LANGS, key=len, reverse=True)) + ")"
 _PDF_PAIR = re.compile(
     rf"(?P<action>(?:tradui[st]|traduisez|traduire|traduction|translate)(?:[- ](?:le|la|it))?"
@@ -117,13 +113,19 @@ def _pdf_previous(history, source):
 
 
 def _pdf_started(history, source):
-    """A verbless « et en espagnol » continues a translation of the same PDF, however many
+    """A verbless « et en espagnol » continues a translation of the same file, however many
     languages were asked for one after the other since the request that named the action."""
+    ext = Path(source).suffix.lower()
     turns = list(history)
     for _ in range(8):
         last = _pdf_previous(turns, source)
         prior = _PDF_PAIR.fullmatch(last)
-        if target(last, ".pdf") or (prior and prior["action"]):
+        if ext != ".pdf":
+            from . import office_translate
+
+            if office_translate.targets(last, ext):
+                return True
+        elif target(last, ".pdf") or (prior and prior["action"]):
             return True
         if not prior:
             return False
@@ -177,7 +179,10 @@ def _pdf_request(words, new, old, made, history):
 def target(words, ext):
     """Only take explicit whole-file requests with one clear target. Leave other tasks to the normal agent."""
     text = " ".join(unicodedata.normalize("NFKD", words.lower()).encode("ascii", "ignore").decode().split())
-    text = re.sub(r"\b(?:en|in) (?:anglais|francais|english|french) (?=(?:vers|into|to|en) )", "", text)
+    # « en anglais vers le français »: the first language is the source's. Only before a second language
+    # (« en anglais en gardant la mise en page » keeps its target).
+    text = re.sub(r"\b(?:en|in) (?:anglais|francais|english|french) "
+                  r"(?=(?:vers|into|to|en) (?:le |l'? ?)?(?:anglais|francais|english|french)\b)", "", text)
     text = re.sub(r"\b(?:do not|don'?t) (?:change|modify|alter) (?:the )?(?:layout|formatting|design)\b", "", text)
     if ext == ".docx":
         # _source verifies the filename. "Conclusion.docx" does not mean just the conclusion.
@@ -271,6 +276,10 @@ def _groups(mapping):
 
 class Incomplete(Exception):
     """No partial delivery, including when a later batch has failed."""
+
+
+class _AlreadyTranslated(Exception):
+    """A Word or PowerPoint file whose text the model returned unchanged, passage by passage."""
 
 
 class CopiedPassage(Incomplete):
@@ -1034,6 +1043,11 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
         return {key: raw.replace(raw.strip(), edits[original], 1)
                 for key, raw in mapping.items() if (original := aliases.get(key, key)) in edits}
 
+    if not pdf:
+        from . import office_translate
+
+        # Word / PowerPoint: best effort per passage, never a refusal for one of them.
+        return office_translate.best_effort(run, mapping, groups, language, generate)
     changes, seen = {}, {}
     for batch in groups:
         out = generate(batch)
@@ -1048,14 +1062,44 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
     return changes
 
 
+def _office_followup(words, new, old, made, history):
+    """« Et en espagnol », « maintenant en chinois ? », « réessaie » after the translation of one Word or
+    PowerPoint upload: the same native copy path, starting again from the uploaded original."""
+    from . import office_translate
+
+    uploads = [f for f in dict.fromkeys(old) if Path(f).suffix.lower() in (".pdf", ".pptx", ".docx", ".xlsx")]
+    if new or len(uploads) != 1 or Path(uploads[0]).suffix.lower() not in (".docx", ".pptx"):
+        return None, None
+    rel = uploads[0]
+    ext = Path(rel).suffix.lower()
+    if office_translate._without_copies(made, uploads):
+        return None, None  # another document was made since: which one is meant is the agent's question
+    text = _pdf_words(words)
+    match = _PDF_PAIR.fullmatch(text)
+    if match and not match["action"]:
+        # A copy of this very file was delivered: the translation under way is not a guess.
+        langs = _pdf_languages(match) if made and _pdf_started(history, rel) else ()
+    elif _PDF_RETRY.fullmatch(text) and _PDF_AGAIN.search(text):
+        langs = office_translate.targets(_pdf_previous(history, rel), ext) or ()
+    else:
+        return None, None
+    if not langs:
+        return None, None
+    return rel, (langs[0] if len(langs) == 1 else tuple(langs))
+
+
 def plan(agent, words, new, old, made, history=()):
     if choice := _pdf_request(words, new, old, made, history):
         return choice if {"read_file", "make_document"} <= agent._allowed() else None
-    rel = _source(new, old, made, words)
+    from . import office_translate
+
+    # Word / PowerPoint: more targets, several copies, one attachment designated among several.
+    rel, language = office_translate.plan(words, new, old, made)
+    if not rel:
+        rel, language = _office_followup(words, new, old, made, history)
     if not rel:
         return None
     ext = Path(rel).suffix.lower()
-    language = target(words, ext)
     slides = ext == ".pptx"
     if not language or not {"read_file", "make_slides" if slides else "make_document"} <= agent._allowed():
         return None
@@ -1457,6 +1501,11 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
         changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf",
                              recompose=pdf_plan is not None, fits=fits, kept=kept)
         if not changes:
+            if ext != ".pdf":
+                from . import office_translate
+
+                if office_translate.already(mapping, language):
+                    raise _AlreadyTranslated
             raise Incomplete
         ctx.check()
         review = set()
@@ -1540,6 +1589,16 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
         if review:
             run.answer += " " + _overflow_note(review, fr)
         run.answer += _kept_note(kept, fr)
+        if ext != ".pdf" and getattr(run, "office_kept", None):
+            from . import office_translate
+
+            run.answer += " " + office_translate.note(run.office_kept, lang)
+    except _AlreadyTranslated:
+        # Every passage came back as it was: the file is already in that language. Not a failure.
+        name = _PDF_NAMES[language] if fr else language
+        run.answer = (f"Le texte de ce fichier semble déjà en {name} : je n’ai pas créé de copie. L’original est intact."
+                      if fr else
+                      f"This file's text already seems to be in {name}: I did not create a copy. The original is unchanged.")
     except Incomplete as exc:
         step.error = "incomplete_translation"
         run.answer = (

@@ -51,6 +51,7 @@ class Column:
     cumulative: bool = False  # a running total (« Total cumulé 123:45 »): never added up row by row
     merged: dict = field(default_factory=dict)  # {« Lyon »: [« LYON », « lyon »]}: spellings read as one group
     sheet: str = ""  # a column looked up in another sheet of the workbook (« Direction », sheet « Services »)
+    derived: bool = False  # computed by Bird from two columns of the file (« Montant (Quantité × Prix unitaire) »)
 
     @property
     def role(self) -> str:
@@ -287,7 +288,54 @@ def frame_of(table: Table) -> Frame:
     f = Frame(table.name, cols, len(table.rows), {k: v for k, v in table.meta.items() if k not in ("others", "units")})
     f.others = [frame_of(t) for t in table.meta.get("others") or []]
     _join_lookups(f)
+    _derive_amount(f)
     return f
+
+
+_QUANTITY = re.compile(r"(?:quantites?|qtes?|qty|quantity|quantities|units?|unites?)(?: (?:vendues?|commandees?|sold|"
+                       r"ordered))?")
+_UNIT_PRICE = re.compile(r"(?:prix unitaire|prix de vente unitaire|p\.? ?u\.?|unit price|price per unit)"
+                         r"(?: ht| hors taxes?| excl\.? tax| net)?")
+# what makes quantity × unit price NOT the amount of the row: an amount already there, a discount, a tax or a
+# shipping cost to apply, another price to choose from
+_AMOUNT_NAME = re.compile(r"\b(?:ca|chiffre|ventes?|montant|revenue|sales|total|totaux|sous|subtotal|turnover|"
+                          r"recettes?|amount|cout|cost|marge|margin|ht|ttc|net|remises?|rabais|reduction|discount|"
+                          r"tva|vat|tax|taxes?|frais|port|shipping|prix|price|tarif)\b")
+_CURRENCY_NAME = re.compile(r"\b(?:devises?|currency|currencies|monnaies?)\b")
+
+
+def _bare(name: str) -> str:
+    """« Prix unitaire (€) » → « prix unitaire »."""
+    return " ".join(re.sub(r"\([^)]*\)|[€$£%]", " ", plain(name)).split())
+
+
+def _derive_amount(f: Frame) -> None:
+    """An order file with a quantity and a unit price but no amount column (« Quantité », « Prix unitaire »): the
+    amount of each row is their product, added as a column whose name says how it is computed and marked
+    ``derived`` (the card and the note say « calculé »; the file keeps its own columns). Without it « chiffre
+    d'affaires par région » could only be answered on the quantity (production, 16/12/2026: 761 units given as the
+    revenue). Never a guess: exactly a sold quantity and a UNIT price by their names (not « Stock », « Nombre de
+    salariés », « Prix total », « Prix moyen »), no other amount, price, discount, tax or cost column, one
+    currency."""
+    nums = [c for c in f.columns if c.type == "number" and not c.cumulative]
+    qty = [c for c in nums if _QUANTITY.fullmatch(_bare(c.name))]
+    price = [c for c in nums if c not in qty and _UNIT_PRICE.fullmatch(_bare(c.name))]
+    if len(qty) != 1 or len(price) != 1 or len(f.columns) >= 60:
+        return
+    q, p = qty[0], price[0]
+    others = [c for c in f.columns if c is not q and c is not p]
+    if any(_AMOUNT_NAME.search(_bare(c.name)) for c in others) or q.unit in ("%", "h", "€", "$", "£"):
+        return
+    for c in others:  # several currencies: the products cannot be added up
+        if _CURRENCY_NAME.search(_bare(c.name)) and len({str(v).strip().upper() for v in c.values if v not in (None, "")}) > 1:
+            return
+    values = [round(a * b, 6) if isinstance(a, int | float) and isinstance(b, int | float) else None
+              for a, b in zip(q.values, p.values, strict=True)]
+    if sum(v is not None for v in values) < 2:
+        return
+    english = bool(re.search(r"quantit(?:y|ies)|qty|units?", plain(q.name))) and not re.search(r"prix", plain(p.name))
+    name = f"{'Amount' if english else 'Montant'} ({q.name} × {p.name})"
+    f.columns.append(Column(name, "number", values, unit=p.unit or "", decimal=p.decimal, derived=True))
 
 
 def _join_lookups(f: Frame) -> None:
@@ -483,13 +531,14 @@ def profile_column(c: Column, n: int) -> dict:
 def profile_table(table_or_frame) -> dict:
     """The JSON-safe profile of a table: rows × columns, one entry per column, notes about how it was read."""
     f = table_or_frame if isinstance(table_or_frame, Frame) else frame_of(table_or_frame)
-    cols = [profile_column(c, f.n) for c in f.columns]
+    # a column Bird computed from two others (_derive_amount) is said as such and never counted as the file's
+    cols = [{**profile_column(c, f.n), **({"derived": True} if c.derived else {})} for c in f.columns]
     missing = sum(c["missing"] for c in cols)
     meta = {k: v for k, v in f.meta.items() if k != "total_cells"}
     return {
         "name": f.name,
         "rows": f.n,
-        "cols": len(cols),
+        "cols": sum(not c.derived for c in f.columns),
         "columns": cols,
         "missing": missing,
         "complete": _r(1 - missing / max(1, f.n * len(cols)), 4),

@@ -980,8 +980,8 @@ def _visible(buckets, measures, value, warnings, tr):
     return displayed
 
 
-def _archived_table(raw: bytes, tr) -> tuple[str, bytes]:
-    """Only read one unambiguous bounded member. No extraction to disk or recursive zip handling."""
+def _archived_tables(raw: bytes, tr) -> list[tuple[str, bytes]]:
+    """Read the bounded table members in memory. No extraction to disk or recursive zip handling."""
     import stat
 
     if not raw.startswith(b"PK\x03\x04") or raw.count(b"PK\x01\x02") > 256:
@@ -1000,18 +1000,80 @@ def _archived_table(raw: bytes, tr) -> tuple[str, bytes]:
                 continue
             if parts[-1].lower().endswith((".csv", ".tsv", ".xlsx")):
                 tables.append(f)
-        if len(tables) != 1:
-            raise _Error(tr("Joignez un ZIP contenant un seul tableau CSV, TSV ou XLSX.",
-                            "Attach a ZIP containing a single CSV, TSV or XLSX table."))
-        item = tables[0]
-        if (item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or not 0 < item.file_size <= MAX_BYTES):
+        if not tables:
+            raise _Error(tr("Joignez un ZIP contenant un tableau CSV, TSV ou XLSX.",
+                            "Attach a ZIP containing a CSV, TSV or XLSX table."))
+        # One file per order, per month… is one table in several files. The whole set keeps the single-file limit.
+        if (any(item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) or item.file_size <= 0
+                for item in tables) or sum(item.file_size for item in tables) > MAX_BYTES):
             raise _Error(tr("Le tableau doit être lisible et limité à 4 Mio.", "Use a readable table up to 4 MiB."))
-        with archive.open(item) as stream:
-            data = stream.read(MAX_BYTES + 1)
-        if not data or len(data) != item.file_size:
-            raise _Error(tr("Archive incomplète.", "Incomplete archive."))
-        return item.filename, data
+        out = []
+        for item in tables:
+            with archive.open(item) as stream:
+                data = stream.read(MAX_BYTES + 1)
+            if not data or len(data) != item.file_size:
+                raise _Error(tr("Archive incomplète.", "Incomplete archive."))
+            out.append((item.filename, data))
+        return out
+
+
+def _same_cell(cell) -> str:
+    """One cell as the duplicate guard compares it: a number whatever its type or decimal mark, else its label."""
+    text = _label(cell).casefold()
+    plain_number = text.replace("\u202f", "").replace("\xa0", "").replace(" ", "")
+    for form in (plain_number, plain_number.replace(",", ".")):
+        try:
+            return repr(round(float(form), 9) + 0.0)
+        except ValueError:
+            continue
+    return text
+
+
+def _merged_tables(members, tr, warnings) -> list:
+    """Several files with the same columns become one table. Anything else is refused by name, never guessed."""
+    rows, header, first, seen = [], None, "", {}
+    short = lambda n: n.replace("\\", "/").rsplit("/", 1)[-1][:60]  # noqa: E731
+    for name, data in sorted(members):
+        if name.lower().endswith(".xlsx"):
+            source = _xlsx(data, "", tr, [])[2]
+        else:
+            source = _csv_rows(data, tr)
+        table = [list(row) for row in source if any(_label(cell) for cell in row)]
+        if not table:
+            continue
+        key = [_label(cell).casefold() for cell in table[0]]
+        while key and not key[-1]:
+            key.pop()
+        if header is None:
+            header, first = key, name
+            rows.append(table[0])
+        elif key != header:
+            raise _Error(tr(
+                f"Les fichiers du ZIP n’ont pas les mêmes colonnes (« {short(first)} » et « {short(name)} »). "
+                "Joignez des tableaux de même structure, ou un seul tableau.",
+                f"The files in the ZIP do not share the same columns (“{short(first)}” and “{short(name)}”). "
+                "Attach tables with the same structure, or a single table.",
+            ))
+        # The same export twice (a.csv and its copy b.tsv) would double every total: never merged.
+        # compared as data, not as text: « 10 » in a CSV and 10 in a workbook, another row order, another separator
+        body = tuple(sorted(tuple(_same_cell(cell) for cell in row[:len(header)]) for row in table[1:]))
+        if body in seen:
+            raise _Error(tr(
+                f"« {short(seen[body])} » et « {short(name)} » contiennent les mêmes lignes. "
+                "Joignez un ZIP contenant un seul exemplaire de chaque tableau.",
+                f"“{short(seen[body])}” and “{short(name)}” hold the same rows. "
+                "Attach a ZIP containing a single copy of each table.",
+            ))
+        seen[body] = name
+        rows.extend(table[1:])
+        if len(rows) > MAX_ROWS + 1:
+            raise _Error(_size_error(tr))
+    if header is None or len(rows) < 2:
+        raise _Error(tr("Ajoutez les lignes de détail.", "Add the underlying data rows."))
+    count = len(members)
+    warnings.append(tr(f"Bird a regroupé les {count} fichiers du ZIP, qui ont les mêmes colonnes.",
+                       f"Bird merged the {count} files of the ZIP, which share the same columns."))
+    return rows
 
 
 def analyze(
@@ -1034,9 +1096,16 @@ def analyze(
         raise _Error(tr("Choisissez un fichier non vide de 4 Mio maximum.", "Choose a non-empty file up to 4 MiB."))
     warnings = []
     try:
+        merged = None
         if filename.lower().endswith(".zip"):
-            filename, raw = _archived_table(raw, tr)
-        if filename.lower().endswith(".xlsx"):
+            members = _archived_tables(raw, tr)
+            if len(members) == 1:
+                filename, raw = members[0]
+            else:
+                merged = _merged_tables(members, tr, warnings)
+        if merged is not None:
+            sheets, sheet, source = [], "", merged
+        elif filename.lower().endswith(".xlsx"):
             sheets, sheet, source = _xlsx(raw, sheet, tr, warnings)
         elif filename.lower().endswith((".csv", ".tsv")) and not sheet:
             sheets, source = [], _csv_rows(raw, tr)

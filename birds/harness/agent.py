@@ -966,6 +966,18 @@ def _args_of(call: dict) -> dict:
     return a if isinstance(a, dict) else {}
 
 
+def _program_figures(args: dict, result: str, ctx) -> list[float]:
+    """The figures of a run_python / run_command result that count as computed on a file of the conversation."""
+    try:
+        from birds.harness.analysis.verify import program_numbers
+
+        root = ctx.workspace.resolve()
+        names = [p.name for i, p in enumerate(root.rglob("*")) if i < 2000 and p.is_file()]
+        return program_numbers(str(args.get("code") or args.get("command") or ""), result, names)
+    except Exception:  # noqa: BLE001 - a figure that cannot be vouched for is simply not allowed
+        return []
+
+
 def _previous_answer(history: list[dict]) -> str:
     """The last assistant answer in ``history``, its chart memo (« … — T1 120 ; T2 135 ») as one row per line."""
     last = next((m for m in reversed(history or []) if m.get("role") == "assistant" and m.get("content")), None)
@@ -5644,6 +5656,12 @@ class Agent:
                             # the person's own attachment (tools/files.read_file says so): see _read_untrusted
                             ctx.own_reads = int(getattr(ctx, "own_reads", 0) or 0) + 1
                         ctx.read_own = False
+                    elif name in ("run_python", "run_command"):
+                        # what a program computed on a file of the conversation this turn: figures a chart may plot
+                        # (make_chart), never the literals of the program itself (analysis/verify.program_numbers)
+                        got = _program_figures(args, result, ctx)
+                        if got:
+                            ctx.computed = [*(getattr(ctx, "computed", None) or []), *got][-4000:]
                     if guard.scan_injection(result):
                         step.flags.append("possible_injection")
                         step.flagged_excerpt = guard.injection_excerpt(result)
