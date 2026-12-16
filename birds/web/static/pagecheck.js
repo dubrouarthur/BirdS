@@ -104,7 +104,7 @@ export function pageCheckView(w) {
   const partial = w.timed_out || missing.length;
   const verdict = browserVerdict(w);
   const errors = Math.max(num(w.errors), num(w.click_errors), Array.isArray(w.items) ? w.items.length : 0);
-  if (partial || w.rendered !== true || w.errors !== 0 || errors || !w.fits_360 || w.overflow_1280 > 1) {
+  if (partial || w.rendered !== true || w.errors !== 0 || errors || !w.fits_360 || w.overflow_1280 > 1 || w.layout?.length) {
     view.status = "issues";
     view.title = t(!partial ? "pc.title.issues" : errors ? "pc.jsPartial" : "pc.partial");
     if (partial && verdict === "incomplete") view.notes.push(t("pc.noResult"));
@@ -114,12 +114,15 @@ export function pageCheckView(w) {
   if (w.timed_out) row(false, t("pc.timeout"));
   if (missing.length) row(false, fmt(t("pc.measure"), { widths: join(missing) }));
   if (!partial) row(w.rendered === true, w.rendered === true ? fmt(t("pc.renders"), { widths: join(widths) }) : t("pc.renders.no"));
-  // Older receipts only counted targets. Only the runner's completed clicks are evidence.
   const n = Number.isInteger(w.clicked) && w.clicked > 0 ? w.clicked : 0;
   if (errors) row(false, errors === 1 ? t("pc.error") : fmt(t("pc.errors"), { n: errors }));
   else if (!partial && w.errors === 0) row(true, n ? fmt(t("pc.errors.none.clicks"), { n }) : t("pc.errors.none"));
   if (!missing.includes(360)) row(w.fits_360, w.fits_360 ? t("pc.fits") : fmt(t("pc.fits.no"), { px: num(w.overflow_360), w: 360 }));
   if (!missing.includes(1280) && w.overflow_1280 > 1) row(false, fmt(t("pc.fits.no"), { px: num(w.overflow_1280), w: 1280 }));
+  for (const i of Array.isArray(w.layout) ? w.layout.slice(0,8) : []) {
+    if (!widths.includes(i?.width) || !["overlap","clipped"].includes(i.kind) || !num(i.px)) continue;
+    row(false, t("pc."+i.kind)+" · "+i.width+" px · "+[i.tag,i.other].filter(s=>/^[a-z1-6]{1,10}$/.test(s||"")).join(" / ")+" ("+num(i.px)+" px)");
+  }
   if (verdict === "display") {
     view.status = "issues";
     view.title = t("pc.renderOnly");

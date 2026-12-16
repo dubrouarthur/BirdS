@@ -98,6 +98,47 @@ test("a finished replay supersedes its own dropped prefix without creating a cop
   assert.equal(D.resolve(final, partial), "fork");
 });
 
+test("an account completion may replace abandoned wording only for the exact dropped stream", () => {
+  const dropped = turns(2, { status: "error", error: { code: "dropped" }, resume: { id: "stream" } });
+  const done = turns(2, { status: "done", completedFrom: "stream", answer: { content: "Rewritten" } });
+  const compare = (a, b, left, right) => {
+    assert.equal(D.resolve(a, b), left);
+    assert.equal(D.resolve(b, a), right);
+  };
+  compare(dropped, done, "take", "push");
+  compare(dropped, [...done, ...turns(2)], "take", "push");
+  compare([...dropped, ...turns(2)], done, "fork", "fork");
+  for (const completedFrom of ["other", "", null, undefined]) {
+    const other = structuredClone(done);
+    if (completedFrom === undefined) delete other[1].completedFrom;
+    else other[1].completedFrom = completedFrom;
+    compare(dropped, other, "fork", "fork");
+    if (completedFrom === undefined) continue;
+    other[1].answer.content = "r1 complete";
+    compare(dropped, other, "fork", "fork");
+    other[1].answer.content = "r1";
+    compare(dropped, other, "fork", "fork");
+  }
+  done[1].answer.content = "";
+  compare(dropped, done, "fork", "fork");
+  done[1].answer.canvas = { aid: "a123" };
+  compare(dropped, done, "take", "push");
+  delete done[1].answer.canvas;
+  const file = { name: "Code.pdf", data: "AAAA" };
+  done[1].files = [{ ...file, data: null }];
+  compare(dropped, done, "fork", "fork");
+  done[1].files = [file];
+  compare(dropped, done, "take", "push");
+  dropped[1].files = [{ ...file, data: "BBBB" }];
+  compare(dropped, done, "fork", "fork");
+  done[1].answer.content = "r1";
+  compare(dropped, done, "fork", "fork");
+  dropped[1].files = [{ ...file, nativeEdit: true }];
+  compare(dropped, done, "fork", "fork");
+  dropped[1].files = [file];
+  compare(dropped, done, "take", "push");
+});
+
 test("a stale poll cannot rewind a newer save or discard an unsent edit due to clock skew", () => {
   const local = [{ id: "c", title: "New", own: "o1", updated: 100, rev: 9 }];
   const result = D.mergeIndex(local, [{ id: "c", rev: 8, meta: { title: "Old" } }], "o1");

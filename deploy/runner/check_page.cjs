@@ -223,7 +223,64 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
       const r = e.getBoundingClientRect();
       return r.width > 2 && r.height > 2;
     }).length;
-    return { overflow: Math.max(0, Math.round(se.scrollWidth - window.innerWidth)), visible: vis,
+    // Measure rendered text fragments, never the boxes of cards or decorative layers.
+    function inspect() {
+      const runs = [], issues = [], range = document.createRange();
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const end = performance.now() + 24;
+      let fragments = 256;
+      const tags = "h1,h2,h3,h4,h5,h6,p,li,a,button,label,td,th,figcaption";
+      for (let i = 0; i < 400 && runs.length < 96 && performance.now() < end; i++) {
+        const node = walker.nextNode();
+        if (!node) break;
+        if (node.length > 2000 || !node.data.trim()) continue;
+        const el = node.parentElement, owner = el.closest(tags);
+        if (!owner || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
+            el.closest('[aria-hidden=true],[inert],[role=presentation],[aria-roledescription="carousel" i],dialog')) continue;
+        let l = 0, t = 0, r = innerWidth, b = innerHeight, skip = false;
+        for (let p = el, depth = 0; p && p !== document.body; p = p.parentElement) {
+          const s = getComputedStyle(p);
+          if (++depth > 12 || s.textOverflow === "ellipsis" || s.webkitLineClamp !== "none" ||
+              s.clipPath !== "none" || s.clip !== "auto" || s.transform !== "none" || s.animationName !== "none" ||
+              s.position === "fixed" || s.position === "sticky" || +s.opacity < .4 ||
+              (p === el && s.color.startsWith("rgba") && s.color.endsWith(", 0)"))) { skip = true; break; }
+          if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+          if (/auto|scroll/.test(s.overflowX + s.overflowY)) { skip = true; break; }
+          const q = p.getBoundingClientRect();
+          if (s.overflowX !== "visible") { l = Math.max(l, q.left); r = Math.min(r, q.right); }
+          if (s.overflowY !== "visible") { t = Math.max(t, q.top); b = Math.min(b, q.bottom); }
+        }
+        if (skip) continue;
+        range.selectNodeContents(node);
+        const tag = owner.localName;
+        for (const q of range.getClientRects()) {
+          if (--fragments < 0 || performance.now() >= end || runs.length >= 96) return issues;
+          const left = Math.max(l, q.left), top = Math.max(t, q.top);
+          const right = Math.min(r, q.right), bottom = Math.min(b, q.bottom);
+          if (right - left < 8 || bottom - top < 5 || q.height < 9) continue;
+          const cut = Math.max(l - q.left, q.right - r, t > 0 ? t - q.top : 0, b < innerHeight ? q.bottom - b : 0);
+          if (cut >= Math.max(6, q.height * .35)) {
+            issues.push({ kind: "clipped", tag, x: Math.round(left), y: Math.round(top), px: Math.round(cut) });
+          } else {
+            for (const a of runs) {
+              const x = Math.max(a.left, left), y = Math.max(a.top, top);
+              const w = Math.min(a.right, right) - x, h = Math.min(a.bottom, bottom) - y;
+              if (w < 10 || h < Math.max(5, .4 * Math.min(a.height, q.height)) ||
+                  a.owner.contains(owner) || owner.contains(a.owner)) continue;
+              issues.push({ kind: "overlap", tag: a.tag, other: tag,
+                x: Math.round(x), y: Math.round(y), px: Math.round(Math.min(w, h)) });
+              break;
+            }
+          }
+          if (issues.length === 4) return issues;
+          runs.push({ owner, tag, left, top, right, bottom, height: q.height });
+        }
+      }
+      return issues;
+    }
+    let layout;
+    try { layout = inspect(); } catch {}
+    return { layout, overflow: Math.max(0, Math.round(se.scrollWidth - window.innerWidth)), visible: vis,
       fits: !window.scrollX && !window.scrollY &&
         Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0) <= window.innerHeight,
       text: (document.body?.innerText || "").trim().length, ctx: (window.__probe?.ctx || []).slice() };
@@ -236,6 +293,7 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
   const m = await timed("capture", () => measure(analysis, png, { card: input.shot === width, model }));
   const row = { painted: m.painted, overflow_px: state.overflow, visible: state.visible, text: state.text,
     context: state.ctx.includes("webgl2") ? "webgl2" : state.ctx.find((c) => /webgl/.test(c)) || state.ctx[0] || null };
+  if (Array.isArray(state.layout)) row.layout = state.layout;
   row.rendered = m.painted >= 0.003 || (state.visible > 0 && state.text > 0);
   out.widths[width] = row;
   if (m.small && Buffer.byteLength(m.small, "base64") <= SHOT_BYTES) out.shot = { width, png: m.small };

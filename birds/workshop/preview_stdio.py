@@ -518,6 +518,25 @@ def _js_diagnostics(errors, doc):
     return diagnostics
 
 
+def layout_issues(row):
+    """Keep only closed categories and pixel measurements, never selectors or page text."""
+    tags = ("h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "a", "button", "label", "td", "th", "figcaption")
+    issues = []
+    raw = row.get("layout")
+    for r in raw[:4] if isinstance(raw, list) else ():
+        if (not isinstance(r, dict) or r.get("kind") not in ("overlap", "clipped") or r.get("tag") not in tags
+                or any(type(r.get(k)) is not int or abs(r[k]) > 100_000 for k in ("x", "y", "px")) or r["px"] <= 0):
+            continue
+        issue = {k: r[k] for k in ("kind", "tag", "x", "y", "px")}
+        if issue["kind"] == "overlap":
+            if r.get("other") not in tags:
+                continue
+            issue["other"] = r["other"]
+        if issue not in issues:
+            issues.append(issue)
+    return issues
+
+
 def _observations(result, vision, missing, remaining, *, flow=False, progress=None):
     if result.get("ok") is not True:
         raise ValueError
@@ -526,6 +545,8 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
     for width in WIDTHS:
         row = result["widths"].get(str(width), {})
         widths[str(width)] = {"rendered": row.get("rendered") is True, "overflow_px": _number(row.get("overflow_px"))}
+        if issues := layout_issues(row):
+            widths[str(width)]["layout"] = issues
     images, shots = [], []
     for shot in result.get("shots", [])[:4] if vision is True else []:
         if not isinstance(shot, dict):
@@ -638,7 +659,7 @@ class Repairs:
             complete = complete and row.get("rendered") is True
             px = row.get("overflow_px")
             if row.get("rendered") and type(px) is int:
-                outcomes[width] = px <= 1
+                outcomes[width] = px <= 1 and not row.get("layout")
         # A JS error can be the very reason for a blank screen. A different
         # flow disables generic clicks and therefore cannot clear their errors.
         action = hashlib.sha256(json.dumps(checks, sort_keys=True).encode()).digest() if checks else None

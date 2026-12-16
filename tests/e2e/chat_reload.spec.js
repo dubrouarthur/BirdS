@@ -257,6 +257,55 @@ async function run(browser, mobile) {
     await shot("late-probe");
     console.log("OK mobile restore ignores an older off response after ready");
   }
+  // Reopen a completed project with the canvas module held back. The button must
+  // be usable immediately. A switch of conversation cancels a queued opening.
+  phase = "code";
+  const aid = "ac123456789ab";
+  const doc = { kind: "code", title: mobile ? "Castles in the Loire Valley" : "Les châteaux de la Loire",
+    code: { lang: "python", text: "print(4)" } };
+  const chat = rows[1].conv;
+  chat.turns[1].answer.canvas = { aid, version: 1, kind: "code" };
+  chat.canvas = { active: aid, list: { [aid]: { aid, kind: "code", cur: 0, versions: [{ n: 1, doc }] } } };
+  const open = page.locator("#conversation .cv-card-open");
+  for (const leave of [true, false]) {
+    const editor = hold();
+    await page.route("**/canvas.js", async route => {
+      await editor.wait;
+      await route.fallback();
+    }, { times: 1 });
+    await page.goto(origin, nav);
+    await menu();
+    await choose(inList("Lilas"));
+    await open.waitFor();
+    assert.equal(await open.innerText(), mobile ? "Open" : "Ouvrir");
+    assert.ok(await page.getByText(doc.title, { exact: true }).isVisible());
+    if (mobile) assert.ok(await open.evaluate(b => b.offsetHeight >= 44 && b.offsetWidth >= 44));
+    await choose(open);
+    assert.equal(await open.getAttribute("aria-busy"), "true");
+    assert.match(await page.locator(".cv-card-meta").innerText(), mobile ? /Opening/ : /Ouverture/);
+    assert.equal(await page.locator("#canvas:visible").count(), 0);
+    if (leave) {
+      await menu();
+      await choose(inList("Sauge"));
+      await page.getByText("Texte Sauge", { exact: true }).waitFor();
+    } else await shot("code-loading");
+    editor.release();
+    await page.evaluate(async () => { await (await import("/static/lazy.js")).load(); });
+    if (leave) {
+      assert.equal(await page.locator("#canvas:visible").count(), 0);
+      assert.equal(await open.count(), 0);
+      continue;
+    }
+    await page.locator("#canvas:visible").waitFor();
+    assert.equal(await page.locator("#cv-title").innerText(), doc.title);
+    assert.equal(await open.count(), 1);
+    assert.equal(await page.locator(".cv-card").count(), 1);
+    await choose(page.locator('#canvas [data-k="close"]'));
+    await page.locator("#conversation .cv-card-open:focus").waitFor();
+    await shot("code-ready");
+  }
+  assert.deepEqual(sent, []);
+  console.log("OK", width, lang, "open saved code before the editor loads, switch safely, restore focus");
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", width, lang, "single boot, last selection, reload, draft, account switch, retry and pagination");

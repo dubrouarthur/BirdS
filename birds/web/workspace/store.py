@@ -227,7 +227,8 @@ class MemoryWorkspace:
                 c = b["convs"].get(args.get("id"))
                 if c is None or c["deleted"]:
                     raise WorkspaceError("not_found")
-                return {k: c[k] for k in ("id", "rev", "updated", "key_id", "body", "meta")}
+                return {k: c[k] for k in ("id", "rev", "updated", "key_id", "body", "meta",
+                                          "created", "n", "att", "pin", "arch")}
             if op == "put":
                 cid, base = args["id"], int(args.get("base_rev") or 0)
                 c = b["convs"].get(cid)

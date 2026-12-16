@@ -1,5 +1,21 @@
 # Feuille de route
 
+## Suivi du 16 décembre 2026
+
+### Contrôles visuels et fermeture du navigateur
+
+[Campagne, limites et résultats par parcours](AUDIT-2026-12-16-vision.md)
+
+- Mesurer les fragments de texte réellement affichés dans Chromium à 360 et 1 280 px.
+  Remonter les collisions et les rognages au modèle et dans les détails du contrôle.
+  Une largeur manquante peut faire l’objet d’une reprise ciblée sans rejouer les clics.
+- Faire analyser les captures séparément par Bird35B Factory quand le délai le permet.
+  Réserver la mention « images vues » aux réponses exploitables sur la version conservée.
+- En présentation, signaler le contenu que recouvre un panneau opaque dessiné au premier plan.
+  Poursuivre les essais sur les masquages partiels, les groupes et les objets pivotés.
+- Si le navigateur s’est fermé, enregistrer les résultats autonomes dans la conversation
+  du compte dès la fin du calcul, sous réserve de la même révision et du consentement.
+
 ## Suivi du 15 décembre 2026
 
 ### Fermeture du navigateur pendant une réponse

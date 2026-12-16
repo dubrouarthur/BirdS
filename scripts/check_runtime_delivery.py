@@ -100,9 +100,16 @@ save.onclick = () => {
   if (getComputedStyle(document.body).getPropertyValue('--probe').trim() === 'loaded')
     document.querySelector('output').textContent = 'Visit confirmed';
 };"""
+    css = "body { --probe: loaded; color: #174139; }"
     if broken:
+        # A stable text collision on the phone only. CSS is independent of the
+        # deliberate JS failure, so one browser call exercises both detectors.
+        html = html.replace("</h1>", "</h1><p>Loire</p>")
+        css += """
+h1, p { margin: 0; font: 20px/30px sans-serif; }
+@media (max-width: 500px) { p { position: absolute; top: 10px; left: 12px; } }"""
         js = f"throw new Error('{marker}');"
-    files = {"index.html": html, "style.css": "body { --probe: loaded; color: #174139; }", "script.js": js}
+    files = {"index.html": html, "style.css": css, "script.js": js}
     return {"kind": "code", "code": {"entry": "index.html",
             "files": [{"name": k, "text": v} for k, v in files.items()]}}
 
@@ -138,10 +145,18 @@ def exercise(cfg, http):
     require(live.ok and not live.csp_blocked, "site_not_verified")
     flow = flow_status(live.outcomes, checks)
     require(flow == "passed", "interaction_" + flow)
-    fault = pagecheck.check(cfg, site_files(marker, broken=True), frame, session=session, shot=0, client=http)
-    require(fault.complete and fault.rendered and not fault.ok and fault.errors_total > 0
+    fault = pagecheck.check(cfg, site_files(marker, broken=True), frame, session=session, shot=0, shots=True, client=http)
+    require(fault.complete and fault.rendered and not fault.csp_blocked, "control_incomplete")
+    require(not fault.ok and fault.errors_total > 0
             and any(marker in error.text for error in fault.errors), "javascript_control_missing")
+    require([(r["width"], r["kind"], r["tag"], r.get("other")) for r in fault.layout]
+            == [(360, "overlap", "h1", "p")], "layout_control_missing")
+    # Decode both images through the same bounded preview path as the chat.
+    captures = sorted(p["width"] for p in fault.preview_card().get("previews", ())
+                      if p["scheme"] == "light" and not p.get("phase"))
+    require(captures == [360, 1280], "screenshot_control_missing")
     return {"session": "resumed", "setup": "once", "widths": sorted(live.overflow), "mobile": True, "javascript_control": "detected",
+            "layout_control": "mobile_overlap_detected", "capture_widths": captures,
             "network": "isolated", "packages": False, "site_ms": round(1000 * live.seconds),
             "control_ms": round(1000 * fault.seconds)}
 

@@ -3915,6 +3915,34 @@ def prepare_turn(
     return system, kept, user_sent, stats
 
 
+def _browser_milestone(card, lang):
+    """Keep the plan consistent with the final pagecheck card, including a partial capture."""
+    widths = card.get("widths")
+    if not isinstance(widths, (list, tuple)):
+        return False, ""
+    if 360 in widths and 1280 not in widths:
+        return False, _t(lang, "360 px mesurés, 1280 px à vérifier", "Measured at 360 px, 1280 px pending")
+    if 1280 in widths and 360 not in widths:
+        return False, _t(lang, "1280 px mesurés, 360 px à vérifier", "Measured at 1280 px, 360 px pending")
+    if card.get("timed_out"):
+        return False, _t(lang, "Contrôle interrompu", "Check interrupted")
+    if (card.get("status") != "verified" or card.get("rendered") is not True
+            or 360 not in widths or 1280 not in widths or card.get("fits_360") is not True
+            or card.get("errors") != 0 or card.get("click_errors") or card.get("items") or card.get("review")
+            or any(card.get(key) not in (0, 1) for key in ("overflow_360", "overflow_1280"))):
+        return False, ""
+    scenarios = card.get("scenarios")
+    if scenarios is None:
+        return True, _t(lang, "Affichage seul", "Display only") if card.get("render_only") else ""
+    if not isinstance(scenarios, dict):
+        return False, ""
+    total, passed = scenarios.get("total"), scenarios.get("passed")
+    ok = (type(total) is int and total > 0 and type(passed) is int and passed == total
+          and not any(scenarios.get(k) for k in ("pending", "omitted", "rewritten"))
+          and scenarios.get("reason") not in ("timeout", "no_results"))
+    return ok, ""
+
+
 def _canvas_with_plan(ctx, build, lang, *, offset, plan=None, page=False):
     """Keep the checklist across the agent → canvas handoff, outside the writer's messages.
 
@@ -3932,9 +3960,13 @@ def _canvas_with_plan(ctx, build, lang, *, offset, plan=None, page=False):
         return any((f.get("lang") == "html" or str(f.get("name")).lower().endswith((".htm", ".html")))
                    and (draft or str(f.get("text") or "").strip()) for f in files_of(doc))
 
-    def milestones(write, check, final=False):
+    def milestones(write, check, final=False, page_note="", browser_note=""):
         items = [{"kind": "page", "label": writing, "status": write},
                  {"kind": "browser", "label": testing, "status": check}]
+        if page_note:
+            items[0]["note"] = page_note
+        if browser_note:
+            items[1]["note"] = browser_note
         return {"source": "canvas", "items": items, "total": 2, "done": (write, check).count("done"),
                 "final": final, "partial": final and check != "done",
                 "missing": [i["label"] for i in items if final and i["status"] != "done"]}
@@ -3977,13 +4009,25 @@ def _canvas_with_plan(ctx, build, lang, *, offset, plan=None, page=False):
     doc = (getattr(run, "canvas", None) or {}).get("doc")
     card = next((w for w in reversed(run.widgets) if isinstance(w, dict) and w.get("type") == "pagecheck"), {})
     has_html = html(doc)
-    written = has_html and not run.report.get("project_error") and not card.get("source_incomplete")
-    scenarios = card.get("scenarios") or {}
+    incomplete = bool(card.get("source_incomplete"))
+    if has_html and not incomplete:
+        # A Git or Atelier receipt may not carry the canvas source flag.
+        # Verify the retained files, never a streamed draft or an old screenshot.
+        from .canvas_work import page_assets
+
+        well_formed = all(isinstance(f.get(k), str) for f in files_of(doc) for k in ("name", "lang", "text"))
+        incomplete = not well_formed or bool(page_assets(doc)[0])
+    written = has_html and not run.report.get("project_error") and not incomplete
+    page_note = ""
+    if run.report.get("project_error"):
+        page_note = _t(lang, "Enregistrement non confirmé", "Save unconfirmed")
+    elif has_html and incomplete:
+        writing = _t(lang, "Terminer la page", "Finish the page")
+        page_note = _t(lang, "Brouillon disponible", "Draft available")
     failed = any(run.report.get(k) for k in ("project_error", "engine_failure", "atelier_incomplete",
                                              "atelier_recovery_pending"))
-    verified = (written and not failed and card.get("status") == "verified" and card.get("rendered") is True
-                and not scenarios.get("pending") and not scenarios.get("omitted")
-                and scenarios.get("passed") == scenarios.get("total"))
+    checked, browser_note = _browser_milestone(card, lang)
+    verified = written and not failed and checked
     if plan:
         run.plan = {**plan, "final": True}
         if any(i.get("status") != "done" for i in plan["items"]):
@@ -3994,7 +4038,8 @@ def _canvas_with_plan(ctx, build, lang, *, offset, plan=None, page=False):
                 lang, "Confirmer le livrable", "Confirm the deliverable")
             run.plan.update(partial=True, missing=[missing])
     elif page or has_html:
-        run.plan = milestones("done" if written else "todo", "done" if verified else "todo", final=True)
+        run.plan = milestones("done" if written else "todo", "done" if verified else "todo", final=True,
+                              page_note=page_note, browser_note=browser_note)
     if run.plan:
         emit({"type": "plan", **run.plan})
     return run

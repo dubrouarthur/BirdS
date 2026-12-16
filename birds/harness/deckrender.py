@@ -7,7 +7,7 @@ Bird, which reads them as data (Pillow) next to the file reopened with python-pp
 (``deck.json``), and lists the defects a person would see, with no model:
 
 - text or drawing outside its box (ink of the rendered slide where no shape is), a shape off the slide;
-- two text boxes over each other; type under the floor;
+- two text boxes over each other, content hidden behind an opaque panel, type under the floor;
 - an empty slide; the same layout three times in a row; a deck of five slides or more with no visual
   (chart, picture, table, timeline, steps, big number or key figures);
 - a figure of the person's request that is nowhere in the deck.
@@ -96,6 +96,16 @@ def _shapes(data: bytes) -> list[list[dict]]:
                 continue
             box = {"x": sh.left / emu, "y": sh.top / emu, "w": sh.width / emu, "h": sh.height / emu,
                    "text": sh.text_frame.text.strip() if sh.has_text_frame else ""}
+            # Only trust visible, axis-aligned top-level content. Pictures can have
+            # transparent pixels and a rotated shape need not occupy its stored bounds.
+            if box["w"] > 0 and box["h"] > 0 and not sh._element.xpath(
+                './*/p:cNvPr[@hidden="1" or @hidden="true"] | ./p:xfrm[@rot and @rot!="0"] | '
+                './p:spPr/a:xfrm[@rot and @rot!="0"]'
+            ):
+                if box["text"] or sh.has_table or sh.has_chart:
+                    box["content"] = "chart" if sh.has_chart else "table" if sh.has_table else "text box"
+                if sh._element.xpath('self::p:sp/p:spPr[a:prstGeom[@prst="rect"]]/a:solidFill/a:srgbClr[not(*)]'):
+                    box["opaque_panel"] = sh.shape_id
             if sh.has_table and len(sh.table.rows):
                 box["headers"] = [c.text for c in sh.table.rows[0].cells]
             if sh.has_chart:
@@ -148,6 +158,24 @@ def _overlap(a: dict, b: dict) -> float:
     x = max(0.0, min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"]))
     y = max(0.0, min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"]))
     return x * y
+
+
+def _covered_content(boxes: list[dict]) -> str | None:
+    """PowerPoint paints in document order. Only a later panel can hide earlier content."""
+    earlier = []
+    eps = 1 / 914400  # one EMU for separately rounded origins and extents
+    for panel in boxes:
+        if "opaque_panel" in panel:
+            for b in earlier:
+                if (panel["x"] <= b["x"] + eps and panel["y"] <= b["y"] + eps
+                        and panel["x"] + panel["w"] + eps >= b["x"] + b["w"]
+                        and panel["y"] + panel["h"] + eps >= b["y"] + b["h"]):
+                    label = f' « {b["text"][:40]} »' if b["text"] else ""
+                    return (f'the {b["content"]}{label} at ({b["x"]:.2f}, {b["y"]:.2f}) inches is fully hidden '
+                            f'by opaque rectangle #{panel["opaque_panel"]} — draw the rectangle before the content')
+        if "content" in panel:
+            earlier.append(panel)
+    return None
 
 
 def _visible(slide: dict, shapes: list[dict], *,
@@ -674,6 +702,8 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
     for i, s in enumerate(slides):
         tag = f"slide {s.get('n', i + 1)} ({s.get('layout')})"
         boxes = shapes[i] if i < len(shapes) else []
+        if issue := _covered_content(boxes):
+            out.append(f"{tag}: {issue}")
         for b in boxes:
             if b["x"] < -0.02 or b["y"] < -0.02 or b["x"] + b["w"] > SLIDE_W + 0.02 or b["y"] + b["h"] > SLIDE_H + 0.02:
                 out.append(f"{tag}: a shape goes past the edge of the slide — keep it inside d.area")

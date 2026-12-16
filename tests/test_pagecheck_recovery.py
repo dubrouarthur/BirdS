@@ -143,12 +143,46 @@ def test_ambiguous_partial_action_batch_after_both_widths_is_not_replayed(monkey
     assert len(calls) == 1 and not report.outcomes[1]["ran"]
 
 
-@pytest.mark.parametrize("html,legacy", [
-    ("<canvas></canvas>", False), ("<h1>Article</h1>", False), (SCENE, True),
-])
-def test_no_extra_work_for_ordinary_pages_or_legacy_callers(monkeypatch, html, legacy):
-    report, (request,) = run(monkeypatch, [frame(360, timed=True)], html=html, legacy=legacy)
+@pytest.mark.parametrize("html", ["<canvas></canvas>", "<h1>Article</h1>", SCENE])
+def test_no_extra_work_for_legacy_callers(monkeypatch, html):
+    report, (request,) = run(monkeypatch, [frame(360, timed=True)], html=html, legacy=True)
     assert request["dark"] and not report.ok
+
+
+@pytest.mark.parametrize("first,missing", [(360, 1280), (1280, 360)])
+@pytest.mark.parametrize("shots", [True, False])
+def test_article_with_one_viewport_recovers_only_the_other_measurement(monkeypatch, first, missing, shots):
+    report, (a, b) = run(monkeypatch, [frame(first, timed=True), frame(missing, shots=[])],
+                         html="<h1>Châteaux de la Loire</h1><button>Visiter</button>", shots=shots)
+    assert a["widths"] == [360, 1280] and b["widths"] == [missing]
+    assert all(a[k] == b[k] for k in ("doc", "session", "bundler", "frame"))
+    assert not any(b.get(k) for k in ("shot", "shots", "dark", "accept", "after_shot"))
+    assert b["clicks"] is False
+    assert report.ok and report.card()["widths"] == [360, 1280]
+    assert [s.width for s in report.shots] == [first]
+
+
+@pytest.mark.parametrize("stop", ["before", "time", "cancel", "late", "revoked"])
+def test_static_page_recovery_respects_budget_cancel_and_revocation(monkeypatch, stop):
+    report, calls = run(monkeypatch, [frame(360, timed=True), frame(1280)], html="<h1>Loire</h1>", stop=stop)
+    assert len(calls) == {"before": 0, "late": 2}.get(stop, 1)
+    assert not report.ok and 1280 not in report.overflow
+
+
+def test_static_page_recovery_keeps_measured_js_failure(monkeypatch):
+    message = "Uncaught SyntaxError: Unexpected end of input"
+    first = frame(360, timed=True, errors=[{"text": message, "width": 360}])
+    report, (_, retry) = run(monkeypatch, [first, frame(1280, shots=[])], html="<script>if(</script>")
+    assert retry["clicks"] is False and report.complete and not report.ok
+    assert report.errors_total == 1 and message in report.problems()[0]
+    assert report.card()["status"] == "issues"
+
+
+@pytest.mark.parametrize("first", [frame(360), frame(360, timed=True, widths=frame(360)["widths"] |
+                                         frame(1280)["widths"])])
+def test_no_static_retry_without_a_missing_measurement_and_a_timeout(monkeypatch, first):
+    report, calls = run(monkeypatch, [first], html="<h1>Loire</h1>")
+    assert len(calls) == 1 and not report.ok
 
 
 def test_explicit_dark_mode_remains_covered_and_cold_start_uses_the_retry(monkeypatch):

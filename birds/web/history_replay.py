@@ -17,7 +17,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 
 from birds.engine.session import owner_key
-from birds.web import accounts
+from birds.web import account_answer, accounts
 from birds.web.live_turns import MAX_TURN_BYTES
 from birds.web.workspace import crypto
 
@@ -88,6 +88,10 @@ class Replay:
             return False
         if not turns or turns[-1].get("role") != "assistant":
             return None  # the first PUT may contain only the question
+        # A second reader may already be following this stream while the
+        # original worker commits the result. It still needs its last batch.
+        if turns[-1].get("status") == "done" and turns[-1].get("completedFrom") == self.turn:
+            return True
         # A previous assistant message may still be last during the first
         # PUT of a follow-up. Don't publish to it or mistake it for opt-out.
         return True if (turns[-1].get("resume") or {}).get("id") == self.turn else None
@@ -121,6 +125,12 @@ class Replay:
         # If the store itself is down, the short producer lease will lapse.
         with suppress(Exception):
             self.store.revoke(self.id)
+
+    def finish_history(self, live, cid):
+        # A failed account write must never invalidate an already sealed replay.
+        # Never retry with a new revision. A different writer now owns that chat.
+        if not live.stopped and self.allowed():
+            account_answer.persist(self.request.app.state.workspace, self.member, cid, self.turn, live.frames)
 
     def publish(self, row, frames, end):
         # A writer interrupted between the immutable part and the CAS can
@@ -202,6 +212,9 @@ class Replay:
                 await asyncio.sleep(delay)
                 continue
             if end:
+                if live.detached_at_finish and not live.stopped:
+                    with suppress(Exception):
+                        await asyncio.to_thread(self.finish_history, live, row["cid"])
                 return
 
     async def follow(self, row, after):

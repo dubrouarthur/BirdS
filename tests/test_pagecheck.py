@@ -420,7 +420,8 @@ def test_the_check_as_a_tool_result_carries_the_facts_and_the_pictures():
      ["En mode sombre, le texte du menu reste noir sur fond noir."]),
     ('Voici : {"verdict": "fix", "defects": ["a", "Le bouton Réserver est illisible à 360 px."]}',
      ["Le bouton Réserver est illisible à 360 px."]),  # too short to say where and what: dropped
-    ('{"verdict": "ok", "defects": ["ignored when ok"]}', []),
+    ('{"verdict": "ok", "defects": ["contradictory verdict"]}', None),
+    ('{"verdict": "fix", "defects": []}', None),
     ('{"verdict": "maybe", "defects": []}', None), ("pas du JSON", None), ('{"verdict": "fix"}', None),
 ])  # fmt: skip
 def test_a_look_is_validated(text, want):
@@ -509,6 +510,7 @@ def test_measured_problems_and_seen_defects_go_together_and_rounds_stay_two(monk
     llm, events, final, cards = _turn([f"```html\n{BROKEN}\n```", look, f"```html\n{FIXED}x\n```", look,
                                        f"```html\n{FIXED}y\n```", "never asked"])  # fmt: skip
     assert cards[0]["rounds"] == 2 and len(llm.chats) == 2  # no look after the last round: nothing could follow
+    assert cards[0]["looked"] == []  # the previous revision's images never certify the last patch
     ask = json.loads(llm.prompts[2])["messages"][-1]["content"]
     assert "JavaScript error in index.html line 1" in ask and DEFECT in ask
 

@@ -1,7 +1,4 @@
-// The synced workspace, pure logic (node tests: tests/js/sync.test.mjs); sync.js does the requests, workspace.js draws.
-// What may leave this device (docs/SYNC.md § 1.1), how two copies of one conversation are reconciled (never a lost
-// message: a « copy from this device » when both moved), how the index merges the server's changes, which bodies the
-// browser may drop when its storage is full (the ones safely on the server), and when to ask or to run the memory.
+// Synced workspace (docs/SYNC.md). workspace.js handles requests and display.
 
 export const SETTINGS_KEYS = ["lang", "theme", "thinking", "reflexion", "custom", "agent", "brief_city", "footprint", "voice", "defaults", "requests"];
 export const LOCAL_MODES = ["local", "user"]; // Bird local's and one's own endpoint's turns never leave the device
@@ -165,19 +162,24 @@ export function resolve(localTurns, serverTurns) {
   // A 409 may concern only the file. The same chat text and version number
   // can carry two different manual edits. Compare the syncable revisions only.
   const edits = t => (t?.files || []).filter(f => f?.data && (f.nativeEdit || f.wb));
-  // Two readers of one server turn can finish at different times. Never
-  // replace a completed answer with its own recoverable prefix.
-  const completed = (partial, final) =>
-    partial?.role === "assistant" && final?.role === "assistant" && partial.id && partial.id === final.id &&
-    partial.status === "error" && partial.error?.code === "dropped" && partial.resume?.id &&
-    final.status === "done" && !final.resume && textOf(final).startsWith(textOf(partial)) &&
-    (partial.files || []).every(f => (final.files || []).some(g => f?.name === g?.name && (!f?.data || f.data === g?.data)));
+  // An account completion can rewrite the draft. Only older saves rely on text prefixes.
+  // Never fall through to "same" on a lost file or a different stream with identical text.
+  function completed(partial, final, direction) {
+    if (partial?.role !== "assistant" || final?.role !== "assistant" || !partial.id || partial.id !== final.id ||
+        partial.status !== "error" || partial.error?.code !== "dropped" || !partial.resume?.id ||
+        final.status !== "done" || final.resume) return null;
+    const match = final.completedFrom === undefined ? textOf(final).startsWith(textOf(partial)) :
+      final.completedFrom === partial.resume.id && (textOf(final) || final.answer?.canvas?.aid || final.files?.some(f => f?.data));
+    return match && (partial.files || []).every(f =>
+      (final.files || []).some(g => f?.name === g?.name && (!f?.data || f.data === g?.data))) ? direction : "fork";
+  }
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     const here = edits(localTurns[i]), there = edits(serverTurns[i]);
     if (here.length !== there.length || here.some((f,j) => f.name !== there[j].name ||
         f.data !== there[j].data || JSON.stringify(f.wb) !== JSON.stringify(there[j].wb))) return "fork";
-    if (i === a.length - 1 && completed(localTurns[i], serverTurns[i])) return "take";
-    if (i === b.length - 1 && completed(serverTurns[i], localTurns[i])) return "push";
+    const result = completed(localTurns[i], serverTurns[i], i === a.length - 1 ? "take" : "fork") ||
+      completed(serverTurns[i], localTurns[i], i === b.length - 1 ? "push" : "fork");
+    if (result) return result;
     if (a[i] !== b[i] || textOf(localTurns[i]) !== textOf(serverTurns[i])) return "fork";
   }
   return a.length === b.length ? "same" : a.length > b.length ? "push" : "take";

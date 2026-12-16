@@ -108,6 +108,9 @@ def _report(doc, check, lang, layout):
             problems.append("Une dépendance manque dans l’aperçu hors ligne." if fr else
                             "A dependency is missing from the offline preview.")
         for width in pagecheck.WIDTHS:
+            if any(issue["width"] == width for issue in check.layout):
+                problems.append(f"Du texte est coupé ou se superpose à {width} px." if fr else
+                                f"Text is clipped or overlaps at {width} px.")
             if check.overflow.get(width, 0) > 1:
                 problems.append(f"La page déborde à {width} px." if fr else f"The page overflows at {width} px.")
         if check.timed_out or not all(w in check.overflow for w in pagecheck.WIDTHS):

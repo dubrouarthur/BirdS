@@ -2308,9 +2308,15 @@ def page_sees(agent) -> bool:
 def _pagecheck_enabled(agent, p: turn.Plan) -> bool:
     import os
 
+    from birds.harness import models
+
+    spec = models.spec_of(getattr(agent, "llm", None))
+    # Factory also writes pages with LOOSE autonomy. Its template flag can be
+    # false in a direct canvas turn. It must not silently skip browser checks.
+    factory = spec is models.BIRD_35B_FACTORY and spec.autonomy.free_code
     return (not p.variants and p.kind != "diagram"
             and os.environ.get("BIRD_PAGECHECK", "on").strip().lower() not in ("0", "off", "false")
-            and free_coder(agent))
+            and (free_coder(agent) or factory))
 
 
 def _prepare_pagecheck(agent, p: turn.Plan, ctx, tasks, words: str) -> None:
@@ -2411,21 +2417,32 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
     hooks = agent.hooks
     cfg = _preview_config(agent.cfg, ctx)
     session = rn.session_of(cfg, ctx)
-    sees = page_sees(agent)
+    from . import atelier_visual
+
+    native = page_sees(agent)
+    hosted = atelier_visual.hosted_review(agent)
+    sees = native or hosted
     looked: list[str] = []
+    review: dict = {}
     seen_rounds = 0  # fix rounds that carried defects the model saw in the screenshots
 
     def see(c, d: dict) -> list[str]:
         """The model looks at the screenshots of ``c`` (when it sees, and a fix round could follow): its defects."""
-        if not (sees and c.checked and c.shots) or _seconds_left(ctx) < PAGE_FIX_MIN_SECONDS + PAGE_LOOK_SECONDS:
+        if not (sees and c.complete and c.rendered and c.shots) or _seconds_left(ctx) < PAGE_FIX_MIN_SECONDS + PAGE_LOOK_SECONDS:
             return []
         index = len(run.steps)
         if hooks is not None and hooks.on_step_start:
             hooks.on_step_start(index, "look_page", {"shots": [x.key for x in c.shots]})
         t0 = time.monotonic()
-        lk = pagecheck.look(agent.llm, c, words, source=d, deadline=time.monotonic() + min(
-            pagecheck.LOOK_S, _seconds_left(ctx) - PAGE_FIX_MIN_SECONDS))  # fmt: skip
-        for k in (x.key for x in c.shots):
+        if hosted:
+            lk, facts = atelier_visual.inspect_page(agent.llm, c, ctx)
+            review.update({key: facts[key] for key in ("review_state", "review") if key in facts})
+        else:
+            lk = pagecheck.look(agent.llm, c, words, source=d, deadline=time.monotonic() + min(
+                pagecheck.LOOK_S, _seconds_left(ctx) - PAGE_FIX_MIN_SECONDS))  # fmt: skip
+            if not lk.looked:
+                review["review_state"] = "unavailable"
+        for k in (facts.get("looked", ()) if hosted else [x.key for x in c.shots]):
             if lk.looked and k not in looked:
                 looked.append(k)
         res = (f"{len(lk.defects)} visual defect(s) seen" if lk.defects else "looks right") if lk.looked else \
@@ -2435,13 +2452,13 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
             run.usage = [*list(run.usage or []), {**lk.usage, "kind": "look_page"}]
         repairs.append(f"page look: {res}")
         _LOG.info(json.dumps({"event": "page_look", "looked": lk.looked, "why": lk.why, "seconds": round(lk.seconds, 1),
-                              "defects": lk.defects}, ensure_ascii=False))  # fmt: skip
+                              "defects": len(lk.defects)}, ensure_ascii=False))  # fmt: skip
         return lk.defects
 
-    def receipt(card, missing_files, fix_round):
+    def receipt(card, missing_files):
         # Chromium can render a truncated HTML fragment or skip a missing local stylesheet.
         # Keep the measurements, but qualify both the streamed step and the saved widget.
-        if unfinished or (fix_round and run.stop_reason == "length") or missing_files:
+        if unfinished or missing_files:
             # The task plan needs this flag even when the browser refused the
             # check. Keep its explicit refusal and never invent measurements.
             card["source_incomplete"] = True
@@ -2459,7 +2476,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         t0 = time.monotonic()
         c = pagecheck.check(cfg, d, (FRAME_HTML, FRAME_CSP), session=session, ctx=ctx,
                             timeout=min(pagecheck.CHECK_S, left - 10.0), shots=sees)  # fmt: skip
-        run.steps.append(_page_step(hooks, index, c, t0, receipt(c.card(lang), missing_files, fix_round), fix_round))
+        run.steps.append(_page_step(hooks, index, c, t0, receipt(c.card(lang), missing_files), fix_round))
         return c
 
     missing, supplied, scripted = page_assets(doc)
@@ -2487,7 +2504,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         rounds += 1
         why = "".join(f"\n- {x}" for x in check.problems(include_gaps=False))
         if defects:
-            why += PAGE_LOOK_NOTE.format(defects="".join(f"\n- {x}" for x in defects))
+            template = "\nThe screenshot review reported:{defects}" if hosted else PAGE_LOOK_NOTE
+            why += template.format(defects="".join(f"\n- {x}" for x in defects))
             seen_rounds += 1
         if missing:
             why = ("\nThe HTML references missing local files. Write the complete contents of each missing "
@@ -2497,14 +2515,19 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
             why += _syntax_guidance(syntax, doc, rejected)
         p2 = dataclasses.replace(p, mode="patch", base=doc)  # the fix is an edit of the version just checked
         # a model that sees gets the check as a tool result with its screenshots (the fix sees what is wrong)
-        seen = [*(history or []), *pagecheck.exchange(check)] if sees and check.shots and check.complete else history
+        seen = [*(history or []), *pagecheck.exchange(check)] if native and looked and check.complete else history
         note = PAGE_VISUAL_FIX_NOTE if seen is not history else PAGE_FIX_NOTE
         run2, _text2, doc2 = retry_rejected_patch(
             agent, p2, run, "", [why], ctx, request, user_sent=user_sent, words=words, system=system,
             history=seen, lang=lang, attached=attached, hide=hide, kind="code", captured=captured,
             repairs=repairs, note=note if check.complete else _PARTIAL_FIX_NOTE, live=False,
             reserve=PAGE_CHECK_MIN_SECONDS)  # fmt: skip
-        run = run2
+        # Count every generation and keep its steps even when its candidate is
+        # discarded. Only adopt the candidate's stop reason with its document.
+        run.usage, run.steps, run.report = run2.usage, run2.steps, run2.report
+        if run2.stop_reason == "length":
+            repairs.append(f"page fix round {rounds}: truncated repair discarded")
+            break
         if doc2 is None or not code_changes(p2, doc2):
             repairs.append(f"page fix round {rounds}: no change written")
             if syntax and not rejected:
@@ -2522,8 +2545,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         if not check.checked:
             # A browser quota or outage must not cause another browser request.
             # Only fill proven holes. Never accept changes to other files without a check.
-            if run.stop_reason == "answer" and sources(doc2, missing) == sources(doc, missing):
-                doc, missing = doc2, remaining
+            if run2.stop_reason == "answer" and sources(doc2, missing) == sources(doc, missing):
+                run, doc, missing = run2, doc2, remaining
                 repairs.append("missing local files supplied, browser unavailable")
             break
         if syntax and ((scripted and not has_script) or (syntax.file in supplied and syntax.file not in provided)):
@@ -2537,6 +2560,16 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
             continue
         attempted.add(sources(doc2))
         c2 = one(doc2, rounds, remaining)
+        # A missing stylesheet is certain even when the second viewport times
+        # out. Keep only a pure addition with one clean measurement, and show
+        # the partial receipt for this version, never the older page's check.
+        if (len(missing) == 1 and missing[0].lower().endswith(".css") and not remaining
+                and run2.stop_reason == "answer" and not unfinished and sources(doc2, missing) == sources(doc)
+                and c2.checked and c2.timed_out and len(c2.overflow) == 1
+                and not any(c.problems(include_gaps=False) or c.csp_blocked or c.vendor_missing for c in (check, c2))):
+            run, doc, check, missing = run2, doc2, c2, remaining
+            repairs.append("missing stylesheet supplied, browser check incomplete")
+            break
         if pagecheck.worse(check, c2):
             repairs.append(f"page fix round {rounds}: not kept (the check of the fix was not better)")
             if syntax and c2.complete and not rejected:
@@ -2545,13 +2578,19 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
             break
         repairs.append(f"page fix round {rounds}: kept ({len(check.problems(99))} -> {len(c2.problems(99))} problems"
                        + (f", {len(defects)} visual defect(s) addressed)" if defects else ")"))
-        doc, check = doc2, c2
+        run, doc, check = run2, doc2, c2
         missing, supplied, scripted = remaining, provided, has_script
         rejected = ""
+        # A reviewed revision can never certify a new version, even at the same viewport.
+        looked.clear()
+        review.clear()
         defects = see(check, doc) if not missing and not _syntax_failure(check) and rounds < PAGE_FIX_ROUNDS else []
     fixed = max(0, len(first.problems(99, include_gaps=False)) - len(check.problems(99, include_gaps=False)))
     card = check.preview_card(lang, rounds=rounds, fixed=fixed, looked=tuple(looked), seen_rounds=seen_rounds)
-    receipt(card, missing, rounds)
+    card.update(review)
+    if defects:
+        card["status"] = "issues"
+    receipt(card, missing)
     _LOG.info(json.dumps({"event": "pagecheck", "status": check.status, "reason": check.reason, "ok": card["status"] == "verified",
                           "rounds": rounds, "problems_first": len(first.problems(99)),
                           "problems_last": len(check.problems(99)), "looked": looked}))  # fmt: skip

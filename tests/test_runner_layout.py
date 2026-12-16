@@ -1,0 +1,75 @@
+"""Measure actual text in Chromium, across the two viewports, without any service or model."""
+import json
+import subprocess
+import tempfile
+
+from tests.test_runner_check import CHROMIUM, NODE, PLAYWRIGHT, ROOT, body, needs_browser, page
+
+CHECKER = ROOT / "deploy/runner/check_page.cjs"
+BASE = """<!doctype html><meta charset=utf-8><style>
+* { margin:0; font:20px/30px sans-serif; }
+.narrow { width:80px; white-space:nowrap; overflow:hidden; }
+</style>"""
+
+
+def measure(tmp_path, markup, widths=(360,)):
+    task = body(page(BASE + markup), "layout", clicks=False, widths=widths, budget_s=14)
+    source = tmp_path / "input.json"
+    source.write_text(json.dumps(task))
+    with tempfile.TemporaryDirectory(prefix="layout", dir="/tmp") as profile:
+        env = {"LANG": "C.UTF-8", "PATH": "/usr/bin:/bin", "HOME": profile, "TMPDIR": profile,
+               "BIRD_CHROMIUM": CHROMIUM, "BIRD_PLAYWRIGHT": PLAYWRIGHT}
+        result = subprocess.run([NODE, str(CHECKER), str(source)], cwd=tmp_path, env=env, check=True,
+                                capture_output=True, timeout=22)
+    report = json.loads(result.stdout)
+    assert report["ok"] and not report["timed_out"] and report["rendered"], report
+    assert not report["errors_total"]
+    return report["widths"]
+
+
+@needs_browser
+def test_layout_reports_only_geometry_in_affected_viewport(tmp_path):
+    widths = measure(tmp_path, """
+      <style>@media(max-width:500px){
+        p { position:absolute; top:4px; left:12px }
+        button { width:95px; white-space:nowrap; overflow:hidden }
+        section { height:16px; overflow:clip }
+      }</style>
+      <h1><span>Confidential heading</span></h1>
+      <p>Restricted paragraph</p>
+      <button>Restricted action</button>
+      <section><h2>Confidential</h2></section>""", (360, 1280))
+    assert widths["1280"]["layout"] == []
+    issues = widths["360"]["layout"]
+    assert [(d["kind"], d["tag"], d.get("other")) for d in issues] == [
+        ("overlap", "h1", "p"), ("clipped", "button", None), ("clipped", "h2", None)]
+    for d in issues:
+        assert set(d) == {"kind", "tag", "x", "y", "px"} | ({"other"} if d["kind"] == "overlap" else set())
+        assert all(type(d[key]) is int for key in ("x", "y", "px"))
+        assert d["px"] >= 5 and 0 <= d["x"] < 360 and 0 <= d["y"] < 740
+
+
+@needs_browser
+def test_layout_ignores_intentional_clips_hidden_text_and_decoration(tmp_path):
+    widths = measure(tmp_path, """
+      <h1>Title</h1>
+      <div style="position:absolute;top:0">Artwork</div>
+      <p style="position:absolute;top:0;opacity:0">Hidden</p>
+      <p style="position:absolute;top:0;color:transparent">Transparent</p>
+      <p class="narrow" style="text-overflow:ellipsis">Truncated on purpose</p>
+      <div aria-roledescription="carousel"><p class="narrow">Other slides</p></div>
+      <p class="narrow" style="overflow:auto">Scrollable content</p>
+      <p class="narrow" style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1">Clamped text</p>
+      <p aria-hidden="true" class="narrow">Auxiliary label</p>
+      <label style="position:relative">Choices <a style="position:absolute;left:0" href="#">Options</a></label>
+      <p style="position:absolute;top:725px">Bottom of screen</p>""")
+    assert widths["360"]["layout"] == []
+
+
+@needs_browser
+def test_layout_limits_diagnostics_and_degrades_without_range(tmp_path):
+    widths = measure(tmp_path, """
+      <script>if(innerWidth > 500) document.createRange = undefined</script>
+      """ + '<p class="narrow">Restricted message</p>' * 150, (360, 1280))
+    assert len(widths["360"]["layout"]) == 4
+    assert "layout" not in widths["1280"]

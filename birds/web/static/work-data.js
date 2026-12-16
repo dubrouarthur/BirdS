@@ -112,7 +112,7 @@ function runOf(step) {
 // A completed tool call does not imply a completed browser test.
 export function browserVerdict(c) {
   if (!c || c.status === "unverified") return "unverified";
-  if (c.errors > 0 || c.click_errors > 0 || c.items?.length || c.review?.length ||
+  if (c.errors > 0 || c.click_errors > 0 || c.items?.length || c.review?.length || c.layout?.length ||
       c.fits_360 === false || c.overflow_1280 > 1 || c.overflow_360 > 1) return "issues";
   if (!["issues","verified"].includes(c.status)) return "unverified";
   if (c.timed_out || !Array.isArray(c.widths) || ![360,1280].every(w => c.widths.includes(w)) ||

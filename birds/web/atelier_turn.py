@@ -1042,7 +1042,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 page = snapshot.verify(head=head, target=target, layout=layout if commits else "",
                                        session=route.session_for(secret, owner, project + turn_id + "-page"),
                                        client=ws._client, health=health, ctx=ctx,
-                                       reviewer=agent.llm if vision else None, visual_edit=visual_edit, flow=checks.flow,
+                                       reviewer=agent.llm if vision or (browser and atelier_visual.hosted_review(agent)) else None,
+                                       visual_edit=visual_edit, flow=checks.flow,
                                        failed_pages=checks.failed_pages)
                 _check_stop(ctx, receipt)
         if result.ok and ctx.cancel.is_set():

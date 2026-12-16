@@ -11,6 +11,36 @@ _FIELDS = frozenset({"messages", "tools", "tool_choice", "max_tokens", "temperat
                      "presence_penalty", "frequency_penalty", "response_format", "stream", "stream_options"})
 
 
+class _ReviewMarker(str):
+    """Stable in the answer cache, but a decoded JSON string can never match by identity."""
+
+
+FACTORY_VISUAL_REVIEW = _ReviewMarker("factory-screenshot-v1")
+
+
+def _review_request(body):
+    """Only direct screenshot reviews. Agent histories, tool calls and text stay adaptive."""
+    from birds.harness.toolresult import is_data_image
+
+    if "tools" in body or "tool_choice" in body:
+        return False
+    seen = False
+    for msg in body["messages"]:
+        if msg.get("role") not in ("system", "user") or msg.get("tool_calls"):
+            return False
+        parts = msg.get("content")
+        if not isinstance(parts, list):
+            continue
+        for part in parts:
+            if not isinstance(part, dict) or part.get("type") != "image_url":
+                continue
+            image = part.get("image_url")
+            if msg["role"] != "user" or not isinstance(image, dict) or not is_data_image(image.get("url")):
+                return False
+            seen = True
+    return seen
+
+
 class _ProviderDeltas(chatroute.ChatDeltas):
     """Keep content and tool calls, even if a provider adds private reasoning fields."""
 
@@ -58,6 +88,9 @@ class FactoryClient(CompletionsClient):
         if _url and _url != self._chat_url:
             raise EndpointError("blocked", "Unexpected inference provider destination")
         if _body is None:
+            # Only chat() supplies its own body. A main generation never opts in.
+            if "_visual_review" in (kw.get("extra") or {}):
+                kw["extra"] = {k: v for k, v in kw["extra"].items() if k != "_visual_review"}
             chat = getattr(prompt, "chat", None) or {"messages": [{"role": "user", "content": str(prompt)}]}
             _body = chatroute.body(self.model, chat, max_tokens, self.temperature, self.stream, self.extra)
             _chars = chatroute.chars(chat)
@@ -78,6 +111,9 @@ class FactoryClient(CompletionsClient):
         # the provider limit. Spend the recovery on writing the actual result.
         if body.get("_resume_output") is _RESUME_REQUEST:
             clean["reasoning_effort"] = "low"
+        elif (body.get("_visual_review") is FACTORY_VISUAL_REVIEW and type(self) is FactoryClient
+              and self.SPEC is models.BIRD_35B_FACTORY and _review_request(clean)):
+            clean["reasoning_effort"] = "none"
         ceiling = self.AGENT_OUTPUT if body.get("_agent_output") is _AGENT_REQUEST else self.SPEC.max_tokens
         clean["max_tokens"] = min(clean["max_tokens"], ceiling)
         return clean
@@ -94,6 +130,7 @@ class FactoryClient(CompletionsClient):
                 # 400/422 rejection before output. Use the ordinary limit on that attempt.
                 body.pop("_agent_output", None)
                 body.pop("_resume_output", None)
+                body.pop("_visual_review", None)
             if exc.kind in {"context_too_long", "context_full", "timeout", "blocked"}:
                 raise
             # Providers may echo the prompt in an error. Never relay that text or start a GPU wake loop.

@@ -146,3 +146,64 @@ def test_new_model_snapshot_overrides_automatic_list_and_keeps_real_count():
     out = _canvas_with_plan(ctx, build, "fr", offset=1)
     assert [e["source"] for e in events if e["type"] == "plan"] == ["canvas", "model", "model"]
     assert out.plan["done"] == 1 and out.plan["items"] == latest["items"]
+
+
+def page_plan(card, lang="fr", *, doc=PAGE, report=None):
+    ctx = SimpleNamespace(emit=lambda _: None)
+    run = Run(stop_reason="answer", widgets=[card])
+    run.report.update(report or {})
+    run.canvas = {"doc": doc}
+    return _canvas_with_plan(ctx, lambda: run, lang, offset=1).plan
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_one_screenshot_and_timeout_do_not_erase_a_saved_page_or_verify_it(lang):
+    card = {**checked().card(lang), "status": "issues", "timed_out": True, "widths": [360],
+            "overflow_1280": None, "previews": [{"width": 360}]}
+    plan = page_plan(card, lang)
+    assert plan["done"] == 1 and plan["partial"]
+    assert plan["items"][0]["status"] == "done"
+    assert plan["missing"] == [plan["items"][1]["label"]]
+    assert "360" in plan["items"][1]["note"] and "1280" in plan["items"][1]["note"]
+    draft = page_plan({**card, "source_incomplete": True}, lang)
+    assert draft["done"] == 0 and draft["partial"]
+    assert draft["items"][0]["label"] == ("Terminer la page" if lang == "fr" else "Finish the page")
+    assert draft["items"][0]["note"] == ("Brouillon disponible" if lang == "fr" else "Draft available")
+    assert draft["missing"] == [i["label"] for i in draft["items"]]
+
+
+@pytest.mark.parametrize("override", [
+    {"widths": [360]}, {"timed_out": True}, {"fits_360": False}, {"errors": 1}, {"click_errors": 1},
+    {"overflow_1280": 45}, {"review": ["Contrast"]}, {"scenarios": {"total": 2, "passed": 2, "rewritten": 1}},
+    {"scenarios": {"total": 2, "passed": 2, "reason": "timeout"}}, {"scenarios": {"total": 0, "passed": 0}},
+])
+def test_canvas_plan_checks_browser_evidence_even_when_card_status_is_green(override):
+    plan = page_plan({**checked().card(), **override})
+    assert plan["partial"] and plan["done"] == 1 and plan["missing"] == ["Vérifier dans le navigateur"]
+
+
+def test_a_visual_check_does_not_claim_user_scenarios():
+    plan = page_plan({**checked().card(), "render_only": True})
+    assert plan["done"] == 2 and not plan["partial"]
+    assert plan["items"][1]["note"] == "Affichage seul"
+
+
+def test_html_snapshot_alone_does_not_confirm_saving_a_project():
+    plan = page_plan(checked().card(), report={"project_error": "store_error"})
+    assert plan["done"] == 0 and plan["partial"]
+    assert plan["items"][0]["note"] == "Enregistrement non confirmé"
+
+
+def test_plan_checks_the_actual_files_even_without_a_source_warning():
+    # Project previews can report just “issues”. An earlier successful render
+    # or a CSS stub cannot substitute for the stylesheet of the final version.
+    files = [{"name": "index.html", "lang": "html",
+              "text": '<link rel="stylesheet" href="theme.css"><h1>Chambord</h1>'},
+             {"name": "theme.css", "lang": "css", "text": "/* À venir */"}]
+    doc = {"kind": "code", "code": {"files": files}}
+    plan = page_plan(checked().card(), doc=doc)
+    assert plan["done"] == 0 and plan["partial"]
+    assert plan["items"][0]["note"] == "Brouillon disponible"
+    files[1]["text"] = "h1 {color: navy}"
+    fixed = page_plan(checked().card(), doc=doc)
+    assert fixed["done"] == 2 and not fixed["partial"]

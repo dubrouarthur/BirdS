@@ -46,6 +46,7 @@ class LiveTurn:
         self.account: str | None = None
         self.history_id: str | None = None  # account history bound to this live id
         self.saved = False  # the account has actually saved this turn's resume id
+        self.detached_at_finish = False
         self.stopped = False
         self.cancel = cancel  # the turn's own: set by « Arrêter » (POST /api/chat/cancel) or when nobody reads
         self.clock = clock
@@ -73,6 +74,8 @@ class LiveTurn:
         self._wake()
 
     def finish(self) -> None:
+        # Snapshot before waking normal readers, which soon disappear too.
+        self.detached_at_finish = self._next_key > 0 and not self.readers
         self.done = True
         self.ended_at = self.clock()
         self._wake()

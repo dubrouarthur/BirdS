@@ -163,6 +163,30 @@ def test_the_script_rides_inside_the_pptx_and_powerpoint_parts_stay_valid(tmp_pa
     assert deckcode.embedded((tmp_path / "out.pptx").read_bytes()) is None
 
 
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice required")
+def test_repair_covered_label_before_delivery(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Fais 2 diapositives avec un panneau vert portant le mot Soleil.")
+    label = 'd.label("Soleil", 30, 40, 40, 15)'
+    panel = 'd.draw("rect", 25, 30, 50, 45, color="accent")'
+    script = f"""from birddeck import Deck
+d = Deck("Énergie solaire", theme="forest")
+d.cover()
+d.custom("Trajet de la lumière")
+{label}
+{panel}
+d.save()
+"""
+    with pytest.raises(guard.ToolError, match=r"slide 2 .*Soleil.*fully hidden"):
+        deckcode.run(None, {"code": script}, _Run(), ctx)
+    assert not ctx.files
+    fix = {"replace": [{"old": f"{label}\n{panel}", "new": f"{panel}\n{label}"}]}
+    deckcode.run(None, fix, _Run(), ctx)
+    info = ctx.step_info["deck"]
+    assert info["rendered"] and info["checked"] and not info["defects"]
+    assert len(ctx.files) == 1
+    assert Presentation(tmp_path / ctx.files[0]).slides[1].shapes[-1].text == "Soleil"
+
+
 def test_undated_sales_deck_repair(cfg, tmp_path, monkeypatch):
     ctx = _ctx(cfg, tmp_path, "Fais 3 diapositives. Ventes du T1 au T4 en k€ : 42, 59, 51, 76. "
                "Objectifs : 45, 50, 55, 60. Termine par une décision.")

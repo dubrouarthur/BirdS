@@ -32,37 +32,37 @@ import { deckPreview, docPreview, sheetPreview } from "./previews.js";
 import { modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
 import { CONFIG_ERRORS, continuable, errorText, isCut } from "./errors.js";
-import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
+import * as lazy from "./lazy.js";
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
 import { fmtDay } from "./footprint-data.js";
-import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
+import { renderPlan } from "./plan.js";
 import { enhanceAnswer } from "./modules.js";
-import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
+import { markFigures, renderFigures, wireFigures } from "./figures.js";
 import { renderChips, sheetChoices, transforms } from "./followups.js";
-import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
+import { inlineEditor, versionPager } from "./conversation.js";
 import { KEEP_FILE_B64 } from "./keep.js";
 import { accountFile } from "./sync-data.js";
 import { accountHistory } from "./chat-memory.js";
 import { fileHistoryListeners, fileInTab } from "./workspace.js";
 import { deliveryView, outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
-import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
-import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
-import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
-import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a long conversation's earliest turns, summarised
+import { redoChoices, redoNote } from "./answer-menu-data.js";
+import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js";
+import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js";
+import { contextBadge } from "./context-note.js";
 import { receiptModel } from "./model-picker-data.js";
-import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine } from "./reflexion.js"; // Mode Réflexion
-import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
+import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine } from "./reflexion.js";
+import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js";
 import { browserRead, groupSteps, isFailure } from "./activity-data.js";
-import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
+import { isMcpStep, mcpCard } from "./mcp-step.js";
 import { pageStatus, isWorkTurn } from "./work-data.js";
 import { heldHead, pageDetail, todoList, workEnd, workRowsEl } from "./work-view.js";
-import { isRunStep, networkDenied, runCardOf, sandboxOf, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
-export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
+import { isRunStep, networkDenied, runCardOf, sandboxOf, threadCards } from "./terminal-data.js";
+export { applyThinkEvent } from "./activity-data.js";
 import { thinkingTail } from "./activity-data.js";
-import { thinkingSeconds, thinkingTokens, thoughtHead, thoughtTokens, thoughtsOf, traceSegments, traced } from "./trace-data.js"; // the reasonings among the steps
-export { addThought } from "./trace-data.js"; // the « thought » event, for app.js
-import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
+import { thinkingSeconds, thinkingTokens, thoughtHead, thoughtTokens, thoughtsOf, traceSegments, traced } from "./trace-data.js";
+export { addThought } from "./trace-data.js";
+import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js";
 
 const cache = new Map(); // turn id -> { md, blocks }
 // What the turn being drawn read besides its own data (renderConversation keeps its article while none changed)
@@ -2831,8 +2831,7 @@ function fillAssistant(el, turn, isLast) {
     planBox.classList.add("tplan-failed");
     if (turn.ui.planOpen === undefined) planBox.open = false;
   }
-  // while Bird works, ONE activity line right under its name says what it is doing now; it folds into one summary
-  // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
+  // Fold progress into one summary at completion. Teams and wake-ups have their own activity.
   const compacting = turn.live?.state === "compacting";
   const calm = turn.status === "running" && (compacting || !turn.crew) && turn.live?.state !== "waking";
   const pend = calm && !compacting ? pendingNow(turn) : null; // a tool call being written: said as its step, with its size
@@ -2874,8 +2873,7 @@ function fillAssistant(el, turn, isLast) {
     }
   }
   const stepsEl = calm ? null : renderSteps(turn.crew ? { ...turn, steps: turn.steps.filter((s) => !s.agent) } : turn); // crew steps sit in their lane
-  // Mode Réflexion: « Bird a pris son vol en Faucon », the reasoning summary, the checks, the full reasoning
-  // the reasonings already sit in the steps' trace (traced): never a second « Réflexion » with the same text
+  // Do not repeat reasoning already in the trace.
   const inTrace = traced(turn);
   const flightEl = calm
     ? null // while Bird works, the reasoning is read from the activity line (its short summary, the whole when open)
@@ -2909,10 +2907,8 @@ function fillAssistant(el, turn, isLast) {
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         )) ||
     null; // never "" (an empty reasoning): workLine reads the flight's dataset
-  // a finished answer opens on one folded line at most: the plan, the steps and the flight together (R25)
+  // Share one disclosure for plan, steps and reasoning, including while running.
   const work = workLine(turn, planEl, stepsEl, flightEl);
-  // while it runs (or when a part needs the reader), the steps and a plain reasoning share ONE disclosure: the
-  // reasoning goes under the steps' timeline, never a second fold beside it (audit 03/12/2026 #21)
   let lone = flightEl;
   if (!work && stepsEl && flightEl && flightEl.classList?.contains("reasoning")) {
     stepsEl.append(...reasoningSection(turn));
@@ -2926,28 +2922,22 @@ function fillAssistant(el, turn, isLast) {
     renderAgents(turn, handlers),
     actEl,
     imageStage,
-    // the activity first, the checklist under it; a finished turn keeps that order (steps, then a partial plan)
     ...(work ? [work] : [stepsEl, planEl, lone]),
     captureActivity(turn, entry),
     hasText && entry.md,
     turn.answer?.fallback && h("p", { class: "answer-note", "data-notice": "fallback", text: turn.answer.fallback }),
-    // the model failed after the harness found data: the data stays, under one honest line (TURN-02); a run's console
-    // alone is not shown here (it is in the details), so it says nothing
     turn.status === "error" &&
       !turn.answer &&
       (threadCards(resultCards(state.conv?.turns || [], turn, turn.widgets || [])).length || turn.charts?.length) &&
       h("p", { class: "answer-note", "data-notice": "partial", text: t("error.partial") }),
-    // markets: the quote card (its period chips) comes before the chart it drives (finance.js)
-    // a finished work turn says how it ended before anything else: verified or not, tests, files changed
     worky && turn.status !== "running" && workEnd(turn),
-    // the cards, charts and pictures land with the answer, in their final order (held in the working area before)
     !held && quoteFirst(turn) && widgetsFor(turn, entry),
     !held && renderCharts(turn),
     !held && renderWebImages(turn),
     !held && !quoteFirst(turn) && widgetsFor(turn, entry),
     turn.crew?.done && renderChecks(turn), // « Vérifications faites »: the team's checks, figure by figure
     !turn.crew && renderFigures(turn, isLast && !busyNow() && handlers.onSuggest), // the same card for one answer: its figures
-    (turn.canvasLive || turn.answer?.canvas) && heavy() && lazy.mods.canvas.canvasCard(turn), // the deck, document, page or sheet of this turn, in the canvas
+    (turn.canvasLive || turn.answer?.canvas) && (heavy() ? lazy.mods.canvas.canvasCard(turn) : savedCode(turn)),
     basedOn(turn),
     !calm && (!turn.crew || turn.crew.done || turn.live?.state === "waking") && liveLine(turn),
     renderConfirm(turn),
@@ -3254,6 +3244,36 @@ function heavy() {
   return false;
 }
 const redraw = () => state.conv && renderConversation();
+
+// Show saved code before the editor bundle arrives. The real card handles version selection.
+function savedCode(turn) {
+  const conv = state.conv, ref = turn.answer?.canvas;
+  const a = conv?.canvas?.list?.[ref?.aid];
+  if (a?.kind !== "code" || turn.status !== "done") return null;
+  const v = a.versions?.find(x => x.n === ref.version) || a.versions?.[a.cur];
+  if (!v?.doc) return null;
+  const kind = t("cx.deliv.kind.code");
+  const meta = h("span", { class: "card-meta cv-card-meta", role: "status", text: kind });
+  const act = "cv-open-" + a.aid;
+  const open = button("btn-outline btn-small cv-card-open", "expand", t("cx.deliv.open"), async () => {
+    if (open.ariaBusy === "true") return;
+    open.focus({ preventScroll: true });
+    open.ariaBusy = "true";
+    meta.textContent = t("files.opening");
+    if (!await lazy.load().catch(() => null)) {
+      open.ariaBusy = "false";
+      meta.textContent = kind;
+      return;
+    }
+    // fillAssistant restores focus by data-act. Switching chats or moving away cancels the request.
+    const ready = rendered.get(turn)?.el.querySelector(".cv-card-code .cv-card-open");
+    if (conv === state.conv && ready?.dataset.act === act && ready === document.activeElement) ready.click();
+  }, { "data-act": act });
+  return h("div", { class: "card card-head cv-card" },
+    h("span", { class: "card-icon cv-card-icon" }, icon("spark")),
+    h("div", { class: "card-title cv-card-text" }, h("strong", { class: "card-name", text: v.doc.title || kind }), " ", meta),
+    h("span", { class: "cv-card-actions" }, open));
+}
 
 /** « ‹ 1/2 › » for turns[i], or null: only a turn with versions reads the busy state. */
 function pagerFor(turns, i, onSwitch) {

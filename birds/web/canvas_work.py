@@ -655,7 +655,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
     from birds.harness import runner as rn
     from birds.harness.extras import ExtraTool
 
-    from . import canvas_web, codegit_web
+    from . import atelier_visual, canvas_web, codegit_web
 
     fr = lang != "en"
     last: dict = {}
@@ -716,7 +716,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         now = {_check_key(x) for x in checks}
         omitted = [x["name"] for x in saved if _check_key(x) in (pending - now)]
         rewritten_keys = set(st.get("checks_rewritten") or []) | ((set(st.get("checks_failed") or []) | pending) - now)
-        sees = canvas_web.page_sees(agent)
+        hosted = live is not None and atelier_visual.hosted_review(agent)
+        sees = hosted or canvas_web.page_sees(agent)
         if inconclusive and inconclusive[:3] == (head, checks, sees):
             last["reused"] = True
             return ("Same revision and checks, not run again. Correct the inconclusive check or the page before "
@@ -774,7 +775,15 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             return acceptance.run(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), playable,
                                   session=session, ctx=budget)
 
+        review = {}
+
         def look():
+            if not c.complete or not c.rendered or c.errors_total:
+                return None
+            if hosted:
+                result, facts = atelier_visual.inspect_page(agent.llm, c, ctx)
+                review.update({key: facts[key] for key in ("review_state", "review", "looked") if key in facts})
+                return result
             return pagecheck.look(agent.llm, c, words, source=doc, deadline=time.monotonic() + pagecheck.LOOK_S)
 
         if sees and c.shots and can and checks and c.rendered:
@@ -809,6 +818,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if lk is not None:
             defects = list(lk.defects)
             last["looked"] = bool(lk.looked)
+            if lk.usage and live is not None:
+                live.setdefault("browser_usage", []).append({**lk.usage, "kind": "look_page"})
         if visual_edit:
             from . import site_review
 
@@ -853,6 +864,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         # A clean render says nothing about a button's effect. Keep the same receipt for the tool,
         # the saved report and the final card. A timeout alone must never trigger a code rewrite.
         card = c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())
+        card.update(review)
         if checks:
             finished = [o for o in acc.played if o.ran] if acc.ran else []
             passed = sum(o.passed and not o.vacuous for o in finished)
@@ -1987,6 +1999,10 @@ def _run_loop(loop, ctx, lang, *args, **kwargs):
 def finish(run, loop, ctx, lang: str):
     try:
         out = _finish(run, loop, ctx, lang)
+        if out and (reviews := (getattr(loop, "live", None) or {}).pop("browser_usage", [])):
+            out.usage = [*list(out.usage or ()), *reviews]
+            for key in ("prompt_tokens", "completion_tokens", "cached_tokens"):
+                out.report[key] = (out.report.get(key) or 0) + sum(r.get(key) or 0 for r in reviews)
         if out and (sources := (getattr(loop, "live", None) or {}).get("project_web_sources")):
             out.sources = list(dict.fromkeys([*out.sources, *sources]))
         # A conventional loop may already have permission to verify a page. Never widen that permission or

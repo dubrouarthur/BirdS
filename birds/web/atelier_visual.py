@@ -96,9 +96,29 @@ def server(vision: bool, *, site=None, repair=False) -> dict | None:
             "alwaysLoadTools": True, "trust": False}
 
 
+def hosted_review(agent):
+    """Factory can read user images in a separate chat. Its tool loop stays text-only."""
+    import os
+
+    from birds.harness import models
+
+    return (models.spec_of(getattr(agent, "llm", None)) is models.BIRD_35B_FACTORY
+            and not getattr(getattr(agent, "tok", None), "fallen_back", False)
+            and os.environ.get("BIRD_PAGECHECK_LOOK", "").strip().lower() not in ("0", "off", "false"))
+
+
+def inspect_page(llm, check, ctx):
+    """Only fixed defect categories travel back to a text-only repair turn."""
+    report = {"card": {"lang": "en"}, "problems": []}
+    review(llm, check, ctx, report)
+    card = report["card"]
+    return pagecheck.Look(looked=card["review_state"] == "complete", defects=report["problems"],
+                          why=card["review_state"], usage=report.get("review_usage", {})), card
+
+
 def review(llm, check, ctx, report):
     """A positive 'viewed' receipt needs a valid visual response, never a tool name or a CLI assertion."""
-    from birds.harness import router
+    from birds.harness import models, router
 
     card = report["card"]
     # Keep the first view of each kind, as on the preview card. A duplicate
@@ -112,7 +132,8 @@ def review(llm, check, ctx, report):
     card["review_state"] = "skipped"
     # A slow browser may have taken a picture while the page was still loading.
     # Keep the partial measurements and thumbnail, but skip a verdict on this frame.
-    if (not check.checked or not shots or check.timed_out or ctx.cancel.is_set()
+    if (not check.checked or not shots or check.timed_out or not hasattr(ctx, "cancel")
+            or not callable(getattr(ctx, "seconds_left", None)) or ctx.cancel.is_set()
             or ctx.seconds_left() < 24 or not hasattr(llm, "chat")):
         return
     card["review_state"] = "unavailable"
@@ -127,8 +148,12 @@ def review(llm, check, ctx, report):
         kind = router.structured_kind(llm, deadline=min(deadline, time.monotonic() + 3))
         if ctx.cancel.is_set() or time.monotonic() >= deadline:
             return
-        out = llm.chat(messages, 96, deadline=deadline, cancel=ctx.cancel, thinking=False,
-                       extra={"temperature": 0, **router.structured_extra(kind, SCHEMA)})
+        extra = {"temperature": 0, **router.structured_extra(kind, SCHEMA)}
+        if models.spec_of(llm) is models.BIRD_35B_FACTORY:
+            from birds.harness.factory import FACTORY_VISUAL_REVIEW
+
+            extra["_visual_review"] = FACTORY_VISUAL_REVIEW
+        out = llm.chat(messages, 96, deadline=deadline, cancel=ctx.cancel, thinking=False, extra=extra)
         usage = {k: out[k] for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds")
                  if type(out.get(k)) in (int, float) and out[k] >= 0}
         if usage:

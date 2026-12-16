@@ -116,6 +116,7 @@ class PageCheck:
     timing_ms: dict[str, int] = field(default_factory=dict)  # diagnostics only, never on a card or in the prompt
     clicked: int = 0  # only completed clicks
     outcomes: tuple[dict, ...] = ()  # optional same-run checks, no page text or diagnostics
+    layout: tuple[dict, ...] = ()  # text fragments in CSS pixels, separate from JS and model vision
 
     @property
     def checked(self) -> bool:
@@ -134,7 +135,8 @@ class PageCheck:
     def ok(self) -> bool:
         """A pass needs an actual rendering and a fit measurement at both requested widths."""
         return (self.complete and self.rendered is True and not self.blank and not self.errors_total
-                and not self.errors and not self.click_errors and all(self.overflow[w] <= 1 for w in WIDTHS))
+                and not self.errors and not self.click_errors and not self.layout
+                and all(self.overflow[w] <= 1 for w in WIDTHS))
 
     def problems(self, limit: int = MAX_PROBLEMS, *, include_gaps: bool = True) -> list[str]:
         """The facts a fix round tells the model (English, the language of its instructions): what the browser
@@ -161,6 +163,10 @@ class PageCheck:
                     out.append(f"no complete browser measurement at {w} px")
             elif px > 1:
                 out.append(f"at {w} px wide the page is {px} px wider than the screen (it scrolls sideways)")
+        for issue in self.layout:
+            what = f"overlaps {issue['other']} text" if issue["kind"] == "overlap" else "is clipped"
+            out.append(f"at {issue['width']} px wide, {issue['tag']} text {what} by {issue['px']} px "
+                       f"near ({issue['x']}, {issue['y']})")
         return out[:limit]
 
     def card(self, lang: str = "fr", rounds: int = 0, fixed: int = 0, looked: tuple[str, ...] = (),
@@ -174,6 +180,8 @@ class PageCheck:
         if not self.checked:
             w["reason"] = self.reason or "runner_down"
             return w
+        if self.layout:
+            w["layout"] = list(self.layout)
         w.update(rendered=bool(self.rendered), errors=self.errors_total, fits_360=self.fits_360,
                  overflow_360=self.overflow.get(360), overflow_1280=self.overflow.get(1280), csp=len(self.csp_blocked),
                  clicks=self.clicks_tried, clicked=self.clicked, click_errors=self.click_errors, timed_out=self.timed_out,
@@ -318,10 +326,13 @@ def request_body(doc: dict, frame: tuple[str, str], session: str, shot: int = 12
 
 def parse(got: dict, seconds: float = 0.0, *, checks=()) -> PageCheck:
     """The runner's answer as a PageCheck (every field checked: a malformed answer is « failed »)."""
+    from birds.workshop.preview_stdio import layout_issues
+
     if not isinstance(got, dict) or got.get("ok") is not True:
         return unavailable("failed")
     widths = got.get("widths") if isinstance(got.get("widths"), dict) else {}
     overflow, painted, blank = {}, {}, []
+    layout = []
     for w in WIDTHS:
         row = widths.get(str(w), widths.get(w))
         if not isinstance(row, dict) or type(row.get("rendered")) is not bool or row.get("error"):
@@ -330,6 +341,7 @@ def parse(got: dict, seconds: float = 0.0, *, checks=()) -> PageCheck:
         if type(px) not in (int, float) or not 0 <= px <= 2**31 - 1 or int(px) != px:
             continue
         overflow[w] = int(px)
+        layout.extend(dict(item, width=w) for item in layout_issues(row))
         if type(row.get("painted")) in (int, float) and 0 <= row["painted"] <= 1:
             painted[w] = float(row["painted"])
         if row.get("rendered") is False:
@@ -380,7 +392,7 @@ def parse(got: dict, seconds: float = 0.0, *, checks=()) -> PageCheck:
         status="checked", rendered=rendered, errors=tuple(errors),
         errors_total=max(len(reported), total, click_errors),
         csp_blocked=tuple(_quote(x, 200) for x in (got.get("csp_blocked") or [])[:5] if isinstance(x, str)),
-        overflow=overflow, painted=painted, blank=tuple(sorted(blank)),
+        overflow=overflow, painted=painted, blank=tuple(sorted(blank)), layout=tuple(layout),
         clicks_tried=tried, clicked=clicked, click_errors=click_errors,
         timed_out=timed_out,
         external=tuple(_quote(x, 80) for x in (got.get("external") or [])[:8] if isinstance(x, str)),
@@ -434,7 +446,7 @@ def _unplayed(rows, checks, raw_widths) -> bool:
                     for row, test in zip(rows, checks, strict=True)))
 
 
-def _recover_width(first, got, body, send, ctx):
+def _recover_width(first, got, body, send, ctx, *, interactive):
     """Keep prior evidence. Give missing measurements a single, bounded second chance."""
     actions_only = len(first.overflow) == len(WIDTHS)
     empty = not first.overflow
@@ -446,8 +458,9 @@ def _recover_width(first, got, body, send, ctx):
         # full-page captures, dark mode or generic clicks. Do not lose a real JS error on retry.
         retry.update(widths=list(WIDTHS), shot=0, shots=[], dark=False, clicks=False)
         retry.pop("after_shot", None)
-    elif actions_only:
-        # The runner needs one viewport. Leave the time for actions instead of recapturing images.
+    elif actions_only or not interactive:
+        # Spend this pass on the missing evidence. A plain page needs one
+        # viewport measurement only, never another round of generic clicks.
         retry.update(shot=0, shots=[], dark=False, clicks=False)
     elif "shots" in body:
         retry.update(shots=[width], dark=width == 360 and body["dark"])
@@ -476,6 +489,7 @@ def _recover_width(first, got, body, send, ctx):
         errors=(first.errors + second.errors)[:MAX_PROBLEMS], errors_total=first.errors_total + second.errors_total,
         clicks_tried=first.clicks_tried + second.clicks_tried, clicked=first.clicked + second.clicked,
         click_errors=first.click_errors + second.click_errors,
+        layout=(first.layout + tuple(i for i in second.layout if i not in first.layout))[:8],
         csp_blocked=tuple(dict.fromkeys(first.csp_blocked + second.csp_blocked))[:5],
         external=tuple(dict.fromkeys(first.external + second.external))[:8],
         vendor_missing=tuple(dict.fromkeys(first.vendor_missing + second.vendor_missing))[:8],
@@ -609,15 +623,14 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
         return unavailable(reason)
     out = parse(got, time.monotonic() - t0, checks=checks)
     rows = got.get("accept")
-    missing_width = got.get("timed_out") is True and len(out.overflow) == 1
+    missing_width = (out.checked and got.get("timed_out") is True and isinstance(got.get("widths"), dict)
+                     and len(out.overflow) < len(WIDTHS))
     missed_actions = bool(checks and len(out.overflow) == len(WIDTHS) and rows
                           and _unplayed(rows, checks, got["widths"]))
-    timed_out_before_render = (ctx is not None and out.checked and got.get("timed_out") is True
-                               and isinstance(got.get("widths"), dict) and not out.overflow)
-    recovering = (not retried and (timed_out_before_render or (interactive and (missing_width or missed_actions)))
+    recovering = (ctx is not None and not retried and (missing_width or missed_actions)
                   and _can_check(ctx, retry=True))
     if recovering:
-        out, rows = _recover_width(out, got, body, send, ctx)
+        out, rows = _recover_width(out, got, body, send, ctx, interactive=interactive)
     if (checks and isinstance(rows, list) and len(rows) == len(checks)
             and all(isinstance(row, dict) and isinstance(test, dict) and isinstance(test.get("name"), str)
                     and row.get("name") == test["name"] and type(row.get("pass")) is bool
@@ -638,7 +651,9 @@ def worse(a: PageCheck, b: PageCheck) -> bool:
     """``b`` (after a fix round) is worse than ``a``: it broke what drew, or shows more problems."""
     if not b.complete:
         return True
-    if a.rendered and not b.rendered:
+    if a.rendered and not b.rendered or b.errors_total > a.errors_total:
+        return True
+    if any(a.overflow.get(w, 2) <= 1 < b.overflow[w] for w in WIDTHS):
         return True
     return len(b.problems(99)) > len(a.problems(99))
 
@@ -727,7 +742,9 @@ def parse_look(text: str) -> list[str] | None:
     if not isinstance(obj, dict) or obj.get("verdict") not in ("ok", "fix") or not isinstance(obj.get("defects"), list):
         return None
     defects = [_quote(d, 240) for d in obj["defects"] if isinstance(d, str) and len(d.strip()) >= 8][:MAX_DEFECTS]
-    return defects if obj["verdict"] == "fix" else []
+    if obj["verdict"] == "ok":
+        return [] if not obj["defects"] else None
+    return defects or None
 
 
 LOOK_SOURCE_CHARS = 6000  # the page's files shown with the screenshots (what it is meant to show), cut beyond
@@ -771,6 +788,8 @@ def look(llm, check: PageCheck, request: str, *, deadline: float | None = None, 
         return Look(why=type(e).__name__, seconds=time.monotonic() - t0)
     usage = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds", "busy_seconds", "cached_tokens",
                                       "finish_reason") if k in out}  # fmt: skip
+    if time.monotonic() >= end or out.get("refusal") or out.get("finish_reason") not in (None, "stop"):
+        return Look(why="incomplete", seconds=time.monotonic() - t0, usage=usage)
     defects = parse_look(str(out.get("text") or ""))
     if defects is None:
         return Look(why="invalid", seconds=time.monotonic() - t0, usage=usage)

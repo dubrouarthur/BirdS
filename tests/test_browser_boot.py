@@ -11,10 +11,11 @@ from birds.workshop import browser_boot as boot
 from birds.workshop import lifecycle, railway
 
 
-def test_command_size_and_artifact():
+@pytest.mark.parametrize("strict,relay", [(True, True), (True, False), (False, True), (False, False)])
+def test_command_size_and_artifact(strict, relay):
     commands = []
-    spec = lifecycle.MachineSpec("test", {"RUNNER_TOKEN": "must-never-appear", "RUNNER_STRICT": "1",
-                                         "RUNNER_BIRD_RELAY": "1"})
+    spec = lifecycle.MachineSpec("test", {"RUNNER_TOKEN": "must-never-appear", "RUNNER_STRICT": str(int(strict)),
+                                         "RUNNER_BIRD_RELAY": str(int(relay))})
 
     def capture(mid, cmd, timeout):
         commands.append(cmd)
@@ -23,22 +24,26 @@ def test_command_size_and_artifact():
     railway.RailwayDriver.start(SimpleNamespace(exec=capture), "machine", spec)
     cmd, = commands
     assert len(cmd.encode()) < 15_000 and "must-never-appear" not in cmd
-    assert "BIRD_BROWSER" in cmd and "BIRD_GATE" in cmd and cmd.count(railway.START) == 1
+    assert ("BIRD_BROWSER" in cmd) == strict
+    assert ("BIRD_GATE" in cmd) == relay
+    assert cmd.count(railway.START) == 1
     assert sha256(boot.CHECKER.read_bytes()).hexdigest() == boot.NEW
     assert sha256(boot.CHECKER.with_name("page_probe.cjs").read_bytes()).hexdigest() == boot.PROBE
     assert "!deploy/runner/check_page.cjs" in (Path(__file__).parents[1] / ".vercelignore").read_text()
 
 
 @pytest.mark.parametrize("case", ["old", "other", "missing", "new", "probe", "broken", "symlink"])
-def test_only_known_pair_is_patched_atomically(tmp_path, monkeypatch, case):
+@pytest.mark.parametrize("name,ranges", [("OLD", "_COPY"), ("PREVIOUS", "_PREVIOUS_COPY")])
+def test_only_known_pair_is_patched_atomically(tmp_path, monkeypatch, case, name, ranges):
     # Construct a preimage for the copy ranges, without depending on a Git checkout.
     goal = boot.CHECKER.read_bytes()
     lines = goal.splitlines(True)
-    before = [b"\n"] * max(i + n for i, _, n in boot._COPY)
-    for i, j, n in boot._COPY:
+    spans = getattr(boot, ranges)
+    before = [b"\n"] * max(i + n for i, _, n in spans)
+    for i, j, n in spans:
         before[i:i+n] = lines[j:j+n]
     raw = b"".join(before)
-    monkeypatch.setattr(boot, "OLD", sha256(raw).hexdigest())
+    monkeypatch.setattr(boot, name, sha256(raw).hexdigest())
     pilot = tmp_path / "check_page.cjs"
     if case == "symlink":
         pilot.symlink_to(tmp_path / "other")
@@ -48,7 +53,7 @@ def test_only_known_pair_is_patched_atomically(tmp_path, monkeypatch, case):
     probe = tmp_path / "page_probe.cjs"
     probe.write_bytes(b"other" if case == "probe" else boot.CHECKER.with_name(probe.name).read_bytes())
     if case == "broken":
-        monkeypatch.setattr(boot, "_COPY", boot._COPY[1:] + ((1, len(lines), 1),))
+        monkeypatch.setattr(boot, ranges, spans[1:] + ((1, len(lines), 1),))
     cmd = boot.prepare.__wrapped__("echo started").replace("/opt/bird-runner/check_page.cjs", str(pilot))
 
     def run():

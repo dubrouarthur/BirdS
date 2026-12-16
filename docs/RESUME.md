@@ -3,6 +3,20 @@
 Après une coupure, Bird peut relire un tour tant que le serveur le garde et que la page a reçu son identifiant.
 **Reprendre** relit la réponse existante. **Réessayer** envoie une autre demande et peut donc répéter une action.
 
+## Après fermeture de la page
+
+Quand le serveur constate le départ du dernier lecteur et termine la réponse, il peut
+compléter directement la conversation synchronisée. Il doit retrouver le même tour en
+attente, dans le même compte, avec son identifiant déjà sauvegardé. Une seule écriture
+chiffrée est tentée, avec contrôle de révision, de consentement et des quotas du compte.
+Le serveur ne recrée jamais une conversation supprimée.
+
+Un résultat enregistré ainsi suit la durée de conservation de l’historique. La copie
+technique de reprise demeure limitée à 15 minutes. Elle reste utile en cas de conflit,
+de confirmation attendue, de réponse tronquée, de suite à exécuter ou de fichier trop
+volumineux. Fermer le navigateur avant la première synchronisation ou interrompre le
+processus serveur avant son dernier événement peut empêcher la récupération.
+
 ## Quand le serveur tarde à répondre
 
 Avant le premier en-tête, la page ne sait pas si le serveur a reçu la demande. Après une minute sans nouvelle,

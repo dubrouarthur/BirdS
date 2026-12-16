@@ -38,6 +38,68 @@ def test_actual_entry_and_stylesheet_content_are_checked_before_a_clean_receipt(
     assert "navy" in files(final)["style.css"]
 
 
+@pytest.mark.parametrize("cut", ["Réparation en cours", "```css style.css\nh1 { display:"])
+def test_truncated_last_retry_does_not_replace_or_discredit_the_last_complete_sources(monkeypatch, cut):
+    from birds.web import canvas_web
+
+    retry = canvas_web.retry_rejected_patch
+
+    def shorten_last(*args, **kwargs):
+        run, text, doc = retry(*args, **kwargs)
+        if text == cut:
+            run.stop_reason = "length"
+        return run, text, doc
+
+    monkeypatch.setattr(canvas_web, "retry_rejected_patch", shorten_last)
+    last = checked(overflow=5)
+    calls = _script(monkeypatch, [checked(overflow=8), last, checked()])
+    llm, events, final, cards = _turn([MARKUP, STYLE, cut])
+    assert len(llm.prompts) == 3 and len(calls) == len(receipts(events)) == 2
+    assert "navy" in files(final)["style.css"]
+    assert cards == [last.card("fr", rounds=2)]
+    assert "coupée" not in next(e["content"] for e in events if e["type"] == "answer")
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_only_missing_stylesheet_kept_with_partial_browser_receipt(monkeypatch, width):
+    partial = pagecheck.parse({"ok": True, "timed_out": True, "rendered": False,
+                               "widths": {str(width): {"rendered": True, "overflow_px": 0}}})
+    calls = _script(monkeypatch, [checked(), partial])
+    llm, events, final, cards = _turn([MARKUP, STYLE])
+    assert len(llm.prompts) == len(calls) == 2
+    assert "navy" in files(final)["style.css"]
+    assert receipts(events)[0]["source_incomplete"]
+    assert cards == [partial.card("fr", rounds=1)]
+    assert cards[0]["status"] == "issues" and cards[0]["widths"] == [width]
+
+
+@pytest.mark.parametrize("case", ["markup", "script", "no-width", "no-timeout", "overflow", "blank",
+                                  "javascript", "prior-error", "blocked"])
+def test_partial_browser_does_not_accept_other_edits_or_hide_measured_problems(monkeypatch, case):
+    original, edit = MARKUP, STYLE
+    first = checked()
+    partial = replace(checked(), timed_out=True, overflow={360: 0})
+    if case == "markup":
+        edit += "\n" + MARKUP.replace("Chambord", "Blois")
+    elif case == "script":
+        original = MARKUP.replace('<link rel="stylesheet" href="style.css">', '<script src="logic.js"></script>')
+        edit = "```js logic.js\ndocument.title = 'Loire'\n```"
+    elif case == "prior-error":
+        first = checked(overflow=15)
+    else:
+        partial = replace(partial, **{
+            "no-width": {"overflow": {}}, "no-timeout": {"timed_out": False},
+            "overflow": {"overflow": {360: 5}}, "blank": {"blank": (360,), "rendered": False},
+            "javascript": {"errors": (PARSE,), "errors_total": 1}, "blocked": {"csp_blocked": ("style-src",)},
+        }[case])
+    calls = _script(monkeypatch, [first, partial])
+    llm, events, final, cards = _turn([original, edit])
+    assert len(llm.prompts) == len(calls) == 2
+    assert list(files(final)) == ["index.html"] and "Chambord" in files(final)["index.html"]
+    assert cards[0]["source_incomplete"] and cards[0]["status"] == "issues"
+    assert cards[0]["overflow_360"] == first.overflow[360]
+
+
 def test_supplying_script_but_dropping_missing_stylesheet_cannot_pass(monkeypatch):
     html = PAGE + '<script src="logic.js"></script>'
     dropped = '<!doctype html><title>Loire</title><h1>Chambord</h1><script src="logic.js"></script>'

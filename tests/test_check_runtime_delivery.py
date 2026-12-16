@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from scripts import check_runtime_delivery as probe
+from tests.test_pagecheck import SHOTS
 
 
 def public(version="v1", **model):
@@ -95,6 +96,7 @@ def campaign(fault="", check=probe.check):
         data = {"ok": True, "rendered": True, "widths": {w: {"overflow_px": 0, "rendered": True} for w in (360, 1280)}}
         if "accept" in body:
             assert "--probe" in files["script.js"]
+            assert "shots" not in body and "@media" not in files["style.css"]
             data["accept"] = [
                 {"name": "before", "ran": True, "pass": True},
                 {"name": "after", "ran": True, "pass": True,
@@ -104,6 +106,20 @@ def campaign(fault="", check=probe.check):
                 del data["widths"][360]
         else:
             assert marker in files["script.js"]
+            assert body["shots"] == [360, 1280] and "<h1>Chambord</h1><p>" in files["index.html"]
+            assert "@media (max-width: 500px)" in files["style.css"]
+            overlap = {"kind": "overlap", "tag": "h1", "other": "p", "x": 12, "y": 12, "px": 16}
+            if fault != "no_layout":
+                data["widths"][360]["layout"] = [{**overlap, "other": "li" if fault == "wrong_pair" else "p"}]
+            if fault == "desktop_overlap":
+                data["widths"][1280]["layout"] = [overlap]
+            if fault == "control_timeout":
+                data["timed_out"] = True
+            data["shots"] = [dict(s) for s in SHOTS]
+            if fault == "dark_only":
+                data["shots"].pop(0)
+            if fault == "broken_capture":
+                data["shots"][1]["jpeg"] = data["shots"][1]["jpeg"][:32]
             data["errors"] = [{"text": "wrong" if fault == "other_error" else "Error: " + marker}]
             if fault == "false_green":
                 data["errors"] = []
@@ -130,7 +146,20 @@ def test_requires_both_browser_results_and_vm_cleanup(vm):
     result = campaign()
     assert result["setup"] == "once"
     assert result["widths"] == [360, 1280] and result["javascript_control"] == "detected"
+    assert result["capture_widths"] == [360, 1280] and result["layout_control"] == "mobile_overlap_detected"
     assert result["profile"] == "bird-35b" and vm.cleaned == 1
+
+
+@pytest.mark.parametrize(("fault", "reason"), [
+    ("no_layout", "layout_control_missing"), ("wrong_pair", "layout_control_missing"),
+    ("desktop_overlap", "layout_control_missing"), ("control_timeout", "control_incomplete"),
+    ("dark_only", "screenshot_control_missing"), ("broken_capture", "screenshot_control_missing"),
+    ("false_green", "javascript_control_missing"),
+])
+def test_joint_control_requires_each_independent_signal_and_cleanup(vm, fault, reason):
+    with pytest.raises(probe.Failed, match=reason):
+        campaign(fault)
+    assert vm.cleaned == 1
 
 
 @pytest.mark.parametrize("fault", ["lost", "double_setup", "isolation", "width", "inert", "mobile", "other_error", "false_green",

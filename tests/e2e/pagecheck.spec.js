@@ -55,6 +55,10 @@ async function check(browser, previews, lang, width) {
       { ...w, scenarios: { passed: 2, total: 2, pending: 0 } },
       { ...w, widths:[360], timed_out:true, looked: [], previews:previews.slice(0, 3), review_state: "unavailable" },
       { ...w, looked: ["360", "360", "1280"], previews: previews.slice(0, 1), review: ["contrast"], scenarios: { passed: 1, total: 2, pending: 0 } },
+      { ...w, status:"issues", looked:[], review_state:"skipped", layout:[
+        {width:360, kind:"overlap", tag:"h2", other:"p", px:9},
+        {width:1280, kind:"clipped", tag:"button", px:14},
+      ] },
     ][n++];
     const widgets = [widget], content = fr ? "La page du jardin est prête." : "The garden page is ready.";
     const events = [
@@ -190,7 +194,16 @@ async function check(browser, previews, lang, width) {
   await last.locator(".pc-info").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   await last.locator(".pc-row").last().waitFor({ state: "visible" });
   await shot("scenarios");
-  assert.equal(await page.locator(".turn-bird .pc-activity").count(), 3);
+  await send(fr ? "Vérifie les positions" : "Check the layout");
+  await press(last.locator(".pc-info summary"));
+  const measured = spaces(await last.innerText());
+  assert.match(measured, fr ? /Chevauchement · 360 px · h2 \/ p/ : /Overlap · 360 px · h2 \/ p/);
+  assert.match(measured, fr ? /Contenu coupé · 1280 px · button/ : /Clipped content · 1280 px · button/);
+  assert.doesNotMatch(measured, /images vues|images viewed|Aucun défaut|No visual issues/);
+  await fits(last);
+  await last.locator(".pc-info").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await shot("layout");
+  assert.equal(await page.locator(".turn-bird .pc-activity").count(), 4);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   await page.close();

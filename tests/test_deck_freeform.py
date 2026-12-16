@@ -4,9 +4,12 @@ import json
 
 import pytest
 from pptx import Presentation
+from pptx.dml.color import RGBColor
 from pptx.enum.dml import MSO_FILL
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls
 
 from birds.canvas.birddeck import Deck, DeckError
 from birds.harness.deckrender import check
@@ -58,6 +61,55 @@ def test_native_drawing_keeps_coordinates_colours_and_references(tmp_path):
     boxes = manifest["slides"][1]["boxes"]
     assert [b["text"] for b in boxes if b["role"] == "text"] == ["Soleil", "Conversion", "Maison"]
     assert check((tmp_path / "out.pptx").read_bytes(), manifest, [], "2 slides") == []
+
+
+@pytest.mark.parametrize("layer", ["front", "behind", "partial", "translucent", "rotated", "hidden", "oval"])
+def test_only_a_later_opaque_panel_can_hide_a_label(tmp_path, layer):
+    d = _deck(tmp_path)
+    slide = d.custom("Trajet de la lumière")
+    if layer == "behind":
+        d.draw("rect", 25, 30, 50, 45, color="accent")
+    d.label("Soleil", 30, 40, 40, 15)
+    if layer != "behind":
+        d.draw("oval" if layer == "oval" else "rect", 25, 30, 20 if layer == "partial" else 50, 45, color="accent")
+        shape = slide.shapes[-1]
+        if layer == "translucent":
+            fill = shape._element.xpath("./p:spPr/a:solidFill/a:srgbClr")[0]
+            fill.append(parse_xml(f'<a:alpha {nsdecls("a")} val="30000"/>'))
+        if layer == "rotated":
+            shape.rotation = 90
+        if layer == "hidden":
+            shape._element.xpath("./p:nvSpPr/p:cNvPr")[0].set("hidden", "1")
+    d.save()
+    manifest = json.loads((tmp_path / "deck.json").read_text())
+    issues = check((tmp_path / "out.pptx").read_bytes(), manifest, [], "2 slides")
+    if layer == "front":
+        issue, = issues
+        assert "slide 2" in issue and "Soleil" in issue and "fully hidden" in issue and "before" in issue
+    else:
+        assert issues == []
+
+
+@pytest.mark.parametrize("kind", ["chart", "table"])
+def test_native_edit_can_mask_an_entire_graphic_without_changing_the_manifest(tmp_path, kind):
+    d = _deck(tmp_path)
+    if kind == "chart":
+        d.chart("Production solaire", "bar", ["Mars", "Avril"], {"Production": [10, 20]}, unit="MWh")
+    else:
+        d.table("Production solaire", ["Mois", "MWh"], [["Mars", "10"], ["Avril", "20"]])
+    d.save()
+    manifest = json.loads((tmp_path / "deck.json").read_text())
+    path = tmp_path / "out.pptx"
+    assert check(path.read_bytes(), manifest, [], "2 slides") == []
+    prs = Presentation(path)
+    shapes = prs.slides[1].shapes
+    graphic = next(sh for sh in shapes if sh.has_chart or sh.has_table)
+    panel = shapes.add_shape(MSO_SHAPE.RECTANGLE, graphic.left, graphic.top, graphic.width, graphic.height)
+    panel.fill.solid()
+    panel.fill.fore_color.rgb = RGBColor.from_string("FFFFFF")
+    prs.save(path)
+    issues = check(path.read_bytes(), manifest, [], "2 slides", previous=manifest)
+    assert any(f"the {kind} at" in issue and "fully hidden" in issue for issue in issues)
 
 
 def test_auto_notes_minimum_size_and_overlap_detection(tmp_path):

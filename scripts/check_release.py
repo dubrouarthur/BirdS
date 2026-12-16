@@ -93,6 +93,9 @@ def check(output):
          "tests/test_native_covers.py", "tests/test_native_chart_edit.py", "tests/test_deck_heritage.py",
          "tests/test_pptx_charts.py", "tests/test_mirror_notes.py", "tests/test_office_receipt.py",
          "tests/test_native_cover_metrics.py", "tests/test_live_turns.py", "tests/test_history_replay.py",
+         "tests/test_detached_account.py", "tests/test_account_answer.py",
+         "tests/test_pagecheck_geometry.py", "tests/test_pagecheck_recovery.py", "tests/test_runner_layout.py",
+         "tests/test_factory_review.py", "tests/test_deck_freeform.py", "tests/test_deckcode.py::test_repair_covered_label_before_delivery",
          "tests/test_atelier_resume.py",
          "tests/test_direct_page_repair.py", "tests/test_atelier_relay_gate.py", "tests/test_browser_boot.py"],
         [*python, "scripts/bird_benchmark.py", "--run", "all", "--json", str(output)],
@@ -113,6 +116,10 @@ def check(output):
                 result.check_returncode()
                 verify_js(result.stdout)
                 continue
+            if "tests/test_runner_layout.py" in step:
+                env["BIRD_TEST_PLAYWRIGHT"] = subprocess.check_output(
+                    ["node", "-p", "require('path').dirname(require.resolve('playwright-core'))"],
+                    cwd=ROOT, env={**env, **browser}, text=True).strip()
             subprocess.run(step, cwd=ROOT, env=env, check=True)
     verify(json.loads(output.read_text(encoding="utf-8")), manifest)
     print("Local gate passed. Browser, live service and deployment checks are separate.")
