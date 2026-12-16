@@ -58,6 +58,7 @@ async function check(browser, previews, lang, width) {
       { ...w, status:"issues", looked:[], review_state:"skipped", layout:[
         {width:360, kind:"overlap", tag:"h2", other:"p", px:9},
         {width:1280, kind:"clipped", tag:"button", px:14},
+        {width:360, kind:"contrast", tag:"label", ratio:3.19, x:25, y:70},
       ] },
     ][n++];
     const widgets = [widget], content = fr ? "La page du jardin est prête." : "The garden page is ready.";
@@ -199,6 +200,7 @@ async function check(browser, previews, lang, width) {
   const measured = spaces(await last.innerText());
   assert.match(measured, fr ? /Chevauchement · 360 px · h2 \/ p/ : /Overlap · 360 px · h2 \/ p/);
   assert.match(measured, fr ? /Contenu coupé · 1280 px · button/ : /Clipped content · 1280 px · button/);
+  assert.ok(measured.includes((fr ? "Contraste insuffisant · 360 px · label · 3,19" : "Low contrast · 360 px · label · 3.19") + ":1 (x 25, y 70)"));
   assert.doesNotMatch(measured, /images vues|images viewed|Aucun défaut|No visual issues/);
   await fits(last);
   await last.locator(".pc-info").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));

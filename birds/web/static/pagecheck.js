@@ -27,6 +27,7 @@ const labels = {
   readability: ["Lisibilité", "Readability"],
   hierarchy: ["Hiérarchie visuelle", "Visual hierarchy"],
   missing: ["Élément manquant", "Missing element"],
+  browser: ["Tests navigateur réussis", "Browser tests passed"],
   "title.verified": ["Page vérifiée", "Page verified"],
   "title.issues": ["Page vérifiée : points à revoir", "Page verified: points to review"],
   "title.unverified": ["Page non vérifiée", "Page not verified"],
@@ -104,7 +105,11 @@ export function pageCheckView(w) {
   const partial = w.timed_out || missing.length;
   const verdict = browserVerdict(w);
   const errors = Math.max(num(w.errors), num(w.click_errors), Array.isArray(w.items) ? w.items.length : 0);
-  if (partial || w.rendered !== true || w.errors !== 0 || errors || !w.fits_360 || w.overflow_1280 > 1 || w.layout?.length) {
+  if (verdict === "browser") {
+    view.status = verdict;
+    view.title = t("pc.browser");
+  }
+  if (verdict === "issues" || partial || w.rendered !== true || w.errors !== 0 || errors || !w.fits_360 || w.overflow_1280 > 1 || w.layout?.length) {
     view.status = "issues";
     view.title = t(!partial ? "pc.title.issues" : errors ? "pc.jsPartial" : "pc.partial");
     if (partial && verdict === "incomplete") view.notes.push(t("pc.noResult"));
@@ -120,7 +125,16 @@ export function pageCheckView(w) {
   if (!missing.includes(360)) row(w.fits_360, w.fits_360 ? t("pc.fits") : fmt(t("pc.fits.no"), { px: num(w.overflow_360), w: 360 }));
   if (!missing.includes(1280) && w.overflow_1280 > 1) row(false, fmt(t("pc.fits.no"), { px: num(w.overflow_1280), w: 1280 }));
   for (const i of Array.isArray(w.layout) ? w.layout.slice(0,8) : []) {
-    if (!widths.includes(i?.width) || !["overlap","clipped"].includes(i.kind) || !num(i.px)) continue;
+    if (!widths.includes(i?.width)) continue;
+    if (i.kind === "contrast") {
+      const { tag, ratio, x, y } = i;
+      if (typeof tag === "string" && /^(h[1-6]|p|li|a|button|label|td|th|figcaption)$/.test(tag) &&
+          Number.isFinite(ratio) && ratio >= 1 && ratio <= 4.49 &&
+          [x, y].every(n => Number.isInteger(n) && Math.abs(n) <= 100000))
+        row(false, t("pc.contrast") + " · " + i.width + " px · " + tag + " · " + fmtNum(ratio, 2) + ":1 (x " + x + ", y " + y + ")");
+      continue;
+    }
+    if (!["overlap","clipped"].includes(i.kind) || !num(i.px)) continue;
     row(false, t("pc."+i.kind)+" · "+i.width+" px · "+[i.tag,i.other].filter(s=>/^[a-z1-6]{1,10}$/.test(s||"")).join(" / ")+" ("+num(i.px)+" px)");
   }
   if (verdict === "display") {

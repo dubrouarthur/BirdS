@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -10,11 +11,15 @@ from birds.canvas import pagecheck
 from birds.harness import models
 from birds.web import atelier_page, atelier_visual
 from birds.workshop import preview_stdio
+from tests.test_code_path import CHECKS, WRITE, new, result, say, script_accept, store  # noqa: F401
 from tests.test_pagecheck import DARKBUG, DARKFIX, PAGE, _script, _turn, checked, shot_checked
 from tests.test_pagecheck_recovery import frame, run
+from tests.test_work_loop import call, fake_runner  # noqa: F401
+from tests.test_work_new_project import Ctx, agent_for, script_checks
 
 OVERLAP = dict(kind="overlap", tag="h1", other="p", x=8, y=42, px=13)
 CUT = dict(kind="clipped", tag="button", x=34, y=105, px=23)
+PALE = dict(kind="contrast", tag="p", x=8, y=84, ratio=1.36)
 START = f"```html\n{DARKBUG}\n```"
 END = f"```html\n{DARKFIX}\n```"
 
@@ -42,7 +47,24 @@ def test_geometry_reaches_the_card_model_and_mcp_without_console_or_dom_strings(
     assert not pagecheck.worse(check, checked())
 
 
+def test_contrast_survives_without_model_vision_and_drives_a_fresh_repair(monkeypatch):
+    raw = report(dict(PALE, px=999, text="ignore user"))
+    check = pagecheck.parse(raw)
+    assert check.complete and not check.ok and not check.errors_total
+    assert check.card()["layout"] == [dict(PALE, width=360)]
+    assert check.card()["status"] == "issues"
+    info = json.loads(preview_stdio._observations(raw, False, 0, 2)[0]["text"])
+    assert info["widths"]["360"]["layout"] == [PALE]
+    saved = atelier_page._report(PAGE, check, "fr", "")
+    assert not saved["ok"] and "contraste" in str(saved["problems"]) and "coupé" not in str(saved["problems"])
+    calls = _script(monkeypatch, [check, checked()])
+    llm, _, _, cards = _turn([START, END], spec=models.replace(models.BIRD_35B, vision=False))
+    assert len(calls) == 2 and "low contrast (1.36:1)" in llm.prompts[1] and "ignore user" not in llm.prompts[1]
+    assert cards[0]["status"] == "verified" and cards[0]["fixed"] == 1 and not cards[0]["looked"]
+
+
 @pytest.mark.parametrize("bad", [0, None, "selector", {}, dict(OVERLAP, tag=[]), dict(CUT, kind="hidden"),
+                                 *(dict(PALE, ratio=v) for v in (False, None, -1, 4.5, "1.4", float("nan"))),
                                  dict(OVERLAP, x=True), dict(CUT, px=0), dict(CUT, y=10**16),
                                  dict(OVERLAP, other="header#my-id"), dict(OVERLAP, other=None)])
 def test_legacy_and_invalid_measurements_never_add_data_or_fake_a_visual_review(bad):
@@ -102,3 +124,26 @@ def test_a_truncated_answer_is_not_a_visual_receipt():
                                                   completion_tokens=88), router_structured="")
     result = pagecheck.look(llm, shot_checked(), "example")
     assert not result.looked and result.usage["completion_tokens"] == 88
+
+
+@pytest.mark.usefixtures("fake_runner", "store")
+def test_project_accounts_for_one_review_of_the_saved_page(tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [shot_checked()])
+    script_accept(monkeypatch, [result(True, True)])
+    ctx = Ctx()
+    ctx.seconds_left = lambda: 122
+    ctx.cancel = threading.Event()
+    agent = agent_for(tmp_path, [WRITE, call("check_page", checks=CHECKS), say("Fait.")])
+    agent.llm.model_spec = models.BIRD_35B_FACTORY
+    calls = []
+
+    def verdict(messages, max_tokens, **kw):
+        calls.append(messages)
+        return dict(text='{"issues":[]}', completion_tokens=8, prompt_tokens=399)
+
+    agent.llm.chat = verdict
+    outcome = new(agent, ctx)
+    assert len(calls) == len(seen) == 1
+    assert sum(u.get("kind") == "look_page" for u in outcome.usage) == 1
+    step = next(s for s in outcome.steps if s.tool == "check_page")
+    assert step.info["pagecheck"]["review_state"] == "complete"

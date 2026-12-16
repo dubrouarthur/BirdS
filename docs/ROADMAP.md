@@ -8,6 +8,8 @@
 
 - Mesurer les fragments de texte réellement affichés dans Chromium à 360 et 1 280 px.
   Remonter les collisions et les rognages au modèle et dans les détails du contrôle.
+  Calculer le contraste du texte sur les aplats de couleur sans attendre la revue
+  par le modèle. Vérifier ensuite les fonds illustrés et les variantes sombres.
   Une largeur manquante peut faire l’objet d’une reprise ciblée sans rejouer les clics.
 - Faire analyser les captures séparément par Bird35B Factory quand le délai le permet.
   Réserver la mention « images vues » aux réponses exploitables sur la version conservée.

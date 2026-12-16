@@ -164,6 +164,11 @@ class PageCheck:
             elif px > 1:
                 out.append(f"at {w} px wide the page is {px} px wider than the screen (it scrolls sideways)")
         for issue in self.layout:
+            if issue["kind"] == "contrast":
+                out.append(f"at {issue['width']} px wide, {issue['tag']} text has low contrast "
+                           f"({issue['ratio']}:1) near ({issue['x']}, {issue['y']}). "
+                           "Adjust the foreground or solid background for readability. Keep the text visible.")
+                continue
             what = f"overlaps {issue['other']} text" if issue["kind"] == "overlap" else "is clipped"
             out.append(f"at {issue['width']} px wide, {issue['tag']} text {what} by {issue['px']} px "
                        f"near ({issue['x']}, {issue['y']})")

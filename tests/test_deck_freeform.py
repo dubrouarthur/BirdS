@@ -86,6 +86,7 @@ def test_only_a_later_opaque_panel_can_hide_a_label(tmp_path, layer):
     if layer == "front":
         issue, = issues
         assert "slide 2" in issue and "Soleil" in issue and "fully hidden" in issue and "before" in issue
+        assert "remove the panel" in issue and "contrast" in issue
     else:
         assert issues == []
 

@@ -55,6 +55,71 @@ pas les mécanismes privés de Claude. Les seuils de Bird sont propres à cette 
   La machine a été supprimée. Version du site alors en ligne `8f27c12990d6`.
   La sonde ne met pas à jour les machines déjà actives ni le service partagé.
 
+## Vérification croisée du rendu
+
+- **Galerie À propos.** Les trois planches téléchargées sur le site ont la même empreinte
+  SHA-256 que les références locales. Les 20 diapositives recréées à partir de la galerie
+  (8 couvertures, 6 pages de contenu, 6 graphiques) comportent 230 formes de premier
+  niveau. Aucune alerte avant modification. Les 20 masquages volontaires sont détectés
+  (17 textes, 2 graphiques natifs, 1 tableau), puis aucune alerte après correction.
+  Deux séries ont été reconstituées approximativement. Il ne s’agit pas des fichiers source.
+  Un panneau blanc déplacé derrière un graphique translucide pouvait faire tomber le
+  contraste de 15,49 à 1,18. La consigne de réparation demande de préserver le fond
+  et le contraste, y compris si le défaut géométrique disparaît.
+- **Sites.** Sur 11 pages à deux largeurs, aucune fausse alerte de collision entre
+  textes. Dans la variante Loire, le contrôle repère le chevauchement introduit sur
+  les deux écrans et le rognage de 120 px sur mobile seulement. Une ellipse volontaire
+  est ignorée. La grille de contrôle indépendante de Chromium a repéré les 10 défauts
+  injectés de contraste, taille ou espacement et accepté les 4 témoins sains. Ces
+  mesures n’évaluent pas la capacité du modèle à interpréter une image.
+- **Fiche produit.** Le contrôle des textes laissait passer une collision entre des
+  images et le prix. Une classe partagée changeait la grille et empêchait de cliquer
+  sur une vignette à 7 largeurs sur 15. Après séparation des styles, zéro échec de
+  320 à 1 440 px. La publication teste le changement de vue, la quantité, le panier,
+  le débordement horizontal et la position des images à 360, 700 et 1 280 px.
+
+## Production
+
+La révision `6179eeee` a été servie sur www.askbird.io et le service partagé.
+Le service partagé répond 200 et déclare le navigateur disponible, les sessions
+séparées et le réseau isolé. Sur une nouvelle VM privée, l’interaction passe en
+5,86 s, le témoin volontairement défectueux en 3,75 s. Les deux captures sont
+décodées et la VM de test est supprimée.
+
+Sur la sandbox partagée, la demande d’ajout de coordonnées sur le portfolio pâle
+a bien ajouté la ligne en 29,3 s. Deux largeurs mesurées, zéro erreur JavaScript,
+mais aucune revue visuelle exploitable. Le contrôle indépendant de contraste reste
+en échec en thème clair. Ce cas interdisait de conclure à une page lisible.
+
+### Deuxième série de corrections
+
+- Dans le transport simulé de Bird35B, les données des images encodées comme du
+  texte pouvaient réduire la réponse à 64 jetons et modifier le calibrage des
+  requêtes suivantes. Le test utilise une image de plus de 100 ko. Les appels
+  identifiés comme revues de captures conservent leur budget et le calibrage du
+  texte. Une réponse tronquée ne vaut jamais confirmation. Le motif d’échec
+  interne ne contient ni image, ni consigne, ni texte du fournisseur. Ces essais
+  ne permettent pas d’attribuer l’incident de production à une cause unique.
+- Dans Chromium, 14 pages sur deux largeurs en thème clair, 3 défauts de contraste
+  attendus détectés aux deux largeurs et 11 pages sans signalement de contraste.
+  Le titre et le paragraphe du portfolio avaient un contraste de 1,80 et 1,69.
+  Le contrôle s’applique aux aplats opaques en sRGB. Les gradients, images,
+  ombres, transparences et cas ambigus sont exclus. L’essai distinct en thème
+  sombre ne fait pas partie des mesures automatiques de contraste en production.
+- La carte du chat sépare les tests du navigateur et l’analyse visuelle des
+  captures. Les défauts mesurés sont transmis pour réparation même quand la
+  revue par le modèle échoue. L’interface montre le ratio et l’emplacement.
+- Avant publication, la commande de démarrage de la VM stricte avec relais
+  est passée de 16 022 à 14 547 octets pour rester sous la limite testée de
+  15 000 octets. Vérification sur une VM privée éphémère, reprise et interaction
+  réussies en 6,02 s puis témoin défectueux repéré en 3,42 s. Suppression confirmée.
+- Nouvelle passe de publication, 1 638 tests JavaScript réussis, 2 222 tests Python
+  réussis et 32 ignorés. Une alerte de dépréciation Starlette subsiste. Huit parcours
+  Chromium rejoués après les changements de libellés, tous réussis (`session_web`,
+  `chat_recovery`, `chat_resume`, `native_structure`, `native_mobile_text`, `pagecheck`,
+  `pagecheck_steps`, `chat_plan`). Les largeurs d’écran de ces deux contrôles de page
+  vont de 320 à 1 366 px en français ou en anglais.
+
 ## Parcours Chromium locaux
 
 Les 100 noms distincts de `scripts/check_chat_ux.py` ont réussi en quatre groupes.

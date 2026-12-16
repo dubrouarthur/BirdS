@@ -172,7 +172,8 @@ def _covered_content(boxes: list[dict]) -> str | None:
                         and panel["y"] + panel["h"] + eps >= b["y"] + b["h"]):
                     label = f' « {b["text"][:40]} »' if b["text"] else ""
                     return (f'the {b["content"]}{label} at ({b["x"]:.2f}, {b["y"]:.2f}) inches is fully hidden '
-                            f'by opaque rectangle #{panel["opaque_panel"]} — draw the rectangle before the content')
+                            f'by opaque rectangle #{panel["opaque_panel"]} — remove the panel or draw it before '
+                            'the content, preserving the original background and label contrast')
         if "content" in panel:
             earlier.append(panel)
     return None

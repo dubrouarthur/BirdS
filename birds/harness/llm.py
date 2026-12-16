@@ -538,6 +538,7 @@ class CompletionsClient:
         _body=None,
         _url=None,
         _chars=None,
+        _calibrate_chars=True,
         extra=None,
         cancel=None,
         think_limit=None,
@@ -640,7 +641,7 @@ class CompletionsClient:
                 if e.kind == "context_too_long" and not cutter.sent and e.context:
                     # the model's real context (a small card may run 4 096): ask for what fits, remember it
                     self.context_limit = min(getattr(self, "context_limit", None) or e.context, e.context)
-                    if e.input_tokens and e.input_tokens > 200:
+                    if _calibrate_chars and e.input_tokens and e.input_tokens > 200:
                         self.chars_per_token = min(6.0, max(2.0, (_chars or len(prompt)) / e.input_tokens))
                     used = e.input_tokens if e.input_tokens is not None else (_chars or len(prompt)) // 3
                     fit = self.context_limit - used - 32
@@ -691,7 +692,7 @@ class CompletionsClient:
         text = cutter.finish()
         if meta.get("finish_reason") == "tool_calls":
             meta["finish_reason"] = "stop"  # the chat route's « ended on calls » is a generation that ended by itself
-        if tin and tin > 200:  # what this endpoint's tokenizer really does with our prompts (never a fixed guess)
+        if _calibrate_chars and tin and tin > 200:  # mixed image usage cannot calibrate a text tokenizer
             self.chars_per_token = min(6.0, max(2.0, (_chars if _chars is not None else len(prompt)) / tin))
         if loop.cut is not None:
             text, meta["finish_reason"] = text[: loop.cut].rstrip(), loop.reason

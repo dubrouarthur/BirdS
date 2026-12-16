@@ -108,7 +108,11 @@ def _report(doc, check, lang, layout):
             problems.append("Une dépendance manque dans l’aperçu hors ligne." if fr else
                             "A dependency is missing from the offline preview.")
         for width in pagecheck.WIDTHS:
-            if any(issue["width"] == width for issue in check.layout):
+            issues = [i for i in check.layout if i["width"] == width]
+            if any(i["kind"] == "contrast" for i in issues):
+                problems.append(f"Le contraste du texte est insuffisant à {width} px." if fr else
+                                f"Text contrast is too low at {width} px.")
+            if any(i["kind"] != "contrast" for i in issues):
                 problems.append(f"Du texte est coupé ou se superpose à {width} px." if fr else
                                 f"Text is clipped or overlaps at {width} px.")
             if check.overflow.get(width, 0) > 1:

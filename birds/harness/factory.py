@@ -83,6 +83,10 @@ class FactoryClient(CompletionsClient):
     def probe(self):
         raise EndpointError("blocked", "No billable probe on an external model")
 
+    def _is_visual_review(self, body):
+        return (body.get("_visual_review") is FACTORY_VISUAL_REVIEW and type(self) is FactoryClient
+                and self.SPEC is models.BIRD_35B_FACTORY and _review_request(body))
+
     def generate(self, prompt, max_tokens, stop, *, _body=None, _url=None, _convert=None, _chars=None,
                  agent_output=False, resume_output=False, **kw):
         if _url and _url != self._chat_url:
@@ -98,6 +102,13 @@ class FactoryClient(CompletionsClient):
                 _body["_agent_output"] = _AGENT_REQUEST  # local only, removed by the wire allowlist
             if resume_output and getattr(prompt, "chat", None) and self.SPEC is models.BIRD_35B_FACTORY:
                 _body["_resume_output"] = _RESUME_REQUEST
+        elif (kw.get("extra") or {}).get("_visual_review") is FACTORY_VISUAL_REVIEW:
+            # Use the same merged request as the wire check. Base64 is transport
+            # data. It can dwarf the whole context even for two small previews.
+            request = {**_body, **kw["extra"]}
+            if self._is_visual_review(request):
+                _chars = chatroute.chars(request)
+                kw["_calibrate_chars"] = False  # provider usage also includes image tokens
         expects_close = getattr(prompt, "expects_think_close", False)
         # Pass the chat body directly. A rejected request must never be retried on /completions.
         return super().generate("", max_tokens, stop, _body=_body, _url=self._chat_url, _chars=_chars,
@@ -111,8 +122,7 @@ class FactoryClient(CompletionsClient):
         # the provider limit. Spend the recovery on writing the actual result.
         if body.get("_resume_output") is _RESUME_REQUEST:
             clean["reasoning_effort"] = "low"
-        elif (body.get("_visual_review") is FACTORY_VISUAL_REVIEW and type(self) is FactoryClient
-              and self.SPEC is models.BIRD_35B_FACTORY and _review_request(clean)):
+        elif self._is_visual_review(body):
             clean["reasoning_effort"] = "none"
         ceiling = self.AGENT_OUTPUT if body.get("_agent_output") is _AGENT_REQUEST else self.SPEC.max_tokens
         clean["max_tokens"] = min(clean["max_tokens"], ceiling)
@@ -130,7 +140,8 @@ class FactoryClient(CompletionsClient):
                 # 400/422 rejection before output. Use the ordinary limit on that attempt.
                 body.pop("_agent_output", None)
                 body.pop("_resume_output", None)
-                body.pop("_visual_review", None)
+                if body.pop("_visual_review", None) is FACTORY_VISUAL_REVIEW:
+                    body.pop("response_format", None)
             if exc.kind in {"context_too_long", "context_full", "timeout", "blocked"}:
                 raise
             # Providers may echo the prompt in an error. Never relay that text or start a GPU wake loop.

@@ -54,6 +54,8 @@ def test_preview_only_for_private_code_and_only_images_for_vision():
 
 @pytest.mark.parametrize(("reply", "state"), [
     ('{"issues":["overlap","overlap"]}', "complete"),
+    ('```json\n{"issues":["overlap"]}\n```', "complete"),
+    ('```json\n{"issues":[]}\n```\nprivate-diagnostic', "unavailable"),
     ('{"issues":["not-a-code"]}', "unavailable"),
     ('{"issues":["overlap"], "text":"private-diagnostic"}', "unavailable"),
     ('{"issues":null}', "unavailable"), ("private-diagnostic", "unavailable"), (None, "unavailable"),

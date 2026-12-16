@@ -50,6 +50,25 @@ def test_layout_reports_only_geometry_in_affected_viewport(tmp_path):
 
 
 @needs_browser
+def test_mobile_contrast_uses_resolved_solid_colors_and_large_text_threshold(tmp_path):
+    widths = measure(tmp_path, """
+      <style>
+        body {background: white}
+        @media(max-width:500px) { p, h1, h2 {color:#888} }
+        h1 {font-size:24px} h2 {font-weight:700}
+      </style>
+      <p>Private text</p>
+      <h1>Large enough</h1><h2>Large and bold</h2>
+      <p style="color:#eee;background:linear-gradient(black,grey)">Gradient</p>
+      <p style="color:#eee;text-shadow:1px 1px black">Shadow</p>
+      <p style="color:#eee;opacity:.8">Blended</p>
+      <button style="color:#eee;background:white" disabled>Disabled</button>""", (360, 1280))
+    assert widths["1280"]["layout"] == []
+    issue, = widths["360"]["layout"]
+    assert issue == dict(kind="contrast", tag="p", x=issue["x"], y=issue["y"], ratio=3.54)
+
+
+@needs_browser
 def test_layout_ignores_intentional_clips_hidden_text_and_decoration(tmp_path):
     widths = measure(tmp_path, """
       <h1>Title</h1>

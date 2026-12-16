@@ -6,11 +6,15 @@ accepted Git revision can produce chat thumbnails or a review receipt.
 from __future__ import annotations
 
 import json
+import logging
+import re
 import shlex
 import time
 from pathlib import Path
 
 from birds.canvas import pagecheck
+
+_LOG = logging.getLogger(__name__)
 
 CHECKER = Path(__file__).parents[1] / "workshop" / "preview_stdio.py"
 GUIDE = (
@@ -144,33 +148,46 @@ def review(llm, check, ctx, report):
         content.extend([{"type": "text", "text": shot.label()},
                         {"type": "image_url", "image_url": {"url": shot.url}}])
     messages = [{"role": "system", "content": REVIEW}, {"role": "user", "content": content}]
+    def unavailable(reason, status=None):
+        # Never log a provider response, an exception message, page text or an image.
+        _LOG.warning("page_review_unavailable reason=%s status=%s views=%d", reason,
+                     status if type(status) is int and 100 <= status <= 599 else 0, len(shots))
+
     try:
         kind = router.structured_kind(llm, deadline=min(deadline, time.monotonic() + 3))
         if ctx.cancel.is_set() or time.monotonic() >= deadline:
             return
         extra = {"temperature": 0, **router.structured_extra(kind, SCHEMA)}
-        if models.spec_of(llm) is models.BIRD_35B_FACTORY:
+        factory = models.spec_of(llm) is models.BIRD_35B_FACTORY
+        if factory:
             from birds.harness.factory import FACTORY_VISUAL_REVIEW
 
             extra["_visual_review"] = FACTORY_VISUAL_REVIEW
-        out = llm.chat(messages, 96, deadline=deadline, cancel=ctx.cancel, thinking=False, extra=extra)
+            extra["response_format"] = {"type": "json_object"}
+        out = llm.chat(messages, 512 if factory else 96, deadline=deadline, cancel=ctx.cancel, thinking=False, extra=extra)
         usage = {k: out[k] for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds")
                  if type(out.get(k)) in (int, float) and out[k] >= 0}
         if usage:
             report["review_usage"] = usage
         # A filtered or late generation can contain valid JSON. Keep its cost,
         # but do not count any view as inspected. Some clients omit the reason.
-        if (ctx.cancel.is_set() or time.monotonic() >= deadline or out.get("refusal")
-                or out.get("finish_reason") not in (None, "stop")):
-            return
-        parsed = json.loads(out["text"])
+        if ctx.cancel.is_set() or time.monotonic() >= deadline:
+            return unavailable("late")
+        if out.get("refusal") or out.get("finish_reason") not in (None, "stop"):
+            return unavailable("truncated" if out.get("finish_reason") == "length" else "rejected")
+        text = str(out.get("text") or "").strip()
+        # Some templates fence a single JSON object. No commentary or second object.
+        fenced = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", text, re.S | re.I)
+        parsed = json.loads(fenced[1] if fenced else text)
         if not isinstance(parsed, dict) or set(parsed) != {"issues"}:
-            return
+            return unavailable("schema")
         issues = parsed["issues"]
         if not isinstance(issues, list) or len(issues) > 4 or any(c not in ISSUES for c in issues):
-            return
-    except Exception:  # noqa: BLE001 - optional review cannot discard the browser facts or the saved page
-        return
+            return unavailable("category")
+    except json.JSONDecodeError:
+        return unavailable("json")
+    except Exception as exc:  # noqa: BLE001 - optional review cannot discard browser facts
+        return unavailable("provider", getattr(exc, "status", None))
     card.update(looked=[shot.key for shot in shots], review_state="complete", review=list(dict.fromkeys(issues)))
     if issues:
         card["status"] = "issues"

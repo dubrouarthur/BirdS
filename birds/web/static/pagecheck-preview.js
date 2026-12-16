@@ -1,7 +1,6 @@
 import { b64ToBytes, h, icon, t } from "./core.js";
 import { shotLabel } from "./pagecheck.js";
 
-// Bounded JPEGs only.
 function jpeg(raw) {
   if (typeof raw !== "string" || raw.length > 300000 || raw.length % 4 || !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(raw)) return;
   let b;
@@ -75,7 +74,7 @@ export function activity(v, shots, measurements, visual) {
     h("summary", {}, icon("image"), title, icon("chevron")),
     h("div", { class: "pc-thread" }, strip,
       h("details", { class: "pc-info" },
-        h("summary", {}, alert && icon("alert"), v.status === "issues" ? v.title : t(alert ? "pc.title.issues" : "pc.details"), icon("chevron")),
+        h("summary", {}, alert && icon("alert"), v.status !== "verified" ? v.title : t(alert ? "pc.title.issues" : "pc.details"), icon("chevron")),
         h("strong", { text: t("pc.visual") }),
         v.seen && h("p", { text: v.seen }), visual,
         h("strong", { text: t("pc.measures") }), measurements,

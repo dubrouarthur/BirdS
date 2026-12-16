@@ -62,6 +62,51 @@ test("an incomplete file never earns a green badge, even after a clean render", 
   state.prefs.lang = "fr";
 });
 
+test("measured contrast is a bounded ratio with viewport and coordinates, independent of vision", () => {
+  const issue = { kind: "contrast", width: 360, tag: "h2", ratio: 2.37, x: -7, y: 120 };
+  const measure = change => ({ ...VERIFIED, review_state: "skipped", layout: [{ ...issue, ...change }] });
+  for (const [lang, text] of [["fr", "Contraste insuffisant · 360 px · h2 · 2,37:1"], ["en", "Low contrast · 360 px · h2 · 2.37:1"]]) {
+    state.prefs.lang = lang;
+    assert.equal(work.browserVerdict(measure()), "issues");
+    assert.equal(pageCheckView(measure()).status, "issues");
+    assert.deepEqual(pageCheckView(measure()).rows.at(-1), { ok: false, text: text + " (x -7, y 120)" });
+    assert.ok(pageCheckText(measure()).includes(text));
+    for (const ratio of [1, 4.49]) assert.equal(pageCheckView(measure({ ratio })).rows.at(-1).ok, false);
+    for (const change of [{ ratio: "2" }, { ratio: 0 }, { ratio: 4.5 }, { ratio: Infinity }, { ratio: NaN },
+      { ratio: undefined, px: 4 }, { x: 1.5 }, { y: 100001 }, { width: 800 }, { tag: "<img>" }, { tag: ["p"] }])
+      assert.ok(pageCheckView(measure(change)).rows.every(r => r.ok));
+  }
+  state.prefs.lang = "fr";
+});
+
+test("successful browser checks without visual review retain a neutral receipt", async () => {
+  const { workEnd, rowParts } = await import("../../birds/web/static/work-view.js");
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    for (const review_state of ["unavailable", "skipped"]) {
+      const card = { ...VERIFIED, review_state, scenarios: { total: 2, passed: 2, pending: 0 } };
+      const turn = { steps: [{ tool: "check_page", status: "done", info: { pagecheck: card } }] };
+      assert.equal(work.pageStatus(turn.steps[0]), "browser");
+      assert.equal(work.endState(turn).check, "browser");
+      assert.equal(work.workSummary(turn)[0].key, "wk.end.browser");
+      assert.equal(rowParts(work.workRows(turn.steps)[0]).good, false);
+      const end = workEnd(turn);
+      assert.equal(end.querySelector(".is-good"), null);
+      assert.match(end.textContent, lang === "fr" ? /Tests navigateur réussis.*Sans analyse visuelle/ : /Browser tests passed.*No visual review/);
+      assert.equal(pageCheckView(card).status, "browser");
+      assert.ok(!renderPageCheck(card).className.includes("pc-verified"));
+      assert.match(pageCheckText(card), lang === "fr" ? /Tests navigateur réussis.*2\/2.*(indisponible|non analysées)/s :
+        /Browser tests passed.*2\/2.*(unavailable|not reviewed)/s);
+      assert.equal(work.browserVerdict({ ...card, errors: 1 }), "issues");
+      assert.equal(work.browserVerdict({ ...card, source_incomplete: true }), "incomplete");
+      assert.equal(work.browserVerdict({ ...card, timed_out: true }), "incomplete");
+      assert.equal(work.browserVerdict({ ...card, scenarios: null, render_only: true }), "display");
+      assert.equal(work.browserVerdict({ ...card, review_state: "complete" }), "verified");
+    }
+  }
+  state.prefs.lang = "fr";
+});
+
 test("a verified page: every row passed, the fix rounds told, the source measured", () => {
   state.prefs.lang = "fr";
   const v = pageCheckView(VERIFIED);

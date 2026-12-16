@@ -519,15 +519,24 @@ def _js_diagnostics(errors, doc):
 
 
 def layout_issues(row):
-    """Keep only closed categories and pixel measurements, never selectors or page text."""
+    """Keep only closed categories and bounded measurements, never selectors or page text."""
     tags = ("h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "a", "button", "label", "td", "th", "figcaption")
     issues = []
     raw = row.get("layout")
     for r in raw[:4] if isinstance(raw, list) else ():
-        if (not isinstance(r, dict) or r.get("kind") not in ("overlap", "clipped") or r.get("tag") not in tags
-                or any(type(r.get(k)) is not int or abs(r[k]) > 100_000 for k in ("x", "y", "px")) or r["px"] <= 0):
+        if (not isinstance(r, dict) or r.get("kind") not in ("overlap", "clipped", "contrast") or r.get("tag") not in tags
+                or any(type(r.get(k)) is not int or abs(r[k]) > 100_000 for k in ("x", "y"))):
             continue
-        issue = {k: r[k] for k in ("kind", "tag", "x", "y", "px")}
+        issue = {k: r[k] for k in ("kind", "tag", "x", "y")}
+        if issue["kind"] == "contrast":
+            ratio = r.get("ratio")
+            if type(ratio) not in (int, float) or not 1 <= ratio <= 4.49:
+                continue
+            issue["ratio"] = round(ratio, 2)
+        else:
+            if type(r.get("px")) is not int or not 0 < r["px"] <= 100_000:
+                continue
+            issue["px"] = r["px"]
         if issue["kind"] == "overlap":
             if r.get("other") not in tags:
                 continue

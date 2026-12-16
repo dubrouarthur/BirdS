@@ -13,6 +13,7 @@ after deploy/atelier/engine/relay_gate.py, before the first task on a new VM.
 """
 
 import base64
+import zlib
 
 VERSION = 2
 
@@ -47,7 +48,6 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-path = Path("/opt/bird-runner/runner.py")
 pins = base64.b85decode('{_DATA}').hex()
 steps = [pins[i:i+64] for i in range(0,len(pins),64)]
 revisions = dict(zip(steps[::3],steps[1::3]))
@@ -102,4 +102,12 @@ tmp.replace(path)
 
 def prepare(command: str) -> str:
     """One idempotent install before the runner starts. Refuse an unknown image."""
-    return "/usr/bin/python3 -I - <<'BIRD_GATE' && " + command + "\n" + PREPARE + "\nBIRD_GATE"
+    # Pack only the fixed migration above, never the command, credentials or user data.
+    # Keep the target path explicit so the offline test can substitute a temporary runner.
+    packed = base64.b85encode(zlib.compress(PREPARE.encode(), 9)).decode()
+    return f"""/usr/bin/python3 -I - <<'BIRD_GATE' && {command}
+import base64, zlib
+from pathlib import Path
+path = Path("/opt/bird-runner/runner.py")
+exec(zlib.decompress(base64.b85decode('{packed}')))
+BIRD_GATE"""

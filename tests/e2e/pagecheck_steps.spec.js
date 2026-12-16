@@ -21,6 +21,7 @@ const checks = [
   {...base, scenarios:{total:1,passed:0,pending:1,omitted:1,reason:"timeout"}},
   {...base, scenarios:{total:1,passed:0,pending:1}},
   undefined,
+  ...["unavailable", "skipped"].map(review_state => ({ ...base, status:"verified", review_state, scenarios:{total:2,passed:2,pending:0} })),
 ];
 
 async function check(browser,lang,width) {
@@ -54,6 +55,8 @@ async function check(browser,lang,width) {
   const expected = lang === "fr" ? [/Vérification incomplète/, /parcours non vérifiés/, /ReferenceError/, /Vérifié dans le navigateur/]
     : [/Incomplete check/, /user flows not verified/, /ReferenceError/, /Verified in the browser/];
   expected.push(expected[0],expected[0],lang==="fr"?/Non vérifié dans le navigateur/:/Not verified in the browser/);
+  const neutral = lang === "fr" ? /Tests navigateur réussis.*Sans analyse visuelle/ : /Browser tests passed.*No visual review/;
+  expected.push(neutral,neutral);
   try {
     await page.goto("http://bird.test/",{waitUntil:"networkidle"});
     for (const [i,re] of expected.entries()) {
@@ -69,6 +72,11 @@ async function check(browser,lang,width) {
       assert.doesNotMatch(await turn.textContent(),/Page index.html checked|not_rendered|0\/0|Acceptance checks|Espace mord|A different check|Do not replay|Run check_page|Do not undo/);
       assert.equal(await turn.locator(".step-status .status-done").count(),Number(i===3));
       if (i!==3) assert.equal(await turn.locator(".wk-check .is-good,.wk-end .is-good,.step-done").count(),0);
+      if (i>=7) {
+        const receipt = await turn.locator(".pc-detail").innerText();
+        assert.match(receipt, lang === "fr" ? /Parcours réussis.*2\/2/ : /User flows passed 2\/2/);
+        assert.match(receipt, lang === "fr" ? /indisponible|non analysées/ : /unavailable|not reviewed/);
+      }
       if (i===0) assert.doesNotMatch(await turn.innerText(),/à revoir|to review|JavaScript|0\/2|problèmes à régler/);
       if (i===2) assert.match(await turn.locator(".pc-detail").innerText(),/game.js.*42.*ReferenceError/);
       if (i===4 || i===5) {

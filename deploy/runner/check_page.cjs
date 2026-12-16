@@ -219,9 +219,12 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
   await page.waitForTimeout(Math.min(600, Math.max(0, deadline - Date.now() - 1200)));
   const state = await page.evaluate(() => {
     const se = document.scrollingElement || document.documentElement;
+    const boxes = [];
     const vis = [...(document.body?.querySelectorAll("*") || [])].filter((e) => {
       const r = e.getBoundingClientRect();
-      return r.width > 2 && r.height > 2;
+      if (r.width <= 2 || r.height <= 2) return false;
+      if (boxes.length <= 500 && r.bottom > 0 && r.top < innerHeight) boxes.push([e, r]);
+      return true;
     }).length;
     // Measure rendered text fragments, never the boxes of cards or decorative layers.
     function inspect() {
@@ -273,8 +276,40 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
             }
           }
           if (issues.length === 4) return issues;
-          runs.push({ owner, tag, left, top, right, bottom, height: q.height });
+          runs.push({ owner, el, tag, left, top, right, bottom, height: q.height });
         }
+      }
+      // AA for unambiguous sRGB text only. Keep the geometry findings first.
+      const light = color => {
+        if (!/^rgb\(\d+, \d+, \d+\)$/.test(color)) return NaN;
+        return color.match(/\d+/g).reduce((sum, v, i) => {
+          v /= 255;
+          return sum + [.2126, .7152, .0722][i] * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+        }, .05);
+      };
+      const checked = new Set();
+      for (const { el, tag, left, top, right, bottom } of runs) {
+        if (boxes.length > 500 || issues.length >= 4 || performance.now() >= end) break;
+        if (checked.has(el) || el.closest(":disabled,[aria-disabled=true]")) continue;
+        checked.add(el);
+        const s = getComputedStyle(el);
+        if (s.textShadow !== "none" || s.webkitTextFillColor !== s.color || parseFloat(s.webkitTextStrokeWidth)) continue;
+        let bg, p = el;
+        for (; p; p = p.parentElement) {
+          const a = getComputedStyle(p);
+          if (+a.opacity !== 1 || a.mixBlendMode !== "normal" || a.filter !== "none" ||
+              a.backgroundImage !== "none" || a.backgroundClip === "text" || a.maskImage !== "none" ||
+              a.boxShadow.includes("inset") || getComputedStyle(p, "::before").content !== "none" ||
+              getComputedStyle(p, "::after").content !== "none") break;
+          if (!bg && a.backgroundColor !== "rgba(0, 0, 0, 0)") bg = a.backgroundColor;
+        }
+        if (p || !bg) continue;
+        const f = light(s.color), b = light(bg), ratio = +(Math.max(f, b) / Math.min(f, b)).toFixed(2);
+        if (!(ratio < (parseFloat(s.fontSize) >= (+s.fontWeight >= 700 ? 56 / 3 : 24) ? 3 : 4.5))) continue;
+        if (document.elementFromPoint((left + right) / 2, (top + bottom) / 2) !== el ||
+            boxes.some(([e, r]) => r.left < right && r.right > left && r.top < bottom && r.bottom > top &&
+              !e.contains(el))) continue;
+        issues.push({ kind: "contrast", tag, x: Math.round(left), y: Math.round(top), ratio });
       }
       return issues;
     }
@@ -322,7 +357,8 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
   if (input.clicks !== false && width === Math.max(...input.widths) && Date.now() < deadline - 1500) {
     const before = { msgs: (await collected(page)).errors.length, page: seen.errors.length };
     const n = await page.evaluate((max) => {
-      const vis = (e) => {
+      const boxes = [];
+    const vis = (e) => {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
         return r.width > 2 && r.height > 2 && cs.visibility !== "hidden" && cs.display !== "none";

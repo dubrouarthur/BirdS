@@ -62,6 +62,7 @@ const FR = {
   "wk.ko": "échec",
   "wk.ko.exit": "échec (code {n})",
   "wk.check.verified": "vérifiée",
+  "wk.check.browser": "tests seuls",
   "wk.check.issues": "à revoir",
   "wk.check.incomplete": "contrôle incomplet",
   "wk.check.display": "affichage seul",
@@ -73,6 +74,7 @@ const FR = {
   "wk.minus": "{n} lignes retirées",
   "wk.end.title": "Bilan du travail",
   "wk.end.verified": "Vérifié dans le navigateur",
+  "wk.end.browser": "Tests navigateur réussis · Sans analyse visuelle",
   "wk.end.issues": "Points à revoir dans le navigateur",
   "wk.end.unverified": "Non vérifié dans le navigateur",
   "wk.end.stale": "Modifié après la dernière vérification",
@@ -167,6 +169,7 @@ const EN = {
   "wk.ko": "failed",
   "wk.ko.exit": "failed (exit {n})",
   "wk.check.verified": "verified",
+  "wk.check.browser": "tests only",
   "wk.check.issues": "to review",
   "wk.check.incomplete": "incomplete check",
   "wk.check.display": "display only",
@@ -178,6 +181,7 @@ const EN = {
   "wk.minus": "{n} lines removed",
   "wk.end.title": "Work summary",
   "wk.end.verified": "Verified in the browser",
+  "wk.end.browser": "Browser tests passed · No visual review",
   "wk.end.issues": "Browser issues to review",
   "wk.end.unverified": "Not verified in the browser",
   "wk.end.stale": "Changed after the last check",
@@ -315,16 +319,10 @@ export function rowParts(row) {
   return { ico: row.steps[0]?.tool || "tool", text: row.label || t("wk.row.other") };
 }
 
-/**
- * The steps, one line each. `detail(steps)` gives what a row shows when opened (the existing step rows: arguments,
- * diff, console), `label(step)` the name of a step that is not a work tool, `open`/`remember` keep which rows the
- * reader opened across redraws.
- */
+// Keep expanded step details across redraws.
 export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}, tail = 0 } = {}) {
   const all = W.workRows(turn.steps);
   if (!all.length) return null;
-  // while Bird works, the latest rows only (`tail`): the area keeps a calm height, the whole list is in the
-  // finished turn's folded line
   const cut = tail && all.length > tail ? all.length - tail : 0;
   const rows = cut ? all.slice(cut) : all;
   return h(
@@ -366,16 +364,13 @@ export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}
         "li",
         { class: `wk-row wk-${row.kind} wk-s-${row.status}${p.bad ? " is-bad" : ""}` },
         box,
-        // the line that says why a run or a check failed: visible without opening anything
-        // (a sentence of Bird's, not a line of a console: `plain`)
         p.bad && p.note ? h("p", { class: `wk-why${p.plain ? " wk-why-plain" : ""}`, text: p.note }) : null,
       );
     }),
   );
 }
 
-/** The end state of a finished work turn: verified or not, tests, files changed with their lines. Null when the
- * turn changed nothing and checked nothing. */
+// Show only the latest check and tests.
 export function workEnd(turn) {
   const end = W.endState(turn);
   if (!end.files.length && !end.check && !end.tests) return null;
@@ -384,7 +379,7 @@ export function workEnd(turn) {
     end.check === "verified" && chip("is-good", "check", t("wk.end.verified")),
     end.check === "issues" && chip("is-bad", "alert", t("wk.end.issues")),
     end.check === "stale" && chip("is-quiet", "info", t("wk.end.stale")),
-    ["unverified", "incomplete", "display"].includes(end.check) && chip("is-quiet", "info", t(`wk.end.${end.check}`)),
+    ["unverified", "incomplete", "display", "browser"].includes(end.check) && chip("is-quiet", "info", t(`wk.end.${end.check}`)),
     end.tests && !end.tests.stale && (end.tests.ok === null ? chip("is-quiet", "info", t("wk.tests.unknown")) :
       chip(end.tests.ok ? "is-good" : "is-bad", end.tests.ok ? "check" : "alert", t(end.tests.ok ? "wk.end.tests.ok" : "wk.end.tests.ko"))),
     end.tests?.stale && chip("is-quiet", "info", t("wk.end.tests.stale")),

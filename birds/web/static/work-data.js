@@ -9,11 +9,9 @@ const WORK_TOOL = /^(project_[a-z_]{2,24}|todo_write)$/;
 const pageStep = s => s?.tool === "check_page" || s?.info?.pagecheck ||
   s?.info?.studio?.project && s.info.studio.tool === "check_page";
 
-/** A step of the work loop (a project tool, the to-do list, the page check). */
 export const isWorkStep = (step) =>
   !!step && !step.agent && (WORK_TOOL.test(step.tool || "") || !!step.info?.work || !!pageStep(step));
 
-/** A turn Bird spent working on files: its activity is drawn as a work view, not as a plain list of tools. */
 export const isWorkTurn = (turn) => (turn?.steps || []).some((s) => isWorkStep(s) && workKind(s) !== "todo");
 
 /** read | edit | run | check | todo | bg | other. */
@@ -127,6 +125,7 @@ export function browserVerdict(c) {
     if (pending || omitted || reason === "timeout" || reason === "no_results") return "incomplete";
     if (!total) return "display";
   } else if (c.render_only === true) return "display";
+  if (c.status === "verified" && ["unavailable", "skipped"].includes(c.review_state)) return "browser";
   return c.status;
 }
 
@@ -233,7 +232,6 @@ export function workRows(steps) {
   return rows;
 }
 
-/** Every file the turn changed, once each, with its added and removed lines summed; the order of first change. */
 export function changedFiles(turn) {
   const by = new Map();
   for (const step of turn?.steps || []) {
@@ -290,10 +288,7 @@ export function endState(turn) {
   };
 }
 
-/**
- * What Bird is doing now in a work turn, as `{key, vars}` (« Lit index.html », « Modifie script.js »,
- * « Lance les tests », « Vérifie la page dans le navigateur »); null when no work step is running.
- */
+// Current activity for a running step.
 export function workNow(turn) {
   const running = (turn?.steps || []).filter((s) => s && !s.agent && s.status === "running" && isWorkStep(s));
   const step = running[running.length - 1];
@@ -324,13 +319,11 @@ export function workNow(turn) {
   return null;
 }
 
-/** The folded line of a finished work turn, as parts `{key, vars}`: files changed with their lines, then checks. */
 export function workSummary(turn) {
   const end = endState(turn);
   const parts = [];
   if (end.files.length === 1) parts.push({ key: "wk.sum.file.one", vars: { file: baseName(end.files[0].path) } });
   else if (end.files.length > 1) parts.push({ key: "wk.sum.file.many", vars: { n: end.files.length } });
-  // a side with nothing to say is left out (live 11/12/2026: a new page read « +54 −0 »)
   if (end.plus && end.minus) parts.push({ key: "wk.sum.lines", vars: { plus: end.plus, minus: end.minus } });
   else if (end.plus) parts.push({ key: "wk.sum.plus", vars: { plus: end.plus } });
   else if (end.minus) parts.push({ key: "wk.sum.minus", vars: { minus: end.minus } });
@@ -338,7 +331,7 @@ export function workSummary(turn) {
     "wk.tests.unknown" : end.tests.ok ? "wk.sum.tests.ok" : "wk.sum.tests.ko", vars: {} });
   if (end.check === "verified") parts.push({ key: "wk.sum.verified", vars: {} });
   else if (end.check === "issues") parts.push({ key: "wk.sum.issues", vars: {} });
-  else if (["incomplete", "display"].includes(end.check) || (end.check === "stale" && !end.tests?.stale))
+  else if (["incomplete", "display", "browser"].includes(end.check) || (end.check === "stale" && !end.tests?.stale))
     parts.push({ key: `wk.end.${end.check}`, vars: {} });
   return parts;
 }

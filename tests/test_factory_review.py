@@ -94,6 +94,7 @@ def test_review_does_not_repeat_an_ambiguous_paid_call():
 
 def test_explicit_rejection_retries_without_the_optional_effort():
     client, calls = provider(first_status=422)
-    client.chat(MESSAGES, 96, extra=REVIEW)
+    client.chat(MESSAGES, 512, extra={**REVIEW, "response_format": {"type": "json_object"}})
     assert len(calls) == 2 and calls[0]["reasoning_effort"] == "none"
-    assert "reasoning_effort" not in calls[1]
+    assert calls[0]["response_format"] == {"type": "json_object"}
+    assert "reasoning_effort" not in calls[1] and "response_format" not in calls[1]
