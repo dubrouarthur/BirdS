@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -304,11 +305,21 @@ def _check_passage(source, value, language, seen):
     if (language == "Chinese" and sum(word.islower() for word in words) >= 8
             and not re.search(r"[\u3400-\u9fff]", value)):
         raise CopiedPassage
-    if copied and language in {"German", "Chinese"} and len(words) >= 8:
+    # A quotation may stay in its language; what surrounds it is judged.
+    prose = re.findall(r"[^\W\d_]+", re.sub(r"«[^»]*»|\"[^\"]*\"|“[^”]*”", " ", _PROTECTED.sub("", source)))
+    if not copied or len(prose) < 8:
+        return
+    if language not in {"English", "French"}:
+        raise CopiedPassage  # eight words of prose that did not change were not translated
+    if sum(word.islower() for word in words) >= 8 and not _written_in(source, language):
         raise CopiedPassage
-    if copied and source.endswith((".", "!", "?")) and sum(word.islower() for word in words) >= 8:
-        if facts.wrong_language(source, "fr" if language == "French" else "en"):
-            raise CopiedPassage
+
+
+def _written_in(text, language):
+    """Whether a passage already reads as the target language (French or English), so that it may stay."""
+    fr, en = len(facts._FR_W.findall(text)), len(facts._EN_W.findall(text))
+    own, other = (fr, en) if language == "French" else (en, fr)
+    return own >= 2 and own > other
 
 
 def _unique_keys(pairs):
@@ -685,101 +696,12 @@ _ENGLISH_CITATION = re.compile(
 )
 
 
-_MONTHS = {}
-for _number, _names in enumerate((
-    "janvier january jan januar enero gennaio janeiro januari", "février fevrier february feb februar febrero febbraio fevereiro februari",
-    "mars march mar märz marz marzo março maart", "avril april apr abril aprile", "mai may mayo maggio maio mei",
-    "juin june jun juni junio giugno junho", "juillet july jul juli julio luglio julho",
-    "août aout august aug agosto augustus", "septembre september sept sep septiembre settembre setembro",
-    "octobre october oct oktober octubre ottobre outubro", "novembre november nov noviembre",
-    "décembre decembre december dec dezember diciembre dicembre dezembro",
-), 1):
-    _MONTHS.update(dict.fromkeys(_names.split(), str(_number)))
-_NUMBER_WORDS = {}
-for _number, _names in enumerate((
-    "deux two zwei dos due dois duas twee", "trois three drei tres tre três drie", "quatre four vier cuatro quattro quatro",
-    "cinq five fünf cinco cinque vijf", "six sechs seis sei zes", "sept seven sieben siete sette sete zeven",
-    "huit eight acht ocho otto oito", "neuf nine neun nueve nove negen", "dix ten zehn diez dieci dez tien",
-    "onze eleven elf once undici", "douze twelve zwölf doce dodici doze twaalf",
-), 2):
-    _NUMBER_WORDS.update(dict.fromkeys(_names.split(), str(_number)))
-_NOON = re.compile(
-    r"\b(?:midi|minuit|noon|midday|midnight|mittags?|mitternacht|mediod[ií]a|medianoche|mezzogiorno|mezzanotte|"
-    r"meio-dia|meia-noite|middag|middernacht)\b|[中正]午|午夜", re.I)
-_CLOCK = re.compile(
-    r"(?<![\dA-Za-zÀ-ÿ.,:/-])(?:"
-    r"(?P<h1>[01]?\d|2[0-4])\s?[hH]\s?(?P<m1>[0-5]\d)?(?![A-Za-zÀ-ÿ\d])"                      # 12h, 22h30, 15 h 00
-    r"|(?P<h2>[01]?\d|2[0-4])(?:[:.](?P<m2>[0-5]\d))?\s?(?P<half>[aApP])\.?\s?[mM]\b\.?"    # 4 p.m., 10:30 pm
-    r"|(?P<h3>[01]?\d|2[0-4])(?:[:.](?P<m3>[0-5]\d))?\s?(?:Uhr|uur|o['’]clock)\b"           # 12 Uhr, 12.30 uur
-    r"|(?P<h4>[01]?\d|2[0-4])\s?[点點时時](?:(?P<m4>[0-5]?\d)\s?分|(?P<half4>半))?"             # 12点, 10点30分
-    r"|(?P<h5>[01]?\d|2[0-4]):(?P<m5>[0-5]\d)(?![\d:])"                                    # 12:00
-    r")")
-_NUMERIC_DATE = re.compile(r"(?<![\d.,/-])(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})(?![\d/-])|(\d{1,2})\s?月(?:\s?(\d{1,2})\s?[日号])?")
-_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[   .,'’]\d{3})+(?![\d])")
-
-
-def _number_tokens(text):
-    """Typed reading of the figures of one block: clock times modulo twelve hours, thousands
-    separators removed. Return the ordered tokens and the figures that words may stand for."""
-    text = _PROTECTED.sub(" ", text)
-    tokens, implied, dated = [], [], False
-    pieces, cursor = [], 0
-    for match in _CLOCK.finditer(text):
-        groups = match.groupdict()
-        hour = next(groups[k] for k in ("h1", "h2", "h3", "h4", "h5") if groups[k] is not None)
-        minute = next((groups[k] for k in ("m1", "m2", "m3", "m4", "m5") if groups[k] is not None), "0")
-        if groups["half4"]:
-            minute = "30"
-        pieces.append(text[cursor:match.start()])
-        pieces.append(f" ￼{len(tokens)}￼ ")
-        tokens.append(("clock", int(hour) % 12, int(minute)))
-        cursor = match.end()
-    text = "".join([*pieces, text[cursor:]])
-    if _NOON.search(text):
-        implied.extend(("clock", 0, 0) for _ in _NOON.findall(text))
-
-    def date(match):
-        nonlocal dated
-        dated = True
-        parts = [g for g in match.groups() if g and g.isdecimal()]
-        return " " + " ".join(str(int(g)) for g in parts) + " "
-
-    text = _NUMERIC_DATE.sub(date, text)
-    text = _THOUSANDS.sub(lambda m: re.sub(r"\D", "", m[0]), text)
-    ordered = []
-    for match in re.finditer(r"￼(\d+)￼|\d+", text):
-        ordered.append(tokens[int(match[1])] if match[1] else match[0])
-    for word in re.findall(r"[^\W\d_]+", text.lower()):
-        if word in _MONTHS:
-            implied.append(_MONTHS[word])
-            dated = True
-        elif word in _NUMBER_WORDS:
-            implied.append(_NUMBER_WORDS[word])
-    return ordered, implied, dated
-
-
-def _same_figures(source, value):
+def _same_figures(source, value, language=None):
     """12h = 12:00 = 12 p.m. = noon, 1 350 = 1,350, 11 juin 2021 = 11.06.2021 = 2021年6月11日.
-    Word order differs between languages, so figures may move. A changed, added or lost one may not."""
-    from collections import Counter
+    A changed, added, lost or swapped figure is not the same figure (``pdf_figures``)."""
+    from . import pdf_figures
 
-    first, first_words, _ = _number_tokens(source)
-    second, second_words, _ = _number_tokens(value)
-    if first == second:
-        return True
-    if len(first) == len(second) and all(any(isinstance(t, tuple) for t in side) for side in (first, second)):
-        # "de 9h à 18h" can become "von 9 bis 18 Uhr": one marker for both hours, in the same order.
-        def alike(a, b):
-            if isinstance(b, tuple):
-                a, b = b, a
-            return a == b or (isinstance(a, tuple) and isinstance(b, str) and not a[2]
-                              and len(b) <= 2 and int(b) % 12 == a[1])
-
-        if all(alike(a, b) for a, b in zip(first, second, strict=True)):
-            return True
-    missing = Counter(first) - Counter(second)
-    added = Counter(second) - Counter(first)
-    return not (missing - Counter(second_words)) and not (added - Counter(first_words))
+    return pdf_figures.same(_PROTECTED.sub(" ", source), _PROTECTED.sub(" ", value), language)
 
 
 def _layout_numbers(source, value, language):
@@ -802,12 +724,38 @@ def _layout_numbers(source, value, language):
         return signature(source, _GREEK_CITATION) == signature(value, _ENGLISH_CITATION)
     if _GREEK_CITATION.search(source):
         return re.findall(r"\d+", source) == re.findall(r"\d+", value)  # a legal reference keeps its order
-    return _same_figures(source, value)
+    return _same_figures(source, value, language)
+
+
+_ADDRESS = re.compile(
+    r"https?://\S+|[\w.+-]+@[\w.@+-]*\w"
+    r"|(?<![\w@.-])(?:www\.[\w-]+(?:\.[\w-]+)+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|fr|eu|io|de|uk|es|it|nl|pt|be|ch|ca|"
+    r"gov|edu|info|co|ai|app|dev))(?![\w-])(?:/\S*)?", re.I)
 
 
 def _protected_tokens(text):
-    # A sentence can end right after an address: the final period is not part of it.
-    return sorted(token.rstrip(".,;:!?)»”’'\"。，；：！？）」』、") for token in _PROTECTED.findall(text))
+    """Web and mail addresses, bare domains included: a translation carries each one unchanged.
+    A sentence can end right after an address: the final period is not part of it."""
+    return sorted(token.rstrip(".,;:!?)»”’'\"。，；：！？）」』、") for token in _ADDRESS.findall(text))
+
+
+def _pdf_figures(source, value, language, recompose):
+    def same(text):
+        if recompose:
+            return _layout_numbers(source, text, language)
+        if _GREEK_CITATION.search(source):
+            return re.findall(r"\d", source) == re.findall(r"\d", text)
+        return _same_figures(source, text, language)
+
+    if same(value):
+        return True
+    if re.findall(r"\d", source) != re.findall(r"\d", value):
+        return False
+    try:
+        # Same digits, another meaning (-12,5 % / 125 %): judged once the sign and the unit are restored.
+        return same(_preserve_rates(source, value, language))
+    except Incomplete:
+        return False
 
 
 def _translated_value(source, value, language, seen, *, pdf, recompose):
@@ -824,15 +772,14 @@ def _translated_value(source, value, language, seen, *, pdf, recompose):
         or "\n" in value
         or "\r" in value
         or (not recompose and not pdf and re.findall(r"\d", source) != re.findall(r"\d", value))
-        or (not recompose and pdf and re.findall(r"\d", source) != re.findall(r"\d", value)
-            and (_GREEK_CITATION.search(source) or not _same_figures(source, value)))
+        or (not recompose and pdf and not _pdf_figures(source, value, language, False))
         or (_protected_tokens(source) != _protected_tokens(value) if pdf
             else _PROTECTED.findall(source) != _PROTECTED.findall(value))
     ):
         raise Incomplete
     if recompose:
         if (len(value) > 8000 or not value.isprintable()
-                or not _layout_numbers(source, value, language)
+                or not _pdf_figures(source, value, language, True)
                 or _GREEK_REFERENCE.findall(source) != _GREEK_REFERENCE.findall(value)):
             raise Incomplete
         prose = _PROTECTED.sub("", value)
@@ -858,7 +805,7 @@ def _layout_headers(mapping):
 
 
 def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits=None, *,
-                      recompose=True, kept=None):
+                      recompose=True, kept=None, skipped=None):
     """No speculative queue. Account for a complete wave before validating or launching the next.
 
     A block that cannot be confirmed is asked again once. If it still cannot be confirmed it keeps
@@ -876,7 +823,10 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fit
     copied, echoed = set(), {}
     kept = set() if kept is None else kept
     sources = {key: source for group in groups for key, source in group.items()}
-    total = sum(map(len, sources.values()))
+    # Passages left out of the requests (too long for one) still count as text that was not translated.
+    sizes = {key: len(source) for key, source in {**(skipped or {}), **sources}.items()}
+    total = sum(sizes.values())
+    stopped = None
     completed = 0
     # One correction per bad block at most, never another pass over the document.
     repair_chars = min(12000, max(4000, total // 4))
@@ -904,7 +854,7 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fit
         return value
 
     def unusable(keys):
-        return sum(len(sources[key]) for key in keys) * 2 > total
+        return sum(sizes.get(key, 0) for key in keys) * 2 > total
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for retry in (False, True):
@@ -923,6 +873,9 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fit
                 pending = pending[:3]
             for offset in range(0, len(pending), workers):
                 ctx.check()
+                if stopped is not None:
+                    kept.update(key for group in pending[offset:] for key in group)
+                    break
                 if time.monotonic() >= deadline:
                     if not retry:
                         raise TimedOut(completed, len(groups))
@@ -947,11 +900,13 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fit
                     raise TimedOut(completed, len(groups))
                 for batch, out in zip(jobs, outputs, strict=True):
                     if isinstance(out, EndpointError):
-                        # An ambiguous paid request must never be resubmitted.
+                        # An ambiguous paid request must never be resubmitted, and a failing
+                        # endpoint is not asked for the rest of the document either.
                         if not run.usage:
                             raise out
                         run.report["tokens_exact"] = False
                         kept.update(batch)
+                        stopped = out
                         continue
                     try:
                         result = _translation_result(out)
@@ -989,6 +944,8 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fit
                               "summary": f"{title} · {completed}/{len(groups)}", "arguments": {}, "preview": ""})
     # Nothing usable for most of the document is a failure, not a translation with a note.
     if unusable(kept):
+        if stopped is not None:
+            raise stopped
         raise CopiedPassage if unusable(copied & kept) else Incomplete
     return changes
 
@@ -999,11 +956,15 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
     aliases = _layout_headers(mapping) if recompose else {}
     kept = set() if kept is None else kept
     work = {k: v for k, v in mapping.items() if k not in aliases}
+    skipped = {}
     if pdf:
         # A passage too long for one request keeps its wording, the rest is translated.
-        kept.update(k for k, v in work.items() if len(v) > 4000 and any(_groups({k: v})))
-        work = {k: v for k, v in work.items() if k not in kept}
+        skipped = {k: v for k, v in work.items() if len(v) > 4000 and any(_groups({k: v}))}
+        kept.update(skipped)
+        work = {k: v for k, v in work.items() if k not in skipped}
     groups = list(_groups(work))
+    if skipped and sum(map(len, skipped.values())) * 2 > sum(map(len, work.values())) + sum(map(len, skipped.values())):
+        raise TooLong  # known before any request: most of the text could not be asked for
     if not groups:
         return {}
     deadline = ctx.deadline - (25 if recompose else 8)
@@ -1068,7 +1029,7 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
 
     if pdf:
         edits = _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits,
-                                  recompose=recompose, kept=kept)
+                                  recompose=recompose, kept=kept, skipped=skipped)
         kept.update(key for key, original in aliases.items() if original in kept)
         return {key: raw.replace(raw.strip(), edits[original], 1)
                 for key, raw in mapping.items() if (original := aliases.get(key, key)) in edits}
@@ -1165,6 +1126,28 @@ _PLAIN_PDF = {
     "unsupported PDF ligatures or character spacing", "unsupported positioned PDF text",
     "unsupported PDF font", "unsupported annotated page",
 }
+
+
+_HIDDEN_TEXT = {
+    "PDF text is not visible", "covered PDF text", "clipped PDF text", "invalid or clipped PDF geometry",
+    "unsupported PDF text orientation, visibility or size", "unsupported PDF page geometry",
+}
+
+
+def _inplace_preflight(data):
+    """Before any text reaches the model: a file whose text can be replaced in place is held to
+    the same rules as a rebuilt one. Scripts, launch or remote actions and embedded files refuse
+    it; text a reader cannot see (white on white, off the page, microscopic, covered) sends it
+    to the rebuilt path, which refuses it or leaves that text out."""
+    from . import pdf_copy, pdf_verify
+
+    if pdf_verify.active(data):
+        raise ValueError("unsupported interactive, signed or layered PDF")
+    try:
+        pdf_copy.prepare(data, plain=True)
+    except ValueError as exc:
+        if str(exc) in _HIDDEN_TEXT:
+            raise ValueError("unsupported rotated, hidden or clipped PDF text") from exc
 
 
 def _recompose_translated(data, mapping, changes):
@@ -1415,6 +1398,8 @@ def _pdf_plan(data, exc, ctx, limit):
 
 
 def _attempt_one(agent, ctx, lang, plan, run, multi):
+    from birds.harness.llm import Cancelled, EndpointError
+
     from .backends import sanitize_filename
 
     rel, language = plan
@@ -1449,9 +1434,11 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
         data = safe_path(workspace, rel).read_bytes()
         try:
             mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
-            if ext == ".pdf" and len(data) > .97 * ctx.max_inline_file_bytes:
-                # The in-place copy keeps every source image: it could not be attached.
-                raise ValueError("oversized in-place PDF")
+            if ext == ".pdf":
+                _inplace_preflight(data)
+                if len(data) > .97 * ctx.max_inline_file_bytes:
+                    # The in-place copy keeps every source image: it could not be attached.
+                    raise ValueError("oversized in-place PDF")
         except ValueError as exc:
             if ext != ".pdf":
                 raise
@@ -1649,6 +1636,18 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
                 "Je n’ai pas pu vérifier la copie Word. L’original est intact."
                 if fr else "I couldn’t verify the Word copy. The original is unchanged."
             )
+    except (Cancelled, EndpointError):
+        raise
+    except Exception:  # noqa: BLE001 - a defect must end as a clean refusal, never as a broken turn
+        logging.getLogger(__name__).exception("translation of %s failed unexpectedly", ext)
+        step.error = "internal"
+        run.answer = (
+            "Un incident interne a interrompu la traduction. Je n’ai joint aucun fichier et l’original est intact. "
+            "Vous pouvez relancer la traduction."
+            if fr else
+            "An internal incident interrupted the translation. No file was attached and the original is unchanged. "
+            "You can ask for the translation again."
+        )
     step.seconds = round(time.monotonic() - start, 3)
     ctx.emit(dict(event, status="error" if step.error else "done", seconds=step.seconds, info=step.info))
     return run

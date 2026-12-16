@@ -142,18 +142,32 @@ def test_unusable_answer_for_most_of_the_document_is_still_a_refusal():
 
 
 def test_one_failed_request_is_never_resubmitted_and_keeps_its_wording():
+    source = _body(128)
+    last = list(source)[-1]
+
     def transform(batch, retry):
-        if "p1_b5" in batch:
+        if last in batch:
             raise EndpointError("timeout", "timeout")
         return _english(batch)
 
     submit, _, run, calls, _ = _setup(transform)
-    source = _body(128)
     kept = set()
     result = submit(source, kept=kept)
-    assert kept == set(list(source)[:32]) and len(result) == 96
+    assert kept == set(list(source)[96:]) and len(result) == 96
     assert len(calls) == 4 and len(run.usage) == 3
     assert run.report["completion_tokens"] == 39 and not run.report["tokens_exact"]
+
+
+def test_endpoint_failure_that_leaves_most_of_the_document_untranslated_is_a_connection_error():
+    def transform(batch, retry):
+        if "p1_b5" not in batch:
+            raise EndpointError("timeout", "timeout")
+        return _english(batch)
+
+    submit, _, run, calls, _ = _setup(transform)
+    with pytest.raises(EndpointError):
+        submit(_body(32 * 40))
+    assert len(calls) == 3 and len(run.usage) == 1  # one wave, not forty requests
 
 
 def test_first_request_failing_before_any_answer_is_reported_as_a_connection_error():
@@ -185,8 +199,8 @@ def test_excessive_work_rejected_before_first_call_and_bad_bulk_never_replayed()
     submit, _, _, calls, _ = _setup(lambda batch, _: batch)
     with pytest.raises(translate.TooLong):
         submit(_body(64 * 32 + 1))
-    kept = set()
-    assert submit({"p1_b5": "A" * 4001}, kept=kept) == {} and kept == {"p1_b5"}  # the caller refuses an empty result
+    with pytest.raises(translate.TooLong):
+        submit({"p1_b5": "A" * 4001})  # a single passage too long for one request, and nothing else
     assert not calls
     with pytest.raises(translate.CopiedPassage):
         submit(_body(97))

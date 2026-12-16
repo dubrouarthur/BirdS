@@ -24,6 +24,10 @@ _ACTIONS = {"/GoTo", "/GoToR", "/GoToE", "/Launch", "/Thread", "/URI", "/Sound",
             "/Rendition", "/Trans", "/GoTo3DView", "/RichMediaExecute"}
 
 
+_LINK_KEYS = {"/Type", "/Subtype", "/Rect", "/Border", "/BS", "/C", "/H", "/F", "/P", "/A", "/Dest", "/Contents",
+              "/NM", "/M", "/QuadPoints", "/StructParent"}
+
+
 def _destination(value):
     """A place in the same document: an explicit page view or a named destination."""
     value = value.get_object() if hasattr(value, "get_object") else value
@@ -47,16 +51,17 @@ def _navigation(action):
     target = action.get("/URI")
     return (action.get("/S") == "/URI" and "/D" not in action and isinstance(target, (str, bytes))
             and len(target) <= 2048
-            and str(target if isinstance(target, str) else target.decode("latin-1")).lower().startswith(
-                ("http://", "https://", "mailto:")))
+            and (text := str(target if isinstance(target, str) else target.decode("latin-1"))).lower().startswith(
+                ("http://", "https://", "mailto:"))
+            and text.isprintable() and " " not in text)
 
 
 def _link(obj):
     """A plain link rectangle. Its target is neither opened nor carried into a copy."""
     obj = obj.get_object() if hasattr(obj, "get_object") else obj
-    if (not isinstance(obj, dict) or obj.get("/Subtype") != "/Link"
-            or obj.keys() & {"/AA", "/AP", "/FS", "/OC", "/Popup", "/RichMediaContent", "/PA"}):
-        return False
+    if (not isinstance(obj, dict) or obj.get("/Subtype") != "/Link" or obj.keys() - _LINK_KEYS
+            or not isinstance(obj.get("/F", 0), int)):
+        return False  # anything beyond a rectangle and its target, such as a disguised action
     if "/A" in obj:
         return "/Dest" not in obj and _navigation(obj["/A"])
     return "/Dest" in obj and _destination(obj["/Dest"])
@@ -94,6 +99,47 @@ def harmless(obj):
     if _link(obj) or (obj.get("/S") in ("/GoTo", "/URI") and _navigation(obj)):
         fine.add("")
     return fine
+
+
+def _action(value):
+    """An action that is not plain navigation: a script, a launch, a remote or local file, a form submission."""
+    value = value.get_object() if hasattr(value, "get_object") else value
+    return (isinstance(value, dict) and (value.get("/S") in _ACTIONS or value.keys() & {"/JS", "/Next", "/F", "/Win"})
+            and not _navigation(value))
+
+
+def active(data):
+    """Whether a source PDF carries scripts, launch, remote or submit actions, or embedded files,
+    anywhere in its object graph (bookmarks and name trees included)."""
+    from pypdf import PdfReader
+    from pypdf.generic import IndirectObject
+
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        todo, seen = [reader.trailer.get("/Root")], set()
+        for _ in range(200_000):
+            if not todo:
+                return False
+            obj = todo.pop()
+            if isinstance(obj, IndirectObject):
+                if (obj.idnum, obj.generation) in seen:
+                    continue
+                seen.add((obj.idnum, obj.generation))
+                obj = obj.get_object()
+            if isinstance(obj, dict):
+                fine = harmless(obj)
+                if (obj.keys() & {"/JS", "/JavaScript", "/AA", "/XFA", "/EmbeddedFiles", "/AF", "/EF", "/RichMediaContent"}
+                        or obj.get("/Type") == "/EmbeddedFile"
+                        or any(key in obj and key not in fine and (key == "/OpenAction" or _action(obj[key]))
+                               for key in ("/A", "/OpenAction", "/PA"))
+                        or (obj.get("/S") in _ACTIONS and "" not in fine)):
+                    return True
+                todo.extend(v for v in obj.values() if isinstance(v, (IndirectObject, list, dict)))
+            elif isinstance(obj, list):
+                todo.extend(v for v in obj if isinstance(v, (IndirectObject, list, dict)))
+        return True  # too large to clear
+    except Exception:  # noqa: BLE001 - an unreadable structure is judged by the stricter paths
+        return False
 
 
 def _passive(reader):
