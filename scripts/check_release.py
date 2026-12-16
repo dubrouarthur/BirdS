@@ -80,6 +80,7 @@ def check(output):
          "tests/test_pdf_languages.py", "tests/test_pdf_cjk.py", "tests/test_runner_network_feedback.py",
          "tests/test_groundwater.py", "tests/test_station_traffic.py", "tests/test_runner_fixture.py",
          "tests/test_pdf_layout.py", "tests/test_pdf_plain_translation.py", "tests/test_pdf_translation.py",
+         "tests/test_pdf_illustrated.py", "tests/test_pdf_translation_regroup.py", "tests/test_pdf_translation_retry.py",
          "tests/test_native_image.py", "tests/test_office_photo_selection.py",
          "tests/test_delivery_completion.py", "tests/test_partial_deliveries.py", "tests/test_batch_evidence.py",
          "tests/test_deck_workbook.py", "tests/test_deckcode.py::test_undated_sales_deck_repair",

@@ -167,14 +167,21 @@ def _emit(page, block, box, value, chinese):
     metrics = pdf_type.face(bold, chinese=chinese)[0]["chars"]
     if not text or len(text) > 8000 or any(c not in metrics or not c.isprintable() for c in text):
         raise ValueError("unsupported glyphs in translated text")
+    if block.vertical:
+        # A quarter turn in PDF space. Give the fitter a horizontal local frame.
+        left, top, right, bottom = box
+        box = (page.height - bottom, left, page.height - top, right)
+        block = replace(block, x0=page.height - block.y1, x1=page.height - block.y0,
+                        y0=block.x0, y1=block.x1)
     size, scale, shear, placed = _fit(block, box, text, metrics, chinese)
     font = "BirdB" if bold else "BirdR"
     rgb = " ".join(f"{n / 255:.5f}" for n in block.color)
     output = []
     for line, x, baseline in placed:
         hexdigits = line.encode("utf-16-be").hex()
-        output.append(f"BT /{font} {size:.4f} Tf {rgb} rg {scale} 0 {shear} 1 {x:.4f} "
-                      f"{page.height - baseline:.4f} Tm <{hexdigits}> Tj ET\n")
+        matrix = (f"0 {scale} -1 {shear} {baseline:.4f} {x:.4f}" if block.vertical else
+                  f"{scale} 0 {shear} 1 {x:.4f} {page.height - baseline:.4f}")
+        output.append(f"BT /{font} {size:.4f} Tf {rgb} rg {matrix} Tm <{hexdigits}> Tj ET\n")
     return text, "".join(output)
 
 

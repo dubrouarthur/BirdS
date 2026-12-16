@@ -147,6 +147,12 @@ def zones(page: Page) -> list[Box]:
                     top = max(top, min(b.y0, y1 + 1))
                 if b.y1 <= y0:
                     bottom = min(bottom, max(b.y1, y0 - 1))
+        if page.illustrated:
+            # Empty space on a page of artwork can contain a map or photo.
+            # Stay anchored within the original column, even on sparse pages.
+            x0, x1 = max(x0, b.x0 - .35 * b.size), min(x1, b.x1 + .85 * b.size)
+            top = max(top, b.y0 - .32 * b.size)
+            bottom = min(bottom, b.y1 + .35 * b.size)
         result.append((x0, top, x1, bottom))
     _check(page, result)
     return result

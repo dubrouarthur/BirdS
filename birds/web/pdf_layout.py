@@ -42,6 +42,7 @@ class Block:
     lines: int
     font: str
     italic: bool
+    vertical: bool = False
 
     @property
     def box(self) -> _Box:
@@ -55,6 +56,7 @@ class Page:
     blocks: list[Block]
     protected: list[_Box] = field(default_factory=list)
     signatures: list[_Box] = field(default_factory=list)
+    illustrated: bool = False
 
 
 def _annotations(reader):

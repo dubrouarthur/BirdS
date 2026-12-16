@@ -60,26 +60,78 @@ _PDF_PAIR = re.compile(
 )
 
 
-def _pdf_intent(words):
+_PDF_RETRY = re.compile(
+    r"(?:(?:bah|ben|alors|oui|ok|allez|vas[- ]y|go ahead|yes|please),? ){0,3}"
+    r"(?:(?:tradui[st]|traduisez)(?:[- ](?:le|la)| (?:ce|le) (?:pdf|document|fichier))"
+    r"|translate (?:it|(?:this|the) (?:pdf|document|file)))"
+    r"(?:,? (?:quand meme|anyway|please|svp|stp|s'il te plait))? ?[.!?]*"
+)
+_PDF_SUMMARY = re.compile(
+    r"(?:(?:resume[rz]?(?:[- ]moi)?(?: (?:le|ce|mon) | du | de ce )|"
+    r"(?:fais|faites)(?:[- ]moi)? un resume (?:du|de ce) )(?:doc(?:ument)?|pdf|fichier)"
+    r"|resume|summari[sz]e(?: (?:the|this) (?:document|pdf|file))?)"
+    r"(?: en \d{1,2} points(?: cles)?| in \d{1,2} (?:key )?points)?(?:,? (?:please|stp|svp))?[.!?]*"
+)
+_PDF_ASK = {"fr": "Dans quelle langue souhaitez-vous traduire le PDF ?",
+            "en": "Which language should I translate the PDF into?"}
+
+
+def _pdf_words(words):
     text = unicodedata.normalize("NFKD", words.lower().replace("’", "'"))
-    return _PDF_PAIR.fullmatch(" ".join("".join(c for c in text if not unicodedata.combining(c)).split()))
+    return " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
+
+
+def _pdf_intent(words):
+    return _PDF_PAIR.fullmatch(_pdf_words(words))
+
+
+def _pdf_previous(history, source):
+    """Only take the immediately preceding user request on the same PDF."""
+    if len(history) < 2 or history[-2].get("role") != "user" or history[-1].get("role") != "assistant":
+        return ""
+    last, marker, note = str(history[-2].get("content") or "").strip().partition("\n\n[")
+    # prepare_turn appends the upload name to the historical message. A different
+    # attachment or an additional note must not silently switch the source.
+    if marker:
+        from .backends import _ATTACH_NOTE, _EARLIER_NOTE, ATTACH_DIR
+
+        name = Path(source).name
+        if not any(note == f"{label} : {path}]" for label in (*_ATTACH_NOTE.values(), *_EARLIER_NOTE.values())
+                   for path in (name, f"{ATTACH_DIR}/{name}")):
+            return ""
+    return _pdf_words(last)
 
 
 def _pdf_request(words, new, old, made, history):
-    """Allow a terse follow-up only after a translation, with one unambiguous original."""
-    match = _pdf_intent(words)
-    if not match:
-        return None
-    if not match["action"]:
-        last = next((str(m.get("content") or "") for m in reversed(history) if m.get("role") == "user"), "")
-        prior = _pdf_intent(last)
-        if new or not (target(last, ".pdf") or prior and prior["action"]):
-            return None
+    """Allow a terse follow-up only with one unambiguous original and intent."""
     if len(new or old) != 1:
         return None
     source = (new or old)[0]
     if Path(source).suffix.lower() != ".pdf":
         return None
+    text = _pdf_words(words)
+    match = _PDF_PAIR.fullmatch(text)
+    answering = False
+    if not new and not made:
+        if _PDF_RETRY.fullmatch(text):
+            previous = _pdf_previous(history, source)
+            if _PDF_SUMMARY.fullmatch(previous):
+                return source, None  # Ask for the missing target before doing any work.
+            match = _PDF_PAIR.fullmatch(previous)
+            if not (match and match["action"] and not match["b"]):
+                return None
+        elif (history and history[-1].get("content") in _PDF_ASK.values()
+              and _PDF_RETRY.fullmatch(_pdf_previous(history, source))
+              and _PDF_SUMMARY.fullmatch(_pdf_previous(history[:-2], source))):
+            answering = True
+            match = match or _PDF_PAIR.fullmatch("en " + text)  # « anglais » after the question
+    if not match:
+        return None
+    if not match["action"] and not answering:
+        last = _pdf_previous(history, source)
+        prior = _PDF_PAIR.fullmatch(last)
+        if new or not (target(last, ".pdf") or prior and prior["action"]):
+            return None
     if not new and made:
         from .backends import sanitize_filename
 
@@ -655,7 +707,7 @@ def _layout_headers(mapping):
     return aliases
 
 
-def _layout_translate(agent, ctx, run, groups, language, generate, deadline):
+def _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits=None):
     """No speculative queue. Account for a complete wave before validating or launching the next."""
     from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -703,6 +755,10 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline):
                     for key, source in batch.items():
                         try:
                             value = _translated_value(source, result.get(key), language, seen, pdf=True, recompose=True)
+                            if fits and not fits(key, value):
+                                if retry:
+                                    raise ValueError("translation exceeds its available space")
+                                raise Incomplete
                         except Incomplete:
                             if retry or len(failed) >= 32 or len(source) > repair_chars:
                                 raise
@@ -721,7 +777,7 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline):
     return changes
 
 
-def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False):
+def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False, fits=None):
     if recompose and not pdf:
         raise Incomplete
     aliases = _layout_headers(mapping) if recompose else {}
@@ -759,6 +815,9 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
             raise Incomplete
         instruction = system
         if retry:
+            if fits:
+                instruction += (" Space is limited. Use shorter equivalent wording that fits the original "
+                                "text area. Keep all meaning and numbers. Do not add annotations.")
             instruction += (
                 " Correct only these blocks. Include each exact key, translate the entire text into "
                 f"{language}, and check every number and reference before returning the JSON."
@@ -786,7 +845,7 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
         )
 
     if recompose:
-        edits = _layout_translate(agent, ctx, run, groups, language, generate, deadline)
+        edits = _layout_translate(agent, ctx, run, groups, language, generate, deadline, fits)
         return {key: raw.replace(raw.strip(), edits[original], 1)
                 for key, raw in mapping.items() if (original := aliases.get(key, key)) in edits}
 
@@ -889,17 +948,36 @@ def _recompose_translated(data, mapping, changes):
     from . import pdf_copy
 
     plan = pdf_copy.prepare(data, plain=True)
-    old = [(key, text) for key, text in mapping.items() if text.strip()]
-    if len(plan.mapping) != len(old):
-        raise ValueError("different PDF segmentation")
+    old = ((key, text) for key, text in mapping.items() if text.strip())
+    pending = dict(changes)
     edits = {}
-    for (new_key, new_text), (old_key, source) in zip(plan.mapping.items(), old, strict=True):
-        if (new_key.split("_")[0] != old_key.split("-")[0]
-                or " ".join(source.split()) != " ".join(new_text.split())):
+    for new_key, new_text in plan.mapping.items():
+        # A rebuilt paragraph can span several native text runs. Consume whole
+        # runs in order, never search ahead or split a translation between boxes.
+        page = new_key.partition("_")[0]
+        words = new_text.split()
+        offset = 0
+        parts = []
+        changed = False
+        for key, source in old:
+            run = source.split()
+            if key.partition("-")[0] != page or words[offset:offset + len(run)] != run:
+                raise ValueError("different PDF segmentation")
+            changed |= key in pending
+            value = pending.pop(key, source)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("missing translated PDF blocks")
+            parts.append(value.strip())
+            offset += len(run)
+            if offset == len(words):
+                break
+        else:
             raise ValueError("different PDF segmentation")
-        if old_key in changes:
-            edits[new_key] = changes[old_key]
-    if len(edits) != len(changes):
+        if changed:
+            edits[new_key] = " ".join(parts)
+    if next(old, None) is not None:
+        raise ValueError("different PDF segmentation")
+    if pending:
         raise ValueError("missing translated PDF blocks")
     return plan, edits
 
@@ -908,9 +986,13 @@ def attempt(agent, ctx, lang, plan):
     from birds.harness.llm import EndpointError
 
     rel, targets = plan
-    targets = targets if isinstance(targets, tuple) else (targets,)
     run = Run(lang=lang, stop_reason="answer", report={"engine_mode": "work-docs"})
     run.harness_answer = True
+    if targets is None:
+        run.answer = _PDF_ASK["fr" if lang == "fr" else "en"]
+        run.report["awaiting_input"] = True
+        return run
+    targets = targets if isinstance(targets, tuple) else (targets,)
     reports = []
     for language in targets:
         ctx.check()
@@ -969,6 +1051,7 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
     preserved = {}
     pdf_notice = ""
     pdf_plan = None
+    fits = None
     recomposed = False
     try:
         data = safe_path(workspace, rel).read_bytes()
@@ -979,8 +1062,23 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
                 raise
             from . import pdf_copy
 
-            if str(exc) in _PLAIN_PDF:
-                pdf_plan = pdf_copy.prepare(data, plain=True)
+            if str(exc) in _PLAIN_PDF | {
+                "unsupported PDF form or graphical object", "unsupported rotated, hidden or clipped PDF text",
+            }:
+                try:
+                    pdf_plan = pdf_copy.prepare(data, plain=True)
+                except ValueError as layout_error:
+                    if str(layout_error) not in {
+                        "unsupported PDF form or graphical object", "scan or oversized PDF image",
+                        "unsupported PDF grid", "unsupported PDF table",
+                        "unsupported PDF text orientation, visibility or size",
+                    }:
+                        raise
+                    from . import pdf_illustrated
+
+                    ctx.check()
+                    pdf_plan = pdf_illustrated.prepare(data, check=ctx.check)
+                    fits = pdf_illustrated.fit_check(pdf_plan, language, _layout_headers(pdf_plan.mapping))
                 recomposed = True
             elif exc.args == ("unsupported interactive, signed or layered PDF",):
                 try:
@@ -991,7 +1089,8 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
             else:
                 raise
             mapping = pdf_plan.mapping
-        changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf", recompose=pdf_plan is not None)
+        changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf",
+                             recompose=pdf_plan is not None, fits=fits)
         if not changes:
             raise Incomplete
         ctx.check()
