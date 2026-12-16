@@ -6858,10 +6858,24 @@ async function init() {
     },
     onChange: () => updateComposer(), // Send held or free again (quotaHold) as soon as the state changes
   });
+  // The first visit's welcome (views.js), for a visitor or an account, once per browser: it waits for the account's
+  // workspace (and for its sync question, answered first) and never covers a dialog, a draft, a file or a conversation.
+  let workspaceSettled = Promise.resolve(), welcomeArmed = false, welcomeOwner = null;
+  const tryWelcome = () => workspaceSettled.catch(() => null).then(engine).then(() => {
+    if (state.prefs.welcomed || state.view !== "chat" || state.busy || serverDown()) return;
+    const front = document.querySelector("dialog[open]");
+    if (front?.id === "ws-consent") return front.addEventListener("close", tryWelcome, { once: true });
+    if (!front && !input().value && !state.conv.attachments?.length && !state.conv.turns.length) V.openWelcome();
+  }, needEngine);
   initAccount({
     // Leave the sync prompt for a chat visit.
-    onAccount: (account, ws, index, unavailable) =>
-      wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws, index, unavailable),
+    onAccount: (account, ws, index, unavailable) => {
+      const arrived = welcomeArmed && !!account && account.email !== welcomeOwner; // signed in on this page
+      welcomeOwner = account?.email || null;
+      workspaceSettled = wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws, index, unavailable);
+      if (arrived && !state.prefs.welcomed) tryWelcome();
+      return workspaceSettled;
+    },
     loadFailed: () => historyStatus("failed"),
     beforeSignOut: () => {
       flushBodies();
@@ -7384,11 +7398,8 @@ async function init() {
   }
   const linked = catalog || quickFromLink() || academyFromLink();
   if (!linked && !sharedIn) openPause(true);
-  if (!state.prefs.welcomed && !linked && !sharedIn && !serverDown() && !accountEmail()) engine().then(() => {
-    // A slow first visit must not cover an account, an upload or a draft.
-    if (state.view === "chat" && !state.busy && !serverDown() && !document.querySelector("dialog[open]") &&
-        !accountEmail() && !input().value && !state.conv.attachments?.length && !state.conv.turns.length) V.openWelcome();
-  }, needEngine);
+  welcomeArmed = true;
+  if (!state.prefs.welcomed && !linked && !sharedIn && !serverDown()) tryWelcome();
   else {
     if (!linked && document.activeElement === document.body && !window.matchMedia("(pointer: coarse)").matches)
       input().focus();

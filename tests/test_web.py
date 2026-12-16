@@ -975,6 +975,12 @@ def test_static_payload_budget():
     # Account inventory and key-policy hints are loaded only in sandbox settings.
     sandbox_access = STATIC_DIR / "sandbox-access.js"
     assert sandbox_access.stat().st_size < 5_000
+    # The welcome's guided tour is fetched when « Visite guidée » is pressed, never with the first screen.
+    tour = STATIC_DIR / "welcome-tour.js"
+    assert tour.stat().st_size < 10_500
+    assert 'import("./welcome-tour.js")' in (STATIC_DIR / "views.js").read_text()
+    assert tour.name not in {*assets.static_graph("app.js"), *assets.static_graph("views.js")}
+    revisions.add(tour)
     optional = cloud | center | repositories | footprint | canvas | upgrade | api_controls | {
         sandbox_access, removal,
         labels, consent, memory_editor, marks_sso, draft_sso, account_settings, studio_editor,
@@ -1473,7 +1479,9 @@ def test_static_payload_budget():
     # Attaching files: refusals said once when the file is attached (empty, total size, count,
     # several files of a batch), a reading card, files of a queued message, pasted documents, a
     # document sent alone and their bilingual texts (+11.6 kB; the transport itself is capped above).
-    assert total < 4_466_800, f"static payload is {total} bytes"
+    # The didactic welcome (examples, three facts, the account's variant, the tour's ring and card; 16/12/2026):
+    # app.css +3.8 kB, views.js +2.3 kB, first-screen.css +0.5 kB, i18n.js +0.3 kB, app.js. Measured 4474868.
+    assert total < 4_475_300, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

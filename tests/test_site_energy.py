@@ -199,7 +199,7 @@ def test_the_chat_welcome_opens_on_the_energy_philosophy():
         assert sel in css, sel
     rule = css[css.index(".w-energy {") :]
     rule = rule[: rule.index("}")]
-    assert "inline-size: 264px" in rule and "margin: 2px auto 4px" in rule  # ≈ 260 px wide, centred
+    assert "inline-size: 210px" in rule and "margin: 0 auto" in rule  # compact (the examples follow), centred
     flow = css[css.index("@media (prefers-reduced-motion: no-preference) {\n  .w-en-link") :]
     assert "animation: w-en-flow" in flow[: flow.index("}")]  # the flow moves only when motion is welcome
     assert "infinite" not in flow[: flow.index("}")]  # WCAG 2.2.2 : le flux s'arrête de lui-même (< 5 s)
