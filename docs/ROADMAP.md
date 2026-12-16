@@ -432,12 +432,15 @@ du banc. **Reste** : essayer OAuth contre de vrais services, révocation à la s
     10 messages par jour sans compte, puis « Continuez avec un compte gratuit » (100 messages et 10 missions par
     jour) ; paliers `free` / `pro` dans `bird.profiles` ; `current_user` / `require_user` pour les modules à venir
     (Bird AI Studio). Connexion Google / Microsoft sans e-mail (`docs/SSO.md`, 02/12/2026). Reste : SMTP personnalisé (pour le code par e-mail), synchronisation des conversations (non promise), abonnement.
+  - **Fait (16/12) : la limite sans compte est une enveloppe de crédits** (`docs/QUOTAS.md` § 16) : 0,02 crédit par
+    jour par défaut, compté comme pour un compte (jetons au tarif publié), `BIRD_ANON_DAILY_CREDITS` ; l'ancienne
+    variable en messages reste lue (0,01 crédit l'unité) ; plus aucun nombre de messages dans l'interface visiteur.
   - **Fait (30/11) : quota quotidien sans compte** (`docs/QUOTAS.md`). Sur le modèle hébergé, un visiteur sans compte a
     un nombre de messages et de missions du Mode Agent par jour (`BIRD_ANON_DAILY_MESSAGES`, 10 depuis le 02/12 ;
     `BIRD_ANON_DAILY_AGENT`, 2 ; 0 = désactivé ; chiffres proposés, au propriétaire de trancher). Compteur sans base :
     un cookie signé, strictement technique, effacé à minuit. Une régénération compte, un tour refusé ou en panne côté
     serveur ne compte pas. `429 quota_reached` avec `Retry-After` et `RateLimit-*` ; `/api/health` expose la politique
-    et le restant. Interface : rien loin de la limite, « Encore 5 messages aujourd'hui. » à l'approche, une carte calme
+    et le restant. Interface : rien loin de la limite, « Encore 16 % de vos crédits du jour. » à l'approche (crédits depuis le 16/12/2026, `docs/QUOTAS.md` § 16), une carte calme
     à la limite (heure de retour, « Passer sur Bird local · bêta », message conservé dans la zone de saisie). Jamais en
     démo, en Bird local, en mode sécurisé ni sur l'endpoint de l'utilisateur. Le relais de recherche des Bird locaux a
     son plafond quotidien par adresse (`BIRD_RELAY_DAILY`, 300). Mesures : `docs/measures/quota-2026-11-30.md`.

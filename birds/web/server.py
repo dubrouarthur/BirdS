@@ -1227,14 +1227,35 @@ def create_app(
             return None
         if member is not None:  # a free account (birds/web/accounts.py): the caps of the member's tier
             return accounts.policy(member)
-        if quota_policy_all is None and s.signing == "ephemeral" and (s.anon_daily_messages or s.anon_daily_agent):
+        if quota_policy_all is None and s.signing == "ephemeral" and (quota_mod.guest_credits(s) or s.anon_daily_agent):
             if not quota_said_off:  # once per process: caps are asked for but cannot be kept without a stable key
                 quota_said_off.append(1)
                 print(json.dumps({"event": "quota", "state": "off", "why": "ephemeral_signing"}), flush=True)
         if s.signing != "ephemeral" and (plan := app.state.subscriptions.visitor()) is not None:
-            return quota_mod.Policy(messages=plan.messages, agent=plan.agent, tz=quota_zone,
-                                    ip_factor=max(0, int(s.anon_ip_factor)), plan=plan)
+            # the visitor profile's « messages » is the legacy unit of the allowance: 0.01 credit each, unless
+            # BIRD_ANON_DAILY_CREDITS sets the day's credits itself
+            return quota_mod.Policy(credits=quota_mod.guest_credits(s, plan.messages), agent=plan.agent,
+                                    tz=quota_zone, ip_factor=max(0, int(s.anon_ip_factor)), plan=plan)
         return quota_policy_all
+
+    guest_book: list = [-1e18, quota_mod.DEFAULT_RATES]  # [next read (monotonic), rates]: one short read a minute
+
+    def guest_rates(route: str) -> tuple:
+        """The rate a visitor's tokens are counted at: the hosted model's in the published price book (the one a
+        free account pays), else the built-in one. Never a refusal for a book that cannot be read."""
+        rpc = stats_rpc()
+        if rpc is None:
+            return quota_mod.DEFAULT_RATES
+        if time.monotonic() >= guest_book[0]:
+            guest_book[0] = time.monotonic() + 60
+            book = cloud_pricing.published_catalogue(rpc)
+            rows = {m.id: m for m in book.models if m.enabled and m.id in ("bird35", "bird-factory")} if book else {}
+            guest_book[1] = {key: (m.input_micros, m.output_micros, m.cached_input_micros)
+                             for key, m in rows.items()} or quota_mod.DEFAULT_RATES
+        book = guest_book[1]
+        if isinstance(book, dict):
+            return book.get(cloud_usage.rate_id(route)) or max(book.values(), key=lambda r: (r[1], r[0]))
+        return book
 
     def quota_state(request: Request, policy: quota_mod.Policy, now: float) -> quota_mod.State:
         state = quota_mod.read(request.cookies.get(quota_mod.COOKIE), quota_key, now, policy.tz)
@@ -2230,23 +2251,25 @@ def create_app(
         state = quota_state(request, qp, now)
         if state.plan and not state.plan.access.studio:
             raise ApiError(403, "plan_restricted", "Studio is disabled for this plan", feature="studio")
-        scope = quota_mod.refusal(qp, state, 1, 0)
+        held = quota_mod.hold(qp, state, 1, 0)  # a visitor's draft: the hold, kept as its cost
+        scope = quota_mod.refusal(qp, state, 1, 0, held)
         if scope is not None:
             raise quota_refuse(qp, state, scope, now)
         shared, ip = app.state.quota_shared, client_ip(request)
-        counts = shared.charge(state, ip, 1, 0, now, qp.tz) if shared else None
-        scope = quota_mod.store_refusal(qp, counts, 1, 0) if counts is not None else None
+        counts = shared.charge(state, ip, 1, 0, now, qp.tz, held) if shared else None
+        scope = quota_mod.store_refusal(qp, counts, 1, 0, held) if counts is not None else None
         if scope is not None:
-            shared.adjust(state, ip, -1, 0, now, qp.tz)
-            quota_mod.realign(state, {"t": counts["t"] - 1, "ta": counts["ta"], "i": 0, "ia": 0})
+            shared.adjust(state, ip, -1, 0, now, qp.tz, -held)
+            quota_mod.realign(state, {"t": counts["t"] - 1, "ta": counts["ta"], "i": 0, "ia": 0,
+                                      "c": counts.get("c", 0) - held})
             raise quota_refuse(qp, state, scope, now, quota_cookie(request, qp, state, now))
-        state.m += 1
+        state.m, state.c = state.m + 1, state.c + held
         if counts is not None:
             quota_mod.realign(state, counts)
 
         def undo() -> None:  # the cookie is not sent on a failure: the store comes back to it
             if counts is not None:
-                shared.adjust(state, ip, -1, 0, now, qp.tz)
+                shared.adjust(state, ip, -1, 0, now, qp.tz, -held)
 
         return {"Set-Cookie": quota_cookie(request, qp, state, now), **quota_mod.headers(qp, state, now), "_undo": undo}
 
@@ -2596,6 +2619,7 @@ def create_app(
         member = await asyncio.to_thread(member_of, request) if quota_applies(mode) else None
         qp = await asyncio.to_thread(quota_policy, mode, member)
         q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
+        q_c = 0  # micro-credits a visitor's turn holds at admission, settled at its measured cost
         route_key = (getattr(backend, "model_key", None) or model_key) if model_key == models_web.DEFAULT else model_key
 
         async def check_access(state):
@@ -2648,7 +2672,8 @@ def create_app(
             await check_access(q_state)
             q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
             q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
-            scope = quota_mod.refusal(qp, q_state, q_m, q_a)
+            q_c = quota_mod.hold(qp, q_state, q_m, q_a)
+            scope = quota_mod.refusal(qp, q_state, q_m, q_a, q_c)
             if scope is not None:
                 release(False)
                 raise quota_refuse(qp, q_state, scope, q_now)
@@ -2656,19 +2681,21 @@ def create_app(
                 shared, ip = app.state.quota_shared, client_ip(request)
                 # the store is asked in a thread: a slow one never holds the instance's other streams
                 counts = (
-                    await asyncio.to_thread(shared.charge, q_state, ip, q_m, q_a, q_now, qp.tz) if shared else None
+                    await asyncio.to_thread(shared.charge, q_state, ip, q_m, q_a, q_now, qp.tz, q_c)
+                    if shared else None
                 )
-                scope = quota_mod.store_refusal(qp, counts, q_m, q_a) if counts is not None else None
+                scope = quota_mod.store_refusal(qp, counts, q_m, q_a, q_c) if counts is not None else None
                 if scope is not None:
                     # stage 2 refuses: the request is taken back out of the store (a refusal costs nothing, and a
                     # cookie played again in a loop must not use up the address of others), and the cookie is
                     # brought up to the store's count
-                    await asyncio.to_thread(shared.adjust, q_state, ip, -q_m, -q_a, q_now, qp.tz)
-                    counts = {"t": counts["t"] - q_m, "ta": counts["ta"] - q_a, "i": 0, "ia": 0}
+                    await asyncio.to_thread(shared.adjust, q_state, ip, -q_m, -q_a, q_now, qp.tz, -q_c)
+                    counts = {"t": counts["t"] - q_m, "ta": counts["ta"] - q_a, "i": 0, "ia": 0,
+                              "c": counts.get("c", 0) - q_c}
                     quota_mod.realign(q_state, counts)
                     release(False)
                     raise quota_refuse(qp, q_state, scope, q_now, quota_cookie(request, qp, q_state, q_now))
-                q_state.m, q_state.a = q_state.m + q_m, q_state.a + q_a
+                q_state.m, q_state.a, q_state.c = q_state.m + q_m, q_state.a + q_a, q_state.c + q_c
                 if counts is not None:  # the store's count wins when it is higher (a failed store answered None)
                     quota_mod.realign(q_state, counts)
                 # An old cookie or another tab can be behind the shared counter. In auto mode count
@@ -2793,6 +2820,8 @@ def create_app(
         if tracking and hosted and member is not None:
             previous = agent_slice or resume or (agent_plan and agent_plan["payload"])
             meter = cloud_usage.ChatMeter(member.id, route_key, previous)
+        # a visitor's credits: the same reading of the turn's receipt (counted tokens only), never written anywhere
+        guest_meter = cloud_usage.ChatMeter(None, route_key) if q_c else None
         # the hosted model (never Bird local, the demo or a visitor's endpoint)
         if hosted and (repeat_stats.enabled() or isinstance(getattr(server, "llm", None), answer_cache.Memo)):
             memo_turn = await asyncio.to_thread(turn_memo, body, request, member, resume, agent_plan, agent_slice,
@@ -2834,6 +2863,8 @@ def create_app(
                     and s.energy_method == "tokens"
                     and event.get("tokens_kind") != "scripted" and (hosted_cache or managed or explicit)):
                 event = model_energy.enrich(event, actual, app.state.energy_profiles.snapshot())
+            if guest_meter is not None:
+                guest_meter.observe({**event, "model_switched": False} if managed_usage else event)
             if meter is not None:
                 # The single cumulative receipt stays on the admitted Bird product and
                 # price. Other kinds of mixed-model usage remain unbillable.
@@ -3022,17 +3053,31 @@ def create_app(
                 return {"type": "quota", "quota": quota_mod.public(qp, counters, now)}
             return None
 
-        def quota_event(m: int, a: int) -> Event | None:
+        def quota_event(m: int, a: int, c: int = 0) -> Event | None:
             """An adjustment once the headers are gone: applied to the counter (and to the store) here, and handed
-            to the page as a signed ticket for the cookie (POST /api/quota)."""
+            to the page as a signed ticket for the cookie (POST /api/quota). ``c``: micro-credits of a visitor (the
+            hold given back, or the measured cost minus the hold)."""
             now = app.state.quota_clock()
             if member is not None:  # a member's day is in the database: adjusted there, nothing for the page to post
                 return member_quota(accounts.adjust(member, m, a, q_now))
-            ticket_ = quota_mod.make_ticket(q_state, quota_key, m, a, now)
+            ticket_ = quota_mod.make_ticket(q_state, quota_key, m, a, now, c)
             if app.state.quota_shared is not None:
-                app.state.quota_shared.adjust(q_state, client_ip(request), m, a, now, qp.tz)
-            q_state.m, q_state.a = max(0, q_state.m + m), max(0, q_state.a + a)
+                app.state.quota_shared.adjust(q_state, client_ip(request), m, a, now, qp.tz, c)
+            q_state.m, q_state.a, q_state.c = max(0, q_state.m + m), max(0, q_state.a + a), max(0, q_state.c + c)
             return {"type": "quota", "ticket": ticket_, "quota": quota_mod.public(qp, q_state, now)}
+
+        def settle(back: tuple[int, int] | None) -> tuple[int, int, int] | None:
+            """What a finished turn adjusts: (messages, missions, micro-credits). A visitor's credits: the hold is
+            given back with a refunded turn; else the turn costs what its receipt measured (tokens at the hosted
+            model's rate), and the hold itself when nothing was measured."""
+            m_back, a_back = back or (0, 0)
+            c = 0
+            if q_c and m_back:
+                c = -q_c
+            elif q_c and guest_meter is not None and not guest_meter.failed:
+                spent = quota_mod.turn_micros(guest_meter.counts, guest_rates(guest_meter.model))
+                c = spent - q_c if spent is not None else 0
+            return (-m_back, -a_back, c) if m_back or a_back or c else None
 
         # the turn runs in a task of its own and its frames are kept a short time, so a page whose connection dropped
         # (or that was reloaded) reads on from where it was (live_turns.py); never for a temporary chat
@@ -3112,10 +3157,10 @@ def create_app(
                         # goes before it, or a visitor's cookie keeps a mission given back (audit, P1)
                         refunded = True
                         back = refund()
-                        if back:
-                            if update := await asyncio.to_thread(quota_event, -back[0], -back[1]):
+                        if due := await asyncio.to_thread(settle, back):
+                            if update := await asyncio.to_thread(quota_event, *due):
                                 yield _sse(update)
-                        elif not managed and not explicit and sum(1 for m in body.messages if m.role == "user") == 1:
+                        if not back and not managed and not explicit and sum(1 for m in body.messages if m.role == "user") == 1:
                             # an admitted first turn: one title call with the hosted model (POST /api/title)
                             event = {**event, "title_ticket": title_ticket()}
                     if kind == "usage" and route_key in model_energy.BIRD35 and mode == "server" and not selector.local:
@@ -3140,8 +3185,8 @@ def create_app(
                             yield _sse(await asyncio.to_thread(quota_event, 0, 1))
                     started = started or kind == "agent_start"
                 if qp is not None and not refunded:
-                    back = refund()
-                    if back and (update := await asyncio.to_thread(quota_event, -back[0], -back[1])):
+                    due = await asyncio.to_thread(settle, refund())
+                    if due and (update := await asyncio.to_thread(quota_event, *due)):
                         yield _sse(update)
                 yield _sse({"type": "done"})
             finally:

@@ -9,6 +9,12 @@
 **Mise à jour du 02/12/2026** : environ 10 messages sans compte puis une invitation douce à créer un compte gratuit
 (§ 15) ; défauts sur Vercel ramenés à 10 messages et 2 missions par jour.
 
+**Mise à jour du 16/12/2026 — tout en crédits.** Demande du propriétaire : « en free sans connexion, limiter pas à
+2 messages mais à un nombre de crédits faible, comme pour la version free ; uniformise ». La limite sans compte est
+désormais une **enveloppe quotidienne de crédits** (§ 16), comptée comme celle d'un compte : les jetons du tour au
+tarif publié du modèle hébergé. Les §§ 3 à 10 décrivent la mécanique d'origine (cookie signé, magasin, tickets,
+remboursements), toujours en place ; là où ils disent « messages » pour un visiteur, lire « crédits » selon le § 16.
+
 ## 1. Ce qui existait avant ce chantier (lu dans le code)
 
 - `birds/web/server.py` : `RateLimiter` (fenêtre glissante d'une minute, par adresse, en mémoire de l'instance),
@@ -88,7 +94,8 @@ Réglages proposés (le propriétaire décide des chiffres) :
 
 | Variable                                                                                         | Défaut         | Rôle                                                                                            |
 | ------------------------------------------------------------------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------- |
-| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `10`           | messages par jour et par navigateur ; `0` = pas de plafond                                      |
+| `BIRD_ANON_DAILY_CREDITS`                                                                        | absent         | crédits par jour et par navigateur (« 0.02 », « 0,05 ») ; `0` = pas de plafond ; absent : dérivé de la variable suivante (§ 16) |
+| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `2`            | ancienne unité, conservée : chaque unité vaut 0,01 crédit par jour (`2` = 0,02 crédit) ; `0` = pas de plafond |
 | `BIRD_ANON_DAILY_AGENT`                                                                          | `2`            | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                     |
 | `BIRD_ANON_IP_FACTOR`                                                                            | `10`           | étage 2 : plafond par adresse = facteur × plafond navigateur ; `0` = pas de plafond par adresse |
 | `BIRD_QUOTA_TZ`                                                                                  | `Europe/Paris` | fuseau de la remise à zéro (minuit)                                                             |
@@ -559,3 +566,77 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
 Voir `deploy/supabase/README.md` § « Comptes » : modèle d'e-mail « Magic Link » avec `{{ .Token }}`, **SMTP
 personnalisé** (l'envoi intégré de Supabase est limité à quelques e-mails par heure, réservé aux essais), URL du site,
 limites de débit d'Auth (toutes les demandes viennent des adresses de Vercel).
+
+## 16. Une enveloppe de crédits sans compte — ajout du 16/12/2026
+
+### Avant
+
+- Compte connecté (BirdCloud, `birds/web/cloud_usage.py`, `cloud_pricing.py`) : une enveloppe **mensuelle** de crédits
+  (1 crédit = 1 € HT), débitée après chaque tour au coût mesuré — jetons d'entrée, en cache et de sortie au tarif
+  publié du modèle (`bird_cloud_usage`), images comprises. Admission tant que le solde n'est pas nul ; la page ne
+  voit qu'un pourcentage du mois.
+- Visiteur sans compte : un **nombre de messages** par jour (2 sur Vercel) et de missions du Mode Agent, dans le
+  cookie `bird_q` et le magasin partagé. L'interface, les conditions et la politique de confidentialité parlaient de
+  « messages par jour ».
+
+### Maintenant
+
+| Sujet | Règle |
+| ----- | ----- |
+| Unité | micro-crédits (`Policy.credits`, `State.c`, champ `c` du cookie) ; 1 crédit = 1 000 000 |
+| Enveloppe par défaut | **0,02 crédit par jour** sur le déploiement hébergé ; aucun plafond ailleurs sans variable |
+| Coût d'un tour | comme un compte Découverte : jetons comptés × tarif publié du modèle hébergé (`bird35` / `bird-factory` du barème publié, lu une fois par minute ; à défaut 0,36 crédit par million de jetons en entrée et 2,16 en sortie, `quota.DEFAULT_RATES`) — `quota.turn_micros` |
+| Admission | tant qu'il reste des crédits (`c < plafond`), comme pour un compte : un reste partiel ne refuse jamais le dernier tour |
+| Réserve | 0,01 crédit (`HOLD_MICROS`) débité à l'admission dans le cookie et le magasin, puis **réglé au coût mesuré** avant « final » : le serveur ajuste le magasin et remet à la page un ticket signé (`c` = coût − réserve) pour le cookie |
+| Rien de mesuré | jetons estimés, modèle scripté, brouillon du Studio : la réserve reste le coût du tour |
+| Tour en panne côté serveur | réserve rendue (même ticket que le remboursement d'origine) |
+| Suite d'un tour déjà compté | `agent_slice`, `approved` / `denied` : aucune réserve, aucun règlement (comme avant) |
+| Remise à zéro | minuit, `BIRD_QUOTA_TZ` (inchangé : le cookie et les empreintes restent quotidiens, § 11) |
+| Mode Agent | le sous-plafond de missions par jour reste un garde-fou serveur (`BIRD_ANON_DAILY_AGENT`) |
+| Refus | `429 quota_reached`, portée `credits` (ou `address`) ; `RateLimit-Limit` / `-Remaining` en micro-crédits |
+| `/api/health` → `quota` | `credits: {limit, remaining, warn_at}` (micro-crédits), `messages: null` pour un visiteur |
+
+**Pourquoi 0,02 crédit.** Au tarif du barème, un échange simple (≈ 8 000 jetons en entrée avec le contexte et les
+outils, ≈ 1 000 en sortie) coûte ≈ 0,005 crédit ; un tour avec document ou outil (la « synthèse » de référence du
+site : 20 000 en entrée, 2 000 en sortie) ≈ 0,0115 crédit. Deux échanges et un tour avec document font ≈ 0,0215 :
+l'enveloppe les laisse passer tous les trois (le troisième est admis avec 0,01 restant), puis s'arrête. C'est
+nettement moins que l'enveloppe mensuelle d'un compte Découverte (0,07 crédit dans la première révision du barème,
+réglable dans la console), et c'est exactement ce que donnait l'ancien réglage de 2 messages à 0,01 crédit l'unité.
+
+**Correspondance des variables.**
+
+| Environnement | Enveloppe |
+| ------------- | --------- |
+| rien (Vercel) | 0,02 crédit par jour (2 unités × 0,01) |
+| `BIRD_ANON_DAILY_MESSAGES=N` seul (production actuelle) | N × 0,01 crédit par jour ; `0` = pas de plafond |
+| profil « Non connecté » de la console (`messages`) | même unité : N × 0,01 crédit |
+| `BIRD_ANON_DAILY_CREDITS=x` | x crédits par jour ; l'emporte sur les deux lignes précédentes ; `0` = pas de plafond |
+
+Aucune variable n'est à poser en production : sans rien changer, l'enveloppe vaut 0,02 crédit.
+
+**Protections, au moins aussi fortes qu'avant.** La réserve vaut l'ancienne unité : une page qui ne renvoie jamais
+ses tickets paie 0,01 par tour, soit exactement l'ancien nombre de messages. Le magasin partagé reçoit le règlement
+côté serveur (jamais par la page) : compteurs `bq:<jour>:c:<id>` (jeton) et `bq:<jour>:ic:<empreinte>` (adresse,
+plafond = `BIRD_ANON_IP_FACTOR` × enveloppe), et un cookie en retard est réaligné sur lui. La limite par minute, le
+plafond de flux simultanés et le sous-plafond de missions sont inchangés. Un cookie écrit avant ce déploiement (sans
+champ `c`) est lu à sa valeur en crédits (`m` × 0,01), pas comme un jour neuf.
+
+**Interface.** Jamais un nombre de messages : loin de la limite, rien ; à l'approche (un cinquième de l'enveloppe, une
+réserve au moins), « Encore 16 % de vos crédits du jour. » ou, avec les comptes, « Encore 16 % de vos crédits sans
+compte · Créer un compte gratuit » ; à la limite, « Vous avez utilisé vos crédits du jour sans compte. Ils reviennent
+à minuit. » ou la carte d'inscription (« Vous avez utilisé vos crédits offerts sans compte aujourd'hui. »). Avec le
+suivi mensuel, l'offre du compte gratuit se dit « Des crédits offerts chaque mois ». Comme pour un compte, la page
+montre une part, pas un solde chiffré.
+
+**Laissé tel quel.** Les installations sans barème publié gardent, pour les comptes, leurs plafonds quotidiens en
+messages (`BIRD_USER_DAILY_MESSAGES`, `bird_usage`) : l'unité y est réellement le message, et les droits des comptes
+existants ne changent pas. Leurs libellés d'offre et de limite ne citent plus de nombre (« Une limite quotidienne plus
+large », « Vous approchez de la limite du jour ») ; seuls le panneau Consommation quotidien de ces installations
+(jauge et historique « Messages ») et les plafonds quotidiens de l'administration nomment encore le message. En
+production (suivi mensuel), ils ne s'affichent pas. Sans compte, le panneau Compte indique « Crédits du jour : N %
+restants ».
+
+**Tests.** `tests/test_quota.py` (variables, coût d'un tour, admission, cookie ancien, ticket, magasin),
+`tests/test_quota_api.py` (réserve, règlement au coût mesuré, tour lourd, ticket non renvoyé rattrapé par le magasin,
+estimation, remboursement), `tests/js/quota.test.mjs`, `tests/js/account.test.mjs`, `tests/e2e/quota.spec.js`,
+`tests/e2e/account.spec.js`. Captures regardées (360 px et bureau, clair et sombre) le 16/12/2026.

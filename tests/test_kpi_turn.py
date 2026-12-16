@@ -240,4 +240,5 @@ def test_local_dashboard_restores_guest_trial_without_an_extra_title_call(valid)
         normal = events(c.post("/api/chat", json=_body("Analyse aussi les prévisions", FILE)))
         assert any(e.get("content") == "ok" for e in normal)
         assert not any(e.get("ticket") for e in normal)
-        assert left(c)["messages"]["remaining"] == 1
+        # Unmeasured, the turn keeps the hold taken at admission: half of the two-unit day.
+        assert left(c)["credits"]["remaining"] == left(c)["credits"]["limit"] // 2

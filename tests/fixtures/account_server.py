@@ -58,7 +58,9 @@ class Model:
             widgets.append(c.step_info["widget"])
         ctx.emit({"type": "answer", "content": f"Réponse {n} : bien reçu.", "sources": [], "files": [],
                   "draft_email": None, "widgets": widgets})  # fmt: skip
-        ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=20, completion_tokens=6))
+        # counted tokens worth exactly 0.01 credit at the hosted model's rate: a visitor's day (in credits) is the
+        # same from run to run
+        ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=20_000, completion_tokens=1_296))
         if getattr(request, "pref_candidate", ""):  # the model keeps the proposal among its next steps
             ctx.emit({"type": "suggestions", "items": [{"label": "Un exemple", "prompt": "Donne un exemple"}],
                       "source": "model", "pref": request.pref_candidate})  # fmt: skip

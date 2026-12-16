@@ -465,6 +465,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       label(labels.messages, messages), label(labels.agent, agent),
       note(msg("0 signifie sans limite. Chaque mission compte aussi comme un message.",
         "0 means unlimited. Each task also counts as a message.")),
+      seed?.id === "anon" && note(msg("Sans compte, la limite est en crédits : chaque unité vaut 0,01 crédit par jour (2 = 0,02 crédit).",
+        "Without an account the limit is in credits: each unit is 0.01 credit a day (2 = 0.02 credit).")),
     ]));
     form.append(error, actions);
     form.onsubmit = async e => {
@@ -651,9 +653,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const slot = budgetSlots.get(plan.id);
     if (!slot) return;
     if (monthly && plan.id === "anon") {
-      const text = plan.messages === 0 ? msg("Messages illimités", "Unlimited messages")
-        : num(plan.messages) + (plan.messages === 1 ? msg(" message par jour", " message a day")
-          : msg(" messages par jour", " messages a day"));
+      // a visitor's allowance is in credits: each unit of this profile is 0.01 credit a day
+      const text = plan.messages === 0 ? msg("Crédits illimités", "Unlimited credits")
+        : num(plan.messages / 100) + (plan.messages < 200 ? msg(" crédit par jour", " credit a day")
+          : msg(" crédits par jour", " credits a day"));
       return slot.replaceChildren(h("strong", { text }));
     }
     if (!hasAllowance(plan)) {

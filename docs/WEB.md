@@ -169,7 +169,8 @@ gagne à vider ses cookies.
 
 | Variable                                                                                   | Défaut         | Rôle                                                                                       |
 | ------------------------------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------ |
-| `BIRD_ANON_DAILY_MESSAGES`                                                                 | `10`           | messages par jour et par navigateur ; `0` = pas de plafond                                 |
+| `BIRD_ANON_DAILY_CREDITS`                                                                  | absent         | crédits par jour et par navigateur (« 0.02 ») ; `0` = pas de plafond ; absent : variable suivante |
+| `BIRD_ANON_DAILY_MESSAGES`                                                                 | `2`            | ancienne unité : 0,01 crédit par jour chacune (`2` = 0,02 crédit) ; `0` = pas de plafond   |
 | `BIRD_ANON_DAILY_AGENT`                                                                    | `2`             | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                |
 | `BIRD_ANON_IP_FACTOR`                                                                      | `10`           | avec le magasin : plafond par adresse = facteur × plafond navigateur ; `0` = aucun         |
 | `BIRD_QUOTA_TZ`                                                                            | `Europe/Paris` | fuseau de la remise à zéro (minuit)                                                        |
@@ -183,13 +184,13 @@ gagne à vider ses cookies.
   son propre serveur n'a aucun plafond tant qu'il n'en demande pas.
 - Limite atteinte : `429` avec le code `quota_reached` (distinct de `rate_limited`), `Retry-After` jusqu'à la remise à
   zéro, `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset`, et `detail.quota`
-  (`scope` = `messages` | `agent` | `address`).
-- `/api/health` porte `quota` (`messages` et `agent` : `limit`, `remaining` ; `warn_at`, `reset_at`, `reset_in`), ou
+  (`scope` = `credits` sans compte, `messages` pour un compte sans suivi mensuel | `agent` | `address`).
+- `/api/health` porte `quota` (`credits` sans compte, en micro-crédits, `messages` pour un compte, et `agent` : `limit`, `remaining` ; `warn_at`, `reset_at`, `reset_in`), ou
   `null` quand aucun quota ne s'applique. `POST /api/quota` renvoie `{"quota", "applied"}` et applique un ticket
   (`{"ticket": "…"}`) émis dans le flux de `/api/chat` : remboursement d'un tour en erreur côté serveur, mission d'une
   équipe décidée en « auto ».
-- Interface (`quota.js`, `quota-data.js`, `quota-i18n.js`) : rien loin de la limite ; « Encore 5 messages
-  aujourd'hui. » sous la zone de saisie à l'approche ; à la limite, une carte au-dessus de la zone de saisie avec
+- Interface (`quota.js`, `quota-data.js`, `quota-i18n.js`) : rien loin de la limite ; « Encore 16 % de vos crédits
+  du jour. » sous la zone de saisie à l'approche ; à la limite, une carte au-dessus de la zone de saisie avec
   l'heure de retour et « Passer sur Bird local · bêta ». Le message non envoyé reste dans la zone de saisie.
 - Tests : `tests/test_quota.py`, `tests/test_quota_api.py`, `tests/js/quota.test.mjs`,
   `node tests/e2e/quota.spec.js` (lance `tests/fixtures/quota_server.py`).

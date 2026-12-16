@@ -1,16 +1,18 @@
-// Strings of the daily quota without an account (quota.js), French first with English parity
+// Strings of the daily quota without an account (quota.js), French first with English parity. A visitor's limit is
+// said in credits, never as a number of messages (« quota.left.many / .one » serve an account's daily cap on an
+// installation without monthly credits: no figure either).
 // (tests/js/quota.test.mjs). Kept apart from i18n.js and merged into its STRINGS at load, under the quota.* prefix.
 // Calm and positive: what happens, when it comes back, the ways on. Never a reproach.
 
 export const QUOTA_STRINGS = {
   fr: {
-    "quota.left.many": "Encore {n} messages aujourd'hui.",
-    "quota.left.one": "Encore 1 message aujourd'hui.",
+    "quota.left.credits": "Encore {n} % de vos crédits du jour.",
+    "quota.left.many": "Vous approchez de la limite du jour.",
+    "quota.left.one": "Vous approchez de la limite du jour.",
     "quota.title": "C'est tout pour aujourd'hui en ligne",
-    "quota.body": "Sans compte, Bird en ligne offre {n} messages par jour. Ils reviennent {when}.",
-    "quota.body.one": "Sans compte, Bird en ligne offre 1 message par jour. Il revient {when}.",
+    "quota.body": "Vous avez utilisé vos crédits du jour sans compte. Ils reviennent {when}.",
     "quota.body.address":
-      "Beaucoup de messages sont partis de votre réseau aujourd'hui. Bird en ligne revient {when}.",
+      "Les crédits du jour de votre réseau sont utilisés. Bird en ligne revient {when}.",
     "quota.kept": "Votre message reste dans la zone de saisie.",
     "quota.dock": "Bird en ligne revient {when}.",
     "quota.dock.kept": "Votre message reste dans la zone de saisie.",
@@ -24,15 +26,15 @@ export const QUOTA_STRINGS = {
       "Sans compte, 1 mission par jour. Elle revient {when} ; d'ici là, Bird répond en mode simple.",
     "quota.agent.line": "Mode Agent de retour {when} : Bird répond en mode simple.",
     "quota.agent.simple": "Envoyer en mode simple",
-    "quota.back": "Vos messages sont de retour.",
+    "quota.back": "Vos crédits sont de retour.",
   },
   en: {
-    "quota.left.many": "{n} messages left today.",
-    "quota.left.one": "1 message left today.",
+    "quota.left.credits": "{n}% of today's credits left.",
+    "quota.left.many": "You are close to today's limit.",
+    "quota.left.one": "You are close to today's limit.",
     "quota.title": "That's all for today online",
-    "quota.body": "Without an account, Bird online gives you {n} messages a day. They come back {when}.",
-    "quota.body.one": "Without an account, Bird online gives you 1 message a day. It comes back {when}.",
-    "quota.body.address": "Many messages came from your network today. Bird online comes back {when}.",
+    "quota.body": "You have used today's credits without an account. They come back {when}.",
+    "quota.body.address": "Today's credits for your network are used up. Bird online comes back {when}.",
     "quota.kept": "Your message stays in the box.",
     "quota.dock": "Bird online comes back {when}.",
     "quota.dock.kept": "Your message stays in the box.",
@@ -46,6 +48,6 @@ export const QUOTA_STRINGS = {
       "Without an account, 1 mission a day. It comes back {when}; until then, Bird answers in simple mode.",
     "quota.agent.line": "Agent Mode is back {when}: Bird answers in simple mode.",
     "quota.agent.simple": "Send in simple mode",
-    "quota.back": "Your messages are back.",
+    "quota.back": "Your credits are back.",
   },
 };

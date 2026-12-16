@@ -78,7 +78,9 @@ def test_agent_continuation_checks_access_again_without_a_second_debit(monkeypat
             assert [(m, a) for _, m, a, *_ in db.operations if m or a] == [(1, 1)]
         else:
             quota = c.get("/api/health").json()["quota"]
-            assert quota["messages"]["used"] == quota["agent"]["used"] == 1
+            # One hold of credits and one mission: the continuation debits nothing more.
+            assert quota["agent"]["used"] == 1
+            assert quota["credits"]["limit"] - quota["credits"]["remaining"] == 10_000
 
 
 @pytest.mark.parametrize("override", [{"scope": "agent"}, {"m": 0}, {"a": 0}])

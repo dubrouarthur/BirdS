@@ -1,4 +1,6 @@
-// The day's quota of a visitor without an account, as the page sees it (docs/QUOTAS.md). Pure: tests/js/quota.test.mjs.
+// The day's quota of a visitor without an account, as the page sees it (docs/QUOTAS.md): credits, never a number of
+// messages (the message caps below are those of an account on an installation without monthly credits).
+// Pure: tests/js/quota.test.mjs.
 // The server decides everything (the day, the caps, what is left); the page only shows it and avoids a request it
 // knows will be refused.
 
@@ -10,18 +12,22 @@ const cap = (c) => {
 };
 
 /** The page's state from the server's object (/api/health « quota », the stream's event, POST /api/quota, a 429's
- *  detail). null: no quota applies. `scope`: the cap a 429 just named ("messages" | "agent" | "address"). */
+ *  detail). null: no quota applies. `scope`: the cap a 429 just named ("credits" | "messages" | "agent" |
+ *  "address"). `credits`: a visitor's day in micro-credits ({ limit, remaining }), shown as a share, never a figure. */
 export function quotaState(raw, now = Date.now(), scope = null) {
   if (!raw || typeof raw !== "object") return null;
   const messages = cap(raw.messages);
   const agent = cap(raw.agent);
+  const credits = cap(raw.credits);
   const plan = raw.plan && typeof raw.plan === "object" && !Array.isArray(raw.plan) ? raw.plan : null;
-  if (!messages && !agent && !plan) return null;
+  if (!messages && !agent && !plan && !credits) return null;
   const resetIn = count(raw.reset_in) ?? 0;
   const resetAt = (count(raw.reset_at) ?? 0) * 1000;
   return {
     messages,
     agent,
+    credits,
+    creditsWarnAt: count(raw.credits?.warn_at) ?? 0,
     plan,
     visitor: raw.tier === "anon" && (!raw.plan || (raw.plan.id === "anon" && raw.plan.tier === "anon")),
     warnAt: count(raw.warn_at) ?? 0,
@@ -29,12 +35,13 @@ export function quotaState(raw, now = Date.now(), scope = null) {
     resetAt: resetAt || now + resetIn * 1000,
     // when to ask again: counted from now on this device's clock, so a wrong clock does not move it
     dueAt: now + (resetIn || 60) * 1000,
-    stop: ["messages", "agent", "address"].includes(scope || raw.scope) ? scope || raw.scope : null,
+    stop: ["credits", "messages", "agent", "address"].includes(scope || raw.scope) ? scope || raw.scope : null,
   };
 }
 
-/** A 429 without a readable body (a proxy rewrote it): the RateLimit-* and Retry-After headers still say enough. */
-export function quotaFromHeaders(get, now = Date.now()) {
+/** A 429 without a readable body (a proxy rewrote it): the RateLimit-* and Retry-After headers still say enough.
+ *  `unit`: what they count — a visitor's "credits" (micro-credits), or the "messages" of an account. */
+export function quotaFromHeaders(get, now = Date.now(), unit = "credits") {
   const num = (name) => {
     const v = String(get(name) ?? "").trim();
     return /^\d+$/.test(v) ? Number(v) : null;
@@ -44,27 +51,38 @@ export function quotaFromHeaders(get, now = Date.now()) {
   if (!limit || wait === null) return null;
   return quotaState(
     {
-      messages: { limit, remaining: num("ratelimit-remaining") ?? 0 },
+      [unit]: { limit, remaining: num("ratelimit-remaining") ?? 0 },
       reset_in: wait,
       reset_at: Math.floor(now / 1000) + wait,
     },
     now,
-    "messages",
+    unit,
   );
 }
 
-/** Why a new message cannot go ("messages" | "address"), or null. An agent cap never blocks a message. */
+/** Why a new message cannot go ("credits" | "messages" | "address"), or null. An agent cap never blocks a message. */
 export function quotaBlocks(q) {
   if (!q) return null;
   if (q.stop === "address") return "address";
+  if (q.credits && q.credits.remaining <= 0) return "credits";
   return q.messages && q.messages.remaining <= 0 ? "messages" : null;
 }
 
 /** No Mode Agent mission left today (the turn then runs as a simple one). */
 export const agentSpent = (q) => !!q?.agent && q.agent.remaining <= 0;
 
-/** The discreet line near the message box: nothing far from the limit, « Encore N messages » when close. */
+/** The share of the day's credits a visitor has left, in whole percent (1 at least while something is left). */
+export const creditsLeft = (q) =>
+  q?.credits ? (q.credits.remaining > 0 ? Math.max(1, Math.floor((q.credits.remaining * 100) / q.credits.limit)) : 0) : null;
+
+/** The discreet line near the message box: nothing far from the limit; close to it, « Encore 40 % de vos crédits »
+ *  for a visitor (« Encore N messages » for an account on an installation without monthly credits). */
 export function leftLine(q) {
+  if (q?.credits) {
+    const { limit, remaining } = q.credits;
+    if (remaining <= 0 || remaining >= limit || remaining > q.creditsWarnAt) return null;
+    return { key: "quota.left.credits", n: creditsLeft(q), credits: true };
+  }
   const left = q?.messages?.remaining;
   if (!q?.messages || left <= 0 || left > q.warnAt) return null;
   return left === 1 ? { key: "quota.left.one", n: 1 } : { key: "quota.left.many", n: left };

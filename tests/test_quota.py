@@ -61,13 +61,100 @@ def test_policy_is_off_with_an_ephemeral_key_and_on_with_a_stable_one():
     assert Q.policy_from(Settings(**caps)) is None  # ephemeral: every instance would sign with its own key
     for signing in ("configured", "derived"):
         p = Q.policy_from(Settings(signing=signing, **caps))
-        assert (p.tier, p.messages, p.agent, p.ip_factor, p.tz) == ("anon", 50, 5, 10, TZ)
-    assert Q.policy_from(Settings(signing="configured", anon_daily_agent=5)).messages == 0  # only the agent cap
+        # a visitor's allowance is in credits: the legacy count of messages at 0.01 credit each, never a message cap
+        assert (p.tier, p.credits, p.messages, p.agent, p.ip_factor, p.tz) == ("anon", 500_000, 0, 5, 10, TZ)
+    only_agent = Q.policy_from(Settings(signing="configured", anon_daily_agent=5))
+    assert (only_agent.credits, only_agent.messages, only_agent.agent) == (0, 0, 5)  # only the agent cap
+
+
+def test_guest_credits_come_from_the_new_variable_or_from_the_legacy_message_count():
+    hosted = Settings.from_env({"VERCEL": "1"})
+    assert hosted.anon_daily_credits is None and Q.guest_credits(hosted) == 20_000  # 0.02 credit a day by default
+    # an environment that only sets the old variable keeps a sane allowance: 0.01 credit per message
+    assert Q.guest_credits(Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_MESSAGES": "10"})) == 100_000
+    assert Q.guest_credits(Settings.from_env({"BIRD_ANON_DAILY_MESSAGES": "0"})) == 0  # still « no cap »
+    # the new variable is written in credits and wins over the old one and over the visitor profile's count
+    both = Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_CREDITS": "0,05", "BIRD_ANON_DAILY_MESSAGES": "10"})
+    assert both.anon_daily_credits == 50_000 and Q.guest_credits(both) == Q.guest_credits(both, 7) == 50_000
+    assert Q.guest_credits(Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_CREDITS": "0"})) == 0  # off
+    assert Q.guest_credits(hosted, 5) == 50_000  # the admin's visitor profile: its count, same unit
+    for bad in ("-1", "abc", "nan", "1e9", ""):
+        assert Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_CREDITS": bad}).anon_daily_credits is None
+    assert Q.policy_from(Settings(signing="configured", anon_daily_credits=30_000)).credits == 30_000
+
+
+def test_a_turn_costs_its_tokens_at_the_rate_of_a_free_account():
+    # the price book's first revision: 0.36 credit per million input tokens, 2.16 per million output tokens
+    assert Q.turn_micros({"prompt_tokens": 8000, "completion_tokens": 1000}) == 2880 + 2160
+    assert Q.turn_micros({"prompt_tokens": 20_000, "completion_tokens": 2_000}) == 11_520  # the site's « synthèse »
+    assert Q.turn_micros({"prompt_tokens": 1, "completion_tokens": 0}) == 1  # rounded up, never free
+    rates = (400_000, 2_000_000, 20_000)  # a published book with a cached rate
+    assert Q.turn_micros({"prompt_tokens": 10_000, "completion_tokens": 500, "cached_tokens": 8_000}, rates) == 1960
+    assert Q.turn_micros({}) is None and Q.turn_micros({"prompt_tokens": 5, "completion_tokens": None}) is None
+    assert Q.turn_micros({"prompt_tokens": 10**15, "completion_tokens": 0}) == Q.MAX_TICKET_MICROS
+
+
+def test_credits_admit_until_the_allowance_is_used_up_then_refuse():
+    p = Q.Policy(credits=20_000, agent=1)
+    st = Q.fresh(NOON, TZ)
+    assert Q.hold(p, st, 1, 0) == Q.HOLD_MICROS and Q.hold(p, st, 0, 0) == 0  # a continuation holds nothing
+    assert Q.hold(Q.Policy(messages=5, tier="free"), st, 1, 0) == 0  # members are not counted here
+    st.c = 19_999  # as for a member, a partial rest never refuses the last turn
+    assert Q.refusal(p, st, 1, 0, Q.HOLD_MICROS) is None
+    st.c = 20_000
+    assert Q.refusal(p, st, 1, 0, Q.HOLD_MICROS) == "credits"
+    assert Q.refusal(p, st, 0, 0, 0) is None  # the next part of a turn already counted still runs
+    pub = Q.public(p, st, NOON)
+    assert pub["credits"] == {"limit": 20_000, "remaining": 0, "warn_at": 10_000} and pub["messages"] is None
+    assert Q.headers(p, st, NOON)["RateLimit-Limit"] == "20000"
+    assert Q.Policy(credits=1_000_000).credits_warn_at == 200_000 and Q.Policy().credits_warn_at == 0
+
+
+def test_the_cookie_carries_the_credits_and_reads_an_older_counter_at_its_value():
+    key = Q.quota_key(b"s" * 32)
+    st = Q.fresh(NOON, TZ)
+    st.m, st.c = 2, 12_345
+    assert Q.read(Q.write(st, key, NOON, TZ), key, NOON, TZ).c == 12_345
+    old = tokens.sign({"k": "quota", "v": 1, "d": st.d, "id": st.id, "m": 2, "a": 0, "adj": []}, key, 3600, NOON)
+    assert Q.read(old, key, NOON, TZ).c == 2 * Q.LEGACY_MESSAGE_MICROS  # written before the credits: not a fresh day
+
+
+def test_a_ticket_settles_the_credits_held_once():
+    key = Q.quota_key(b"s" * 32)
+    st = Q.fresh(NOON, TZ)
+    st.m, st.c = 1, Q.HOLD_MICROS
+    ticket = Q.make_ticket(st, key, 0, 0, NOON, c=-4_960)  # the turn measured 5 040 micro-credits
+    assert Q.apply_ticket(st, ticket, key, NOON) and st.c == 5_040
+    assert not Q.apply_ticket(st, ticket, key, NOON) and st.c == 5_040
+    assert Q.apply_ticket(st, Q.make_ticket(st, key, 0, 0, NOON, c=30_000), key, NOON) and st.c == 35_040
+    assert Q.apply_ticket(st, Q.make_ticket(st, key, -1, 0, NOON, c=-10**8), key, NOON) and st.c == 0  # never negative
+    assert not Q.apply_ticket(st, Q.make_ticket(st, key, 0, 0, NOON, c=10**9), key, NOON)  # not a turn's
+
+
+def test_the_store_counts_credits_per_counter_and_per_address():
+    clock = [NOON]
+    shared = Q.Shared(Q.MemoryStore(now=lambda: clock[0]), Q.quota_key(b"s" * 32))
+    p = Q.Policy(credits=20_000, ip_factor=2)
+    a, b, c = (Q.fresh(NOON, TZ) for _ in range(3))
+    counts = shared.charge(a, "203.0.113.7", 1, 0, NOON, TZ, Q.HOLD_MICROS)
+    assert (counts["c"], counts["ic"]) == (10_000, 10_000) and Q.store_refusal(p, counts, 1, 0, Q.HOLD_MICROS) is None
+    shared.adjust(a, "203.0.113.7", 0, 0, NOON, TZ, 15_000)  # settled at 25 000: the allowance is used up
+    counts = shared.charge(a, "203.0.113.7", 1, 0, NOON, TZ, Q.HOLD_MICROS)
+    assert Q.store_refusal(p, counts, 1, 0, Q.HOLD_MICROS) == "credits"
+    Q.realign(a, counts)
+    assert a.c == 35_000
+    shared.adjust(a, "203.0.113.7", -1, 0, NOON, TZ, -Q.HOLD_MICROS)  # a refusal costs nothing
+    counts = shared.charge(b, "203.0.113.7", 1, 0, NOON, TZ, Q.HOLD_MICROS)
+    assert Q.store_refusal(p, counts, 1, 0, Q.HOLD_MICROS) is None  # another browser: 25 000 of the address's 40 000
+    shared.adjust(b, "203.0.113.7", 0, 0, NOON, TZ, 10_000)
+    counts = shared.charge(c, "203.0.113.7", 1, 0, NOON, TZ, Q.HOLD_MICROS)
+    assert Q.store_refusal(p, counts, 1, 0, Q.HOLD_MICROS) == "address"  # 45 000 before this one
+    assert Q.store_refusal(Q.Policy(messages=5), {"t": 1, "ta": 0, "i": 1, "ia": 0}, 1, 0, 0) is None  # no credits drawn
 
 
 def test_warn_threshold():
     assert Q.Policy(messages=50).warn_at == 5
-    assert Q.Policy(messages=10).warn_at == 3  # the soft sign-up wall: « Encore 3 messages sans compte »
+    assert Q.Policy(messages=10).warn_at == 3  # an account's daily cap on an installation without credits
     assert Q.Policy(messages=6).warn_at == 2
     assert Q.Policy(messages=100).warn_at == 5
     assert Q.Policy(messages=3).warn_at == 1
@@ -169,7 +256,7 @@ def test_refusal_scopes():
 
 
 def test_public_state_and_headers():
-    p = Q.Policy(messages=50, agent=5)
+    p = Q.Policy(messages=50, agent=5, tier="free")  # the message caps of an account on a legacy installation
     st = Q.fresh(NOON, TZ)
     st.m, st.a = 12, 5
     pub = Q.public(p, st, NOON)
@@ -179,14 +266,14 @@ def test_public_state_and_headers():
         "warn_at": 5,
         "reset_at": int(at("2026-12-01T00:00:00")),
         "reset_in": 43200,
-        "tier": "anon",
+        "tier": "free",
     }
     assert Q.headers(p, st, NOON) == {"RateLimit-Limit": "50", "RateLimit-Remaining": "38", "RateLimit-Reset": "43200"}
     st.m = 70  # never negative
     assert Q.public(p, st, NOON)["messages"]["remaining"] == 0
-    only_agent = Q.public(Q.Policy(messages=0, agent=5), st, NOON)
+    only_agent = Q.public(Q.Policy(messages=0, agent=5, tier="free"), st, NOON)
     assert only_agent["messages"] is None and only_agent["agent"] == {"limit": 5, "remaining": 0}
-    assert Q.public(Q.Policy(messages=50, agent=0), st, NOON)["agent"] is None
+    assert Q.public(Q.Policy(messages=50, agent=0, tier="free"), st, NOON)["agent"] is None
     assert "RateLimit-Limit" not in Q.headers(Q.Policy(messages=0, agent=5), st, NOON)
 
 

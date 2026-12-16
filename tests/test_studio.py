@@ -1023,7 +1023,7 @@ def test_draft_with_the_model_needs_the_access_code_and_counts_in_the_quota():
     with TestClient(create_app(settings(anon_daily_messages=2), server_backend=backend)) as c:
         codes = [c.post("/api/studio/draft", json={"description": "Un agent de veille"}).status_code for _ in range(3)]
         assert codes == [200, 200, 429] and len(llm.prompts) == 2
-        assert c.get("/api/health").json()["quota"]["messages"]["remaining"] == 0
+        assert c.get("/api/health").json()["quota"]["credits"]["remaining"] == 0
 
 
 def test_templates_pass_the_server_rules():

@@ -61,7 +61,8 @@ test("button labels and leads, French first, English parity", () => {
   for (const p of A.SSO_PROVIDERS) assert.ok(fr[`account.sso.${p}`] && en[`account.sso.${p}`], p);
   for (const key of ["account.wall.lead.sso", "account.wall.lead.address.sso", "account.panel.lead.sso", "account.fine.sso"])
     assert.ok(fr[key] && en[key], key);
-  assert.ok(fr["account.wall.lead.sso"].includes("{n}"));
+  assert.match(fr["account.wall.lead.sso"], /crédits/); // credits, never a number of messages
+  assert.match(en["account.wall.lead.sso"], /credits/);
   assert.ok(fr["account.fine.sso"].includes("adresse IP") && en["account.fine.sso"].includes("IP address"));
   assert.ok(fr["account.fine.sso"].includes("mot de passe")); // Bird never sees the password
 });
