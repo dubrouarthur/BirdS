@@ -21,9 +21,9 @@ export const QUOTA_STRINGS = {
     "quota.when.time": "à {time}",
     "quota.agent.title": "Le Mode Agent a rempli ses missions du jour",
     "quota.agent.body":
-      "Sans compte, {n} missions par jour. Elles reviennent {when} ; d'ici là, Bird répond en mode simple.",
+      "Le Mode Agent revient {when} ; d'ici là, Bird répond en mode simple.",
     "quota.agent.body.one":
-      "Sans compte, 1 mission par jour. Elle revient {when} ; d'ici là, Bird répond en mode simple.",
+      "Le Mode Agent revient {when} ; d'ici là, Bird répond en mode simple.",
     "quota.agent.line": "Mode Agent de retour {when} : Bird répond en mode simple.",
     "quota.agent.simple": "Envoyer en mode simple",
     "quota.back": "Vos crédits sont de retour.",
@@ -43,9 +43,9 @@ export const QUOTA_STRINGS = {
     "quota.when.time": "at {time}",
     "quota.agent.title": "Agent Mode has done its missions for today",
     "quota.agent.body":
-      "Without an account, {n} missions a day. They come back {when}; until then, Bird answers in simple mode.",
+      "Agent Mode comes back {when}; until then, Bird answers in simple mode.",
     "quota.agent.body.one":
-      "Without an account, 1 mission a day. It comes back {when}; until then, Bird answers in simple mode.",
+      "Agent Mode comes back {when}; until then, Bird answers in simple mode.",
     "quota.agent.line": "Agent Mode is back {when}: Bird answers in simple mode.",
     "quota.agent.simple": "Send in simple mode",
     "quota.back": "Your credits are back.",

@@ -81,17 +81,21 @@ def test_turns_are_counted_then_refused_with_a_stable_code_and_headers(capsys):
     app, model, _ = make(messages=3)
     with TestClient(app) as c:
         assert left(c) == {"credits": {"limit": 3 * H, "remaining": 3 * H, "warn_at": H}, "messages": None,
-                           "agent": {"limit": 1, "remaining": 1},
+                           "agent": None,  # no count of missions: Mode Agent uses credits like any turn
                            "warn_at": 0, "reset_at": MIDNIGHT, "reset_in": 43200, "tier": "anon"}  # fmt: skip
         for i in range(3):
             r = chat(c)
             assert r.status_code == 200
             # the day's credits, in micro-credits: a turn holds 0.01 credit, kept when nothing was measured
-            assert r.headers["ratelimit-limit"] == str(3 * H) and r.headers["ratelimit-remaining"] == str((2 - i) * H)
+            # while the turn runs the page reads the balance without the hold still pending (the first message
+            # never says « half of your credits left »); the cookie already holds it
+            assert r.headers["ratelimit-limit"] == str(3 * H) and r.headers["ratelimit-remaining"] == str((3 - i) * H)
             assert r.headers["ratelimit-reset"] == "43200"
             ev = events(r)
-            assert ev[0] == {"type": "quota", "quota": {**left(c)}} and ev[0]["quota"]["credits"]["remaining"] == (2 - i) * H
-            assert [e["type"] for e in ev[1:]] == ["answer", "done"]
+            assert ev[0]["quota"]["credits"]["remaining"] == (3 - i) * H and "ticket" not in ev[0]
+            assert [e["type"] for e in ev[1:]] == ["answer", "quota", "done"]
+            # nothing measured: the hold is the turn's cost, said at the end without a ticket
+            assert ev[2] == {"type": "quota", "quota": {**left(c)}} and left(c)["credits"]["remaining"] == (2 - i) * H
         r = chat(c)
         assert r.status_code == 429
         assert r.headers["retry-after"] == "43200"
@@ -208,7 +212,7 @@ def test_a_ticket_of_another_browser_changes_nothing():
 
 @pytest.mark.parametrize("crew", [False, True], ids=["work_continue", "agent_slice"])
 def test_automatic_checkpoint_before_close_timeout_keeps_one_charge(crew):
-    app, model, _ = make(messages=1, agent=1, max_seconds=0.5, chat_overrun_seconds=0.1)
+    app, model, _ = make(messages=3, agent=1, max_seconds=0.5, chat_overrun_seconds=0.1)
     run_id = uuid4().hex
 
     def run(request, ctx):
@@ -234,11 +238,11 @@ def test_automatic_checkpoint_before_close_timeout_keeps_one_charge(crew):
         token = next(e["token"] for e in first if "token" in e)
         continuation = {"agent_slice": token} if crew else {"approved": [token]}
         resumed = events(chat(c, agent=agent, **continuation))
-        assert [e["type"] for e in resumed] == ["quota", "answer", "done"]
+        assert [e["type"] for e in resumed] == ["quota", "answer", "quota", "done"]
         assert chat(c, agent=agent, **continuation).status_code == 409
         quota = left(c)
-        assert quota["credits"]["remaining"] == 0 * H
-        assert quota["agent"]["remaining"] == (0 if crew else 1)
+        # each part of the turn held its credits once (nothing measured here), the refused replay nothing
+        assert quota["credits"]["remaining"] == 1 * H and quota["agent"] is None
 
 
 @pytest.mark.parametrize("checkpoint", ["none", "manual", "invalid"])
@@ -263,40 +267,55 @@ def test_close_timeout_without_automatic_checkpoint_still_refunds(checkpoint):
         refund = c.post("/api/quota", json={"ticket": ev[-2]["ticket"]}).json()
         assert refund["applied"] is True
         quota = left(c)
-        assert quota["credits"]["remaining"] == H and quota["agent"]["remaining"] == 1
+        assert quota["credits"]["remaining"] == H and quota["agent"] is None
 
 
-def test_agent_missions_have_their_own_cap():
-    app, model, _ = make(messages=10, agent=1)
+def test_agent_mode_has_no_cap_of_its_own_only_the_credits():
+    app, model, _ = make(messages=3, agent=1)  # the old « one mission a day » no longer refuses anything
     with TestClient(app) as c:
+        for used in (1, 2, 3):
+            r = chat(c, "équipe", agent="on")
+            assert r.status_code == 200 and model.requests[-1].agent == "on"
+            assert "agent_start" in [e["type"] for e in events(r)] and "ticket" not in r.text
+            assert left(c)["agent"] is None and left(c)["credits"]["remaining"] == (3 - used) * H
         r = chat(c, "équipe", agent="on")
-        assert r.status_code == 200 and left(c)["agent"]["remaining"] == 0 and left(c)["credits"]["remaining"] == 9 * H
-        assert "ticket" not in json.dumps(events(r))  # charged at admission: no supplement
-        r = chat(c, "équipe", agent="on")
-        assert r.status_code == 429
         d = r.json()["detail"]
-        assert (
-            d["code"] == "quota_reached" and d["quota"]["scope"] == "agent" and d["quota"]["credits"]["remaining"] == 9 * H
-        )
-        assert (r.headers["ratelimit-limit"], r.headers["ratelimit-remaining"]) == ("1", "0")
-        # « auto »: the turn runs as a simple one, counted as a message
-        r = chat(c, "équipe")
-        assert r.status_code == 200 and model.requests[-1].agent == "off"
-        assert "agent_start" not in [e["type"] for e in events(r)]
-        assert left(c)["credits"]["remaining"] == 8 * H
-        assert chat(c, agent="off").status_code == 200  # simple mode always goes
+        assert r.status_code == 429 and d["code"] == "quota_reached" and d["quota"]["scope"] == "credits"
+        assert "mission" not in r.text
 
 
-def test_a_team_decided_in_auto_is_charged_by_a_supplement_ticket():
+def test_the_next_segment_of_a_mission_stops_cleanly_when_the_credits_are_used_up():
+    app, model, _ = make(messages=1, agent=0)
+    run_id = uuid4().hex
+
+    def run(request, ctx):
+        model.requests.append(request)
+        if not request.agent_slice:
+            ctx.emit({"type": "agent_start", "run": run_id})
+            ctx.emit({"type": "agent_slice", "auto": True, "token": ctx.sign({"k": "crew_slice", "run": run_id, "slice": 1})})
+        ctx.emit({"type": "answer", "content": "ok"})
+
+    model.run = run
+    with TestClient(app) as c:
+        first = events(chat(c, agent="on"))
+        token = next(e["token"] for e in first if "token" in e)
+        r = chat(c, agent="on", agent_slice=token)
+        d = r.json()["detail"]
+        assert r.status_code == 429 and d["code"] == "quota_reached" and d["quota"]["scope"] == "credits"
+        assert len(model.requests) == 1  # the model is not called; the work done so far stays in the conversation
+        # the segment's state was not spent by the refusal: with credits again, the mission goes on
+        app.state.quota_clock = lambda: MIDNIGHT + 1
+        assert chat(c, agent="on", agent_slice=token).status_code == 200 and len(model.requests) == 2
+
+
+def test_a_team_decided_in_auto_uses_the_credits_of_its_turn():
     app, model, _ = make(messages=10, agent=2)
     with TestClient(app) as c:
         ev = events(chat(c, "équipe"))
-        assert [e["type"] for e in ev] == ["quota", "agent_start", "quota", "answer", "done"]
+        assert [e["type"] for e in ev] == ["quota", "agent_start", "answer", "quota", "done"]
         assert model.requests[-1].agent == "auto"
-        assert ev[2]["quota"]["agent"]["remaining"] == 1  # the page's line is up to date at once
-        assert left(c)["agent"]["remaining"] == 2
-        assert c.post("/api/quota", json={"ticket": ev[2]["ticket"]}).json()["quota"]["agent"]["remaining"] == 1
-        assert left(c)["agent"]["remaining"] == 1 and left(c)["credits"]["remaining"] == 9 * H
+        assert not any("ticket" in e for e in ev)  # no mission to count: the team uses the turn's credits
+        assert left(c)["agent"] is None and left(c)["credits"]["remaining"] == 9 * H
 
 
 def test_a_mission_refunded_after_a_solo_answer_reaches_the_page_before_final():
@@ -307,9 +326,8 @@ def test_a_mission_refunded_after_a_solo_answer_reaches_the_page_before_final():
         ev = events(chat(c, "seul", agent="on"))
         kinds = [e["type"] for e in ev]
         assert kinds == ["quota", "answer", "quota", "final", "done"], kinds
-        refund = ev[2]
-        assert refund["quota"]["agent"]["remaining"] == 1 and refund["ticket"]
-        assert c.post("/api/quota", json={"ticket": refund["ticket"]}).json()["quota"]["agent"]["remaining"] == 1
+        # no mission to give back any more: the balance of the turn, said before « final »
+        assert "ticket" not in ev[2] and ev[2]["quota"]["credits"]["remaining"] == 9 * H and ev[2]["quota"]["agent"] is None
         # a turn that ends without « final » (an error) still gets its refund at the end, once
         ev = events(chat(c, "panne"))
         assert [e["type"] for e in ev] == ["quota", "error", "quota", "done"]
@@ -320,7 +338,7 @@ def test_no_agent_cap_means_no_agent_accounting():
     with TestClient(app) as c:
         assert left(c)["agent"] is None
         ev = events(chat(c, "équipe"))
-        assert [e["type"] for e in ev] == ["quota", "agent_start", "answer", "done"]
+        assert [e["type"] for e in ev] == ["quota", "agent_start", "answer", "quota", "done"]
         assert [chat(c, "équipe", agent="on").status_code for _ in range(3)] == [200, 200, 200]
 
 
@@ -554,22 +572,6 @@ def test_the_store_is_asked_off_the_event_loop():
     assert seen and set(seen) == {"thread"}
 
 
-def test_a_mission_is_counted_only_when_a_team_starts():
-    """« on » without a team (nothing to deliver, or a plan card to approve first): the message counts, the
-    mission comes back; « Lancer » then counts it once."""
-    app, store, _ = with_store(messages=10, agent=1)
-    with TestClient(app) as c:
-        ev = events(chat(c, "bonjour", agent="on"))
-        assert [e["type"] for e in ev] == ["quota", "answer", "quota", "done"]
-        assert ev[2]["quota"]["agent"]["remaining"] == 1 and ev[2]["quota"]["credits"]["remaining"] == 9 * H
-        assert c.post("/api/quota", json={"ticket": ev[2]["ticket"]}).json()["applied"] is True
-        assert left(c)["agent"]["remaining"] == 1 and left(c)["credits"]["remaining"] == 9 * H
-        assert chat(c, "équipe", agent="on").status_code == 200  # the mission is still there for a real team
-        assert left(c)["agent"]["remaining"] == 0
-    counts = {k.split(":")[2]: v[0] for k, v in store.data.items()}
-    assert (counts["t"], counts["ta"], counts["i"], counts["ia"]) == (2, 1, 2, 1)
-
-
 def test_an_agent_step_already_running_costs_nothing():
     """409 « agent_state_used » comes before the debit: neither the cookie nor the store counts it."""
     from birds.harness import crew_plan
@@ -702,7 +704,7 @@ def test_a_measured_turn_is_settled_at_its_real_cost_like_a_free_account():
     metered(app, model, 8000, 1000)  # 0.00504 credit at the hosted model's rate
     with TestClient(app) as c:
         r = chat(c)
-        assert r.headers["ratelimit-remaining"] == str(H)  # 0.01 credit held at admission
+        assert r.headers["ratelimit-remaining"] == str(2 * H)  # the hold is pending: not shown as spent yet
         ev = events(r)
         assert [e["type"] for e in ev] == ["quota", "answer", "usage", "quota", "final", "done"]
         assert ev[3]["quota"]["credits"]["remaining"] == 20_000 - 5_040 and ev[3]["ticket"]
@@ -748,3 +750,87 @@ def test_estimated_tokens_keep_the_hold_and_a_failed_turn_gives_it_back():
         ev = events(chat(c, "panne"))
         refund = next(e for e in ev if "ticket" in e)
         assert c.post("/api/quota", json={"ticket": refund["ticket"]}).json()["quota"]["credits"]["remaining"] == H
+
+
+def test_a_turn_that_counted_no_token_is_never_free_and_a_tiny_one_has_a_floor():
+    """A clarification question or a fixed answer reports 0 / 0 counted tokens: the hold stays the turn's cost, or
+    such turns would be unlimited. A turn that measured almost nothing costs 0.001 credit at least."""
+    app, model, _ = make(messages=2, agent=0)
+    metered(app, model, 0, 0)
+    with TestClient(app) as c:
+        for used in (1, 2):
+            ev = events(chat(c))
+            assert not any("ticket" in e for e in ev)
+            assert left(c)["credits"]["remaining"] == (2 - used) * H
+        assert [chat(c).status_code for _ in range(10)] == [429] * 10 and len(model.requests) == 2
+    assert Q.settlement(H, 0) == Q.settlement(H, None) == 0
+    app, model, _ = make(messages=2, agent=0)
+    metered(app, model, 10, 1)  # 0.000006 credit measured
+    with TestClient(app) as c:
+        ev = events(chat(c))
+        assert c.post("/api/quota", json={"ticket": ev[3]["ticket"]}).json()["quota"]["credits"]["remaining"] == 2 * H - Q.MIN_TURN_MICROS
+    assert Q.settlement(H, 6) == Q.MIN_TURN_MICROS - H and Q.settlement(H, 25_000) == 15_000
+
+
+def test_light_turns_from_one_address_stop_at_its_turn_ceiling():
+    # 0.0012 credit a turn: the credits of the address (2 × 0.02) would let some thirty of them through
+    app, model, clock = make(messages=2, agent=0, anon_ip_factor=2)
+    store = Q.MemoryStore(now=lambda: clock[0])
+    app.state.quota_shared = Q.Shared(store, Q.quota_key(SECRET))
+    metered(app, model, 2000, 200)
+    with TestClient(app) as c:
+        codes = []
+        for _ in range(7):
+            c.cookies.clear()
+            codes.append(chat(c).status_code)
+        assert codes == [200, 200, 200, 200, 429, 429, 429]  # ip_factor × the allowance in hundredths
+        r = chat(c)
+        detail = r.json()["detail"]
+        assert detail["quota"]["scope"] == "address" and "messages" not in json.dumps(detail["quota"]["credits"])
+    assert all(value[0] >= 0 for value in store.data.values())
+
+
+def test_a_store_that_missed_the_admission_is_never_debited_at_settlement():
+    app, model, clock = make(messages=2, agent=0)
+
+    class Flaky(Q.MemoryStore):
+        fail = True
+
+        def pipeline(self, commands):
+            if self.fail:
+                raise TimeoutError
+            return super().pipeline(commands)
+
+    store = Flaky(now=lambda: clock[0])
+    shared = app.state.quota_shared = Q.Shared(store, Q.quota_key(SECRET))
+    metered(app, model, 8000, 1000)  # 0.00504 credit: less than the hold
+
+    def run(request, ctx, inner=model.run):
+        store.fail, shared._paused_until = False, 0  # the store is back while the turn runs
+        inner(request, ctx)
+
+    model.run = run
+    with TestClient(app) as c:
+        ev = events(chat(c))
+        assert ev[3]["quota"]["credits"]["remaining"] == 20_000 - 5_040  # the cookie's ticket is still right
+        assert all(value[0] >= 0 for value in store.data.values())  # nothing taken from a hold never recorded
+        store.fail = True
+        metered(app, model, 40_000, 3_000)  # a heavy turn, the store back again before its end
+        model.run = lambda request, ctx, inner=model.run: (setattr(store, "fail", False), setattr(shared, "_paused_until", 0), inner(request, ctx))
+        events(chat(c))
+        assert all(value[0] >= 0 for value in store.data.values())
+        assert any(key.split(":")[2] == "c" and value[0] == 20_880 - H for key, value in store.data.items())  # what exceeded the hold
+
+
+def test_two_tabs_admitted_on_the_same_cookie_are_both_counted_by_the_store():
+    app, store, _ = with_store(messages=2, agent=0)
+    with TestClient(app) as c:
+        assert chat(c).status_code == 200
+        first = dict(c.cookies)
+        assert chat(c).status_code == 200
+        c.cookies.clear()
+        for name, value in first.items():  # the other tab still holds the cookie of the first turn
+            c.cookies.set(name, value)
+        r = chat(c)
+        assert r.status_code == 429 and r.json()["detail"]["quota"]["scope"] == "credits"
+        assert r.json()["detail"]["quota"]["credits"]["remaining"] == 0  # realigned on the store

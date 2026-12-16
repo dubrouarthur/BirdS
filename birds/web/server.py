@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from dataclasses import replace as _replace_dc
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -1227,14 +1228,14 @@ def create_app(
             return None
         if member is not None:  # a free account (birds/web/accounts.py): the caps of the member's tier
             return accounts.policy(member)
-        if quota_policy_all is None and s.signing == "ephemeral" and (quota_mod.guest_credits(s) or s.anon_daily_agent):
+        if quota_policy_all is None and s.signing == "ephemeral" and quota_mod.guest_credits(s):
             if not quota_said_off:  # once per process: caps are asked for but cannot be kept without a stable key
                 quota_said_off.append(1)
                 print(json.dumps({"event": "quota", "state": "off", "why": "ephemeral_signing"}), flush=True)
         if s.signing != "ephemeral" and (plan := app.state.subscriptions.visitor()) is not None:
-            # the visitor profile's « messages » is the legacy unit of the allowance: 0.01 credit each, unless
-            # BIRD_ANON_DAILY_CREDITS sets the day's credits itself
-            return quota_mod.Policy(credits=quota_mod.guest_credits(s, plan.messages), agent=plan.agent,
+            # the visitor profile holds the day's credits in hundredths (its stored « messages » field): the
+            # administration's value wins, the environment is only the default of a profile never saved
+            return quota_mod.Policy(credits=quota_mod.plan_credits(s, plan.messages), agent=0,
                                     tz=quota_zone, ip_factor=max(0, int(s.anon_ip_factor)), plan=plan)
         return quota_policy_all
 
@@ -2251,7 +2252,7 @@ def create_app(
         state = quota_state(request, qp, now)
         if state.plan and not state.plan.access.studio:
             raise ApiError(403, "plan_restricted", "Studio is disabled for this plan", feature="studio")
-        held = quota_mod.hold(qp, state, 1, 0)  # a visitor's draft: the hold, kept as its cost
+        held = quota_mod.hold(qp, state)  # a visitor's draft: the hold, kept as its cost
         scope = quota_mod.refusal(qp, state, 1, 0, held)
         if scope is not None:
             raise quota_refuse(qp, state, scope, now)
@@ -2620,6 +2621,15 @@ def create_app(
         qp = await asyncio.to_thread(quota_policy, mode, member)
         q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
         q_c = 0  # micro-credits a visitor's turn holds at admission, settled at its measured cost
+        # [hold not settled yet, hold recorded in the shared store]: the page is told the balance without a hold
+        # still pending (a first message must not read « 50 % left »), and a hold the store never recorded is never
+        # taken back out of it
+        q_hold = [0, True]
+
+        def q_view():
+            """The visitor's day as the page reads it: without the hold of the turn that is still running."""
+            return _replace_dc(q_state, c=max(0, q_state.c - q_hold[0])) if q_hold[0] else q_state
+
         route_key = (getattr(backend, "model_key", None) or model_key) if model_key == models_web.DEFAULT else model_key
 
         async def check_access(state):
@@ -2672,12 +2682,15 @@ def create_app(
             await check_access(q_state)
             q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
             q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
-            q_c = quota_mod.hold(qp, q_state, q_m, q_a)
+            # every part of a turn holds credits, the next segments of a Mode Agent mission too: the day's credits
+            # are the only limit, and a mission whose balance is used up stops at a segment boundary
+            q_a = 0  # no count of missions for a visitor: Mode Agent uses the turn's credits
+            q_c = quota_mod.hold(qp, q_state)
             scope = quota_mod.refusal(qp, q_state, q_m, q_a, q_c)
             if scope is not None:
                 release(False)
                 raise quota_refuse(qp, q_state, scope, q_now)
-            if q_m or q_a:
+            if q_m or q_a or q_c:
                 shared, ip = app.state.quota_shared, client_ip(request)
                 # the store is asked in a thread: a slow one never holds the instance's other streams
                 counts = (
@@ -2696,6 +2709,7 @@ def create_app(
                     release(False)
                     raise quota_refuse(qp, q_state, scope, q_now, quota_cookie(request, qp, q_state, q_now))
                 q_state.m, q_state.a, q_state.c = q_state.m + q_m, q_state.a + q_a, q_state.c + q_c
+                q_hold[:] = [q_c, counts is not None or not shared]
                 if counts is not None:  # the store's count wins when it is higher (a failed store answered None)
                     quota_mod.realign(q_state, counts)
                 # An old cookie or another tab can be behind the shared counter. In auto mode count
@@ -2704,7 +2718,7 @@ def create_app(
                     q_state.a >= qp.agent or (counts and qp.ip_factor and counts["ia"] >= qp.ip_factor * qp.agent)
                 ))
                 q_headers["Set-Cookie"] = quota_cookie(request, qp, q_state, q_now)
-            q_headers.update(quota_mod.headers(qp, q_state, q_now))
+            q_headers.update(quota_mod.headers(qp, q_view(), q_now))
 
         from birds.harness import personal as personal_mod
         from birds.harness import reflexion as reflexion_mod
@@ -3060,24 +3074,31 @@ def create_app(
             now = app.state.quota_clock()
             if member is not None:  # a member's day is in the database: adjusted there, nothing for the page to post
                 return member_quota(accounts.adjust(member, m, a, q_now))
+            if not (m or a or c):  # a hold kept as the turn's cost: nothing to sign, the page reads the balance
+                return {"type": "quota", "quota": quota_mod.public(qp, q_view(), now)}
             ticket_ = quota_mod.make_ticket(q_state, quota_key, m, a, now, c)
             if app.state.quota_shared is not None:
-                app.state.quota_shared.adjust(q_state, client_ip(request), m, a, now, qp.tz, c)
+                if q_hold[1]:
+                    app.state.quota_shared.adjust(q_state, client_ip(request), m, a, now, qp.tz, c)
+                elif m > 0 or a > 0 or c > 0:
+                    # the store missed this turn's admission: only what adds to it is written, never a refund or
+                    # a settlement of a hold it does not hold (its counters would go below zero)
+                    app.state.quota_shared.adjust(q_state, client_ip(request), max(0, m), max(0, a), now, qp.tz, max(0, c))
             q_state.m, q_state.a, q_state.c = max(0, q_state.m + m), max(0, q_state.a + a), max(0, q_state.c + c)
-            return {"type": "quota", "ticket": ticket_, "quota": quota_mod.public(qp, q_state, now)}
+            return {"type": "quota", "ticket": ticket_, "quota": quota_mod.public(qp, q_view(), now)}
 
-        def settle(back: tuple[int, int] | None) -> tuple[int, int, int] | None:
+        def settle(back: tuple | None) -> tuple[int, int, int] | None:
             """What a finished turn adjusts: (messages, missions, micro-credits). A visitor's credits: the hold is
             given back with a refunded turn; else the turn costs what its receipt measured (tokens at the hosted
             model's rate), and the hold itself when nothing was measured."""
-            m_back, a_back = back or (0, 0)
-            c = 0
-            if q_c and m_back:
+            m_back, a_back, *hold_back = back or (0, 0)
+            c, pending = 0, bool(q_hold[0])
+            if q_c and (m_back or hold_back):
                 c = -q_c
             elif q_c and guest_meter is not None and not guest_meter.failed:
-                spent = quota_mod.turn_micros(guest_meter.counts, guest_rates(guest_meter.model))
-                c = spent - q_c if spent is not None else 0
-            return (-m_back, -a_back, c) if m_back or a_back or c else None
+                c = quota_mod.settlement(q_c, quota_mod.turn_micros(guest_meter.counts, guest_rates(guest_meter.model)))
+            q_hold[0] = 0  # settled: the balance the page reads is the real one from here
+            return (-m_back, -a_back, c) if m_back or a_back or c or pending else None
 
         # the turn runs in a task of its own and its frames are kept a short time, so a page whose connection dropped
         # (or that was reloaded) reads on from where it was (live_turns.py); never for a temporary chat
@@ -3117,12 +3138,15 @@ def create_app(
                 local_table = member is None and ctx.local_kpi_only and answered and not started
                 restore = (failed and not answered) or local_table
                 m_back, a_back = (q_m if restore else 0), (charged_a if restore or not started else 0)
+                if not (m_back or a_back) and restore and q_c:
+                    return (0, 0, True)  # the next part of a turn that failed: only its hold comes back
                 return (m_back, a_back) if m_back or a_back else None
 
             try:
                 yield ": bird\n\n"  # first bytes at once, so proxies open the stream
                 if qp is not None:  # what is left today, for the page's discreet line
-                    yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
+                    view = q_view() if member is None else q_state
+                    yield _sse({"type": "quota", "quota": quota_mod.public(qp, view, app.state.quota_clock())})
                 cutoff = ctx.deadline + s.chat_overrun_seconds
                 while True:
                     if (live is not None and not live.saved and live.abandoned() and not cancel.is_set()

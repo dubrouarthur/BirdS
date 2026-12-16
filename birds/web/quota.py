@@ -45,6 +45,7 @@ COSTS = {"message": (1, 0), "agent": (1, 1), "continuation": (0, 0)}
 # credits (1 credit = 1 000 000 micro-credits, as in birds/web/cloud_pricing.py)
 MICRO = 1_000_000
 HOLD_MICROS = 10_000  # held at admission, settled at the measured cost (kept as is when nothing was measured)
+MIN_TURN_MICROS = 1_000  # the least an admitted turn that reached the model costs (0.001 credit)
 LEGACY_MESSAGE_MICROS = 10_000  # one unit of the old « messages a day » setting, in credits (0.01)
 MAX_TICKET_MICROS = 100 * MICRO  # a settlement beyond this is not a turn's
 # the hosted model's public rates (micro-credits per million tokens: input, output, cached input) when no published
@@ -76,18 +77,49 @@ class Policy:
         return min(5, max(min(3, self.messages // 3), math.ceil(self.messages * 0.2)))
 
     @property
+    def ip_turns(self) -> int:
+        """A server guard next to the credits of an address: the turns one address may start in a day, whatever
+        they cost (many light turns from one network). The allowance in hundredths of a credit × ip_factor, as the
+        message cap of an address was before credits; 0 = none. Never shown."""
+        return self.ip_factor * -(-self.credits // LEGACY_MESSAGE_MICROS) if self.credits > 0 else 0
+
+    @property
     def credits_warn_at(self) -> int:
         """The page says how much of the day's credits is left from here: a fifth of them, one turn's hold at least."""
         return max(HOLD_MICROS, math.ceil(self.credits * 0.2)) if self.credits > 0 else 0
 
 
-def guest_credits(s, messages: int | None = None) -> int:
-    """A visitor's daily allowance, in micro-credits: BIRD_ANON_DAILY_CREDITS when it is set, else the legacy count
-    of messages (the environment's, or the visitor profile's ``messages``) at 0.01 credit each. 0 = no cap."""
+def guest_credits(s) -> int:
+    """The deployment's default for a visitor's daily allowance, in micro-credits: BIRD_ANON_DAILY_CREDITS when it
+    is set, else the legacy BIRD_ANON_DAILY_MESSAGES at 0.01 credit each. 0 = no cap. The administration's visitor
+    profile, once saved, wins over both (``plan_credits``)."""
     explicit = getattr(s, "anon_daily_credits", None)
     if explicit is not None:
         return max(0, int(explicit))
-    return max(0, int(s.anon_daily_messages if messages is None else messages)) * LEGACY_MESSAGE_MICROS
+    return max(0, int(s.anon_daily_messages)) * LEGACY_MESSAGE_MICROS
+
+
+def guest_cents(s) -> int:
+    """The same default in hundredths of a credit, the unit the visitor profile is stored in (rounded up: a small
+    allowance never becomes « no cap »)."""
+    return -(-guest_credits(s) // LEGACY_MESSAGE_MICROS)
+
+
+def plan_credits(s, cents: int) -> int:
+    """A visitor's daily allowance from the visitor profile (hundredths of a credit; a profile saved when the unit
+    was a message reads the same, 0.01 credit each). A profile still at the deployment's default keeps the
+    environment's exact value."""
+    cents = max(0, int(cents))
+    return guest_credits(s) if cents == guest_cents(s) else cents * LEGACY_MESSAGE_MICROS
+
+
+def settlement(held: int, spent: int | None) -> int:
+    """What settles a visitor's hold, in micro-credits (to add to the day): the measured cost minus the hold, with a
+    floor per admitted turn. A turn that measured nothing (no receipt, or no token counted: a clarification question,
+    a fixed answer) keeps its hold as its cost: an admitted turn is never free."""
+    if not spent:
+        return 0
+    return max(MIN_TURN_MICROS, spent) - held
 
 
 def turn_micros(counts: dict, rates=DEFAULT_RATES) -> int | None:
@@ -106,10 +138,12 @@ def turn_micros(counts: dict, rates=DEFAULT_RATES) -> int | None:
 def policy_from(s) -> Policy | None:
     """The policy for visitors without an account on this deployment, or None when no quota applies: both caps at
     0, or a signing key that is not stable (each instance would reject the others' counters at random)."""
-    credits, agent = guest_credits(s), max(0, int(s.anon_daily_agent))
-    if (not credits and not agent) or s.signing == "ephemeral":
+    credits = guest_credits(s)
+    if not credits or s.signing == "ephemeral":
         return None
-    return Policy(credits=credits, agent=agent, ip_factor=max(0, int(s.anon_ip_factor)), tz=valid_tz(s.quota_tz))
+    # credits are the only limit a visitor meets: no separate count of Mode Agent missions (BIRD_ANON_DAILY_AGENT
+    # and the profile's « agent » field are kept for compatibility and no longer refuse anything)
+    return Policy(credits=credits, agent=0, ip_factor=max(0, int(s.anon_ip_factor)), tz=valid_tz(s.quota_tz))
 
 
 def valid_tz(name: str | None) -> str:
@@ -164,7 +198,7 @@ class State:
         if self.plan is None:
             return policy
         if policy.tier == "anon":  # a visitor's allowance is in credits (the server derived it from the profile)
-            return replace(policy, messages=0, agent=self.plan.agent)
+            return replace(policy, messages=0, agent=0)
         return replace(policy, messages=self.plan.messages, agent=self.plan.agent)
 
 
@@ -219,9 +253,10 @@ def cost(*, agent: str = "auto", plan: bool = False, continuation: bool = False)
     return COSTS["agent"] if agent == "on" or plan else COSTS["message"]
 
 
-def hold(policy: Policy, state: State, m: int, a: int) -> int:
-    """Micro-credits a visitor's request holds at admission: nothing for the next part of a turn already counted."""
-    return HOLD_MICROS if (m or a) and state.effective(policy).credits else 0
+def hold(policy: Policy, state: State) -> int:
+    """Micro-credits a visitor's request holds at admission, the next part of a Mode Agent mission like its first:
+    each one calls the model and is settled at its measured cost."""
+    return HOLD_MICROS if state.effective(policy).credits else 0
 
 
 def refusal(policy: Policy, state: State, m: int, a: int, c: int = 0) -> str | None:
@@ -259,7 +294,7 @@ def public(policy: Policy, state: State, now: float) -> dict:
         **({"plan": state.plan.model_dump()} if state.plan else {}),
         **({"credits": credits} if anon else {}),  # a visitor's day, in micro-credits
         "messages": None if anon else _left(policy.messages, state.m, state.plan),
-        "agent": _left(policy.agent, state.a, state.plan),
+        "agent": None if anon else _left(policy.agent, state.a, state.plan),  # a visitor has no count of missions
         "warn_at": policy.warn_at,
         "reset_at": reset_at(now, policy.tz),
         "reset_in": reset_in(now, policy.tz),
@@ -548,6 +583,7 @@ def store_refusal(policy: Policy, counts: dict[str, int], m: int = 1, a: int = 1
     if policy.ip_factor and (
         (held and counts["ic"] - c >= policy.ip_factor * policy.credits)
         or (m and policy.messages and counts["i"] > policy.ip_factor * policy.messages)
+        or (m and policy.ip_turns and counts["i"] > policy.ip_turns)
         or (a and policy.agent and counts["ia"] > policy.ip_factor * policy.agent)
     ):
         return "address"

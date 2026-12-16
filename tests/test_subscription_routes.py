@@ -22,6 +22,7 @@ class Fixture(FakeSupabase):
         self.ops = []
         self.failure = None
         self.access = {}
+        self.guest = None  # the visitor profile's stored allowance, None while it was never saved
 
     def rpc(self, name, args):
         if name != "bird_subscriptions":
@@ -34,6 +35,8 @@ class Fixture(FakeSupabase):
                       access=self.access.get(k, {}),
                       **p["defaults"][k]) for k, name, price in (("anon", "Non connecté", 0), ("free", "Free", 0),
                                                               ("pro", "Premium", 1999))]
+        if self.guest is not None:
+            plans[0]["messages"] = self.guest
         daily = [dict(day=(date.fromisoformat(p["day"]) - timedelta(days=i)).isoformat(), messages=i,
                       agent=0, active=int(i > 0), secret="admin-only") for i in reversed(range(30))]
         data = {"ok": True, "secret": "admin-only"}
@@ -48,6 +51,8 @@ class Fixture(FakeSupabase):
             item = p["plan"]
             if "access" in item:
                 self.access[item["id"]] = item["access"]
+            if item["id"] == "anon":
+                self.guest = item["messages"]
             data["plan"] = {**item, "access": self.access.get(item["id"], {}),
                             "version": item["version"] + 1, "members": 0}
         elif op == "assignments":
@@ -313,3 +318,56 @@ def test_sandbox_limit_survives_partial_update_and_is_cleared_on_shared(env):
         assert saved.status_code == 200 and saved.json()["plan"]["access"]["sandbox_limit"] == expected
         assert db.access["pro"].get("sandbox_limit") == expected
     assert c.post(PATH, headers=WRITE, json={**plan, "access": {"sandbox_limit": 3}}).status_code == 422
+
+
+def _guest_day(db, **kw):
+    """The day's credits a visitor is told, in micro-credits, on a deployment with these settings."""
+    app, _ = make(db, admin_code=CODE, accounts=True, **kw)
+    with TestClient(app) as c:
+        return c.get("/api/health").json()["quota"]["credits"]["limit"]
+
+
+def test_visitor_credits_default_to_the_environment_until_the_profile_is_saved():
+    # never saved: BIRD_ANON_DAILY_CREDITS, else the legacy message count at 0.01 credit each
+    assert _guest_day(Fixture()) == 20_000
+    assert _guest_day(Fixture(), anon_daily_messages=10) == 100_000
+    assert _guest_day(Fixture(), anon_daily_credits=50_000, anon_daily_messages=10) == 50_000
+    assert _guest_day(Fixture(), anon_daily_credits=25_000) == 25_000  # finer than a hundredth: kept exactly
+    db = Fixture()
+    _guest_day(db, anon_daily_credits=25_000)
+    assert db.ops[-1][1]["defaults"]["anon"] == {"messages": 3, "agent": 0}  # rounded up, never « no cap »
+
+
+def test_the_saved_visitor_profile_wins_over_both_environment_variables():
+    db = Fixture()
+    db.guest = 7  # hundredths of a credit
+    assert _guest_day(db) == 70_000
+    assert _guest_day(db, anon_daily_credits=50_000, anon_daily_messages=10) == 70_000
+    db.guest = 0  # the administration lifted the cap
+    app, _ = make(db, admin_code=CODE, accounts=True, anon_daily_credits=50_000)
+    with TestClient(app) as c:
+        assert c.get("/api/health").json()["quota"]["credits"] is None
+
+
+def test_a_profile_saved_as_a_message_count_keeps_the_same_allowance():
+    # before credits, the profile stored N messages a day; the guest already got N × 0.01 credit: unchanged
+    db = Fixture()
+    db.guest = 12
+    assert _guest_day(db) == 12 * 10_000
+    assert _guest_day(db, anon_daily_messages=2) == 120_000
+
+
+def test_admin_saves_the_visitor_credits_and_refuses_invalid_values(env):
+    c, db, _ = env
+    signed(c)
+    plan = next(p for p in c.get(PATH).json()["plans"] if p["id"] == "anon")
+    plan.pop("members")
+    assert plan["messages"] == 2 and plan["agent"] == 0  # 0.02 credit a day, no count of missions
+    saved = c.post(PATH, headers=WRITE, json={**plan, "messages": 5})
+    assert saved.status_code == 200 and saved.json()["plan"]["messages"] == 5 and db.guest == 5
+    assert c.get("/api/health").json()["quota"]["credits"]["limit"] == 50_000  # applied at once
+    writes = len([op for op, _ in db.ops if op == "save"])
+    for bad in (dict(messages=-1), dict(messages=1_000_001), dict(messages=0.5), dict(messages="5"),
+                dict(messages=1, agent=2), dict(price_cents=100), dict(name="Visiteurs"), dict(credit_cents=5)):
+        assert c.post(PATH, headers=WRITE, json={**plan, **bad}).status_code == 422, bad
+    assert len([op for op, _ in db.ops if op == "save"]) == writes

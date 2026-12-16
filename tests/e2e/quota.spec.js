@@ -263,21 +263,15 @@ async function surprises(browser, cfg) {
   check((await left(s.page)).credits.remaining === 50000, "a turn that failed on the server is refunded (0.05 credit left after 1 answer and 1 failure)");
   await s.context.close();
 
-  // --- the Mode Agent cap: « Envoyer en mode simple »
+  // --- Mode Agent has no count of its own: missions use the day's credits like any turn
   s = await open(browser, cfg, { agent: "on" });
   await say(s.page, "Mission 1");
   await say(s.page, "Mission 2");
-  const card = s.page.locator("#quota-card");
-  check((await cardShown(s.page)) && (await card.getAttribute("data-scope")) === "agent", "Mode Agent cap: its own card");
-  check((await card.innerText()).includes(s.T.agent), `« ${s.T.agent} »`);
-  check(/1 mission (par jour|a day)/.test(await card.innerText()), "one mission: the singular");
-  check((await s.page.inputValue("#composer-input")) === "Mission 2", "the message is back in the box");
-  await shot(s.page, `quota-agent-${cfg.name}.png`);
-  await card.locator('[data-act="quota-simple"]').click();
-  await s.page.waitForFunction(() => !document.getElementById("btn-send").hidden && !document.getElementById("composer-input").value);
   await sleep(300);
-  check(!(await cardShown(s.page)), `« ${s.T.simple} »: the message goes in simple mode, the card leaves`);
-  check((await left(s.page)).credits.remaining === 40000, "two turns counted, the refused one not");
+  check(!(await cardShown(s.page)), "two Mode Agent missions in a row: no card, no cap of missions");
+  check((await left(s.page)).agent === null, "no missions counter in the visitor's day");
+  check(!/mission/i.test(await s.page.locator("#composer, .composer").first().innerText()), "no count of missions near the message box");
+  check((await left(s.page)).credits.remaining === 40000, "two turns counted in credits");
   check(s.seen.errors.length === 0, `no script or CSP error ${s.seen.errors.join(" | ")}`);
   await s.context.close();
 }

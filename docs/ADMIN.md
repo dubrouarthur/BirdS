@@ -313,7 +313,7 @@ installés » et le formulaire envoie seulement l'e-mail (si la clé est posée)
 | `BIRD_ADMIN_EMAILS` | l'adresse du propriétaire (porte « compte », active une fois les comptes ouverts ; destinataire par défaut des messages « Nous écrire ») |
 | `BIRD_RESEND_API_KEY`, `BIRD_CONTACT_TO`, `BIRD_CONTACT_FROM` | « Nous écrire » par e-mail (§ Messages ci-dessus) |
 | `BIRD_ACCOUNTS` | `1` (ou supprimer la variable) **après** les étapes Supabase ci-dessus |
-| `BIRD_ANON_DAILY_CREDITS` | rien à poser : 0,02 crédit par jour par défaut sur Vercel (le mur d'inscription doux arrive quand ils sont utilisés ; `docs/QUOTAS.md` § 16). L'ancienne `BIRD_ANON_DAILY_MESSAGES` reste lue : 0,01 crédit l'unité |
+| `BIRD_ANON_DAILY_CREDITS` | rien à poser : l'enveloppe se règle dans Abonnements → « Non connecté » (champ « Crédits par jour », qui l'emporte sur les variables) ; 0,02 crédit par jour par défaut sur Vercel (le mur d'inscription doux arrive quand ils sont utilisés ; `docs/QUOTAS.md` § 16). L'ancienne `BIRD_ANON_DAILY_MESSAGES` reste lue : 0,01 crédit l'unité |
 | `BIRD_SIGNING_SECRET` | déjà posé : doit rester stable (cookies de session, quota, console) |
 | `BIRD_SUPABASE_URL`, `BIRD_SUPABASE_SECRET_KEY`, `BIRD_SUPABASE_PUBLISHABLE_KEY` | déjà posés |
 

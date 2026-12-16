@@ -62,9 +62,9 @@ def test_policy_is_off_with_an_ephemeral_key_and_on_with_a_stable_one():
     for signing in ("configured", "derived"):
         p = Q.policy_from(Settings(signing=signing, **caps))
         # a visitor's allowance is in credits: the legacy count of messages at 0.01 credit each, never a message cap
-        assert (p.tier, p.credits, p.messages, p.agent, p.ip_factor, p.tz) == ("anon", 500_000, 0, 5, 10, TZ)
-    only_agent = Q.policy_from(Settings(signing="configured", anon_daily_agent=5))
-    assert (only_agent.credits, only_agent.messages, only_agent.agent) == (0, 0, 5)  # only the agent cap
+        assert (p.tier, p.credits, p.messages, p.agent, p.ip_factor, p.tz) == ("anon", 500_000, 0, 0, 10, TZ)
+    # credits are the only limit: the old count of Mode Agent missions no longer makes a policy of its own
+    assert Q.policy_from(Settings(signing="configured", anon_daily_messages=0, anon_daily_agent=5)) is None
 
 
 def test_guest_credits_come_from_the_new_variable_or_from_the_legacy_message_count():
@@ -73,11 +73,15 @@ def test_guest_credits_come_from_the_new_variable_or_from_the_legacy_message_cou
     # an environment that only sets the old variable keeps a sane allowance: 0.01 credit per message
     assert Q.guest_credits(Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_MESSAGES": "10"})) == 100_000
     assert Q.guest_credits(Settings.from_env({"BIRD_ANON_DAILY_MESSAGES": "0"})) == 0  # still « no cap »
-    # the new variable is written in credits and wins over the old one and over the visitor profile's count
+    # the new variable is written in credits and wins over the old one
     both = Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_CREDITS": "0,05", "BIRD_ANON_DAILY_MESSAGES": "10"})
-    assert both.anon_daily_credits == 50_000 and Q.guest_credits(both) == Q.guest_credits(both, 7) == 50_000
+    assert both.anon_daily_credits == 50_000 and Q.guest_credits(both) == 50_000 and Q.guest_cents(both) == 5
     assert Q.guest_credits(Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_CREDITS": "0"})) == 0  # off
-    assert Q.guest_credits(hosted, 5) == 50_000  # the admin's visitor profile: its count, same unit
+    # the administration's visitor profile (hundredths of a credit) wins over both once it differs from the default
+    assert Q.plan_credits(hosted, 5) == Q.plan_credits(both, 7) - 20_000 == 50_000
+    assert Q.plan_credits(both, 0) == 0 and Q.plan_credits(hosted, 2) == 20_000
+    fine = Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_CREDITS": "0.025"})
+    assert Q.guest_cents(fine) == 3 and Q.plan_credits(fine, 3) == 25_000  # the default keeps its exact value
     for bad in ("-1", "abc", "nan", "1e9", ""):
         assert Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_CREDITS": bad}).anon_daily_credits is None
     assert Q.policy_from(Settings(signing="configured", anon_daily_credits=30_000)).credits == 30_000
@@ -97,8 +101,8 @@ def test_a_turn_costs_its_tokens_at_the_rate_of_a_free_account():
 def test_credits_admit_until_the_allowance_is_used_up_then_refuse():
     p = Q.Policy(credits=20_000, agent=1)
     st = Q.fresh(NOON, TZ)
-    assert Q.hold(p, st, 1, 0) == Q.HOLD_MICROS and Q.hold(p, st, 0, 0) == 0  # a continuation holds nothing
-    assert Q.hold(Q.Policy(messages=5, tier="free"), st, 1, 0) == 0  # members are not counted here
+    assert Q.hold(p, st) == Q.HOLD_MICROS  # every part of a turn, the next segment of a mission too
+    assert Q.hold(Q.Policy(messages=5, tier="free"), st) == 0  # members are not counted here
     st.c = 19_999  # as for a member, a partial rest never refuses the last turn
     assert Q.refusal(p, st, 1, 0, Q.HOLD_MICROS) is None
     st.c = 20_000
