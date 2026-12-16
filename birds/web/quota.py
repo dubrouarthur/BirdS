@@ -1,4 +1,8 @@
-"""Daily usage quota for visitors without an account (docs/QUOTAS.md).
+"""Daily usage quota for visitors without an account (docs/QUOTAS.md): an allowance in credits.
+
+A visitor's allowance is a small number of credits a day (``Policy.credits``, micro-credits), counted as a member's
+monthly credits are: the tokens of the turn at the published rate of the hosted model. A turn holds a fixed amount at
+admission (the headers leave before the model answers) and is settled at its real cost once measured.
 
 Two stages. The first is always there: the day's counter travels in a signed cookie (``bird_q``), so any serverless
 instance can check and increment it without a database. The second is optional (a key-value store over HTTPS,
@@ -38,6 +42,14 @@ DEFAULT_TZ = "Europe/Paris"
 # units of one /api/chat request: (messages, agent missions). Weighting a Réflexion level or a long generation
 # happens here, after its real cost is measured (a turn is already bounded by BIRD_MAX_TOKENS and BIRD_MAX_SECONDS)
 COSTS = {"message": (1, 0), "agent": (1, 1), "continuation": (0, 0)}
+# credits (1 credit = 1 000 000 micro-credits, as in birds/web/cloud_pricing.py)
+MICRO = 1_000_000
+HOLD_MICROS = 10_000  # held at admission, settled at the measured cost (kept as is when nothing was measured)
+LEGACY_MESSAGE_MICROS = 10_000  # one unit of the old « messages a day » setting, in credits (0.01)
+MAX_TICKET_MICROS = 100 * MICRO  # a settlement beyond this is not a turn's
+# the hosted model's public rates (micro-credits per million tokens: input, output, cached input) when no published
+# price book can be read; the same figures as the book's first revision
+DEFAULT_RATES = (360_000, 2_160_000, None)
 STORE_TIMEOUT_S = 0.8
 STORE_PAUSE_S = 30.0  # after a failure the store is left alone this long (no 0.8 s added to every turn)
 KEY_PREFIX = "bq"
@@ -49,6 +61,7 @@ class Policy:
 
     messages: int = 0
     agent: int = 0
+    credits: int = 0  # micro-credits a day (a visitor without an account); the message cap is then unused
     ip_factor: int = 10  # stage 2: the cap per address is this many times the cap per browser; 0 = none
     tz: str = DEFAULT_TZ
     tier: str = "anon"
@@ -62,14 +75,41 @@ class Policy:
             return 0
         return min(5, max(min(3, self.messages // 3), math.ceil(self.messages * 0.2)))
 
+    @property
+    def credits_warn_at(self) -> int:
+        """The page says how much of the day's credits is left from here: a fifth of them, one turn's hold at least."""
+        return max(HOLD_MICROS, math.ceil(self.credits * 0.2)) if self.credits > 0 else 0
+
+
+def guest_credits(s, messages: int | None = None) -> int:
+    """A visitor's daily allowance, in micro-credits: BIRD_ANON_DAILY_CREDITS when it is set, else the legacy count
+    of messages (the environment's, or the visitor profile's ``messages``) at 0.01 credit each. 0 = no cap."""
+    explicit = getattr(s, "anon_daily_credits", None)
+    if explicit is not None:
+        return max(0, int(explicit))
+    return max(0, int(s.anon_daily_messages if messages is None else messages)) * LEGACY_MESSAGE_MICROS
+
+
+def turn_micros(counts: dict, rates=DEFAULT_RATES) -> int | None:
+    """The measured cost of a turn in micro-credits, as bird_cloud_usage charges a member: prompt, cached and
+    completion tokens at their rate per million, rounded up. None when nothing was measured."""
+    tin, tout = counts.get("prompt_tokens"), counts.get("completion_tokens")
+    if type(tin) is not int or type(tout) is not int or tin < 0 or tout < 0:
+        return None
+    rate_in, rate_out, rate_cached = rates
+    cached = counts.get("cached_tokens")
+    cached = cached if type(cached) is int and 0 <= cached <= tin else 0
+    pico = (tin - cached) * rate_in + cached * (rate_cached or rate_in) + tout * rate_out
+    return min(MAX_TICKET_MICROS, -(-pico // MICRO))
+
 
 def policy_from(s) -> Policy | None:
     """The policy for visitors without an account on this deployment, or None when no quota applies: both caps at
     0, or a signing key that is not stable (each instance would reject the others' counters at random)."""
-    messages, agent = max(0, int(s.anon_daily_messages)), max(0, int(s.anon_daily_agent))
-    if (not messages and not agent) or s.signing == "ephemeral":
+    credits, agent = guest_credits(s), max(0, int(s.anon_daily_agent))
+    if (not credits and not agent) or s.signing == "ephemeral":
         return None
-    return Policy(messages=messages, agent=agent, ip_factor=max(0, int(s.anon_ip_factor)), tz=valid_tz(s.quota_tz))
+    return Policy(credits=credits, agent=agent, ip_factor=max(0, int(s.anon_ip_factor)), tz=valid_tz(s.quota_tz))
 
 
 def valid_tz(name: str | None) -> str:
@@ -112,6 +152,7 @@ class State:
     id: str  # 80 random bits drawn with the day's counter: no link to the person, the address or another day
     m: int = 0  # messages used
     a: int = 0  # agent missions used
+    c: int = 0  # micro-credits used (a visitor without an account)
     adj: list[str] = field(default_factory=list)  # nonces of the last tickets applied
     plan: Limits | None = None  # server only, never read from a cookie or an adjustment ticket
     monthly: bool = False  # verified on the server for this request, not persisted in the daily store
@@ -122,6 +163,8 @@ class State:
             return replace(policy, messages=0, agent=0)
         if self.plan is None:
             return policy
+        if policy.tier == "anon":  # a visitor's allowance is in credits (the server derived it from the profile)
+            return replace(policy, messages=0, agent=self.plan.agent)
         return replace(policy, messages=self.plan.messages, agent=self.plan.agent)
 
 
@@ -146,13 +189,15 @@ def read(token: str | None, key: bytes, now: float, tz: str) -> State:
     if not isinstance(ident, str) or not 8 <= len(ident) <= 32:
         return fresh(now, tz)
     adj = p.get("adj") if isinstance(p.get("adj"), list) else []
-    return State(d=p["d"], id=ident, m=_count(p.get("m")), a=_count(p.get("a")),
+    # a counter written before the credits (same day, an older deployment): its messages at their value in credits
+    used = _count(p.get("c")) if "c" in p else _count(p.get("m")) * LEGACY_MESSAGE_MICROS
+    return State(d=p["d"], id=ident, m=_count(p.get("m")), a=_count(p.get("a")), c=used,
                  adj=[t for t in adj if isinstance(t, str) and len(t) <= 16][-ADJ_KEPT:])  # fmt: skip
 
 
 def write(state: State, key: bytes, now: float, tz: str) -> str:
     payload = {"k": "quota", "v": VERSION, "d": state.d, "id": state.id, "m": state.m, "a": state.a,
-               "adj": state.adj[-ADJ_KEPT:]}  # fmt: skip
+               "c": state.c, "adj": state.adj[-ADJ_KEPT:]}  # fmt: skip
     return tokens.sign(payload, key, reset_at(now, tz) - now, now)
 
 
@@ -174,9 +219,17 @@ def cost(*, agent: str = "auto", plan: bool = False, continuation: bool = False)
     return COSTS["agent"] if agent == "on" or plan else COSTS["message"]
 
 
-def refusal(policy: Policy, state: State, m: int, a: int) -> str | None:
-    """The scope of the cap this request would pass ("messages" | "agent"), or None: it may run."""
+def hold(policy: Policy, state: State, m: int, a: int) -> int:
+    """Micro-credits a visitor's request holds at admission: nothing for the next part of a turn already counted."""
+    return HOLD_MICROS if (m or a) and state.effective(policy).credits else 0
+
+
+def refusal(policy: Policy, state: State, m: int, a: int, c: int = 0) -> str | None:
+    """The scope of the cap this request would pass ("credits" | "messages" | "agent"), or None: it may run. Credits
+    are refused once the day's allowance is used up: as for a member, a partial rest never refuses the last turn."""
     policy = state.effective(policy)
+    if c and policy.credits and state.c >= policy.credits:
+        return "credits"
     if m and policy.messages and state.m + m > policy.messages:
         return "messages"
     if a and policy.agent and state.a + a > policy.agent:
@@ -199,9 +252,13 @@ def public(policy: Policy, state: State, now: float) -> dict:
         plan = state.plan.model_dump(exclude={"messages", "agent"}) if state.plan else None
         return {"tier": policy.tier, **({"plan": plan} if plan else {})}
     policy = state.effective(policy)
+    anon = policy.tier == "anon"
+    credits = {"limit": policy.credits, "remaining": max(0, policy.credits - state.c),
+               "warn_at": policy.credits_warn_at} if policy.credits else None  # fmt: skip
     return {
         **({"plan": state.plan.model_dump()} if state.plan else {}),
-        "messages": _left(policy.messages, state.m, state.plan),
+        **({"credits": credits} if anon else {}),  # a visitor's day, in micro-credits
+        "messages": None if anon else _left(policy.messages, state.m, state.plan),
         "agent": _left(policy.agent, state.a, state.plan),
         "warn_at": policy.warn_at,
         "reset_at": reset_at(now, policy.tz),
@@ -211,10 +268,12 @@ def public(policy: Policy, state: State, now: float) -> dict:
 
 
 def headers(policy: Policy, state: State, now: float, scope: str = "messages") -> dict[str, str]:
-    """RateLimit-Limit / -Remaining / -Reset (seconds left, like Retry-After) for the message cap, or for the
-    agent cap when it is the one that refused."""
+    """RateLimit-Limit / -Remaining / -Reset (seconds left, like Retry-After) for the day's credits of a visitor
+    (micro-credits) or the message cap of a member, or for the agent cap when it is the one that refused."""
     policy = state.effective(policy)
     limit, used = (policy.agent, state.a) if scope == "agent" else (policy.messages, state.m)
+    if scope != "agent" and policy.credits:
+        limit, used = policy.credits, state.c
     if not limit:
         return {}
     return {
@@ -227,11 +286,14 @@ def headers(policy: Policy, state: State, now: float, scope: str = "messages") -
 # ---------------------------------------------------------------- adjustment tickets
 
 
-def make_ticket(state: State, key: bytes, m: int, a: int, now: float) -> str:
+def make_ticket(state: State, key: bytes, m: int, a: int, now: float, c: int = 0) -> str:
     """A signed adjustment of ``state``, issued inside the stream once its headers (and cookie) are gone: the
-    refund of a turn that failed on the server (-1), or the mission of a team decided in « auto » (+1). The page
+    refund of a turn that failed on the server (-1), the mission of a team decided in « auto » (+1), or the
+    settlement of the credits held at admission (``c``, micro-credits: the measured cost minus the hold). The page
     posts it to POST /api/quota."""
     payload = {"k": "quota_adj", "id": state.id, "d": state.d, "t": secrets.token_urlsafe(4), "m": m, "a": a}
+    if c:
+        payload["c"] = c
     return tokens.sign(payload, key, TICKET_TTL, now)
 
 
@@ -246,9 +308,12 @@ def apply_ticket(state: State, ticket: str, key: bytes, now: float) -> bool:
         return False
     if m not in (-1, 0, 1) or a not in (-1, 0, 1) or isinstance(m, bool) or isinstance(a, bool):
         return False
+    c = p.get("c", 0)
+    if type(c) is not int or abs(c) > MAX_TICKET_MICROS:
+        return False
     if not isinstance(nonce, str) or not nonce or nonce in state.adj:
         return False
-    state.m, state.a = max(0, state.m + m), max(0, state.a + a)
+    state.m, state.a, state.c = max(0, state.m + m), max(0, state.a + a), max(0, state.c + c)
     state.adj = (state.adj + [nonce])[-ADJ_KEPT:]
     return True
 
@@ -421,7 +486,7 @@ class Shared:
             print(json.dumps({"event": "quota_store", "ok": False}), flush=True)  # no address, id or token
             return None
 
-    def _counters(self, state: State, ip: str, m: int, a: int, now: float, tz: str) -> list[list]:
+    def _counters(self, state: State, ip: str, m: int, a: int, now: float, tz: str, c: int = 0) -> list[list]:
         fp, exp = fingerprint(self.key, state.d, ip), reset_at(now, tz) + 86400
         base = f"{KEY_PREFIX}:{state.d}"
         pairs = (
@@ -429,28 +494,35 @@ class Shared:
             (f"{base}:ta:{state.id}", a),
             (f"{base}:i:{fp}", m),
             (f"{base}:ia:{fp}", a),
+            # micro-credits of this counter and of the address: only when the request draws on them
+            *(((f"{base}:c:{state.id}", c), (f"{base}:ic:{fp}", c)) if c else ()),
         )
         return [cmd for name, by in pairs for cmd in (["INCRBY", name, by], ["EXPIREAT", name, exp])]
 
-    def charge(self, state: State, ip: str, m: int, a: int, now: float, tz: str) -> dict[str, int] | None:
-        """Count an admitted request; the totals after it: {"t", "ta"} for this counter, {"i", "ia"} for the address."""
-        if not m and not a:
+    def charge(self, state: State, ip: str, m: int, a: int, now: float, tz: str, c: int = 0) -> dict[str, int] | None:
+        """Count an admitted request; the totals after it: {"t", "ta"} for this counter, {"i", "ia"} for the address,
+        and with credits held (``c``) {"c"} and {"ic"}, in micro-credits."""
+        if not m and not a and not c:
             return None
-        got = self._run(self._counters(state, ip, m, a, now, tz))
+        got = self._run(self._counters(state, ip, m, a, now, tz, c))
         if got is None:
             return None
+        names = (("t", 0), ("ta", 2), ("i", 4), ("ia", 6), *((("c", 8), ("ic", 10)) if c else ()))
         try:
-            counts = {name: int(got[i]) for name, i in (("t", 0), ("ta", 2), ("i", 4), ("ia", 6))}
-        except (TypeError, ValueError):
+            counts = {name: int(got[i]) for name, i in names}
+        except (TypeError, ValueError, IndexError):
             return None
         if ip.strip() in ("", "?"):  # no peer address: not one network, its cap never refuses anyone
             counts["i"] = counts["ia"] = 0
+            if c:
+                counts["ic"] = 0
         return counts
 
-    def adjust(self, state: State, ip: str, m: int, a: int, now: float, tz: str) -> None:
-        """A refund or an agent supplement, applied when it happens (the page's ticket only updates the cookie)."""
-        if m or a:
-            self._run(self._counters(state, ip, m, a, now, tz))
+    def adjust(self, state: State, ip: str, m: int, a: int, now: float, tz: str, c: int = 0) -> None:
+        """A refund, an agent supplement or the settlement of the credits held, applied when it happens (the page's
+        ticket only updates the cookie)."""
+        if m or a or c:
+            self._run(self._counters(state, ip, m, a, now, tz, c))
 
     def relay(self, day: str, ip: str, now: float, tz: str) -> int | None:
         """One more relayed search for this address today (Bird local); the day's total."""
@@ -462,15 +534,20 @@ class Shared:
             return None
 
 
-def store_refusal(policy: Policy, counts: dict[str, int], m: int = 1, a: int = 1) -> str | None:
-    """The scope a store's totals refuse for a request of ``m`` messages and ``a`` missions ("messages" | "agent" |
-    "address"), or None. A cap the request does not draw on never refuses it (a refused request stays counted)."""
+def store_refusal(policy: Policy, counts: dict[str, int], m: int = 1, a: int = 1, c: int = 0) -> str | None:
+    """The scope a store's totals refuse for a request of ``m`` messages, ``a`` missions and ``c`` micro-credits held
+    ("credits" | "messages" | "agent" | "address"), or None. A cap the request does not draw on never refuses it (a
+    refused request stays counted). Credits: refused when the allowance was used up before this request's hold."""
+    held = c and policy.credits and "c" in counts
+    if held and counts["c"] - c >= policy.credits:
+        return "credits"
     if m and policy.messages and counts["t"] > policy.messages:
         return "messages"
     if a and policy.agent and counts["ta"] > policy.agent:
         return "agent"
     if policy.ip_factor and (
-        (m and policy.messages and counts["i"] > policy.ip_factor * policy.messages)
+        (held and counts["ic"] - c >= policy.ip_factor * policy.credits)
+        or (m and policy.messages and counts["i"] > policy.ip_factor * policy.messages)
         or (a and policy.agent and counts["ia"] > policy.ip_factor * policy.agent)
     ):
         return "address"
@@ -480,6 +557,7 @@ def store_refusal(policy: Policy, counts: dict[str, int], m: int = 1, a: int = 1
 def realign(state: State, counts: dict[str, int]) -> None:
     """The store's count for this counter wins when it is higher (two tabs at once, an older cookie played again)."""
     state.m, state.a = max(state.m, counts["t"]), max(state.a, counts["ta"])
+    state.c = max(state.c, counts.get("c", 0))
 
 
 class DailyCounter:

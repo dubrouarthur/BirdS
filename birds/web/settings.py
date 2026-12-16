@@ -197,6 +197,18 @@ def _num(value: str | None, default, cast=float, minimum=None):
     return default if n is not None and minimum is not None and n < minimum else n
 
 
+def _microcredits(value: str | None) -> int | None:
+    """BIRD_ANON_DAILY_CREDITS, written in credits (« 0.02 », « 0,05 ») -> micro-credits. None when absent or unusable
+    (the allowance is then derived from the legacy message count); 0 = no cap."""
+    try:
+        n = float(value.strip().replace(",", ".")) if value is not None and value.strip() else None
+    except (TypeError, ValueError):
+        return None
+    if n is None or not 0 <= n <= 1000:  # also refuses NaN
+        return None
+    return round(n * 1_000_000)
+
+
 def _runner_url(raw: str | None) -> str | None:
     """The runner's address: https only (the token travels in a header), or http on this very machine."""
     u = (raw or "").strip().rstrip("/")
@@ -293,10 +305,13 @@ class Settings:
     contact_from: str | None = None
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
-    # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md). 0 = no cap. A Settings built
-    # in code has none, like one's own server; the hosted deployment (Vercel) gets 2 messages including up to 2 missions a day,
-    # then the soft sign-up wall offers a free account (birds/web/accounts.py)
-    anon_daily_messages: int = 0
+    # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md): an allowance in credits, counted
+    # like a member's (tokens at the published rate). 0 = no cap. A Settings built in code has none, like one's own
+    # server; the hosted deployment (Vercel) gets 0.02 credit a day, then the soft sign-up wall offers a free account
+    # (birds/web/accounts.py). ``anon_daily_credits``: micro-credits (BIRD_ANON_DAILY_CREDITS, in credits); None =
+    # derived from the legacy unit below, 0.01 credit each (quota.LEGACY_MESSAGE_MICROS)
+    anon_daily_credits: int | None = None
+    anon_daily_messages: int = 0  # legacy unit (BIRD_ANON_DAILY_MESSAGES, the admin's visitor profile): 0.01 credit
     anon_daily_agent: int = 0
     anon_ip_factor: int = 10  # with the shared store: cap per address = this many times the cap per browser
     quota_tz: str = "Europe/Paris"  # the reset is midnight there
@@ -588,6 +603,7 @@ class Settings:
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
             # the caps apply by default on the hosted deployment only (Vercel): one's own server has none
             # unless it asks for them
+            anon_daily_credits=_microcredits(get("BIRD_ANON_DAILY_CREDITS")),
             anon_daily_messages=_num(get("BIRD_ANON_DAILY_MESSAGES"), 2 if get("VERCEL") else 0, int, 0),
             anon_daily_agent=_num(get("BIRD_ANON_DAILY_AGENT"), 2 if get("VERCEL") else 0, int, 0),
             anon_ip_factor=_num(get("BIRD_ANON_IP_FACTOR"), 10, int, 0),

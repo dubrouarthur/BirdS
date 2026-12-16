@@ -180,7 +180,7 @@ async function check(browser, lang, width) {
   assert.deepEqual((await el(".sub-allowance").allInnerTexts()).map(s=>s.replace(/[^0-9.,]/g,"").replace(",",".")),["0.07","10.8"]);
   assert.ok(await el(".sub-trend").isHidden());
   assert.equal(await el(".sub-card .sub-quotas,.sub-card .sub-daily").count(),0);
-  assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /2 messages par jour/ : /2 messages a day/);
+  assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /0,02 crédit par jour/ : /0\.02 credit a day/);
   await shot("credits-plans");
   const sandbox = el("#sub-sandbox");
   const capacity = el("#sub-sandbox-limit");

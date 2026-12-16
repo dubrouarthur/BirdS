@@ -1,6 +1,6 @@
 import { h, icon, state, t } from "./core.js";
 import { tierKey, usageRows } from "./account-data.js";
-import { resetWhen } from "./quota-data.js";
+import { creditsLeft, resetWhen } from "./quota-data.js";
 import { sheet } from "./lazy.js";
 import { cloudUsage, monthlyUse } from "./model-picker-data.js";
 
@@ -134,8 +134,12 @@ export function show(box, quota, email, current, refresh, reload, showPlan) {
   box.removeAttribute("aria-busy");
   if (!email) {
     const rows = state.quota?.visitor ? usageRows(state.quota) : [];
+    // A visitor's allowance is a share of the day's credits, never a number of messages.
+    const left = state.quota?.visitor ? creditsLeft(state.quota) : null;
     box.classList.add("use-visitor");
-    box.replaceChildren(h("strong", { text: t(tierKey("anon")) + (rows.length ? " · " + t("account.today") : "") }),
+    box.replaceChildren(h("strong", { text: t(tierKey("anon"))
+      + (rows.length || left !== null ? " · " + t("account.today") : "") }),
+      ...(left !== null ? [span("", t("account.use.credits", { n: left }))] : []),
       ...rows.map(({ key, used, limit }) => span("", (key === "account.use.agent" ? "Missions" : t(key))
         + " " + number(used) + "/" + number(limit))));
     return;

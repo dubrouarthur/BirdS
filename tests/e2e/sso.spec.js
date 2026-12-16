@@ -1,5 +1,5 @@
 // Sign-in with Google / Microsoft, end to end (docs/SSO.md), against the real server path:
-// tests/fixtures/account_server.py --sso google,azure (1 message a day without an account, Supabase in memory).
+// tests/fixtures/account_server.py --sso google,azure (0.01 credit a day without an account, Supabase in memory).
 //   node tests/e2e/sso.spec.js                 (starts and stops the servers itself; isolated ports, or SSO_PORT and SSO_PORT+1)
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/sso.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.

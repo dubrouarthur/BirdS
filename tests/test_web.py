@@ -1466,7 +1466,8 @@ def test_static_payload_budget():
     # Keep an extra 6 kB out of the initial page after the file sync update.
     # Upload progress, owner checks and bilingual errors, net of moving the morning
     # brief's location code to first use (+1,073 bytes over the former ceiling).
-    assert total < 4_455_200, f"static payload is {total} bytes"
+    # The visitor's day in credits: share left, settlement tickets and bilingual labels (+2,469 bytes).
+    assert total < 4_457_700, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

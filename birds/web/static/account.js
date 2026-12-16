@@ -489,7 +489,6 @@ const when = () => {
 
 function wallCard(scope) {
   const local = !!hooks.localOffered?.();
-  const limit = state.quota?.messages?.limit ?? "";
   const sso = ways().sso.length ? ".sso" : "";
   const short = shortOffer(acc.offer);
   return [
@@ -502,7 +501,7 @@ function wallCard(scope) {
     // Keep the network limit visible on mobile.
     h("p", {
       class: `acct-lead${short && scope !== "address" ? " acct-wide" : ""}`,
-      text: scope === "address" ? t(`account.wall.lead.address${sso}`) : t(`account.wall.lead${sso}`, { n: limit }),
+      text: scope === "address" ? t(`account.wall.lead.address${sso}`) : t(`account.wall.lead${sso}`),
     }),
     short && h("p", { class: "acct-short", text: t(short.key, { n: short.n, m: short.m }) +
       (historyOffered() ? " " + t("account.benefit.sync") : "") }),
@@ -551,7 +550,7 @@ function render(q, scope) {
     $("conversation")?.after(wall);
   }
   if (!wall) return false;
-  const sig = show ? [scope, state.prefs.lang, JSON.stringify(ways()), q.messages?.limit, q.resetAt, JSON.stringify(acc.offer), !!hooks.localOffered?.()].join("|") : ""; // prettier-ignore
+  const sig = show ? [scope, state.prefs.lang, JSON.stringify(ways()), q.credits?.limit, q.resetAt, JSON.stringify(acc.offer), !!hooks.localOffered?.()].join("|") : ""; // prettier-ignore
   if (wall.dataset.sig !== sig) {
     wall.dataset.sig = sig;
     const focused = wall.contains(document.activeElement) ? document.activeElement.id : "";

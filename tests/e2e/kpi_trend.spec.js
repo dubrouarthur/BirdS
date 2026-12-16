@@ -45,7 +45,7 @@ async function check(browser, mobile, lang="fr") {
   await page.waitForFunction(()=>document.querySelector("#composer-input").value.includes("KPI"));
   const remaining = () => page.evaluate(async () => {
     const {quota} = await (await fetch("/api/health", {cache:"no-store"})).json();
-    return quota?.tier === "anon" ? quota.messages.remaining : null;
+    return quota?.tier === "anon" ? quota.credits.remaining : null;
   });
   const before = await remaining();
   if (before !== null) assert.ok(before > 0, "No visitor trial available");

@@ -52,7 +52,7 @@ export function setQuota(raw, scope = null) {
   else renderQuota();
 }
 
-/** Why a new message cannot go now ("messages" | "address"), or null: checked before sending, so the message stays
+/** Why a new message cannot go now ("credits" | "messages" | "address"), or null: checked before sending, so the message stays
  *  in the box instead of making a request the server would refuse. */
 export function quotaStop() {
   return applies() ? quotaBlocks(state.quota) : null;
@@ -73,9 +73,10 @@ export function quotaNudge() {
 
 /** A 429 « quota_reached »: its detail (or, body lost, its headers) becomes the state. */
 export function quotaRefused(detail, headers) {
-  const scope = detail?.quota?.scope || "messages";
+  const unit = extras.member?.() ? "messages" : "credits"; // a visitor's day is in credits
+  const scope = detail?.quota?.scope || unit;
   if (detail?.quota) return setQuota(detail.quota, scope);
-  state.quota = quotaFromHeaders((name) => headers?.get(name)) || state.quota;
+  state.quota = quotaFromHeaders((name) => headers?.get(name), Date.now(), unit) || state.quota;
   if (handlers.onChange) handlers.onChange();
   else renderQuota();
 }
@@ -155,11 +156,13 @@ function card(q, scope) {
   const agent = scope === "agent";
   const n = (agent ? q.agent?.limit : q.messages?.limit) ?? "";
   const one = n === 1 ? ".one" : "";
+  // a visitor's credits are never a figure; « .user »: an account's own daily cap (installations without credits)
+  const own = tk(`quota.body${one}`);
   const body = agent
     ? t(tk(`quota.agent.body${one}`), { n, when: when(q) })
     : scope === "address"
       ? t("quota.body.address", { when: when(q) })
-      : t(tk(`quota.body${one}`), { n, when: when(q) });
+      : t(scope === "credits" || !STRINGS[state.prefs.lang]?.[own] ? "quota.body" : own, { n, when: when(q) });
   return [
     icon("moon"),
     h(
@@ -248,7 +251,7 @@ export function renderQuota() {
   }
   const monthly = !q?.visitor && (state.health?.monthly_tracking || state.health?.cloud_usage);
   const left = q && !scope && !monthly ? leftLine(q) : null;
-  const custom = left && extras.line?.(left); // « Encore 3 messages sans compte · Créer un compte gratuit »
+  const custom = left && extras.line?.(left); // « Encore 40 % de vos crédits sans compte · Créer un compte gratuit »
   if (custom) {
     if (note.dataset.custom !== custom.text || !note.firstElementChild) {
       note.dataset.custom = custom.text;
