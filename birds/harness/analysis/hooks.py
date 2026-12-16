@@ -228,6 +228,12 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
             # ---- end agent vs Qwen Code
             try:
                 result = run_query(f, plan["query"], lang)
+                used = [c.name for c in f.columns if c.derived and c.name in str(plan["query"])]
+                if used and isinstance(result, dict):
+                    said = (" « {0} » est calculé par Bird, ligne par ligne : ce n'est pas une colonne du fichier."
+                            if lang != "en" else
+                            " \"{0}\" is computed by Bird, row by row: it is not a column of the file.")
+                    result["method"] = (result.get("method") or "").rstrip() + said.format(used[0])
                 chart = chart_from_result(result, lang, "analysis", name, type_=_chart_type(plan, result))
                 if chart is not None:
                     chart["id"] = "a1"
@@ -486,10 +492,10 @@ def _settle(run) -> None:
         run.plan = taskplan.settle(run.plan, run.answer)
 
 
-def _program_numbers(run) -> list[float]:
-    """The figures printed this turn by programs the model ran on Bird's computer (run_python, run_command) and that
-    ended well: computed on the file, like the harness's own result."""
-    from birds.harness.analysis.verify import numbers_in
+def _program_numbers(run, name: str) -> list[float]:
+    """The figures computed this turn on the file ``name`` by programs the model ran on Bird's computer (run_python,
+    run_command) and that ended well; never a figure written in the program itself (verify.program_numbers)."""
+    from birds.harness.analysis.verify import program_numbers
 
     steps = list(getattr(run, "steps", None) or [])
     tools = [m for m in getattr(run, "messages", None) or [] if isinstance(m, dict) and m.get("role") == "tool"]
@@ -497,8 +503,9 @@ def _program_numbers(run) -> list[float]:
         [str(s.result or "") for s in steps]
     out: list[float] = []
     for step, text in zip(steps, texts, strict=False):
-        if step.tool in ("run_python", "run_command") and not step.error and not re.match(r"\s*\[exit code [1-9]", text):
-            out += [float(v) for v, _ in numbers_in(text[:20_000])]
+        if step.tool in ("run_python", "run_command") and not step.error:
+            args = getattr(step, "arguments", None) or {}
+            out += program_numbers(str(args.get("code") or args.get("command") or ""), text, [name])
     return out
 
 
@@ -553,11 +560,9 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
         # The model computed something the planner had no column for (a ratio, a product of two columns) with a
         # program on Bird's computer, and answers with that program's figures: they are computed on the file too.
         # Production, 16/12/2026: the revenue per region it had computed was replaced by the total quantity.
-        program = _program_numbers(run)
+        program = _program_numbers(run, prep.name)
         if program and _quotes_file(answer, program) and not check_numbers(answer, allowed + program, request):
-            if not _quotes_file(answer, allowed):
-                prep.card.pop("answer", None)  # the harness's own result is another measure: not shown beside it
-                prep.plan = None
+            # the harness's own verified result stays on the card beside it: never dropped for a program's output
             run.report = {**(getattr(run, "report", None) or {}), "data_check": {"program": True}}
             return
     if prep.result is not None and (bad or not answer.strip()):

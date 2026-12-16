@@ -513,6 +513,7 @@ export const STRINGS = {
     "chart.source.model": "Chiffres fournis par Bird, non vérifiés",
     "chart.source.example": "Exemple fictif",
     "chart.source.answer": "Chiffres de la réponse précédente",
+    "chart.source.program": "Calculé par un programme sur votre fichier",
     "chart.source.data": "Données : statistiques publiques",
     "chart.reshaped": "Données remises en forme : {notes}",
     "chart.reshaped.total_dropped":
@@ -2175,6 +2176,7 @@ export const STRINGS = {
     "chart.source.model": "Figures from Bird, not verified",
     "chart.source.example": "Made-up example",
     "chart.source.answer": "Figures from the previous answer",
+    "chart.source.program": "Computed by a program on your file",
     "chart.source.data": "Data: public statistics",
     "chart.reshaped": "Data reshaped: {notes}",
     "chart.reshaped.total_dropped":

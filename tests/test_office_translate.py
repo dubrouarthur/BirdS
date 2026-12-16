@@ -129,3 +129,84 @@ def test_second_language_starts_again_from_the_upload():
     assert office_translate.plan("traduis en espagnol", [], ["rapport_ventes.docx"], made) == (None, None)
     made = [{"turn": 1, "name": "autre-EN.docx"}]
     assert office_translate.plan("traduis en espagnol", [], ["rapport_ventes.docx"], made) == (None, None)
+
+
+@pytest.mark.parametrize("words", [
+    "traduis ce contrat en anglais. L'original est en allemand.", "traduis ce document en anglais, pas en allemand",
+    "ce document est en espagnol, traduis-le en français", "ce document est en espagnol, traduis-le",
+    "compare la version en anglais et en allemand", "traduis ce document en anglais (il est en allemand)",
+    "ce document a été traduit en allemand, vérifie la traduction", "translate the German parts to English",
+    "traduis ce document en espagnol et en arabe", "traduis ce document en anglais et en japonais",
+    "traduis ce document en japonais", "translate this document into Spanish and Korean",
+    "traduis-le en anglais et envoie-le à Pierre en allemand", "traduis ce document en chinois traditionnel",
+])
+def test_a_language_named_elsewhere_is_no_second_target_and_none_is_dropped(words):
+    """Review 16/12/2026: « L'original est en allemand » became a German copy, « et en arabe » vanished."""
+    for ext in (".docx", ".pptx"):
+        assert office_translate.targets(words, ext) is None
+
+
+@pytest.mark.parametrize(("words", "expected"), [
+    ("traduis ce document en anglais et en allemand", ("English", "German")),
+    ("translate this document from German into Spanish and Italian", ("Spanish", "Italian")),
+    ("traduis ce document de l'anglais vers l'espagnol", ("Spanish",)),
+    ("traduis ce document en néerlandais sans changer la mise en page", ("Dutch",)),
+    ("traduis ce document en espagnol en gardant la mise en page", ("Spanish",)),
+    ("Fais une version en français", ("French",)),
+])
+def test_one_asked_list_gives_every_target(words, expected):
+    assert office_translate.targets(words, ".docx") == expected
+
+
+def _effort(mapping, language, reply):
+    import json
+    from types import SimpleNamespace
+
+    run = SimpleNamespace()
+    translate_turn_usage = translate_turn._translation_usage
+    translate_turn._translation_usage = lambda run, out: None
+    try:
+        changes = office_translate.best_effort(
+            run, mapping, list(translate_turn._groups(mapping)), language,
+            lambda batch, retry=False: {"text": json.dumps({k: reply(k, v) for k, v in batch.items()})})
+    finally:
+        translate_turn._translation_usage = translate_turn_usage
+    return changes, run.office_kept
+
+
+EN = {f"p{i}": f"The quarterly report number {i} shows that revenue grew strongly across all the regions this year."
+      for i in range(20)}
+DE = {f"p{i}": f"Der Quartalsbericht Nummer {i} zeigt, dass der Umsatz in allen Regionen stark gestiegen ist."
+      for i in range(20)}
+
+
+@pytest.mark.parametrize(("mapping", "language"), [(EN, "Spanish"), (DE, "Spanish"), (EN, "Italian"), (EN, "Dutch"),
+                                                   (DE, "Portuguese"), (DE, "English")])
+def test_prose_echoed_unchanged_is_never_delivered_as_translated(mapping, language):
+    """Review 16/12/2026: 1 passage of 20 translated was delivered as a translation, with no note."""
+    def one(key, value):
+        return f"Informe trimestral número {key[1:]} traducido." if key == "p0" else value
+
+    with pytest.raises(translate_turn.Incomplete):
+        _effort(mapping, language, one)
+    with pytest.raises(translate_turn.Incomplete):
+        _effort(mapping, language, lambda key, value: value)
+    assert not office_translate.already(mapping, language)  # a German file is not « déjà en anglais »
+
+
+def test_a_few_echoed_passages_are_kept_and_said():
+    def most(key, value):
+        return value if key in ("p3", "p7") else f"El informe trimestral número {key[1:]} muestra un fuerte aumento."
+
+    changes, kept = _effort(EN, "Spanish", most)
+    assert len(changes) == 18 and kept == ["p3", "p7"]
+    assert office_translate.note(kept, "fr").startswith("2 passages ont gardé leur formulation d’origine")
+
+
+def test_a_reply_in_another_language_is_refused():
+    french = "Le rapport trimestriel numéro {} montre une forte croissance dans toutes les régions cette année."
+    with pytest.raises(translate_turn.Incomplete):
+        _effort(EN, "Spanish", lambda key, value: french.format(key[1:]))
+    assert office_translate.language_of(french.format(3)) == "French"
+    assert office_translate.language_of("El informe muestra que las ventas son muy altas para este año") == "Spanish"
+    assert office_translate.language_of("Budget 2027") is None

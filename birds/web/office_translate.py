@@ -54,20 +54,57 @@ def _plain(words: str) -> str:
     return " ".join(unicodedata.normalize("NFKD", words.lower().replace("’", "'")).encode("ascii", "ignore").decode().split())
 
 
+# Languages Bird's Word / PowerPoint copies do not write (yet): a request that names one is the agent's, whole.
+_OTHER = re.compile(
+    r"\b(?:arabe|arabic|japonais|japanese|russe|russian|coreen|korean|turc|turkish|polonais|polish|grec|greek|hebreu|"
+    r"hebrew|hindi|suedois|swedish|danois|danish|norvegien|norwegian|finnois|finnish|tcheque|czech|roumain|romanian|"
+    r"hongrois|hungarian|ukrainien|ukrainian|vietnamien|vietnamese|thai|thailandais|catalan|basque|breton|latin|"
+    r"indonesien|indonesian|persan|persian|farsi|bulgare|bulgarian|croate|croatian|serbe|serbian|slovaque|slovak|"
+    r"chinois traditionnel|traditional chinese|cantonais|cantonese|bresilien|brazilian)\b")
+# « en espagnol et en <a word that is no language Bird knows> »: the list goes on with something else
+_GOES_ON = re.compile(r"\s*(?:,|et|and|puis|then|&|ainsi qu'?)\s*(?:aussi |also )?(?:en|in|into|to|vers) (?:le |l'? ?)?[a-z]{4,}")
+_NOT_A_LANGUAGE = re.compile(r"(?:en|in|into|to|vers) (?:le |l'? ?|the )?(?:gardant|conservant|respectant|preservant|"
+                             r"keeping|preserving|pdf|word|docx|pptx|powerpoint|excel|ligne|bas|haut|plus|meme|same|"
+                             r"francais|french|anglais|english)\b")
+
+
+_STATE = re.compile(r"\b(?:est|sont|is|are|ete|etait|was|ecrite?s?|redigee?s?|written|traduite?s?|translated|"
+                    r"(?:la|les|the|cette|ces|this|these) versions?|passages?|parts?|parties?) "
+                    r"(?:deja |already |aussi |also )?$")
+
+
 def targets(words: str, ext: str) -> tuple[str, ...] | None:
-    """Every language the request asks for, in its order, or None when it is not a whole-file translation."""
+    """Every language the request asks for, in its order, or None when it is not a whole-file translation. Several
+    targets only as ONE list (« en anglais et en espagnol »): a language named anywhere else is the source's, a
+    negation or another task (« l'original est en allemand », « pas en français »), and the request stays with the
+    French / English reading or with the agent. A language Bird's copies do not write is never dropped silently:
+    the whole request goes to the agent (review of 16/12/2026)."""
     from . import translate_turn
 
     text = _FROM.sub("", _plain(words))
-    asked = _ASKED.findall(text)
+    if _OTHER.search(text):
+        return None
+    asked = list(_ASKED.finditer(text))
     if not asked:
         single = translate_turn.target(words, ext)
         return (single,) if single else None
+    inside = sum(1 + len(re.findall(_LANG, m[2])) for m in asked[:1])
+    if len(asked) != 1 or len(re.findall(rf"\b{_LANG}\b", text)) != inside:
+        # as before this module: French and English named twice is no translation of the whole file
+        only = {LANGS[w] for w in re.findall(rf"\b{_LANG}\b", text)} <= {"French", "English"}
+        single = translate_turn.target(words, ext) if only else None
+        return (single,) if single else None
+    m = asked[0]
+    if _STATE.search(text[:m.start()]):
+        return None  # « ce document est en espagnol », « la version en allemand »: what the file is, not the target
+    rest = text[m.end():]
+    go = _GOES_ON.match(rest)
+    if go and not _NOT_A_LANGUAGE.search(go[0]):
+        return None  # « en espagnol et en <another language> »
     found = []
-    for first, more in asked:
-        for word in [first, *re.findall(_LANG, more)]:
-            if LANGS[word] not in found:
-                found.append(LANGS[word])
+    for word in [m[1], *re.findall(_LANG, m[2])]:
+        if LANGS[word] not in found:
+            found.append(LANGS[word])
     # The guards (a paragraph only, a summary, another format…) are those of the French / English path: ask them
     # about the same sentence with one stand-in target.
     probe = _ASKED.sub("en anglais", text)
@@ -167,23 +204,47 @@ def note(kept: list[str], lang: str) -> str:
             f"{_where(kept, False)}: please re-read {'them' if n > 1 else 'it'}.")
 
 
-def already(mapping: dict, language: str) -> bool:
-    """Every passage came back as it was. True when that is consistent with a file already in the target language
-    (never when the text is recognisably French or English and another language was asked)."""
-    from birds.harness import lang as detect
+# The words that tell these languages apart (the ones several share are left out): enough to see that a reply is
+# in another language than the one asked, or that nothing was translated. Never a proof for a short label.
+_MARKERS = {
+    "French": "les des est dans pour une avec sur pas cette nous vous ont ete plus leur aux etre sont",
+    "English": "the and of is that for with are this was be from have not which their",
+    "German": "der die das und ist nicht mit fur von den dem ein eine auf zu wird dass auch sich",
+    "Spanish": "el los las y que para con por una del al mas como este esta son muy pero",
+    "Italian": "il di che per con una della non sono gli dei alla piu questo anche nel",
+    "Portuguese": "os as para com uma do da em nao dos das ao mais como sao pelo pela voce",
+    "Dutch": "het een en van dat op te voor met zijn niet aan ook door bij naar worden",
+}
+_MARKERS = {name: frozenset(words.split()) for name, words in _MARKERS.items()}
 
+
+def language_of(text: str) -> str | None:
+    """The language a text is recognisably written in (one of LANGS' values), or None when it does not say."""
+    if len(re.findall(r"[\u3400-\u9fff]", text)) >= max(4, len(re.findall(r"[^\W\d_]", text)) // 3):
+        return "Chinese"
+    words = _plain(text).replace("'", " ").split()
+    scores = sorted(((sum(w in marks for w in words), name) for name, marks in _MARKERS.items()), reverse=True)
+    (best, name), (second, _other) = scores[0], scores[1]
+    return name if best >= 3 and best >= 1.3 * second and best > second else None
+
+
+def _prose(source: str) -> bool:
+    words = re.findall(r"[^\W\d_]+", source)
+    return len(words) >= 4 and sum(word.islower() for word in words) >= 3  # never a name, a label or a heading
+
+
+def already(mapping: dict, language: str) -> bool:
+    """Every passage came back as it was. True only when the text is recognisably in the target language already
+    (a German file asked in English is not « déjà en anglais »)."""
     text = " ".join(v.strip() for v in mapping.values() if v.strip())
-    if not text:
-        return False
-    seen = detect.guess(text)
-    want = {"French": "fr", "English": "en"}.get(language)
-    return seen == want if want else seen is None
+    return bool(text) and language_of(text) == language
 
 
 def best_effort(run, mapping: dict, groups: list[dict], language: str, generate) -> dict:
     """``translate_turn._translate`` for a .docx / .pptx: every batch once, the passages the checks cannot confirm
-    asked once more together, then kept as they were (``run.office_kept``). Raises ``Incomplete`` only when most
-    of the document has no usable translation."""
+    asked once more together, then kept as they were (``run.office_kept``). A passage of prose returned unchanged,
+    or in another language than the one asked, is not a translation: it counts as kept, for every target. Raises
+    ``Incomplete`` when most of the document has no usable translation."""
     from . import translate_turn as tt
 
     changes, seen, failed = {}, {}, {}
@@ -199,8 +260,13 @@ def best_effort(run, mapping: dict, groups: list[dict], language: str, generate)
         for key, source in batch.items():
             try:
                 value = tt._translated_value(source, translated.get(key), language, seen, pdf=False, recompose=False)
+                copied = " ".join(source.split()).casefold() == " ".join(value.split()).casefold()
+                if (copied and _prose(tt._PROTECTED.sub("", source))) or (
+                        not copied and len(value.split()) >= 8 and language_of(value) not in (None, language)):
+                    raise tt.Incomplete
             except tt.Incomplete:
                 failed[key] = source
+                changes.pop(key, None)
                 continue
             failed.pop(key, None)
             if value != source:
@@ -210,6 +276,9 @@ def best_effort(run, mapping: dict, groups: list[dict], language: str, generate)
         out = generate(batch)
         tt._translation_usage(run, out)
         take(batch, out)
+    if not changes and failed and already(mapping, language):
+        run.office_kept = []
+        return {}  # nothing to translate: the caller says the file is already in that language
     if failed and len(failed) <= 64:
         # One correction pass at most, on those passages only.
         for batch in list(tt._groups(dict(failed))):
@@ -219,7 +288,8 @@ def best_effort(run, mapping: dict, groups: list[dict], language: str, generate)
                 break  # out of time: what is translated is delivered, these passages keep their wording
             tt._translation_usage(run, out)
             take(batch, out)
-    if failed and (len(failed) * 2 > total or not changes):
+    written = language_of(" ".join(tt._PROTECTED.sub("", v) for v in changes.values()))
+    if failed and (len(failed) * 2 > total or not changes) or written not in (None, language):
         raise tt.Incomplete
     run.office_kept = list(failed)
     return changes

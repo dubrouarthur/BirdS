@@ -895,12 +895,14 @@ def _insert(code: str, add: str, after: int | None = None, manifest: dict | None
     name = next((t.id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
                  and getattr(n.value.func, "id", getattr(n.value.func, "attr", "")) == "Deck"
                  for t in n.targets if isinstance(t, ast.Name)), "d")  # fmt: skip
-    # The new lines only: an import, a second Deck(…) or d.save() the model repeated is dropped.
+    # The new lines only: an import, a second Deck(…), d.save() or a second closing slide the model repeated is
+    # dropped (a deck ends once).
     rows = add.splitlines()
+    has_closing = any(_deck_call(n, name) == "closing" for n in tree.body)
     kept = [n for n in new.body if not isinstance(n, ast.Import | ast.ImportFrom)
             and not (isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
                      and getattr(n.value.func, "id", getattr(n.value.func, "attr", "")) == "Deck")
-            and _deck_call(n, name) not in ("save", "cover")]  # fmt: skip
+            and _deck_call(n, name) not in ("save", "cover", *(("closing",) if has_closing else ()))]  # fmt: skip
     if not any(_deck_call(n, name) in _SLIDE_CALLS for n in kept):
         raise guard.ToolError(f"add: give the new slide as {name}.<layout>(…) lines (e.g. {name}.chart, {name}.table, "
                               f"{name}.bullets), nothing else")
@@ -908,7 +910,14 @@ def _insert(code: str, add: str, after: int | None = None, manifest: dict | None
     slides = [n for n in tree.body if _deck_call(n, name) in _SLIDE_CALLS]
     save = next((n for n in tree.body if _deck_call(n, name) == "save"), None)
     titles = [str(s.get("title") or "") for s in (manifest or {}).get("slides") or []]
-    target = None  # the statement the block goes before
+    # where a slide goes when no place is given or the place cannot be found: before the closing slide, else
+    # before d.save(). Never after the closing slide (after_slide past the end, a title that is not in the script).
+    if not slides and save is None:
+        # slides built inside a function or a loop: no line of the script is a place Bird can name
+        raise guard.ToolError("add: this deck's script builds its slides inside a function or a loop; send the "
+                              "whole `code` with path instead")
+    end = slides[-1] if slides and _deck_call(slides[-1], name) == "closing" else save
+    target = end  # the statement the block goes before
     if after is not None and slides:
         index = None
         if len(titles) == len(slides) or not titles:
@@ -918,12 +927,8 @@ def _insert(code: str, add: str, after: int | None = None, manifest: dict | None
             hits = [i for i, n in enumerate(slides) if repr(titles[after - 1]) in ast.unparse(n)
                     or json.dumps(titles[after - 1], ensure_ascii=False) in "\n".join(code.splitlines()[n.lineno - 1:n.end_lineno])]
             index = hits[-1] + 1 if hits else None
-        if index is not None:
-            target = slides[index] if index < len(slides) else save
-    if target is None and (after is None or not slides):
-        target = slides[-1] if slides and _deck_call(slides[-1], name) == "closing" else save
-    if target is None:
-        target = save
+        if index is not None and 0 <= index < len(slides) and slides[index] is not end:
+            target = slides[index]
     lines = code.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
