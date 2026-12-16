@@ -4847,8 +4847,8 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       : await post(body);
     if (!reattachOnly && [410, 422].includes(response.status) && body.attachments?.some(a => a.upload_id)) {
       // A kept reference ended on the server (30 minutes, another session) or is unusable (422): the files travel once more.
-      const gone = (await response.clone().json().catch(() => null))?.detail?.code === "attachment_invalid";
-      if (gone) {
+      const why = (await response.clone().json().catch(() => null))?.detail;
+      if (why?.code === "attachment_invalid" && (response.status === 410 || why.upload)) {
         uploaded.clear();
         body = await transfer(original);
         if (!body) return;

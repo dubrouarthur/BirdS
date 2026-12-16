@@ -236,7 +236,8 @@ def test_access_code_and_shared_limits_even_with_new_cookie(monkeypatch):
         tid = send(a, part())
         r = b.post(URL, json=part())
         refused(r, 429, "rate_limited")
-        assert int(r.headers["retry-after"]) >= 1
+        # The shared window does not know when a place frees: it promises no wait it cannot keep.
+        assert "retry-after" not in r.headers and "retry_after" not in r.json()["detail"]
         assert send(a, part(tid=tid)) == tid
         refused(a.post(URL, json=part(tid=tid)), 429, "rate_limited")
 
@@ -362,7 +363,7 @@ def test_part_limit_is_per_account_not_per_shared_address(monkeypatch):
     from tests.test_accounts import make, sign_in
 
     monkeypatch.setattr(up, "PARTS_PER_MINUTE", 3)
-    monkeypatch.setattr(up, "FLOOD_PER_MINUTE", 8)
+    monkeypatch.setattr(up, "ADDRESS_PER_MINUTE", 8)
     app, _ = make()
     app.state.engine["store"] = EngineStore(MemoryCalls(), RING)
     raw = b"%PDF-1.6".ljust(2 * up.PART_BYTES + 5, b"x")
@@ -378,6 +379,42 @@ def test_part_limit_is_per_account_not_per_shared_address(monkeypatch):
         assert send(guest, part(raw))  # visitors keep their own window, by address
         r = guest.post(URL, json=part(raw))
         refused(r, 429, "rate_limited")  # the address's ceiling, accounts included, still bounds what is read
+
+
+def test_visitor_over_the_address_limit_is_refused_before_the_body_is_read(monkeypatch):
+    monkeypatch.setattr(up, "PARTS_PER_MINUTE", 3)
+    app, _ = instance()
+    seen = []
+    real = up.Part.model_validate_json
+    monkeypatch.setattr(up.Part, "model_validate_json", lambda raw: seen.append(len(raw)) or real(raw))
+    with TestClient(app) as c:
+        tid = send(c, part())
+        for _ in range(2):
+            send(c, part(tid=tid))
+        assert len(seen) == 3
+        r = c.post(URL, content=b"{" + b" " * 2_000_000, headers={"content-type": "application/json"})
+        refused(r, 429, "rate_limited")
+        assert 1 <= int(r.headers["retry-after"]) <= 60
+        assert len(seen) == 3  # refused unread, as before: not parsed, not stored
+
+
+def test_only_a_refused_stored_reference_is_marked_for_one_resend():
+    app, _ = instance()
+    raw = b"%PDF-1.6".ljust(up.PART_BYTES + 9, b"z")
+    with TestClient(app) as c:
+        tid = send(c, part(raw))
+        r = chat(c, reference(tid))  # a part is missing
+        refused(r, 422)
+        assert r.json()["detail"]["upload"] is True
+        send(c, part(raw, 1, tid))
+        broken = {"name": "extra.pdf", "encoding": "base64", "content": "="}
+        r = chat(c, broken, reference(tid))  # the file sent inline is the broken one
+        refused(r, 422)
+        assert "upload" not in r.json()["detail"]
+        c.cookies.clear()
+        r = chat(c, reference(tid))
+        refused(r, 410)
+        assert r.json()["detail"]["upload"] is True
 
 
 def test_day_quota_is_said_at_the_first_part_before_the_document_travels():
@@ -425,6 +462,18 @@ def test_expired_copy_leaves_the_store_at_its_expiry_not_a_day_later():
     assert "security definer" in sql and "set search_path = ''" in sql
     assert "revoke all on function engine.drop_expired_uploads() from public, anon, authenticated" in sql
     assert "bird_engine_calls" not in sql.split("create index", 1)[1]  # the entry point is not redefined
+    # The scheduled purge applies the same rule: the function of 0026 with that single difference.
+    folder = Path(__file__).resolve().parents[1] / "deploy/supabase/migrations"
+    old = (folder / "0026_engine_calls.sql").read_text()
+    old = old[old.index("create or replace function public.bird_engine_calls"):]
+    new = (folder / "20261216150000_engine_purge_expired_uploads.sql").read_text()
+    new = new[new.index("create or replace function public.bird_engine_calls"):]
+    rule = f"""
+     where x.created_at < now() - interval '24 hours'
+        or (x.owner like '{up.VAULT}%' and x.exp < now() - interval '2 minutes');"""
+    assert rule in new and new.replace(rule, " where x.created_at < now() - interval '24 hours';") == old
+    raw.sessions["a" * 26] = dict(raw.sessions["b" * 26], tid="a" * 26, owner=vault, exp=int(now[0]) - 121)
+    assert store.purge() == 1 and "a" * 26 not in raw.sessions and "b" * 26 in raw.sessions
 
 
 def test_account_day_quota_is_said_at_the_first_part_for_that_account_only():

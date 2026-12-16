@@ -92,7 +92,7 @@ async function reuse(browser, mobile) {
   let refused = 0;
   await page.route("**/api/chat", route => refused++ ? route.continue()
     : route.fulfill({ status: mobile ? 410 : 422, contentType: "application/json",
-      body: JSON.stringify({ detail: { code: "attachment_invalid", message: "the document upload is unavailable" } }) }));
+      body: JSON.stringify({ detail: { code: "attachment_invalid", message: "the document upload is unavailable", upload: true } }) }));
   await page.fill("#composer-input", ui.fr ? "Et maintenant un résumé." : "And now a summary.");
   await ui.send();
   await ui.answered(3);

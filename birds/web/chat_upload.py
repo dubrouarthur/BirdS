@@ -3,8 +3,9 @@
 The owner and the immutable size and hash live in a sealed engine session. Its numbered
 parts use insert-only engine records like history_replay. No endpoint reads them back to
 a browser. Only a chat by the same owner can use them, including its retries and slices.
-Access ends after 30 minutes, and the sealed copy leaves storage a few minutes later
-(migration 20261216120000; the 24-hour purge of migration 0026 stays as the backstop).
+Access ends after 30 minutes. The sealed copy leaves storage at least two minutes later, at
+the store's next activity (a new session: migration 20261216120000; the scheduled purge:
+20261216150000). The 24-hour rule of migration 0026 stays as the backstop.
 
 One owner sending the same file again (same name, size and SHA-256) within that time joins
 the copy already stored: the first part answers ``complete`` and nothing is stored twice.
@@ -44,7 +45,7 @@ TTL = 30 * 60
 COOKIE = "bird_upload"
 STARTS_PER_MINUTE = 8
 PARTS_PER_MINUTE = 36  # per account, per anonymous network address, and per upload
-FLOOD_PER_MINUTE = 240  # requests of one address read at all, accounts included (an office behind one address)
+ADDRESS_PER_MINUTE = 120  # the ceiling of one address behind its accounts (an office behind one address)
 MIN_LEFT = 5 * 60  # a stored copy is joined only while its reference still lasts this long
 VAULT = "up-"  # owner prefix of upload sessions: the store purges these rows at their expiry
 CONTINUES = "x-bird-continuation"  # the next part of a turn already counted: no quota look ahead
@@ -68,7 +69,10 @@ def _large(error):
     return error(413, "attachment_too_long", "the attached documents exceed the upload limit")
 
 
-def _rate(error, wait=60):
+def _rate(error, wait=None):
+    # The shared windows (new files, parts of one upload) do not know when a place frees: no wait is promised.
+    if wait is None:
+        return error(429, "rate_limited", "too many upload requests")
     return error(429, "rate_limited", "too many upload requests", headers={"Retry-After": str(wait)}, retry_after=wait)
 
 
@@ -178,15 +182,11 @@ def _complete(store, tid, size):
     return all(f"part-{n}" in have for n in range((size + PART_BYTES - 1) // PART_BYTES))
 
 
-def _save(request, body, ip, limits, error):
+def _save(request, body, ip, error):
     store = _store(request, error)
     owner, cookie = _identity(request, body.upload_id is None, error)
     key = request.app.state.settings.signing_secret
     vault = _vault(key, owner)
-    # An account has its own window wherever it connects from. Visitors share their address's.
-    wait = limits.admit(owner if owner.startswith("u-") else ip)
-    if wait:
-        raise _rate(error, wait)
     expected = min(PART_BYTES, body.size - body.part * PART_BYTES)
     data = _decode(body.content, expected, error)
     if body.size <= PART_BYTES and hashlib.sha256(data).hexdigest() != body.sha256:
@@ -299,8 +299,12 @@ async def resolve(request, attachments, api_error):
     if remaining < 0:
         raise _large(api_error)
     ready = []
+    def refused(status, code, message, **extra):
+        # Says that the refusal is about a stored reference, not about a file sent inline.
+        return api_error(status, code, message, upload=True, **extra)
+
     for a in refs:
-        content, size = await _run(api_error, _restore, request, a, remaining)
+        content, size = await _run(refused, _restore, request, a, remaining)
         ready.append((a, content))
         remaining -= size
     for a, content in ready:
@@ -311,14 +315,19 @@ def register(app, s, *, same_origin, check_access, client_ip, api_error):
     from .server import BINARY_ATTACHMENTS, RateLimiter
 
     accepted = BINARY_ATTACHMENTS + (COMPUTER_FILES if s.runner_url and s.runner_token else ())
-    flood, limits = RateLimiter(max(FLOOD_PER_MINUTE, PARTS_PER_MINUTE)), RateLimiter(PARTS_PER_MINUTE)
+    ceiling, limits = RateLimiter(max(ADDRESS_PER_MINUTE, PARTS_PER_MINUTE)), RateLimiter(PARTS_PER_MINUTE)
 
     @app.post("/api/chat/upload")
     async def upload(request: Request):
         same_origin(request)
         check_access(request)
         ip = client_ip(request)
-        wait = flood.admit(ip)
+        # The window is chosen before the body is read: a refused request costs nothing to parse.
+        # An account has its own wherever it connects from; without one, the address's, as before.
+        wait = ceiling.admit(ip)
+        if not wait:
+            member = await asyncio.to_thread(request.app.state.account_of, request)
+            wait = limits.admit(ip if member is None else "u:" + str(member.id))
         if wait:
             raise _rate(api_error, wait)
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -339,7 +348,7 @@ def register(app, s, *, same_origin, check_access, client_ip, api_error):
             raise _large(api_error)
         if not body.name.lower().endswith(accepted):
             raise api_error(415, "attachment_type", "unsupported document type")
-        result, cookie = await _run(api_error, _save, request, body, ip, limits)
+        result, cookie = await _run(api_error, _save, request, body, ip)
         response = JSONResponse(result, headers={"Cache-Control": "no-store"})
         if cookie:
             secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
