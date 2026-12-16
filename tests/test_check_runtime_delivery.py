@@ -96,11 +96,17 @@ def campaign(fault="", check=probe.check):
         data = {"ok": True, "rendered": True, "widths": {w: {"overflow_px": 0, "rendered": True} for w in (360, 1280)}}
         if "accept" in body:
             assert "--probe" in files["script.js"]
-            assert "shots" not in body and "@media" not in files["style.css"]
+            assert body["shots"] == [360, 1280] and body["after_shot"] and "@media" not in files["style.css"]
+            data["timed_out"] = False
+            data["shots"] = [dict(s) for s in SHOTS[:2]]
+            if fault != "no_after":
+                source = SHOTS[1] if fault == "duplicate" else SHOTS[2]
+                data["shots"].append(dict(source, width=1280, scheme="light", phase="after"))
             data["accept"] = [
                 {"name": "before", "ran": True, "pass": True},
                 {"name": "after", "ran": True, "pass": True,
-                 "facts": {"text_changed": True, "mobile": fault != "mobile", "last_step": fault != "inert"}},
+                 "facts": {"text_changed": True, "mobile": fault != "mobile", "last_step": fault != "inert",
+                           "pixels_changed": fault != "unchanged"}},
             ]
             if fault == "width":
                 del data["widths"][360]
@@ -145,12 +151,15 @@ def test_public_failure_after_verified_cleanup_still_fails_without_repeating_vm(
 def test_requires_both_browser_results_and_vm_cleanup(vm):
     result = campaign()
     assert result["setup"] == "once"
+    assert result["after_capture"] is True
     assert result["widths"] == [360, 1280] and result["javascript_control"] == "detected"
     assert result["capture_widths"] == [360, 1280] and result["layout_control"] == "mobile_overlap_detected"
     assert result["profile"] == "bird-35b" and vm.cleaned == 1
 
 
 @pytest.mark.parametrize(("fault", "reason"), [
+    ("no_after", "after_screenshot_missing"), ("duplicate", "after_screenshot_missing"),
+    ("unchanged", "after_screenshot_missing"),
     ("no_layout", "layout_control_missing"), ("wrong_pair", "layout_control_missing"),
     ("desktop_overlap", "layout_control_missing"), ("control_timeout", "control_incomplete"),
     ("dark_only", "screenshot_control_missing"), ("broken_capture", "screenshot_control_missing"),

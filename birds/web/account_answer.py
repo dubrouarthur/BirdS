@@ -158,11 +158,11 @@ def fits(conv):
     return size() <= MAX_CONV_JSON
 
 
-def persist(cfg, member, cid, tid, frames):
+def persist(cfg, member, cid, tid, frames, *, expected_rev=None):
     """Single CAS, using the same consent guard, encryption and quotas as a browser PUT."""
     uid = member.id
     row = cfg.store.call("get", uid, {"id": cid})
-    if row["rev"] <= 0 or row["id"] != cid:
+    if row["rev"] <= 0 or row["id"] != cid or (expected_rev is not None and row["rev"] != expected_rev):
         return False
     conv = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["body"]), uid=uid, kind="conv", rid=cid)
     if conv.get("id") != cid or not complete(conv, tid, frames, int(time.time() * 1000)) or not fits(conv):

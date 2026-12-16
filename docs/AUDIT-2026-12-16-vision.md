@@ -309,3 +309,37 @@ sur 409. Après le lancement du contrôle général, les variantes avec bail dyn
 de reprise attend maintenant que la neuvième tâche reste présente et cesse d’annoncer
 une exécution en cours à l’expiration du flux. Reprise et affichage du plan revérifiés en
 français et en anglais. Le gestionnaire Git a été testé à 320, 360 et 1 280 px.
+
+### Contre-épreuves sur le site publié à la révision `22cb186c`
+
+Sur le compte Premium de test, Chromium a retrouvé la synchronisation active et
+les sept dépôts du compte. Ouverture, sélection puis annulation de la suppression
+groupée ont laissé les sept dépôts intacts, sans écriture ni erreur JavaScript.
+La suppression effective reste testée sur stockage isolé uniquement.
+
+Le parcours connecté en VM privée a livré un seul PowerPoint en 39,3 s. Les
+trois diapositives ont été rendues à nouveau avec LibreOffice. Le graphique
+natif contient les valeurs 120, 155 et 195. Le total de 470 et la hausse de
+62,5 % concordent. Un autre parcours sur le Runner partagé a livré un fichier
+HTML. Son bouton a été testé séparément à 360 et 1 280 px, hors réseau.
+
+Deux échecs plus difficiles à voir ont conduit à renforcer les contrôles.
+
+- Sur une ancienne image de VM, les deux clics réussissaient, mais seules les
+  deux captures initiales remontaient. Le relais ignorait la demande de capture
+  après action. L’adaptation au démarrage vérifie les empreintes de deux versions
+  connues avant et après migration. Sur une nouvelle VM éphémère, le test a
+  ensuite obtenu les vues 360, 1 280 et 1 280 après action. La sonde exige
+  désormais cette dernière preuve et rejette une capture absente ou inchangée.
+- Après fermeture d’un onglet, le projet pouvait être créé tandis que la réponse
+  restait interrompue dans le compte. Les tests reproduisent un intermédiaire
+  qui lit le flux jusqu’au bout sans navigateur. Si le navigateur semble encore
+  présent, il dispose de deux secondes pour enregistrer sa copie après la fin
+  du flux. Le serveur vérifie ensuite la révision, l’autorisation et l’identifiant
+  du tour avant une unique tentative d’écriture du résultat complet. Aucun appel
+  au modèle ou aux outils n’est répété. Cette opération ne restaure pas les
+  réponses déjà expirées.
+
+Les contrôles ciblés du relais, de la sonde et de la sauvegarde ont donné
+141 réussites. La reprise après fermeture demande une vérification séparée sur
+le site après publication du correctif.

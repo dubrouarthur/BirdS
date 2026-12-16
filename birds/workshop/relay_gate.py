@@ -18,6 +18,8 @@ import zlib
 VERSION = 2
 
 # Each pinned migration is a triple (original, intermediate, independent).
+# Rows 1 and 2 are the pre-after_shot images of rows 0 and 3 respectively.
+# Their check_request drops the opt-in flag even with a current Chromium pilot.
 # Send only the packed digest bytes to leave room for the browser driver in the 15 kB command.
 _PINS = (
     # Repository image built from deploy/runner/runner.py at 1e564442.
@@ -91,6 +93,17 @@ source = source.replace(
 )
 if sha256(source.encode()).hexdigest() != independent[new]:
     raise SystemExit("unexpected Atelier relay-only revision")
+target = {{steps[5]:steps[2],steps[8]:steps[11]}}.get(independent[new])
+if target:
+    source = source.replace(
+        'if not isinstance(dark, bool):',
+        'after_shot = req.get("after_shot", False)\\n    if not isinstance(dark, bool) or not isinstance(after_shot, bool):',
+    ).replace(
+        '"accept": accept_request(',
+        '**({{"after_shot": True}} if after_shot and 1280 in shots else {{}}),\\n            "accept": accept_request(',
+    )
+    if sha256(source.encode()).hexdigest() != target:
+        raise SystemExit("unexpected Atelier capture revision")
 compile(source, str(path), "exec")
 with NamedTemporaryFile(dir=path.parent, delete=False) as f:
     f.write(source.encode())

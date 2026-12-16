@@ -152,10 +152,11 @@ def exercise(cfg, http):
     checks = flow_checks({"steps": [{"do": "click", "target": "Open"}, {"do": "click", "target": "Confirm"}],
                           "appears": "Visit confirmed"})
     frame = (FRAME_HTML, FRAME_CSP)
-    live = pagecheck.check(cfg, site_files(marker), frame, session=session, shot=0, checks=checks, client=http)
+    live = pagecheck.check(cfg, site_files(marker), frame, session=session, shot=0, shots=True, checks=checks, client=http)
     require(live.ok and not live.csp_blocked, "site_not_verified")
     flow = flow_status(live.outcomes, checks)
     require(flow == "passed", "interaction_" + flow)
+    require(any(shot.after for shot in live.shots), "after_screenshot_missing")
     fault = pagecheck.check(cfg, site_files(marker, broken=True), frame, session=session, shot=0, shots=True, client=http)
     require(fault.complete and fault.rendered and not fault.csp_blocked, "control_incomplete")
     require(not fault.ok and fault.errors_total > 0
@@ -167,7 +168,7 @@ def exercise(cfg, http):
                       if p["scheme"] == "light" and not p.get("phase"))
     require(captures == [360, 1280], "screenshot_control_missing")
     return {"session": "resumed", "setup": "once", "widths": sorted(live.overflow), "mobile": True, "javascript_control": "detected",
-            "layout_control": "mobile_overlap_detected", "capture_widths": captures,
+            "layout_control": "mobile_overlap_detected", "capture_widths": captures, "after_capture": True,
             "network": "isolated", "packages": False, "site_ms": round(1000 * live.seconds),
             "control_ms": round(1000 * fault.seconds)}
 

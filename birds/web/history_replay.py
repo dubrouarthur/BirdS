@@ -25,6 +25,7 @@ TTL = 15 * 60
 POLL = 4
 FLUSH = 16
 LEASE = 55  # no endless heartbeat stream if hosting killed a producer
+CLIENT_SAVE_GRACE = 2.0  # after final SSE, let a connected browser save its richer copy first
 KIND = "chat_replay"
 
 
@@ -60,6 +61,7 @@ class Replay:
         state = request.app.state
         self.store = state.engine["store"]
         self.request, self.member, self.turn = request, member, turn
+        self.pending_rev = None
         secret = state.settings.signing_secret
         self.owner = owner_key(secret, member.id)
         digest = hmac.new(secret, f"chat-replay:{member.id}:{turn}".encode(), hashlib.sha256).digest()[:16]
@@ -77,6 +79,7 @@ class Replay:
         Never create an account conversation here. Even knowing a receipt id
         doesn't grant access once the matching pending turn has disappeared.
         """
+        self.pending_rev = None
         if not self.allowed():
             return False
         cfg = self.request.app.state.workspace
@@ -94,7 +97,12 @@ class Replay:
             return True
         # A previous assistant message may still be last during the first
         # PUT of a follow-up. Don't publish to it or mistake it for opt-out.
-        return True if (turns[-1].get("resume") or {}).get("id") == self.turn else None
+        last = turns[-1]
+        if (last.get("resume") or {}).get("id") != self.turn:
+            return None
+        if last.get("status") == "error" and (last.get("error") or {}).get("code") == "dropped":
+            self.pending_rev = row["rev"]
+        return True
 
     def begin(self, cid):
         if not self.allowed():
@@ -129,8 +137,9 @@ class Replay:
     def finish_history(self, live, cid):
         # A failed account write must never invalidate an already sealed replay.
         # Never retry with a new revision. A different writer now owns that chat.
-        if not live.stopped and self.allowed():
-            account_answer.persist(self.request.app.state.workspace, self.member, cid, self.turn, live.frames)
+        if not live.stopped and self.pending_rev is not None and self.allowed():
+            account_answer.persist(self.request.app.state.workspace, self.member, cid, self.turn, live.frames,
+                                   expected_rev=self.pending_rev)
 
     def publish(self, row, frames, end):
         # A writer interrupted between the immutable part and the CAS can
@@ -212,7 +221,12 @@ class Replay:
                 await asyncio.sleep(delay)
                 continue
             if end:
-                if live.detached_at_finish and not live.stopped:
+                if self.pending_rev is not None and not live.stopped:
+                    # A proxy can drain the entire response after the tab closed.
+                    # ASGI reader presence is not proof of a browser save. The
+                    # stream and its sealed replay are already available here.
+                    if not live.detached_at_finish:
+                        await asyncio.sleep(max(0, CLIENT_SAVE_GRACE - (live.clock() - live.ended_at)))
                     with suppress(Exception):
                         await asyncio.to_thread(self.finish_history, live, row["cid"])
                 return

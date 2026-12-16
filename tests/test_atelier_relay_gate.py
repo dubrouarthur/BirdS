@@ -1,8 +1,10 @@
 """Exercise the actual v10 gate from an Atelier checkpoint, without contacting any provider."""
 
+import base64
 import runpy
 import shutil
 import subprocess
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -54,6 +56,55 @@ def test_on_boot_upgrade_is_atomic_pinned_and_repeatable(checkpoint):
     runner.write_bytes(upgraded + b"# other image\n")
     assert boot().returncode != 0
     assert runner.read_bytes() == upgraded + b"# other image\n"
+
+
+@pytest.mark.parametrize("old,current", [(1, 0), (2, 3)])
+@pytest.mark.parametrize("broken", [False, True])
+def test_legacy_request_forwards_only_opted_in_after_frame(tmp_path, monkeypatch, old, current, broken):
+    # Representative fragment with separate intermediate and final pins. No Git
+    # checkout needed. A nonmatching result must leave the old file untouched.
+    prefix = '''if PACKAGES and SEPARATE and not PKG_HOSTS:
+    pass
+def check_request(req, shots):
+    dark = req.get("dark", False)
+'''
+    old_code = prefix + '''    if not isinstance(dark, bool):
+        raise ValueError
+    return {"dark": dark,
+            "accept": accept_request(req.get("accept"))}
+'''
+    target = prefix + '''    after_shot = req.get("after_shot", False)
+    if not isinstance(dark, bool) or not isinstance(after_shot, bool):
+        raise ValueError
+    return {"dark": dark,
+            **({"after_shot": True} if after_shot and 1280 in shots else {}),
+            "accept": accept_request(req.get("accept"))}
+'''
+    def final(source):
+        return source.replace("if PACKAGES and SEPARATE and not", "if PKG_HOSTS and SEPARATE and not")
+
+    def pin(source):
+        return sha256(source.encode()).hexdigest()
+
+    pins = list(relay_gate._PINS)
+    pins[old] = (pins[old][0], pin(old_code), pin(final(old_code)))
+    pins[current] = (*pins[current][:2], pin(final(target) + (" " if broken else "")))
+    encoded = base64.b85encode(b"".join(bytes.fromhex(h) for triple in pins for h in triple)).decode()
+    monkeypatch.setattr(relay_gate, "PREPARE", relay_gate.PREPARE.replace(relay_gate._DATA, encoded))
+    runner = tmp_path / "runner.py"
+    runner.write_text(old_code)
+    command = relay_gate.prepare("echo ready").replace("/opt/bird-runner/runner.py", str(runner))
+    result = subprocess.run(["/bin/sh", "-c", command], capture_output=True, text=True, timeout=5)
+    if broken:
+        assert result.returncode and not result.stdout and runner.read_text() == old_code
+        return
+    assert result.stdout == "ready\n" and runner.read_text() == final(target)
+    validate = runpy.run_path(str(runner), init_globals={"PKG_HOSTS": (), "accept_request": lambda v: v})["check_request"]
+    assert validate({"after_shot": True}, [1280])["after_shot"]
+    assert "after_shot" not in validate({}, [360, 1280])
+    assert "after_shot" not in validate({"after_shot": True}, [360])
+    with pytest.raises(ValueError):
+        validate({"after_shot": "true"}, [1280])
 
 
 class Pipe:

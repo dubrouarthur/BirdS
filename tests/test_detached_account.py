@@ -33,7 +33,7 @@ PAGE = {"v": 1, "kind": "code", "title": "Val de Loire", "lang": "fr",
 PDF = {"name": "fiche.pdf", "mime": "application/pdf", "data": "JVBERi0xLjQKJSVFT0YK", "size": 15}
 
 
-async def close_tab(app, peer, started, finish, after_close):
+async def close_tab(app, peer, started, finish, after_close, proxy):
     """Wait for the real turn id and checkpoint, disconnect, then let the model finish."""
     request = peer.build_request("POST", "/api/chat", json={
         "messages": [{"role": "user", "content": QUESTION}], "sync_history": True, "history_id": CID,
@@ -65,12 +65,14 @@ async def close_tab(app, peer, started, finish, after_close):
         saved = await asyncio.to_thread(peer.put, PATH, json=checkpoint)
         assert saved.status_code == 200
         rev = saved.json()["rev"]
-        queue.put_nowait({"type": "http.disconnect"})
+        # A reverse proxy can keep draining the connection after tab close.
+        if not proxy:
+            queue.put_nowait({"type": "http.disconnect"})
         live = app.state.live_turns.get(tid)
         async with asyncio.timeout(5):
-            while live.detached_at is None or not live.saved:
+            while not live.saved or (not proxy and live.detached_at is None):
                 await asyncio.sleep(0.01)
-        assert not live.readers and not invocation.done()
+        assert bool(live.readers) == proxy and not invocation.done()
         after_close(peer, rev, tid)
         return tid, rev
     finally:
@@ -78,7 +80,7 @@ async def close_tab(app, peer, started, finish, after_close):
         await asyncio.wait_for(invocation, 5)
 
 
-def run_closed(monkeypatch, *, race=None, handoff=None, quota=False, stop=False):
+def run_closed(monkeypatch, *, race=None, handoff=None, quota=False, stop=False, proxy=False):
     db, history, journal = Plans(), MemoryWorkspace(), MemoryCalls()
     started, finish = threading.Event(), threading.Event()
     calls, changes = [], []
@@ -98,6 +100,8 @@ def run_closed(monkeypatch, *, race=None, handoff=None, quota=False, stop=False)
 
     monkeypatch.setattr(Model, "run", model)
     monkeypatch.setattr(history_replay, "POLL", 0.02)
+    monkeypatch.setattr(history_replay, "FLUSH", 0)
+    monkeypatch.setattr(history_replay, "CLIENT_SAVE_GRACE", 0.04)
 
     def instance():
         app, _ = make(db, sync_mode="1", heartbeat_seconds=0.01)
@@ -114,6 +118,22 @@ def run_closed(monkeypatch, *, race=None, handoff=None, quota=False, stop=False)
         if quota:
             producer.state.workspace.quotas.update(free=(500, 1), pro=(500, 1))
         if not race:
+            return
+        if race == "checkpoint":
+            # A newer browser PUT won during the grace period. Even a dropped
+            # answer with the same turn id must not be overwritten on a new base.
+            original = history_replay.Replay.finish_history
+
+            def advance(replay, live, cid):
+                assert live.done and replay.pending_rev == rev
+                conv = peer.get(PATH).json()["conv"]
+                conv["turns"][-1]["resume"]["n"] = 2
+                changes.append(peer.put(PATH, json={
+                    "base_rev": rev, "updated": 1050, "meta": META, "conv": conv,
+                }).status_code)
+                return original(replay, live, cid)
+
+            monkeypatch.setattr(history_replay.Replay, "finish_history", advance)
             return
         write = history.call
 
@@ -137,7 +157,7 @@ def run_closed(monkeypatch, *, race=None, handoff=None, quota=False, stop=False)
 
     with TestClient(instance()) as peer:
         assert sign_in(peer).status_code == 200
-        tid, rev = asyncio.run(close_tab(producer, peer, started, finish, after_close))
+        tid, rev = asyncio.run(close_tab(producer, peer, started, finish, after_close, proxy))
         cookies = peer.cookies
     assert calls == [QUESTION]
     assert [m for _, m, *_ in db.operations if m] == [1]
@@ -160,8 +180,9 @@ def run_closed(monkeypatch, *, race=None, handoff=None, quota=False, stop=False)
     return result, rev
 
 
-def test_closed_chat_survives_replay_purge(monkeypatch):
-    response, rev = run_closed(monkeypatch)
+@pytest.mark.parametrize("proxy", [False, True])
+def test_closed_chat_survives_replay_purge(monkeypatch, proxy):
+    response, rev = run_closed(monkeypatch, proxy=proxy)
     assert response.status_code == 200
     row = response.json()
     assert row["rev"] > rev and META.items() <= row["meta"].items()
@@ -180,13 +201,17 @@ def test_closed_chat_survives_replay_purge(monkeypatch):
     assert version["n"] == 1 and version["doc"] == PAGE
 
 
-@pytest.mark.parametrize("race", ["final", "delete", "opt_out"])
-def test_closed_chat_loses_race_to_account_change(monkeypatch, race):
-    response, rev = run_closed(monkeypatch, race=race)
+@pytest.mark.parametrize("proxy", [False, True])
+@pytest.mark.parametrize("race", ["final", "delete", "opt_out", "checkpoint"])
+def test_closed_chat_loses_race_to_account_change(monkeypatch, race, proxy):
+    response, rev = run_closed(monkeypatch, race=race, proxy=proxy)
     if race == "delete":
         assert response.status_code == 404
     elif race == "final":
         assert response.json()["conv"]["turns"][-1]["answer"]["content"] == "Autre version"
+    elif race == "checkpoint":
+        assert response.json()["conv"]["turns"][-1]["resume"]["n"] == 2
+        assert ANSWER not in response.text
     else:
         assert response.json()["rev"] == rev
 
