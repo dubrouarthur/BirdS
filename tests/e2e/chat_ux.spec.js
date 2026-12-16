@@ -121,6 +121,7 @@ part("queue", async (page, name, fail, shot) => {
 async function editQuestion(page, i, text) {
   const q = page.locator("#conversation > .turn-user").nth(i);
   if (await page.evaluate(() => matchMedia("(hover: none)").matches)) await q.locator(".bubble").click();
+  else await q.hover(); // with a mouse, the question's actions show when it is pointed at
   await q.locator('[data-act="edit"]').click();
   await page.fill(".cx-edit-input", text);
   await page.locator('[data-act="edit-send"]').click();

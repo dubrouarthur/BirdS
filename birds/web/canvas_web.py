@@ -3349,7 +3349,11 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
             # code the model wrote as a document came as a .docx
             ext = {"deck": ".pptx", "sheet": ".xlsx"}.get(kind, ".docx")
             names = [str(f) for f in getattr(run, "files", []) or [] if str(f).lower().endswith(ext)]
-            run.canvas["files"] = [n.rsplit("/", 1)[-1] for n in names]
+            # a version of the person's own file written in the same turn (edit_office_file) is another deliverable:
+            # its card stays and it travels with the next messages (real-model run 16/12/2026: « traduis-le en
+            # espagnol » made a canvas document AND rapport-v2.docx, whose card and bytes then vanished)
+            edited = {str(e.get("file")) for e in getattr(ctx, "office_reports", None) or [] if isinstance(e, dict)}
+            run.canvas["files"] = [n.rsplit("/", 1)[-1] for n in names if n.rsplit("/", 1)[-1] not in edited]
             if hasattr(run, "answer"):
                 run.answer = strip_file_lines(str(run.answer or ""), run.canvas["files"])
                 if not run.answer.strip():  # the answer was only the file's line: the harness says what the card holds

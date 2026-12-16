@@ -727,7 +727,10 @@ def test_ocr_only_detection():
         assert ocr_only(q), q
     for q in ("Fais un tableur à partir de cette facture.", "Traduis le texte en anglais", "Quel est le total ?",
               "Lis cette facture et dis-moi combien je dois", "Extrais le texte et résume-le", "Total ?", "",
-              "OCR puis cherche l'entreprise sur le web"):
+              "OCR puis cherche l'entreprise sur le web",
+              # audit MT-4 (16/12/2026): a question about the document dumped its whole text, with no model call
+              "que dit le fichier sur le samedi ?", "Que dit ce contrat à propos du préavis ?",
+              "what does the file say about Saturday?", "Que dit ce document ?"):
         assert not ocr_only(q), q
     sent = "Fais l'OCR.\n\n[Image jointe : f.png]\n[Donnée externe : …]\nFACTURE 2026"
     assert own_words(sent) == "Fais l'OCR."
@@ -746,6 +749,29 @@ def test_ocr_request_answers_with_the_transcription_in_one_call(tmp_path):
     usage = [e for e in events if e["type"] == "usage"][0]
     assert usage["prompt_tokens"] > 0 and usage["completion_tokens"] > 0
     assert [s["tool"] for s in events if s["type"] == "step"] == ["read_image", "read_image"]
+
+
+def test_the_transcription_shortcut_is_for_the_file_this_message_brings(tmp_path, monkeypatch):
+    """Audit MT-4 (16/12/2026): a follow-up about a document of an earlier message got the raw text of the whole
+    document and no model call. The shortcut now applies only to what the message itself brings."""
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    doc = {"name": "note.txt", "content": "Horaires : le samedi, accueil de 8h30 à 12h.", "encoding": "text"}
+    first = [{"role": "user", "content": "Recopie le texte."}]
+    later = [{"role": "user", "content": "Résume ce document.\n\n[Fichier joint : note.txt]"},
+             {"role": "assistant", "content": "Une note sur les horaires."},
+             {"role": "user", "content": "Transcris ce qui concerne le samedi."}]
+
+    def ask(messages, fresh):
+        llm = FakeClient(["Le samedi, l'accueil est ouvert de 8h30 à 12h."] * 6)
+        app = create_app(Settings(rate_limit=0, demo_delay=0), server_backend=HarnessBackend(llm, _Tok()))
+        with TestClient(app) as c:
+            events = _sse(c.post("/api/chat", json={"messages": messages, "attachments": [{**doc, "fresh": fresh}]}))
+        return llm.prompts, [e for e in events if e["type"] == "answer"][0]["content"]
+
+    prompts, answer = ask(first, True)
+    assert prompts == [] and "Horaires : le samedi" in answer and "note.txt" in answer
+    prompts, answer = ask(later, False)
+    assert prompts and "Le samedi, l'accueil est ouvert de 8h30 à 12h." in answer and "Horaires :" not in answer
 
 
 @pytest.mark.parametrize("ask", ["Fais l'OCR de cette image.", "Total ?"])

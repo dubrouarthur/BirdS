@@ -316,18 +316,19 @@ part("delete", async (page, name, fail, shot) => {
 // ---------------------------------------------------------------- R15: search in the messages
 part("search", async (page, name, fail, shot) => {
   await newChat(page);
-  await send(page, "Écris un mail à mon propriétaire pour signaler une fuite");
+  // a mail of the demo's recording (demo_mail.RECORDED): the demo writes no other one, nothing is invented
+  await send(page, "Réponds à Camille : son offre nous convient, demande le délai de livraison et les conditions de paiement.");
   await openDrawer(page);
   // R14: the title comes from the result (the mail's subject), not the first words of the question
   await page.waitForFunction(() => /Votre offre/.test(document.querySelector(".conv.is-current .conv-title")?.textContent || ""), null, { timeout: 5000 })
     .catch(() => fail("R14: the mail's subject did not become the title"));
-  await page.fill("#conv-search", "Camille"); // in the answer only, not in the title
+  await page.fill("#conv-search", "Bonjour"); // in the answer only, not in the title nor the question
   await page.waitForTimeout(400);
   const row = page.locator(".conv").first();
   if (!(await row.count())) fail("R15: a word of the answer finds nothing");
-  else if (!(await row.locator(".cx-snippet mark").innerText().catch(() => "")).match(/Camille/i)) fail("R15: no snippet");
+  else if (!(await row.locator(".cx-snippet mark").innerText().catch(() => "")).match(/Bonjour/i)) fail("R15: no snippet");
   await shot("r15-search");
-  await page.fill("#conv-search", "fuíte"); // accents ignored, in the title
+  await page.fill("#conv-search", "fevríer"); // accents ignored, in the title (« Votre offre du 14 février »)
   await page.waitForTimeout(400);
   if (!(await page.locator(".conv").count())) fail("R15: accents are not ignored");
   await page.fill("#conv-search", "");

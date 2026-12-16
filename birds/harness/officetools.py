@@ -293,6 +293,12 @@ def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0
     head = f"{path.name} — version {version}" + (f" of {max(got)} (the newest is {got[max(got)].name})"
                                                  if version != max(got) else
                                                  f", the newest ({len(got)} version(s) kept)" if len(got) > 1 else "")
+    if version == max(got) and version > 1 and 1 in got:
+        # the person's own file stays in the conversation next to the versions made from it (audit MT-2,
+        # 16/12/2026): a bare name reads the newest, so the model is told how to reach the original
+        stem, ext, _ = family(path.name)
+        head += (f". This is not the file as it was first attached or made: that one is version 1, read it with "
+                 f"path=\"{stem}-v1{ext}\" when the person means their original file")
     how = ("Map of the real file, ids in brackets. To change it: edit_office_file (operations by id)"
            + (" or run_office_script (a Python script run on the file)" if _runner_on(ctx) else "")
            + "; never rebuild it with make_slides / make_document / make_sheet.")
@@ -445,7 +451,13 @@ def context_line(ctx, lang: str) -> str:
         name = " ".join(re.sub(r"[«»\"()\[\]<>{}]", " ", f["name"]).split())[:120]
         if len(f["versions"]) == 1:
             return name
-        return f"{name} (version {max(f['versions'])}, {len(f['versions'])} versions)"
+        first = ""
+        if min(f["versions"]) == 1:
+            # the bare name reads the newest version: say how the file as first given is read (audit MT-2)
+            stem, ext, _ = family(f["name"])
+            first = (f" ; le fichier d'origine, tel que joint ou créé en premier, se lit avec {stem}-v1{ext}"
+                     if lg == "fr" else f"; the original file, as first attached or made, reads as {stem}-v1{ext}")
+        return f"{name} (version {max(f['versions'])}, {len(f['versions'])} versions{first})"
 
     return CONTEXT[lg].format(files=", ".join(one(f) for f in fams),
                               script=(" ou run_office_script" if lg == "fr" else " or run_office_script")
