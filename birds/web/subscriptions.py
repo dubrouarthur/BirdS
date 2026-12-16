@@ -88,6 +88,7 @@ class PlanBody(Limits):
     @model_validator(mode="after")
     def consistent(self):
         if self.messages and self.agent > self.messages:
+            # For the visitor profile « messages » is hundredths of a credit: a mission holds 0.01 credit at least.
             raise ValueError("missions are included in messages")
         if self.access.sandbox is True and not self.can_dedicate():
             raise ValueError("a dedicated workspace requires a paid account plan")
@@ -149,7 +150,9 @@ class Catalogue:
     def __init__(self, app, accounts, rpc, api_error, settings):
         self.app, self.accounts, self.rpc, self.error = app, accounts, rpc, api_error
 
-        self.defaults = {**accounts.caps, "anon": (settings.anon_daily_messages, settings.anon_daily_agent)}
+        # The visitor profile's « messages » holds its daily credits in hundredths: the environment's default
+        # (BIRD_ANON_DAILY_CREDITS, else BIRD_ANON_DAILY_MESSAGES × 0.01) applies until the profile is saved.
+        self.defaults = {**accounts.caps, "anon": (quota.guest_cents(settings), 0)}  # no count of missions
         self._lock = threading.Lock()
         self._next_read = 0.0
         self._guest = None

@@ -180,7 +180,7 @@ async function check(browser, lang, width) {
   assert.deepEqual((await el(".sub-allowance").allInnerTexts()).map(s=>s.replace(/[^0-9.,]/g,"").replace(",",".")),["0.07","10.8"]);
   assert.ok(await el(".sub-trend").isHidden());
   assert.equal(await el(".sub-card .sub-quotas,.sub-card .sub-daily").count(),0);
-  assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /2 messages par jour/ : /2 messages a day/);
+  assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /0,02 crédit par jour/ : /0\.02 credit a day/);
   await shot("credits-plans");
   const sandbox = el("#sub-sandbox");
   const capacity = el("#sub-sandbox-limit");
@@ -193,7 +193,10 @@ async function check(browser, lang, width) {
   assert.ok(await sandbox.isDisabled());
   assert.ok(await capacity.isHidden());
   assert.equal(await sandbox.inputValue(),"shared");
-  assert.equal(await el("#sub-messages").inputValue(), "2");
+  // the visitor's day is edited in credits, never as a number of messages
+  assert.equal(await el("#sub-credits").inputValue(), lang === "fr" ? "0,02" : "0.02");
+  assert.equal(await el("#sub-messages").count(), 0);
+  assert.doesNotMatch(await el(".sub-dialog").innerText(), /[Mm]essage/);
   assert.equal(await el("#sub-images,#sub-allow-images").count(), 0);
   await page.keyboard.press("Escape");
   await el(".sub-dialog").waitFor({state:"detached"});
@@ -337,7 +340,10 @@ async function check(browser, lang, width) {
   await shot("catalogue");
   assert.deepEqual(await el(".sub-card h4").allTextContents(),[lang==="fr"?"Non connecté":"Signed out","Free","Premium"]);
   const limits = await el(".sub-card dd").allTextContents();
-  assert.deepEqual(limits.map(s=>Number(s.replace(/\D/g,""))),[2,2,100,10,1000,100]);
+  assert.deepEqual(limits.map(s=>Number(s.replace(/\D/g,""))),[100,10,1000,100]);
+  // the signed-out profile: credits a day, never messages or missions, on legacy installations too
+  assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /0,02 crédit par jour/ : /0\.02 credit a day/);
+  assert.doesNotMatch(await el(".sub-card").first().innerText(), /[Mm]essages|[Mm]issions|tasks/);
   assert.doesNotMatch(await el(".sub-card").first().innerText(),/0 (comptes|accounts)/);
   assert.match(await el(".sub-card .sub-price").last().innerText(),/19[,.]99/);
   await press("#sub-edit-pro");
@@ -379,14 +385,25 @@ async function check(browser, lang, width) {
   conflict = false;
   await press("#sub-edit-anon");
   assert.equal(await el("#sub-price,#sub-id,#sub-name,#sub-status,#sub-tier,#sub-allow-office,#sub-images").count(),0);
-  await el("#sub-messages").fill("12");
+  assert.equal(await el("#sub-messages").count(), 0);
+  assert.equal(await el("#sub-agent").count(), 0); // no count of missions: credits only
+  assert.doesNotMatch(await el(".sub-dialog").innerText(), /[Mm]ission|task/);
+  for (const bad of ["0,125", "abc", "-1"]) { // three decimals, not a number, negative
+    await el("#sub-credits").fill(bad);
+    await press("#sub-save");
+    await el(".sub-dialog [role=alert]:not(:empty), .sub-dialog .sub-error:not(:empty)").first().waitFor();
+    assert.match(await el(".sub-dialog").innerText(), lang === "fr" ? /Indiquez des crédits entre 0 et 10 000/ : /Enter credits from 0 to 10,000/);
+  }
+  assert.equal(writes.length, 1);
+  await el("#sub-credits").fill(lang === "fr" ? "0,12" : "0.12");
   await press(".sub-access summary");
   await el("#sub-reasoning").selectOption("colibri");
   await shot("signed-out");
   await press("#sub-save");
   await press("dialog[open]:has(#dlg-confirm-title) .btn-primary");
-  await page.waitForFunction(()=>document.querySelector(".sub-card dd")?.textContent==="12");
-  assert.deepEqual(writes[1].body,{id:"anon",name:"Non connecté",tier:"anon",price_cents:0,messages:12,agent:2,status:"active",version:1,
+  await page.waitForFunction(()=>/0[,.]12 cr[ée]dit/.test(document.querySelector(".sub-card strong")?.textContent||""));
+  assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /0,12 crédit par jour/ : /0\.12 credit a day/);
+  assert.deepEqual(writes[1].body,{id:"anon",name:"Non connecté",tier:"anon",price_cents:0,messages:12,agent:0,status:"active",version:1,
     access:{...defaults,max_reflexion:"colibri"}});
   await press("#sub-create");
   await el("#sub-name").fill("Exemple");

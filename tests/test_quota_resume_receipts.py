@@ -69,6 +69,9 @@ def test_agent_continuation_checks_access_again_without_a_second_debit(monkeypat
                 assert resume().status_code == 403
             catalogue._next_read = 0
         db.plan["access"] = {"agent": True}
+        if tier == "anon":
+            db.plan["messages"] = 3  # 0.03 credit a day: the next segment holds its own credits
+            catalogue._next_read = 0
         resumed = resume()
         assert resumed.status_code == 200 and calls == [False, True]
         assert not any(e.get("ticket") for e in events(resumed))
@@ -78,7 +81,10 @@ def test_agent_continuation_checks_access_again_without_a_second_debit(monkeypat
             assert [(m, a) for _, m, a, *_ in db.operations if m or a] == [(1, 1)]
         else:
             quota = c.get("/api/health").json()["quota"]
-            assert quota["messages"]["used"] == quota["agent"]["used"] == 1
+            # No count of missions. Each segment that reached the model held its credits once; the
+            # refused replays held nothing.
+            assert quota["agent"] is None
+            assert quota["credits"]["limit"] - quota["credits"]["remaining"] == 20_000
 
 
 @pytest.mark.parametrize("override", [{"scope": "agent"}, {"m": 0}, {"a": 0}])

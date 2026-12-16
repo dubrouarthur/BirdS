@@ -40,22 +40,26 @@ test("GET /api/auth/me becomes the page's state, whatever comes back", () => {
   assert.equal(A.accountState({ enabled: true, account: { email: "a@b.fr", tier: 3 } }).account.tier, "free");
 });
 
-test("the soft wall: only without an account, only when the messages are used up", () => {
+test("the soft wall: only without an account, only when the day's credits are used up", () => {
   const anon = { enabled: true, account: null };
   const member = { enabled: true, account: { email: "a@b.fr", tier: "free" } };
   assert.equal(A.walls(anon), true);
   assert.equal(A.walls(member), false);
   assert.equal(A.walls({ enabled: false, account: null }), false); // no accounts offered: the usual limit card
+  assert.equal(A.wallShown(anon, "credits"), true);
   assert.equal(A.wallShown(anon, "messages"), true);
   assert.equal(A.wallShown(anon, "address"), true);
   assert.equal(A.wallShown(anon, "agent"), false); // Bird answers in simple mode: no wall for a mission
   assert.equal(A.wallShown(anon, null), false);
   assert.equal(A.wallShown(member, "messages"), false);
+  assert.equal(A.wallShown(member, "credits"), false);
 });
 
-test("the approach line: plural, singular, nothing at 0", () => {
-  assert.deepEqual(A.wallLine({ key: "quota.left.many", n: 3 }), { key: "account.line.many", n: 3 });
-  assert.deepEqual(A.wallLine({ key: "quota.left.one", n: 1 }), { key: "account.line.one", n: 1 });
+test("the approach line: a share of the day's credits, never a number of messages, nothing at 0", () => {
+  assert.deepEqual(A.wallLine({ key: "quota.left.credits", n: 40, credits: true }), { key: "account.line", n: 40 });
+  assert.deepEqual(A.wallLine({ key: "quota.left.credits", n: 1, credits: true }), { key: "account.line", n: 1 });
+  assert.equal(ACCOUNT_STRINGS.fr["account.line"].replace("{n}", 40), "Encore 40 % de vos crédits sans compte");
+  assert.equal(ACCOUNT_STRINGS.en["account.line"].replace("{n}", 40), "40% of your credits left without an account");
   assert.equal(A.wallLine(null), null);
   assert.equal(A.wallLine({ n: 0 }), null);
 });
@@ -67,6 +71,15 @@ test("the benefits are the server's offer, never more", () => {
     { key: "account.benefit.device" },
   ]);
   assert.deepEqual(A.benefits({ messages: null, agent: null }), [{ key: "account.benefit.device" }]);
+  // monthly credits: the server says so, the page never turns them into messages or missions a day
+  assert.deepEqual(A.benefits({ messages: null, agent: null, credits: true }), [
+    { key: "account.benefit.credits" },
+    { key: "account.benefit.device" },
+  ]);
+  assert.deepEqual(A.benefits({ messages: 100, agent: 10, credits: true })[0], { key: "account.benefit.credits" });
+  assert.equal(A.benefits({ messages: 100, agent: 10, credits: true }).length, 2);
+  assert.deepEqual(A.shortOffer({ credits: true }), { key: "account.wall.short.credits" });
+  assert.equal(A.shortOffer({ messages: null, agent: null }), null);
   assert.deepEqual(A.benefits(null), [{ key: "account.benefit.device" }]);
   // sync offered here: never « they stay on this device » next to Réglages' « on all your devices » (audit 4)
   assert.deepEqual(A.benefits({ messages: 100 }, { sync: true }), [
@@ -145,12 +158,20 @@ test("French first, English parity, true and warm words", () => {
       assert.ok(!/désolé|sorry|malheureusement|unfortunately/i.test(text), `${key}: never apologetic`);
     }
     // the members' wording of the limit card answers the anonymous keys quota.js picks from
-    for (const key of ["quota.body", "quota.body.one", "quota.agent.body", "quota.agent.body.one"]) {
+    for (const key of ["quota.body", "quota.agent.body", "quota.agent.body.one"]) {
       assert.ok(QUOTA_STRINGS[lang][key], key);
       assert.ok(S[`${key}.user`], `${key}.user`);
     }
+    // what a visitor reads is in credits, never a number of messages
+    for (const key of ["account.line", "account.wall.lead", "account.wall.lead.sso", "account.wall.lead.address",
+      "account.wall.lead.address.sso", "account.later", "account.benefit.credits", "account.wall.short.credits"]) {
+      assert.match(S[key], /crédits|credits/, `${lang} ${key}`);
+      assert.doesNotMatch(S[key], /messages?\b/i, `${lang} ${key}`);
+    }
+    for (const [key, text] of Object.entries(S)) // a limit or an offer is never said as a number of messages
+      assert.doesNotMatch(text, /\{n\} messages|\d+ messages?\b|messages (par jour|a day)/i, `${lang} ${key}`);
     assert.ok(S["account.fine"].includes(lang === "fr" ? "adresse IP" : "IP address"), "the fine print says no IP");
-    assert.ok(S["account.wall.lead"].includes("{n}") && S["account.code.lead"].includes("{email}"));
+    assert.ok(!S["account.wall.lead"].includes("{n}") && S["account.code.lead"].includes("{email}"));
   }
 });
 

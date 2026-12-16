@@ -1,15 +1,16 @@
 // The daily quota of visitors without an account, end to end (docs/QUOTAS.md), against the real server path:
-// tests/fixtures/quota_server.py is the real app with a stable signing key, a scripted model and 6 messages a day
-// (the line starts at 2 left), 1 Mode Agent mission.
+// tests/fixtures/quota_server.py is the real app with a stable signing key, a scripted model and 0.06 credit a day
+// (each scripted turn is measured at 0.01 credit; the line starts under a fifth left), 1 Mode Agent mission.
 //   node tests/e2e/quota.spec.js                 (starts and stops the server itself; port 9463, or QUOTA_PORT)
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/quota.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks, at 360 px and 1280 px, light and dark, French and English:
 //   - far from the limit: nothing (the usual note under the message box, no card);
-//   - close: the discreet line « Encore 2 messages aujourd'hui. », then the singular, read out once (aria-live);
+//   - close: the discreet line « Encore 16 % de vos crédits du jour. », read out once (aria-live); never a number
+//     of messages;
 //   - at the limit: the calm card (role=status), when Bird online returns, « Passer sur Bird local · bêta »; a
 //     typed message is not sent and stays in the box; no countdown, no automatic resend;
-//   - the next day (the server's clock moved): the card leaves, « Vos messages sont de retour. », the message goes;
+//   - the next day (the server's clock moved): the card leaves, « Vos crédits sont de retour. », the message goes;
 //   - a refusal the page did not expect (the last message used elsewhere): the message returns to the box;
 //   - cookies blocked: every turn goes, nothing shown (the first stage alone cannot count: accepted, documented);
 //   - a turn that fails on the server is refunded; the Mode Agent cap offers « Envoyer en mode simple ».
@@ -39,26 +40,24 @@ const TEXT = {
   fr: {
     caution: /Bird (montre|cite) ses sources/, // the phone shows the short line (composer.caution.short)
     dock: /^Bird en ligne revient (à minuit|à \d{1,2}\sh(\s\d\d)?)\.$/,
-    two: "Encore 2 messages aujourd'hui.",
-    one: "Encore 1 message aujourd'hui.",
+    near: "Encore 16 % de vos crédits du jour.",
     title: "C'est tout pour aujourd'hui en ligne",
-    body: /Sans compte, Bird en ligne offre 6 messages par jour\. Ils reviennent à (minuit|\d{1,2}\sh(\s\d\d)?)\./,
+    body: /Vous avez utilisé vos crédits du jour sans compte\. Ils reviennent à (minuit|\d{1,2}\sh(\s\d\d)?)\./,
     kept: "Votre message reste dans la zone de saisie.",
     local: "Passer sur Bird local · bêta",
-    back: "Vos messages sont de retour.",
+    back: "Vos crédits sont de retour.",
     agent: "Le Mode Agent a rempli ses missions du jour",
     simple: "Envoyer en mode simple",
   },
   en: {
     caution: /Bird (shows|cites) its sources/,
     dock: /^Bird online comes back (at midnight|at \d\d:\d\d)\.$/,
-    two: "2 messages left today.",
-    one: "1 message left today.",
+    near: "16% of today's credits left.",
     title: "That's all for today online",
-    body: /Without an account, Bird online gives you 6 messages a day\. They come back at (midnight|\d\d:\d\d)\./,
+    body: /You have used today's credits without an account\. They come back at (midnight|\d\d:\d\d)\./,
     kept: "Your message stays in the box.",
     local: "Switch to Bird local · beta",
-    back: "Your messages are back.",
+    back: "Your credits are back.",
     agent: "Agent Mode has done its missions for today",
     simple: "Send in simple mode",
   },
@@ -139,28 +138,30 @@ async function journey(browser, cfg) {
   // --- far from the limit: nothing
   check(T.caution.test(await note(page)) && !(await cardShown(page)), "before any message: the usual note, no card");
   for (const i of [1, 2, 3]) await say(page, `Message ${i}`);
-  check(T.caution.test(await note(page)) && !(await cardShown(page)), "3 left of 6: still nothing (far from the limit)");
+  check(T.caution.test(await note(page)) && !(await cardShown(page)), "half of the day's credits left: still nothing (far from the limit)");
   await shot(page, `quota-far-${name}.png`);
-  // --- close to the limit: the discreet line
   await say(page, "Message 4");
-  check((await note(page)) === T.two, `2 left: « ${T.two} »`);
+  check(T.caution.test(await note(page)), "a third left: still nothing");
+  // --- close to the limit: the discreet line, in credits
+  await say(page, "Message 5");
+  check((await note(page)) === T.near, `a sixth left: « ${T.near} »`);
+  check(!/messages?\b/i.test(await note(page)), "never a number of messages");
   await sleep(400);
-  check((await live(page)).includes(T.two), "the line is read out (aria-live)");
+  check((await live(page)).includes(T.near), "the line is read out (aria-live)");
   check(await page.evaluate(() => getComputedStyle(document.querySelector(".dock-note")).display !== "none"), "the line is visible");
   await shot(page, `quota-approach-${name}.png`);
   await page.fill("#composer-input", "en train d'écrire");
   await sleep(300);
-  check((await note(page)) === T.two, "typing does not change the line");
+  check((await note(page)) === T.near, "typing does not change the line");
   await page.fill("#composer-input", "");
-  await say(page, "Message 5");
-  check((await note(page)) === T.one, `1 left: « ${T.one} » (singular)`);
   // --- the limit: the calm card
   await say(page, "Message 6");
-  check(await cardShown(page), "0 left: the card is shown");
+  check(await cardShown(page), "the day's credits are used up: the card is shown");
   const card = page.locator("#quota-card");
   check((await card.getAttribute("role")) === "status" && (await card.getAttribute("data-error")) === "quota_reached", "the card is a status region, code quota_reached");
   const words = await card.innerText();
   check(words.includes(T.title) && T.body.test(words), "what happens and when Bird online returns");
+  check(/crédits|credits/.test(words) && !/\d+ messages?\b/i.test(words), "the limit is said in credits, never as a number of messages");
   check(!/\d+ s\b|Réessayer|Retry/.test(words), "no countdown, no retry button");
   check((await card.locator('[data-act="use-local"]').innerText()).trim() === T.local, `« ${T.local} » is offered`);
   check(!/comptes arrivent|accounts arrive|prévenir|notify/i.test(words), "no « Me prévenir » while nothing real stands behind it");
@@ -208,7 +209,7 @@ async function journey(browser, cfg) {
   check((await page.inputValue("#composer-input")) === "Mon message important", "the message kept overnight is still there");
   await page.click("#btn-send");
   await page.waitForFunction(() => !document.getElementById("btn-send").hidden);
-  check((await left(page)).messages.remaining === 5 && T.caution.test(await note(page)), "it goes, and the day starts again at 6");
+  check((await left(page)).credits.remaining === 50000 && T.caution.test(await note(page)), "it goes, and the day starts again with its 0.06 credit");
   await shot(page, `quota-next-day-${name}.png`);
   await post("__test/clock", { reset: true });
   check(seen.errors.length === 0, `no script or CSP error ${seen.errors.join(" | ")}`);
@@ -259,24 +260,18 @@ async function surprises(browser, cfg) {
   await say(s.page, "Message 1");
   await say(s.page, "panne");
   await sleep(600);
-  check((await left(s.page)).messages.remaining === 5, "a turn that failed on the server is refunded (5 left after 1 answer and 1 failure)");
+  check((await left(s.page)).credits.remaining === 50000, "a turn that failed on the server is refunded (0.05 credit left after 1 answer and 1 failure)");
   await s.context.close();
 
-  // --- the Mode Agent cap: « Envoyer en mode simple »
+  // --- Mode Agent has no count of its own: missions use the day's credits like any turn
   s = await open(browser, cfg, { agent: "on" });
   await say(s.page, "Mission 1");
   await say(s.page, "Mission 2");
-  const card = s.page.locator("#quota-card");
-  check((await cardShown(s.page)) && (await card.getAttribute("data-scope")) === "agent", "Mode Agent cap: its own card");
-  check((await card.innerText()).includes(s.T.agent), `« ${s.T.agent} »`);
-  check(/1 mission (par jour|a day)/.test(await card.innerText()), "one mission: the singular");
-  check((await s.page.inputValue("#composer-input")) === "Mission 2", "the message is back in the box");
-  await shot(s.page, `quota-agent-${cfg.name}.png`);
-  await card.locator('[data-act="quota-simple"]').click();
-  await s.page.waitForFunction(() => !document.getElementById("btn-send").hidden && !document.getElementById("composer-input").value);
   await sleep(300);
-  check(!(await cardShown(s.page)), `« ${s.T.simple} »: the message goes in simple mode, the card leaves`);
-  check((await left(s.page)).messages.remaining === 4, "two messages counted, the refused one not");
+  check(!(await cardShown(s.page)), "two Mode Agent missions in a row: no card, no cap of missions");
+  check((await left(s.page)).agent === null, "no missions counter in the visitor's day");
+  check(!/mission/i.test(await s.page.locator("#composer, .composer").first().innerText()), "no count of missions near the message box");
+  check((await left(s.page)).credits.remaining === 40000, "two turns counted in credits");
   check(s.seen.errors.length === 0, `no script or CSP error ${s.seen.errors.join(" | ")}`);
   await s.context.close();
 }

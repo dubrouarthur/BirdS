@@ -101,6 +101,45 @@ test("what blocks a message: the message cap or the address cap, never the agent
   assert.equal(Q.quotaState(raw(30, { scope: "nonsense" }), NOW).stop, null);
 });
 
+const guest = (left, over = {}) => ({
+  credits: { limit: 20_000, remaining: left, warn_at: 10_000 },
+  messages: null,
+  agent: { limit: 2, remaining: 2 },
+  warn_at: 0,
+  reset_at: MIDNIGHT,
+  reset_in: 43200,
+  tier: "anon",
+  ...over,
+});
+
+test("a visitor's day is in credits: a share when close, the card when used up, never a number of messages", () => {
+  const q = Q.quotaState(guest(20_000), NOW);
+  assert.deepEqual(q.credits, { limit: 20_000, remaining: 20_000 });
+  assert.equal(q.messages, null);
+  assert.equal(q.visitor, true);
+  assert.equal(Q.quotaBlocks(q), null);
+  assert.equal(Q.leftLine(q), null); // nothing used yet
+  assert.equal(Q.leftLine(Q.quotaState(guest(14_960), NOW)), null); // one short exchange: still far
+  assert.deepEqual(Q.leftLine(Q.quotaState(guest(10_000), NOW)), { key: "quota.left.credits", n: 50, credits: true });
+  assert.deepEqual(Q.leftLine(Q.quotaState(guest(4_880), NOW)), { key: "quota.left.credits", n: 24, credits: true });
+  assert.equal(Q.leftLine(Q.quotaState(guest(120), NOW)).n, 1); // something is left: never « 0 % »
+  const spent = Q.quotaState(guest(0), NOW);
+  assert.equal(Q.quotaBlocks(spent), "credits");
+  assert.equal(Q.leftLine(spent), null); // the card speaks then
+  assert.equal(Q.creditsLeft(spent), 0);
+  assert.equal(Q.quotaState(guest(0, { scope: "credits" }), NOW).stop, "credits");
+  assert.equal(Q.quotaBlocks(Q.quotaState(guest(9_000, { scope: "address" }), NOW)), "address");
+  // only credits (no agent cap, no profile): still a quota
+  assert.ok(Q.quotaState({ credits: { limit: 20_000, remaining: 5 }, reset_in: 60 }, NOW));
+  for (const lang of ["fr", "en"]) {
+    for (const key of ["quota.left.credits", "quota.body", "quota.body.address", "quota.back"]) {
+      assert.match(QUOTA_STRINGS[lang][key], /crédits|credits/, `${lang} ${key}`);
+      assert.doesNotMatch(QUOTA_STRINGS[lang][key], /messages?\b/i, `${lang} ${key}`);
+    }
+  }
+  assert.equal(QUOTA_STRINGS.fr["quota.left.credits"].replace("{n}", 24), "Encore 24 % de vos crédits du jour.");
+});
+
 test("the state is asked again once the day is over, on this device's own clock", () => {
   const q = Q.quotaState(raw(0), NOW);
   assert.equal(Q.quotaDue(q, NOW + 43199_000), false);
@@ -123,10 +162,14 @@ test("the reset's hour is said in the visitor's zone: midnight in Paris, 18:00 i
 
 test("a 429 whose body was lost is still read from its headers", () => {
   const headers = { "ratelimit-limit": "50", "ratelimit-remaining": "0", "ratelimit-reset": "21540", "retry-after": "21540" };
-  const q = Q.quotaFromHeaders((name) => headers[name], NOW);
+  const q = Q.quotaFromHeaders((name) => headers[name], NOW, "messages"); // an account's daily cap
   assert.deepEqual(q.messages, { limit: 50, remaining: 0 });
   assert.equal(q.dueAt, NOW + 21540_000);
   assert.equal(Q.quotaBlocks(q), "messages");
+  const visitor = Q.quotaFromHeaders((name) => ({ ...headers, "ratelimit-limit": "20000" })[name], NOW);
+  assert.deepEqual(visitor.credits, { limit: 20_000, remaining: 0 }); // a visitor's headers count micro-credits
+  assert.equal(visitor.messages, null);
+  assert.equal(Q.quotaBlocks(visitor), "credits");
   assert.equal(Q.quotaFromHeaders(() => null, NOW), null); // a 429 of the per-minute limit has none
   assert.equal(Q.quotaFromHeaders((n) => ({ "retry-after": "30" })[n], NOW), null);
 });
@@ -140,11 +183,12 @@ test("French first, English parity, calm words", () => {
       assert.ok(!/désolé|sorry|malheureusement|unfortunately|trop de|too many|abus|abuse|!/i.test(text), `${lang} ${key}`);
       assert.ok(!(key in STRINGS[lang]) || STRINGS[lang][key] === text, key);
     }
-    assert.equal((QUOTA_STRINGS[lang]["quota.body"].match(/\{(n|when)\}/g) || []).length, 2);
-    assert.ok(QUOTA_STRINGS[lang]["quota.left.many"].includes("{n}"));
+    assert.deepEqual(QUOTA_STRINGS[lang]["quota.body"].match(/\{\w+\}/g), ["{when}"]); // no figure: credits, when
+    for (const text of Object.values(QUOTA_STRINGS[lang])) // a limit is never said as a number of messages
+      assert.doesNotMatch(text, /\{n\} messages|\d+ messages?\b|messages (par jour|a day)/i);
     assert.ok(STRINGS[lang]["error.quota_reached"], lang);
   }
-  assert.equal(QUOTA_STRINGS.fr["quota.left.many"].replace("{n}", 5), "Encore 5 messages aujourd'hui.");
+  assert.equal(QUOTA_STRINGS.fr["quota.left.many"], "Vous approchez de la limite du jour.");
   assert.ok(FRIENDLY_ERRORS.has("quota_reached"));
   assert.equal(errorText("quota_reached", (k) => STRINGS.fr[k] || k), "Limite du jour atteinte.");
 });

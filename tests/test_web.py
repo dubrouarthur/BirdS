@@ -1483,7 +1483,8 @@ def test_static_payload_budget():
     # app.css +3.8 kB, views.js +2.3 kB, first-screen.css +0.5 kB, i18n.js +0.3 kB, app.js. Measured 4474868.
     # The day's quota said before a document travels and one renewal of a refused stored reference
     # (+0.3 kB in app.js; measured 4,475,206 bytes after merging the welcome dialog).
-    assert total < 4_475_600, f"static payload is {total} bytes"
+    # The visitor's day in credits: share left, settlement tickets and bilingual labels (+2,469 bytes).
+    assert total < 4_478_300, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

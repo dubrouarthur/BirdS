@@ -427,7 +427,7 @@ def test_day_quota_is_said_at_the_first_part_before_the_document_travels():
         other = raw[:-1] + b"y"
         r = c.post(URL, json=part(other))
         assert r.status_code == 429 and r.json()["detail"]["code"] == "quota_reached", r.text[:200]
-        assert r.json()["detail"]["quota"]["messages"]["remaining"] == 0 and int(r.headers["retry-after"]) > 0
+        assert r.json()["detail"]["quota"]["credits"]["remaining"] == 0 and int(r.headers["retry-after"]) > 0
         assert len(app.state.engine["store"].raw.calls) == stored and len(backend.attachments) == 1
         r = c.post(URL, json=part(raw))  # the file already stored is not a way around either
         assert r.status_code == 429 and r.json()["detail"]["code"] == "quota_reached"

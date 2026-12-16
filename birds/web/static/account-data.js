@@ -62,6 +62,7 @@ export function emailParts(email) {
 
 /** The one short line of the sign-up card on a phone: what a free account gives, from the server's offer. */
 export function shortOffer(offer) {
+  if (offer?.credits) return { key: "account.wall.short.credits" };
   if (!offer?.messages) return null;
   return offer.agent ? { key: "account.wall.short", n: offer.messages, m: offer.agent } : { key: "account.wall.short.m", n: offer.messages };
 }
@@ -71,20 +72,23 @@ export const walls = (acc) => !!acc?.enabled && !acc.account;
 
 /** The sign-up card takes the place of the limit card: the day's messages without an account are used up (a cap on
  *  the agent alone never shows it: Bird answers in simple mode). */
-export const wallShown = (acc, scope) => walls(acc) && (scope === "messages" || scope === "address");
+export const wallShown = (acc, scope) => walls(acc) && ["credits", "messages", "address"].includes(scope);
 
-/** The approach line, with the sign-up link: « Encore 3 messages sans compte ». */
+/** The approach line, with the sign-up link: « Encore 40 % de vos crédits sans compte » (a share of the day's
+ *  credits, never a number of messages). */
 export function wallLine(left) {
   if (!left || !(left.n > 0)) return null;
-  return left.n === 1 ? { key: "account.line.one", n: 1 } : { key: "account.line.many", n: left.n };
+  return { key: "account.line", n: left.n };
 }
 
 /** The benefits a free account really has, from the server's offer (never promised beyond it). Where the deployment
  *  offers sync, « on all your devices, if you want » (never « they stay on this device » next to Réglages' offer). */
 export function benefits(offer, { sync = false } = {}) {
   const out = [];
-  if (offer?.messages) out.push({ key: "account.benefit.messages", n: offer.messages });
-  if (offer?.agent) out.push({ key: "account.benefit.agent", n: offer.agent });
+  // monthly credits (the server says so), else the daily caps of an installation without them
+  if (offer?.credits) out.push({ key: "account.benefit.credits" });
+  else if (offer?.messages) out.push({ key: "account.benefit.messages", n: offer.messages });
+  if (!offer?.credits && offer?.agent) out.push({ key: "account.benefit.agent", n: offer.agent });
   out.push({ key: sync ? "account.benefit.sync" : "account.benefit.device" });
   return out;
 }

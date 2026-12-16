@@ -327,8 +327,9 @@ async function journey(browser, mobile, lang, colorScheme) {
   await panel.locator(".use-visitor").waitFor();
   assert.match(await panel.innerText(), lang === "en" ? /Signed out/ : /Non connecté/);
   assert.equal(await panel.locator(".use-images").count(), 0);
-  assert.match(await panel.locator(".use-visitor").innerText(), /Messages 0\/10\s+Missions 0\/2/);
-  assert.doesNotMatch(await panel.innerText(), /Private|453|BirdStudio|Premium|€/);
+  assert.match(await panel.locator(".use-visitor").innerText(), lang === "en" ? /Today's credits: 100% left\s*$/ : /Crédits du jour\s:\s100\s%\srestants\s*$/);
+  assert.doesNotMatch(await panel.locator(".use-visitor").innerText(), /[Mm]ission/);
+  assert.doesNotMatch(await panel.innerText(), /Private|453|BirdStudio|Premium|€|Messages/);
   assert.equal(await summary.count(), 0);
   assert.equal(historyRequests, before);
   await shot("visitor");

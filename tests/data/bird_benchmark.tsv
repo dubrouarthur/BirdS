@@ -279,7 +279,7 @@ service.indisponible	tests/test_account_plan_quota.py::test_plan_outage_does_not
 service.debit	tests/test_quota_resume_receipts.py::test_inconsistent_agent_receipt_is_never_an_admission_or_a_second_write	Refuser un reçu de consommation incohérent
 service.concurrence	tests/test_account_plan_quota.py::test_another_tab_takes_last_mission_before_auto_starts	Gérer la dernière mission utilisée par un autre onglet
 service.commun	tests/test_account_plan_quota.py::test_office_and_chat_share_a_single_limit_and_reset	Partager le plafond et la remise à zéro entre Office et le chat
-service.invite	tests/test_account_plan_quota.py::test_anonymous_auto_respects_the_shared_agent_counter	Contrôler le compteur des missions sans connexion
+service.invite	tests/test_quota_api.py::test_agent_mode_has_no_cap_of_its_own_only_the_credits	Vérifier que le Mode Agent sans connexion n'a que les crédits pour limite
 service.reprise	tests/test_quota_resume_receipts.py::test_agent_continuation_checks_access_again_without_a_second_debit	Réévaluer les droits sans débiter deux fois
 office.sommes	tests/test_ms365_budget.py::test_one_native_sum_and_formats_cover_only_the_generated_rows	Limiter la somme native aux lignes du budget
 office.montants	tests/test_ms365_budget.py::test_budget_with_given_amounts_retains_exact_values_and_native_sum	Garder les montants indiqués et une somme dynamique

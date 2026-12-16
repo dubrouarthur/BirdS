@@ -93,9 +93,10 @@ export function validatePlan(p) {
   if (p.access?.sandbox_limit != null && (!paidAccount(p) || p.access.sandbox === false ||
       !positiveInt(p.access.sandbox_limit, 10))) return "sandbox-limit";
   for (const key of ["messages", "agent"]) {
-    if (!Number.isInteger(p[key]) || p[key] < 0 || p[key] > 1000000) return key;
+    // The signed-out profile stores its daily credits in hundredths under « messages ».
+    if (!Number.isInteger(p[key]) || p[key] < 0 || p[key] > 1000000) return key === "messages" && p.id === "anon" ? "credits" : key;
   }
-  if (p.messages && p.agent > p.messages) return "agent";
+  if (p.messages && p.agent > p.messages) return p.id === "anon" ? "credits" : "agent";
   return null;
 }
 
@@ -161,7 +162,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     albatros: msg("Endurance · Albatros", "Endurance · Albatross"),
   };
   const permissions = {
-    chat: msg("Chat hébergé", "Hosted chat"), agent: msg("Missions du mode Agent", "Agent mode tasks"),
+    chat: msg("Chat hébergé", "Hosted chat"), agent: msg("Mode Agent", "Agent mode"),
     files: msg("Pièces jointes du chat", "Chat attachments"), studio: msg("Exécution Studio", "Studio runs"),
     office: msg("Agent Microsoft 365", "Microsoft 365 agent"), connectors: msg("Connecteurs du chat", "Chat connectors"),
   };
@@ -205,9 +206,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     h("div", {}, [h("dt", { text: labels[k] }), h("dd", { text: limit(p[k]) })])));
   const monthly = monthlyPlans(data);
   const dailyPlan = p => !monthly || p?.id === "anon";
+  // A visitor's day is an allowance in credits, held in hundredths with the profile.
+  const guestCredits = p => p.messages === 0 ? msg("Crédits illimités", "Unlimited credits")
+    : num(p.messages / 100) + (p.messages < 200 ? msg(" crédit par jour", " credit a day") : msg(" crédits par jour", " credits a day"));
   const summary = p => {
     const parts = [nameOf(p), price(p.price_cents)];
-    if (dailyPlan(p)) {
+    if (p.id === "anon") parts.push(guestCredits(p));
+    else if (dailyPlan(p)) {
       parts.push(msg("Messages par jour ", "Daily messages ") + limit(p.messages), labels.agent + " " + limit(p.agent));
     }
     return parts.join(" · ");
@@ -409,7 +414,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       { inputmode: "decimal", placeholder: msg("Non défini", "Not set") });
     const cap = key => input(key, seed?.[key] ?? "", { type: "number", min: 0, max: 1000000, required: true });
     const daily = dailyPlan(seed);
-    const messages = daily && cap("messages"), agent = daily && cap("agent");
+    const messages = anon ? input("credits", String(seed.messages / 100).replace(".", msg(",", ".")),
+      { inputmode: "decimal", required: true, maxlength: 8 }) : daily && cap("messages");
+    const agent = daily && !anon && cap("agent");
+    if (anon) messages.addEventListener("input", () => { error.hidden = true; });
     if (proposal) form.append(note(existing
       ? msg("Prix BirdCloud prérempli. Prix actuel de l’offre ", "BirdCloud price prefilled. Current account plan price ") + price(seed.price_cents) + "."
       : msg("Prix BirdCloud prérempli. Choisissez les accès de cette offre. Aucun compte ne lui sera attribué.",
@@ -460,7 +468,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       "The tier and status are locked while accounts use this plan.") : msg("Le niveau et l’état de cette offre sont fixes.", "This plan’s tier and status are fixed.")));
     const access = accessEditor(seed, form, id, euro);
     form.append(access.section);
-    if (daily) form.append(h("fieldset", { class: "sub-fields" }, [
+    if (anon) form.append(h("fieldset", { class: "sub-fields" }, [
+      h("legend", { text: msg("Limites quotidiennes", "Daily limits") }),
+      label(msg("Crédits par jour", "Credits per day"), messages),
+      note(msg("0 signifie sans limite. Deux décimales au plus. Les crédits reviennent chaque jour à minuit ; le mode Agent les utilise comme tout autre échange.",
+        "0 means unlimited. Up to two decimal places. Credits come back every day at midnight; Agent mode uses them like any other turn.")),
+    ]));
+    else if (daily) form.append(h("fieldset", { class: "sub-fields" }, [
       h("legend", { text: msg("Limites quotidiennes", "Daily limits") }),
       label(labels.messages, messages), label(labels.agent, agent),
       note(msg("0 signifie sans limite. Chaque mission compte aussi comme un message.",
@@ -472,8 +486,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (submit.disabled || !current()) return;
       const body = { id: id.value, name: name.value.trim(), price_cents: priceCents(euro.value), tier: anon ? "anon" : tier.value,
         // These keys are required by the stored plan schema even in credits mode.
-        messages: daily ? messages.valueAsNumber : seed?.messages ?? 0,
-        agent: daily ? agent.valueAsNumber : seed?.agent ?? 0, status: mode.value, version: seed?.version || 0,
+        messages: anon ? priceCents(messages.value) : daily ? messages.valueAsNumber : seed?.messages ?? 0,
+        // The signed-out profile has no count of tasks: credits are its only limit (0 = none).
+        agent: anon ? 0 : daily ? agent.valueAsNumber : seed?.agent ?? 0, status: mode.value, version: seed?.version || 0,
         access: access.values() };
       if (!existing && data.plans.some(p => p.id === body.id)) {
         showError(msg("Cet identifiant existe déjà.", "This ID is already in use."));
@@ -488,6 +503,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           sandbox: paidOnly,
           "sandbox-limit": msg("Choisissez entre 1 et 10 sandbox simultanées.", "Choose between 1 and 10 concurrent sandboxes."),
           agent: msg("Les missions ne peuvent pas dépasser le nombre de messages.", "The task limit can’t exceed the message limit."),
+          credits: msg("Indiquez des crédits entre 0 et 10 000, avec deux décimales au plus.",
+            "Enter credits from 0 to 10,000, with up to two decimal places."),
         }[problem] || errors.invalid);
         form.querySelector("#sub-" + problem)?.focus();
         return;
@@ -650,11 +667,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   function planBudget(plan, adjust) {
     const slot = budgetSlots.get(plan.id);
     if (!slot) return;
-    if (monthly && plan.id === "anon") {
-      const text = plan.messages === 0 ? msg("Messages illimités", "Unlimited messages")
-        : num(plan.messages) + (plan.messages === 1 ? msg(" message par jour", " message a day")
-          : msg(" messages par jour", " messages a day"));
-      return slot.replaceChildren(h("strong", { text }));
+    if (plan.id === "anon") {
+      return slot.replaceChildren(h("strong", { text: guestCredits(plan) }));
     }
     if (!hasAllowance(plan)) {
       if (!monthly) return slot.replaceChildren(quotas(plan));

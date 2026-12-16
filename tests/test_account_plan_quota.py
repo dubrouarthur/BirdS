@@ -11,7 +11,7 @@ from birds.web import ms365_api, ms365_turn
 from birds.web.subscriptions import Access
 from tests.test_accounts import EMAIL, MSG, NOON, FakeSupabase, Model, events, make, sign_in
 from tests.test_ms365_api import DATA, PATH
-from tests.test_quota_api import chat, with_store
+from tests.test_quota_api import chat
 
 PLAN = {"id": "test_plus", "name": "Équipe", "tier": "pro", "price_cents": 1299, "messages": 7, "agent": 2}
 PLAN["access"] = Access().model_dump()
@@ -259,20 +259,6 @@ def test_office_and_chat_share_a_single_limit_and_reset(monkeypatch):
             assert res.headers["ratelimit-limit"] == "2"
             assert res.json()["detail"]["quota"]["messages"] == {"limit": 2, "used": 2, "remaining": 0}
         propose.assert_called_once()
-
-
-@pytest.mark.parametrize("old_cookie", [False, True])
-def test_anonymous_auto_respects_the_shared_agent_counter(old_cookie):
-    app, _, _ = with_store(messages=7, agent=1, anon_ip_factor=5 if old_cookie else 1)
-    with TestClient(app) as c:
-        chat(c)
-        saved = c.cookies.get("bird_q")
-        assert any(e["type"] == "agent_start" for e in events(chat(c, "équipe", agent="on")))
-        c.cookies.clear()
-        if old_cookie:
-            c.cookies.set("bird_q", saved)
-        res = chat(c, "équipe", agent="auto")
-        assert [e["type"] for e in events(res)] == ["quota", "answer", "done"]
 
 
 def test_access_guards_old_tabs_and_refunds_before_any_model_call(monkeypatch):

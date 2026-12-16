@@ -1,11 +1,11 @@
 // Free accounts and the soft sign-up wall, end to end (docs/QUOTAS.md § Comptes gratuits), against the real server
-// path: tests/fixtures/account_server.py is the real app with a stable signing key, 10 messages a day without an
+// path: tests/fixtures/account_server.py is the real app with a stable signing key, 0.10 credit a day without an
 // account, and a Supabase in memory (tests/fake_supabase.py: no network, no email, the code is always 123456).
 //   node tests/e2e/account.spec.js            (starts and stops the server itself; port 9464, or ACCOUNT_PORT)
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/account.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks, at 360 px and 1440 px, light and dark, French and English:
-//   - far from the limit: the usual note; from 3 left: « Encore 3 messages sans compte · Créer un compte gratuit »;
+//   - far from the limit: the usual note; from 3 left: « Encore 20 % de vos crédits sans compte · Créer un compte gratuit »;
 //   - at the limit: the sign-up card IN the conversation (no modal, no card over the message box), true benefits,
 //     a typed message stays in the box and Send focuses the email field;
 //   - the code step (one-time-code, paste of « 123 456 »), a wrong code, then the right one: signed in, a toast,
@@ -38,16 +38,16 @@ const CONFIGS = [
 const TEXT = {
   fr: {
     caution: /Bird (montre|cite) ses sources/, // the phone shows the short line (composer.caution.short)
-    line: "Encore 3 messages sans compte · Créer un compte gratuit",
-    one: "Encore 1 message sans compte",
+    line: "Encore 20 % de vos crédits sans compte · Créer un compte gratuit",
+    one: "Encore 10 % de vos crédits sans compte",
     title: "Continuez avec un compte gratuit",
-    benefits: ["100 messages par jour", "10 missions du Mode Agent par jour", "Conversations limitées à cet onglet"],
+    benefits: ["Une limite quotidienne plus large", "10 missions du Mode Agent par jour", "Conversations limitées à cet onglet"],
     send: "Recevoir mon code",
     sent: "Un code à 6 chiffres vient de partir vers",
     wrong: "Ce code ne fonctionne pas ou a expiré",
     welcome: "Bienvenue ! Votre message est parti.",
     kept: "Votre message partira dès la connexion",
-    short: "100 messages par jour et 10 missions du Mode Agent, gratuitement.",
+    short: "Une limite quotidienne plus large et 10 missions du Mode Agent, gratuitement.",
     what: "Ce que Bird garde",
     fine: "Ces relevés ne contiennent ni adresse IP ni conversation.",
     tier: "Free",
@@ -61,16 +61,16 @@ const TEXT = {
   },
   en: {
     caution: /Bird (shows|cites) its sources/,
-    line: "3 messages left without an account · Create a free account",
-    one: "1 message left without an account",
+    line: "20% of your credits left without an account · Create a free account",
+    one: "10% of your credits left without an account",
     title: "Keep going with a free account",
-    benefits: ["100 messages a day", "10 Agent Mode missions a day", "Chats stay in this tab"],
+    benefits: ["A higher daily limit", "10 Agent Mode missions a day", "Chats stay in this tab"],
     send: "Get my code",
     sent: "A 6-digit code is on its way to",
     wrong: "This code does not work or has expired",
     welcome: "Welcome! Your message is on its way.",
     kept: "Your message goes as soon as you are signed in",
-    short: "100 messages a day and 10 Agent Mode missions, free.",
+    short: "A higher daily limit and 10 Agent Mode missions, free.",
     what: "What Bird keeps",
     fine: "These totals exclude your IP address and conversations.",
     tier: "Free",
@@ -220,17 +220,19 @@ async function journey(browser, cfg) {
   check(await page.locator("html[data-account-history]").count(), "account history applies from first paint");
   check(T.caution.test(await note(page)), "before any message: the usual note");
   for (let i = 1; i <= 6; i++) await say(page, `Message ${i}`);
-  check(T.caution.test(await note(page)), "4 left of 10: still nothing");
+  check(T.caution.test(await note(page)), "40 % of the day's credits left: still nothing");
   await say(page, "Message 7");
+  check(T.caution.test(await note(page)), "30 % left: still nothing");
+  await say(page, "Message 8");
   const flat = (x) => x.replace(/\s*·\s*/g, " ").replace(/\s+/g, " ").trim(); // the dot steps aside on a phone
-  check(flat(await note(page)) === flat(T.line), `3 left: « ${T.line} »`);
+  check(flat(await note(page)) === flat(T.line), `a fifth left: « ${T.line} »`);
   check(await page.locator(".dock-note .acct-line-cta").isVisible(), "the sign-up link is a real button in the line");
   await shot(page, `account-approach-${name}.png`);
-  await say(page, "Message 8");
   await say(page, "Message 9");
-  check((await note(page)).includes(T.one), `1 left: « ${T.one} »`);
+  check((await note(page)).includes(T.one), `a tenth left: « ${T.one} »`);
+  check(!/messages?\b/i.test(await note(page)), "never a number of messages");
   await say(page, "Message 10");
-  check(await wallShown(page), "0 left: the sign-up card is shown");
+  check(await wallShown(page), "the day's credits are used up: the sign-up card is shown");
   const wall = page.locator("#account-wall");
   check(await page.evaluate(() => document.getElementById("view-chat").contains(document.getElementById("account-wall"))), "the card is in the conversation, not a modal");
   check(await page.evaluate(() => !document.getElementById("quota-card") || document.getElementById("quota-card").hidden), "no limit card over the message box");
@@ -247,7 +249,7 @@ async function journey(browser, cfg) {
     });
     check(fits.h < fits.vh * 0.85, `the card fits on a phone screen (${fits.h} px for ${fits.vh})`);
     check(fits.top >= fits.bar - 1, `its title is not under the top bar (${fits.top} ≥ ${fits.bar})`);
-  } else check(T.benefits.every((b) => words.includes(b)), "the server offers 100 messages, 10 missions and tab-only chats");
+  } else check(T.benefits.every((b) => words.includes(b)), "the server offers a higher daily limit, 10 missions and tab-only chats");
   check(await page.evaluate(() => getComputedStyle(document.getElementById("btn-jump")).visibility === "hidden"), "« Aller à la fin » steps aside while the card is up");
   check(!words.includes(T.fine) && words.includes(T.what), `the privacy text folded under « ${T.what} »`);
   await page.click("#account-wall .acct-what summary");

@@ -9,6 +9,15 @@
 **Mise à jour du 02/12/2026** : environ 10 messages sans compte puis une invitation douce à créer un compte gratuit
 (§ 15) ; défauts sur Vercel ramenés à 10 messages et 2 missions par jour.
 
+**Mise à jour du 16/12/2026 — tout en crédits.** Demande du propriétaire : « en free sans connexion, limiter pas à
+2 messages mais à un nombre de crédits faible, comme pour la version free ; uniformise ». La limite sans compte est
+désormais une **enveloppe quotidienne de crédits** (§ 16), comptée comme celle d'un compte : les jetons du tour au
+tarif publié du modèle hébergé. Les §§ 3 à 10 décrivent la mécanique d'origine (cookie signé, magasin, tickets,
+remboursements), toujours en place ; là où ils disent « messages » pour un visiteur, lire « crédits » selon le § 16.
+Le même jour, le propriétaire a tranché : « tout en crédits, sans distinction » — **plus aucun compteur de missions**
+du Mode Agent pour un visiteur ni pour un compte en suivi mensuel ; ce que les §§ 3 à 15 disent des missions ne vaut
+plus que pour les comptes des installations sans suivi mensuel (§ 16, « Ce qui reste d'ancien »).
+
 ## 1. Ce qui existait avant ce chantier (lu dans le code)
 
 - `birds/web/server.py` : `RateLimiter` (fenêtre glissante d'une minute, par adresse, en mémoire de l'instance),
@@ -88,7 +97,8 @@ Réglages proposés (le propriétaire décide des chiffres) :
 
 | Variable                                                                                         | Défaut         | Rôle                                                                                            |
 | ------------------------------------------------------------------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------- |
-| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `10`           | messages par jour et par navigateur ; `0` = pas de plafond                                      |
+| `BIRD_ANON_DAILY_CREDITS`                                                                        | absent         | crédits par jour et par navigateur (« 0.02 », « 0,05 ») ; `0` = pas de plafond ; absent : dérivé de la variable suivante (§ 16) |
+| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `2`            | ancienne unité, conservée : chaque unité vaut 0,01 crédit par jour (`2` = 0,02 crédit) ; `0` = pas de plafond |
 | `BIRD_ANON_DAILY_AGENT`                                                                          | `2`            | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                     |
 | `BIRD_ANON_IP_FACTOR`                                                                            | `10`           | étage 2 : plafond par adresse = facteur × plafond navigateur ; `0` = pas de plafond par adresse |
 | `BIRD_QUOTA_TZ`                                                                                  | `Europe/Paris` | fuseau de la remise à zéro (minuit)                                                             |
@@ -559,3 +569,106 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
 Voir `deploy/supabase/README.md` § « Comptes » : modèle d'e-mail « Magic Link » avec `{{ .Token }}`, **SMTP
 personnalisé** (l'envoi intégré de Supabase est limité à quelques e-mails par heure, réservé aux essais), URL du site,
 limites de débit d'Auth (toutes les demandes viennent des adresses de Vercel).
+
+## 16. Une enveloppe de crédits sans compte — ajout du 16/12/2026
+
+### Avant
+
+- Compte connecté (BirdCloud, `birds/web/cloud_usage.py`, `cloud_pricing.py`) : une enveloppe **mensuelle** de crédits
+  (1 crédit = 1 € HT), débitée après chaque tour au coût mesuré — jetons d'entrée, en cache et de sortie au tarif
+  publié du modèle (`bird_cloud_usage`), images comprises. Admission tant que le solde n'est pas nul ; la page ne
+  voit qu'un pourcentage du mois.
+- Visiteur sans compte : un **nombre de messages** par jour (2 sur Vercel) et de missions du Mode Agent, dans le
+  cookie `bird_q` et le magasin partagé. L'interface, les conditions et la politique de confidentialité parlaient de
+  « messages par jour ».
+
+### Maintenant
+
+| Sujet | Règle |
+| ----- | ----- |
+| Unité | micro-crédits (`Policy.credits`, `State.c`, champ `c` du cookie) ; 1 crédit = 1 000 000 |
+| Enveloppe par défaut | **0,02 crédit par jour** sur le déploiement hébergé ; aucun plafond ailleurs sans variable |
+| Coût d'un tour | comme un compte Découverte : jetons comptés × tarif publié du modèle hébergé (`bird35` / `bird-factory` du barème publié, lu une fois par minute ; à défaut 0,36 crédit par million de jetons en entrée et 2,16 en sortie, `quota.DEFAULT_RATES`) — `quota.turn_micros` |
+| Admission | tant qu'il reste des crédits (`c < plafond`), comme pour un compte : un reste partiel ne refuse jamais le dernier tour |
+| Réserve | 0,01 crédit (`HOLD_MICROS`) débité à l'admission dans le cookie et le magasin, puis **réglé au coût mesuré** avant « final » : le serveur ajuste le magasin et remet à la page un ticket signé (`c` = coût − réserve) pour le cookie |
+| Rien de mesuré | jetons estimés, modèle scripté, brouillon du Studio, **0 jeton compté** (question de clarification, réponse fixe) : la réserve reste le coût du tour — un tour admis n'est jamais gratuit (`quota.settlement`) |
+| Plancher | un tour mesuré coûte au moins 0,001 crédit (`MIN_TURN_MICROS`) |
+| Tour en panne côté serveur | réserve rendue (même ticket que le remboursement d'origine) |
+| Suite d'un tour (segments d'une mission) | `agent_slice`, `approved` / `denied`, reprise d'une boucle de travail : **même réserve et même règlement** que le premier segment. Sans crédits, le segment suivant est refusé (`429 quota_reached`, portée `credits`) avant tout appel au modèle : la mission s'arrête à la frontière d'un segment, le travail fait reste dans la conversation, l'état signé du segment n'est pas consommé et reprend quand les crédits reviennent |
+| Remise à zéro | minuit, `BIRD_QUOTA_TZ` (inchangé : le cookie et les empreintes restent quotidiens, § 11) |
+| Mode Agent | **aucun compteur de missions** (décision du propriétaire, 16/12/2026 : « tout en crédits, sans distinction ») : une mission consomme des crédits comme tout échange. `BIRD_ANON_DAILY_AGENT` et le champ `agent` du profil sont lus sans effet ; `quota.agent` vaut `null` pour un visiteur. Pour un compte en suivi mensuel, le plafond de missions était déjà neutralisé (`State.effective`) et le relevé mensuel couvre chaque segment (`ChatMeter` créé avec l'état du segment précédent) |
+| Ce que lit la page pendant un tour | le solde **sans** la réserve du tour en cours (en-têtes `RateLimit-*` et premier événement `quota`) : un premier message n'affiche pas « Encore 50 % ». Le cookie, lui, porte déjà la réserve ; le solde réel arrive avec le règlement (événement `quota`, avec ticket s'il y a un écart, sans ticket si la réserve est le coût) |
+| Refus | `429 quota_reached`, portée `credits` (ou `address`) ; `RateLimit-Limit` / `-Remaining` en micro-crédits |
+| `/api/health` → `quota` | `credits: {limit, remaining, warn_at}` (micro-crédits), `messages: null` pour un visiteur |
+
+**Pourquoi 0,02 crédit.** Au tarif du barème, un échange simple (≈ 8 000 jetons en entrée avec le contexte et les
+outils, ≈ 1 000 en sortie) coûte ≈ 0,005 crédit ; un tour avec document ou outil (la « synthèse » de référence du
+site : 20 000 en entrée, 2 000 en sortie) ≈ 0,0115 crédit. Deux échanges et un tour avec document font ≈ 0,0215 :
+l'enveloppe les laisse passer tous les trois (le troisième est admis avec 0,01 restant), puis s'arrête. C'est
+nettement moins que l'enveloppe mensuelle d'un compte Découverte (0,07 crédit dans la première révision du barème,
+réglable dans la console), et c'est exactement ce que donnait l'ancien réglage de 2 messages à 0,01 crédit l'unité.
+
+**Correspondance des variables.**
+
+| Environnement | Enveloppe |
+| ------------- | --------- |
+| rien (Vercel) | 0,02 crédit par jour (2 unités × 0,01) |
+| `BIRD_ANON_DAILY_MESSAGES=N` seul (production actuelle) | N × 0,01 crédit par jour ; `0` = pas de plafond |
+| `BIRD_ANON_DAILY_CREDITS=x` | x crédits par jour ; l'emporte sur la ligne précédente ; `0` = pas de plafond |
+| profil « Non connecté » de la console, une fois enregistré | **l'emporte sur les deux variables** : champ « Crédits par jour » (deux décimales, virgule ou point) |
+
+Aucune variable n'est à poser en production : sans rien changer, l'enveloppe vaut 0,02 crédit.
+
+**Réglage dans l'administration.** Comme les autres réglages d'offre, l'enveloppe se règle dans Abonnements → « Non
+connecté » → Modifier : un champ « Crédits par jour » (`0,02`), validé (0 à 10 000, deux décimales au plus, 0 = sans
+limite), affiché sur la carte (« 0,02 crédit par jour »). La valeur est rangée avec le profil, en centièmes de
+crédit, dans la colonne qui portait son ancien nombre de messages (`bird.subscription_plans.messages` pour la ligne
+`anon`) : aucune migration SQL, et un profil enregistré à l'époque des messages (N) vaut N × 0,01 crédit, soit
+exactement ce qu'il donnait déjà — la limite effective ne change pas au déploiement. Tant que le profil n'a jamais été
+enregistré, la base renvoie le défaut du déploiement (les variables ci-dessus, arrondies au centième supérieur ; la
+valeur exacte de la variable reste appliquée). Le champ « missions » du profil n'existe plus dans le formulaire
+(enregistré à 0).
+
+**Protections, au moins aussi fortes qu'avant.** La réserve vaut l'ancienne unité : une page qui ne renvoie jamais
+ses tickets paie 0,01 par tour, soit exactement l'ancien nombre de messages. Le magasin partagé reçoit le règlement
+côté serveur (jamais par la page) : compteurs `bq:<jour>:c:<id>` (jeton) et `bq:<jour>:ic:<empreinte>` (adresse,
+plafond = `BIRD_ANON_IP_FACTOR` × enveloppe), et un cookie en retard est réaligné sur lui. À côté des crédits d'une
+adresse, un **plafond de tours par adresse** (`Policy.ip_turns` = `BIRD_ANON_IP_FACTOR` × l'enveloppe en centièmes,
+soit 20 par jour par défaut, comme l'ancien plafond de messages par adresse) arrête les rafales de tours légers ;
+c'est un garde-fou serveur, refusé en portée `address`, jamais affiché comme un nombre. Une réserve que le magasin
+n'a pas enregistrée (magasin en panne à l'admission) n'en est jamais retirée au règlement : ses compteurs ne passent
+pas sous zéro. La limite par minute et le plafond de flux simultanés sont inchangés. Un cookie écrit avant ce déploiement (sans
+champ `c`) est lu à sa valeur en crédits (`m` × 0,01), pas comme un jour neuf.
+
+**Interface.** Jamais un nombre de messages : loin de la limite, rien ; à l'approche (un cinquième de l'enveloppe, une
+réserve au moins), « Encore 16 % de vos crédits du jour. » ou, avec les comptes, « Encore 16 % de vos crédits sans
+compte · Créer un compte gratuit » ; à la limite, « Vous avez utilisé vos crédits du jour sans compte. Ils reviennent
+à minuit. » ou la carte d'inscription (« Vous avez utilisé vos crédits offerts sans compte aujourd'hui. »). Avec le
+suivi mensuel, l'offre du compte gratuit se dit « Des crédits offerts chaque mois ». Comme pour un compte, la page
+montre une part, pas un solde chiffré.
+
+**Laissé tel quel.** Les installations sans barème publié gardent, pour les comptes, leurs plafonds quotidiens en
+messages (`BIRD_USER_DAILY_MESSAGES`, `bird_usage`) : l'unité y est réellement le message, et les droits des comptes
+existants ne changent pas. Leurs libellés d'offre et de limite ne citent plus de nombre (« Une limite quotidienne plus
+large », « Vous approchez de la limite du jour ») ; seuls le panneau Consommation quotidien de ces installations
+(jauge et historique « Messages ») et les plafonds quotidiens de l'administration nomment encore le message. En
+production (suivi mensuel), ils ne s'affichent pas. Sans compte, le panneau Compte indique « Crédits du jour : N %
+restants ».
+
+**Limites connues (revue du 16/12/2026), sans changement.** L'appel de suggestions de suites et l'appel de titre ne
+sont pas comptés dans les crédits d'un visiteur (un par tour admis, bornés par la limite par minute). Un ticket que
+la page ne renvoie jamais laisse la réserve entière dans le cookie : la page n'y gagne rien (elle paie 0,01 au lieu
+du coût mesuré s'il était plus faible ; s'il était plus fort, le magasin partagé le sait et réaligne le cookie). Sans
+magasin partagé, un tour lourd dont le ticket n'est pas renvoyé ne coûte que sa réserve. Un client qui coupe avant le
+règlement garde la réserve débitée.
+
+**Ce qui reste d'ancien.** Les installations sans suivi mensuel gardent pour les comptes leurs plafonds quotidiens
+(messages et missions, `BIRD_USER_DAILY_*`, formulaire d'offre de l'administration, panneau Consommation quotidien,
+bénéfice « N missions du Mode Agent par jour » de la carte d'inscription) : les retirer changerait les droits de
+comptes existants. En production (suivi mensuel), rien de cela ne s'affiche ni ne refuse.
+
+**Tests.** `tests/test_subscription_routes.py` (défaut, priorité de l'administration, profil enregistré en messages,
+validation), `tests/test_quota.py` (variables, coût d'un tour, admission, cookie ancien, ticket, magasin),
+`tests/test_quota_api.py` (réserve, règlement au coût mesuré, tour lourd, ticket non renvoyé rattrapé par le magasin,
+estimation, remboursement), `tests/js/quota.test.mjs`, `tests/js/account.test.mjs`, `tests/e2e/quota.spec.js`,
+`tests/e2e/account.spec.js`. Captures regardées (360 px et bureau, clair et sombre) le 16/12/2026.

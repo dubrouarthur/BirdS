@@ -3,7 +3,9 @@
   .venv/bin/python tests/fixtures/quota_server.py --port 9463 [--messages 6] [--agent 1]
 
 The real app (create_app) with a stable signing key, so the quota of visitors without an account applies exactly as
-on the deployment; the model is scripted (« panne » fails like a sleeping endpoint). One test-only route moves the
+on the deployment: a daily allowance in credits (--messages is the legacy unit, 0.01 credit each: 0.06 credit by
+default). The model is scripted (« panne » fails like a sleeping endpoint) and reports counted tokens worth exactly
+0.01 credit a turn at the hosted model's rate (20 000 in, 1 296 out), so a journey is the same from run to run. One test-only route moves the
 quota's clock: POST /__test/clock {"add": 86400} (the next day), {"reset": true}.
 """
 
@@ -36,7 +38,8 @@ class Model:
         n = sum(1 for m in request.messages if m["role"] == "user")
         ctx.emit({"type": "answer", "content": f"Réponse {n} : bien reçu.", "sources": [], "files": [],
                   "draft_email": None})  # fmt: skip
-        ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=20, completion_tokens=6))
+        ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=20_000, completion_tokens=1_296,
+                             tokens_kind="counted"))
 
 
 def main() -> None:

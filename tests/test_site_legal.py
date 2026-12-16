@@ -334,7 +334,10 @@ def test_bird35b_context_and_routing_are_explained_in_privacy_policy(lang, ancho
 def test_monthly_usage_estimates_are_distinct_from_daily_guest_limits(lang):
     page = text(LEGAL[lang]["privacy"])
     guests = page.split('id="d-chat">', 1)[1].split("<h3", 1)[0]
-    assert ("deux messages par jour" if lang == "fr" else "two messages per day") in guests
+    # a guest's limit is a daily allowance of credits, never a number of messages
+    assert ("limite quotidienne de crédits offerts sans compte" if lang == "fr"
+            else "daily limit of free credits for guests") in guests
+    assert not re.search(r"messages (par jour|per day)", guests)
     notice = page.split('id="d-cloud">', 1)[1].split("<h3", 1)[0]
     if lang == "fr":
         terms = [

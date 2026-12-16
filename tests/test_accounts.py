@@ -76,7 +76,7 @@ def test_clean_email_and_code():
 
 def test_settings_and_tiers():
     s = Settings.from_env({"VERCEL": "1"})
-    assert (s.anon_daily_messages, s.anon_daily_agent) == (2, 2)  # missions are included in the two guest messages
+    assert (s.anon_daily_messages, s.anon_daily_agent) == (2, 2)  # the legacy unit: 0.02 credit a day, 2 missions at most
     assert (s.user_daily_messages, s.user_daily_agent, s.accounts) == (100, 10, True)
     s = Settings.from_env({"BIRD_USER_DAILY_MESSAGES": "250", "BIRD_USER_DAILY_AGENT": "x", "BIRD_ACCOUNTS": "0",
                            "BIRD_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_x"})  # fmt: skip
@@ -381,7 +381,7 @@ def test_anonymous_visitors_keep_the_signed_cookie_and_the_member_quota_is_never
     app, fake = make()
     with TestClient(app) as c:
         r = c.post("/api/chat", json=MSG)
-        assert r.headers["ratelimit-limit"] == "2" and "bird_q=" in r.headers["set-cookie"]
+        assert r.headers["ratelimit-limit"] == "20000" and "bird_q=" in r.headers["set-cookie"]  # micro-credits
         assert events(r)[0]["quota"]["tier"] == "anon"
         sign_in(c)
         r = c.post("/api/chat", json=MSG, headers={"x-bird-mode": "demo"})
@@ -450,7 +450,7 @@ def test_sign_out():
         assert r.json() == {"ok": True} and "Max-Age=0" in r.headers["set-cookie"]
         assert fake.access == {} and fake.refresh == {}  # the session is closed at Supabase too
         assert c.get("/api/auth/me").json()["account"] is None
-        assert c.post("/api/chat", json=MSG).headers["ratelimit-limit"] == "2"  # back to the anonymous day
+        assert c.post("/api/chat", json=MSG).headers["ratelimit-limit"] == "20000"  # back to the anonymous day (credits)
 
 
 def test_delete_the_account_removes_everything():

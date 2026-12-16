@@ -4,17 +4,17 @@
 
 export const ACCOUNT_STRINGS = {
   fr: {
-    "account.line.many": "Encore {n} messages sans compte",
-    "account.line.one": "Encore 1 message sans compte",
+    "account.line": "Encore {n} % de vos crédits sans compte",
     "account.line.cta": "Créer un compte gratuit",
     "account.wall.title": "Continuez avec un compte gratuit",
     "account.wall.lead":
-      "Vous avez profité des {n} messages offerts sans compte aujourd'hui. Avec votre adresse e-mail, Bird continue tout de suite.",
+      "Vous avez utilisé vos crédits offerts sans compte aujourd'hui. Avec votre adresse e-mail, Bird continue tout de suite.",
     "account.wall.lead.address":
-      "Beaucoup de messages sont partis de votre réseau aujourd'hui. Avec votre adresse e-mail, Bird continue tout de suite.",
+      "Les crédits du jour de votre réseau sont utilisés. Avec votre adresse e-mail, Bird continue tout de suite.",
     "account.panel.title.anon": "Connectez-vous ou créez un compte",
     "account.panel.lead.anon": "Avec un compte Free",
-    "account.benefit.messages": "{n} messages par jour",
+    "account.benefit.credits": "Des crédits offerts chaque mois",
+    "account.benefit.messages": "Une limite quotidienne plus large",
     "account.benefit.agent": "{n} missions du Mode Agent par jour",
     "account.benefit.device": "Conversations limitées à cet onglet",
     "account.benefit.sync": "Sauvegarde activée par défaut pour les conversations, projets et réglages. Modifiable dans Réglages.",
@@ -31,7 +31,7 @@ export const ACCOUNT_STRINGS = {
     "account.code.resent": "Nouveau code envoyé.",
     "account.code.spam": "Rien reçu ? Regardez dans les courriers indésirables.",
     "account.kept.later": "Votre message partira dès la connexion — ou revenez {when}.",
-    "account.later": "Ou revenez {when} : vos messages sans compte reviennent.",
+    "account.later": "Ou revenez {when} : vos crédits sans compte reviennent.",
     "account.fine":
       "Bird conserve votre e-mail et vos relevés de consommation. Ces relevés ne contiennent ni adresse IP ni conversation. Vous pouvez supprimer votre compte à tout moment.",
     "account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird.",
@@ -48,8 +48,9 @@ export const ACCOUNT_STRINGS = {
     "account.side.join": "Se connecter",
     "account.with": "Connecté avec {provider}",
     "account.what": "Ce que Bird garde",
-    "account.wall.short": "{n} messages par jour et {m} missions du Mode Agent, gratuitement.",
-    "account.wall.short.m": "{n} messages par jour, gratuitement.",
+    "account.wall.short.credits": "Des crédits offerts chaque mois, gratuitement.",
+    "account.wall.short": "Une limite quotidienne plus large et {m} missions du Mode Agent, gratuitement.",
+    "account.wall.short.m": "Une limite quotidienne plus large, gratuitement.",
     "account.side.aria": "Votre compte",
     "account.title": "Votre compte",
     "account.tier.anon": "Non connecté",
@@ -58,6 +59,7 @@ export const ACCOUNT_STRINGS = {
     "account.today": "Aujourd'hui",
     "account.use.messages": "Messages",
     "account.use.agent": "Missions du Mode Agent",
+    "account.use.credits": "Crédits du jour : {n} % restants",
     "account.use.of": "{used} sur {limit}",
     "account.reset": "Remise à zéro {when}.",
     "account.logout": "Se déconnecter",
@@ -86,9 +88,9 @@ export const ACCOUNT_STRINGS = {
     "account.sso.err.unverified":
       "Ce compte n'a pas confirmé votre adresse e-mail. Essayez avec un autre compte, Google par exemple.",
     "account.wall.lead.sso":
-      "Vous avez profité des {n} messages offerts sans compte aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
+      "Vous avez utilisé vos crédits offerts sans compte aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
     "account.wall.lead.address.sso":
-      "Beaucoup de messages sont partis de votre réseau aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
+      "Les crédits du jour de votre réseau sont utilisés. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
     "account.panel.lead.sso": "Avec un compte Free",
     "account.fine.sso":
       "Votre fournisseur transmet votre nom et votre e-mail à Bird, jamais votre mot de passe. Vos relevés de consommation ne contiennent ni adresse IP ni conversation. Vous pouvez supprimer votre compte à tout moment.",
@@ -106,25 +108,25 @@ export const ACCOUNT_STRINGS = {
     "beta.error": "La demande n'a pas pu partir. Réessayez dans un instant.",
     "beta.ticket.wait": "Préparation de votre lien d'installation…",
     "beta.ticket.none": "Le lien d'installation n'a pas pu être préparé. Rechargez la page dans un instant.",
-    "quota.body.user": "Votre compte offre {n} messages par jour. Ils reviennent {when}.",
-    "quota.body.one.user": "Votre compte offre 1 message par jour. Il revient {when}.",
+    "quota.body.user": "Vous avez atteint la limite du jour de votre compte. Elle revient {when}.",
+    "quota.body.one.user": "Vous avez atteint la limite du jour de votre compte. Elle revient {when}.",
     "quota.agent.body.user":
       "Votre compte offre {n} missions par jour. Elles reviennent {when} ; d'ici là, Bird répond en mode simple.",
     "quota.agent.body.one.user":
       "Votre compte offre 1 mission par jour. Elle revient {when} ; d'ici là, Bird répond en mode simple.",
   },
   en: {
-    "account.line.many": "{n} messages left without an account",
-    "account.line.one": "1 message left without an account",
+    "account.line": "{n}% of your credits left without an account",
     "account.line.cta": "Create a free account",
     "account.wall.title": "Keep going with a free account",
     "account.wall.lead":
-      "You have enjoyed today's {n} messages without an account. With your email address, Bird carries on right away.",
+      "You have used today's credits without an account. With your email address, Bird carries on right away.",
     "account.wall.lead.address":
-      "Many messages came from your network today. With your email address, Bird carries on right away.",
+      "Today's credits for your network are used up. With your email address, Bird carries on right away.",
     "account.panel.title.anon": "Sign in or create an account",
     "account.panel.lead.anon": "With a Free account",
-    "account.benefit.messages": "{n} messages a day",
+    "account.benefit.credits": "Free credits every month",
+    "account.benefit.messages": "A higher daily limit",
     "account.benefit.agent": "{n} Agent Mode missions a day",
     "account.benefit.device": "Chats stay in this tab",
     "account.benefit.sync": "Saving chats, projects and settings is on by default. Change it in Settings.",
@@ -141,7 +143,7 @@ export const ACCOUNT_STRINGS = {
     "account.code.resent": "New code sent.",
     "account.code.spam": "Nothing yet? Look in your spam folder.",
     "account.kept.later": "Your message goes as soon as you are signed in — or come back {when}.",
-    "account.later": "Or come back {when}: your messages without an account return.",
+    "account.later": "Or come back {when}: your credits without an account return.",
     "account.fine":
       "Bird stores your email address and usage totals. These totals exclude your IP address and conversations. You can delete your account at any time.",
     "account.legal": "By continuing, you accept Bird's {terms} and {privacy}.",
@@ -158,8 +160,9 @@ export const ACCOUNT_STRINGS = {
     "account.side.join": "Sign in",
     "account.with": "Signed in with {provider}",
     "account.what": "What Bird keeps",
-    "account.wall.short": "{n} messages a day and {m} Agent Mode missions, free.",
-    "account.wall.short.m": "{n} messages a day, free.",
+    "account.wall.short.credits": "Free credits every month.",
+    "account.wall.short": "A higher daily limit and {m} Agent Mode missions, free.",
+    "account.wall.short.m": "A higher daily limit, free.",
     "account.side.aria": "Your account",
     "account.title": "Your account",
     "account.tier.anon": "Signed out",
@@ -168,6 +171,7 @@ export const ACCOUNT_STRINGS = {
     "account.today": "Today",
     "account.use.messages": "Messages",
     "account.use.agent": "Agent Mode missions",
+    "account.use.credits": "Today's credits: {n}% left",
     "account.use.of": "{used} of {limit}",
     "account.reset": "Resets {when}.",
     "account.logout": "Sign out",
@@ -196,9 +200,9 @@ export const ACCOUNT_STRINGS = {
     "account.sso.err.unverified":
       "This account has not confirmed your email address. Try another account, Google for example.",
     "account.wall.lead.sso":
-      "You have enjoyed today's {n} messages without an account. In one click, with an account you already have, Bird carries on right away.",
+      "You have used today's credits without an account. In one click, with an account you already have, Bird carries on right away.",
     "account.wall.lead.address.sso":
-      "Many messages came from your network today. In one click, with an account you already have, Bird carries on right away.",
+      "Today's credits for your network are used up. In one click, with an account you already have, Bird carries on right away.",
     "account.panel.lead.sso": "With a Free account",
     "account.fine.sso":
       "Your provider shares your name and email with Bird, never your password. Bird keeps usage totals. They exclude your IP address and conversations. You can delete your account at any time.",
@@ -216,8 +220,8 @@ export const ACCOUNT_STRINGS = {
     "beta.error": "The request could not go. Try again in a moment.",
     "beta.ticket.wait": "Preparing your install link…",
     "beta.ticket.none": "The install link could not be prepared. Reload the page in a moment.",
-    "quota.body.user": "Your account gives you {n} messages a day. They come back {when}.",
-    "quota.body.one.user": "Your account gives you 1 message a day. It comes back {when}.",
+    "quota.body.user": "You have reached your account's limit for today. It comes back {when}.",
+    "quota.body.one.user": "You have reached your account's limit for today. It comes back {when}.",
     "quota.agent.body.user":
       "Your account gives you {n} missions a day. They come back {when}; until then, Bird answers in simple mode.",
     "quota.agent.body.one.user":

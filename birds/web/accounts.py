@@ -931,6 +931,10 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of,
             "quota": usage_of(request, found) if found and not boot else None,
             "offer": request.app.state.subscriptions.free_offer() if not found else acc.offer(),
         }
+        monthly = getattr(request.app.state, "monthly_policy", None)
+        if monthly is not None and monthly() == "check":
+            # monthly credits: the page says « des crédits offerts chaque mois », never a number of messages
+            payload["offer"] = {"messages": None, "agent": None, "credits": True}
         if getattr(request.state, "history_unavailable", False):
             payload["historyUnavailable"] = True
         if got is not None:
