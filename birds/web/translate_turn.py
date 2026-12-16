@@ -253,6 +253,9 @@ def _source(new, old, made, words=""):
     if len(requested) > 1 or any(len(number) > 2 for number in requested):
         return None
     selected = versions.get(int(requested.pop())) if requested else versions[max(versions)]
+    named = [path for path in choices if Path(path).name.casefold() in names]
+    if len(named) == 1 and not requested:
+        selected = named[0]  # a file called by its name wins over the latest version
     if selected and names and Path(selected).name.casefold() not in names:
         # A user may type the upload's original spaces and accents. Its stored name is sanitized.
         plain = "".join(c for c in unicodedata.normalize("NFKD", words) if not unicodedata.combining(c))
@@ -1073,17 +1076,21 @@ def _office_followup(words, new, old, made, history):
     uploads = [f for f in dict.fromkeys(old) if Path(f).suffix.lower() in (".pdf", ".pptx", ".docx", ".xlsx")]
     if new or len(uploads) != 1 or Path(uploads[0]).suffix.lower() not in (".docx", ".pptx"):
         return None, None
-    rel = uploads[0]
-    ext = Path(rel).suffix.lower()
-    if office_translate._without_copies(made, uploads):
-        return None, None  # another document was made since: which one is meant is the agent's question
+    upload = uploads[0]
+    ext = Path(upload).suffix.lower()
+    # A language copy is never a new source. The latest edited version of the person's document is
+    # what they are looking at; without one, the upload itself. Another document: the agent's question.
+    rel = _source([], old, office_translate._without_copies(made, uploads), "")
+    if not rel:
+        return None, None
+    copies = len(made or []) > len(office_translate._without_copies(made, uploads))
     text = _pdf_words(words)
     match = _PDF_PAIR.fullmatch(text)
     if match and not match["action"]:
         # A copy of this very file was delivered: the translation under way is not a guess.
-        langs = _pdf_languages(match) if made and _pdf_started(history, rel) else ()
+        langs = _pdf_languages(match) if copies and _pdf_started(history, upload) else ()
     elif _PDF_RETRY.fullmatch(text) and _PDF_AGAIN.search(text):
-        langs = office_translate.targets(_pdf_previous(history, rel), ext) or ()
+        langs = office_translate.targets(_pdf_previous(history, upload), ext) or ()
     else:
         return None, None
     if not langs:

@@ -986,5 +986,8 @@ def test_verbless_follow_up_on_an_office_file_restarts_from_the_uploaded_origina
     assert plan(agent, "réessaie", [], [name], [], _office_turns(name, "résume ce document")) is None
     other = [{"name": f"autre.{ext}", "turn": 1}]
     assert plan(agent, "et en espagnol", [], [name], other, first) is None
+    # An edited version made since is what the person is looking at: the follow-up translates it.
+    edited = [*copies[:1], {"name": f"{stem}-v2.{ext}", "turn": 3}]
+    assert plan(agent, "et en espagnol", [], [name], edited, first) == (f".bird_made/0003/{stem}-v2.{ext}", "Spanish")
     # A language that is only mentioned is not a second target.
     assert plan(agent, "traduis ce contrat en anglais. L'original est en allemand.", [name], [], []) in (None, (name, "English"))

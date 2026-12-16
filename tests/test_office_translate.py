@@ -124,11 +124,19 @@ def test_second_language_starts_again_from_the_upload():
     made = [{"turn": 1, "name": "rapport_ventes-EN.docx"}]
     assert office_translate.plan("traduis en espagnol", [], ["rapport_ventes.docx"], made) == (
         "rapport_ventes.docx", "Spanish")
-    # an edited version beside the upload stays the agent's choice, as before; so does another document's copy
+    # One rule: a language copy never counts as a source; the latest edited version of the person's document is
+    # what they are looking at, so it is the one translated; a named file or version wins.
     made = [{"turn": 1, "name": "rapport_ventes-EN.docx"}, {"turn": 2, "name": "rapport_ventes-v2.docx"}]
-    assert office_translate.plan("traduis en espagnol", [], ["rapport_ventes.docx"], made) == (None, None)
+    upload, edited = "rapport_ventes.docx", ".bird_made/0002/rapport_ventes-v2.docx"
+    assert office_translate.plan("traduis en espagnol", [], [upload], made) == (edited, "Spanish")
+    assert office_translate.plan("traduis la version 2 en espagnol", [], [upload], made) == (edited, "Spanish")
+    assert office_translate.plan("traduis rapport_ventes-v2.docx en espagnol", [], [upload], made) == (edited, "Spanish")
+    assert office_translate.plan("traduis la v1 en espagnol", [], [upload], made) == (upload, "Spanish")
+    assert office_translate.plan("traduis rapport_ventes.docx en espagnol", [], [upload], made) == (upload, "Spanish")
+    # another document's copy, or several distinct uploads with none designated: the agent decides
     made = [{"turn": 1, "name": "autre-EN.docx"}]
-    assert office_translate.plan("traduis en espagnol", [], ["rapport_ventes.docx"], made) == (None, None)
+    assert office_translate.plan("traduis en espagnol", [], [upload], made) == (None, None)
+    assert office_translate.plan("traduis en espagnol", [], [upload, "contrat.docx"], []) == (None, None)
 
 
 @pytest.mark.parametrize("words", [
