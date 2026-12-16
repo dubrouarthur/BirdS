@@ -248,3 +248,64 @@ def test_login_requires_auth_service_confirmation_for_the_configured_mailbox_onl
         else:
             assert reply.status_code in (400, 404)
         assert "bird_s" not in c.cookies and not fake.access
+
+
+@pytest.mark.parametrize("case", ["ok", "wrong", "unconfirmed", "other_user", "closed", "expired", "ordinary",
+                                  "admin", "email_on", "cross", "http", "during"])
+def test_password_for_the_test_mailbox_only_inside_the_timed_window(case):
+    """The timed window also takes a password checked by the auth service, with the same 20-minute session."""
+    import time
+
+    from fake_supabase import FakeSupabase
+    from fastapi.testclient import TestClient
+
+    from tests.test_sso import BASE, EMAIL, make
+
+    address = "test+bird-qa@example.org"
+    secret = "a synthetic password"
+    seen = []
+
+    class TestAuth(FakeSupabase):
+        def handle(self, request):
+            if request.url.path == "/auth/v1/token" and request.url.query == b"grant_type=password":
+                body = json.loads(request.content)
+                seen.append(body["email"])
+                if body != {"email": address, "password": secret}:
+                    return httpx.Response(400, json={"error_code": "invalid_credentials"})
+                uid = self.user_id(address) or self.add_user(address)
+                session = self.session_for(uid)
+                if case != "unconfirmed":
+                    session["user"]["email_confirmed_at"] = "2026-01-03T00:00:00Z"
+                    self.users[uid].update(email_confirmed_at=session["user"]["email_confirmed_at"])
+                if case == "other_user":
+                    self.users[uid]["email"] = EMAIL
+                if case == "during":
+                    app.state.sso.mail_trial = (0, *app.state.sso.mail_trial[1:])
+                return httpx.Response(200, json=session)
+            return super().handle(request)
+
+    opts = {"qa_email_window": "" if case == "closed" else _trial(address, -1 if case == "expired" else 300)}
+    if case == "admin":
+        opts["admin_emails"] = (address,)
+    if case == "email_on":
+        opts["auth_email"] = True
+    app, fake = make(TestAuth(), **opts)
+    origin = "https://example.org" if case == "cross" else BASE
+    with TestClient(app, base_url="http://bird.test" if case == "http" else BASE, headers={"Origin": origin}) as c:
+        body = {"email": EMAIL if case == "ordinary" else address, "password": "no" if case == "wrong" else secret}
+        reply = c.post("/api/auth/qa/password", json=body)
+        if case == "ok":
+            assert reply.status_code == 200 and reply.json()["account"]["email"] == address
+            now = time.time()
+            sealed = app.state.accounts.unseal(c.cookies["bird_s"], now)
+            assert sealed["trial"] is True and "rt" not in sealed and 0 < sealed["exp"] - now <= 1200
+            assert app.state.accounts.resolve(c.cookies["bird_s"], now + 1300) == (None, "")
+            assert c.get("/api/admin/users").status_code in (401, 404)
+            assert c.post("/api/auth/logout", json={}).status_code == 200
+        else:
+            assert reply.status_code in ((401,) if case in {"wrong", "unconfirmed", "other_user", "during"} else (403, 404))
+            assert secret not in reply.text
+            if case in {"closed", "expired", "ordinary", "admin", "email_on", "cross", "http"}:
+                assert not seen  # the auth service is never asked outside the window or for another mailbox
+        if case != "ok":
+            assert "bird_s" not in c.cookies

@@ -233,3 +233,15 @@ La désactivation du réglage sur le déploiement suivant clôt aussi ces
 sessions. Les rôles, les modèles et les quotas restent ceux du compte.
 Le client ferme la session en sortie et vérifie que Bird ne présente plus
 le compte. Il ne sauvegarde ni identifiants ni cookie sur disque.
+
+### Mot de passe de la boîte de test, dans la même fenêtre
+
+Le fournisseur d’e-mails intégré de Supabase n’envoie que quelques messages par heure. Pour enchaîner
+plusieurs sessions de recette, la même fenêtre `BIRD_QA_EMAIL_WINDOW` ouvre aussi
+`POST /api/auth/qa/password` (`email`, `password`). La route répond 404 hors fenêtre, pour une autre
+adresse, pour un administrateur, sans origine HTTPS identique ou quand le code par e-mail public est actif.
+Supabase vérifie le mot de passe ; l’adresse doit être confirmée et l’identité relue doit correspondre.
+La session reste celle de la recette : 20 minutes au plus, sans renouvellement, bornée par la fenêtre.
+Le mot de passe se pose sur le seul utilisateur de test, dans Supabase Auth ; il n’est jamais dans le dépôt,
+dans une variable du déploiement ou dans un journal. Fermer la fenêtre ferme aussi cette entrée.
+Tests : `tests/test_bird_qa_login.py`.

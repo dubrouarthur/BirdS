@@ -853,6 +853,49 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of,
         request.state.bird_member = found
         return {"account": found.public(), "quota": usage_of(request, found)}
 
+    @app.post("/api/auth/qa/password")
+    def qa_password(body: DevPasswordBody, request: Request) -> dict:
+        """Password sign-in for the dedicated test mailbox, only inside the operator's timed window
+        (BIRD_QA_EMAIL_WINDOW, docs/SSO.md). The auth service checks the password. Same bounded
+        session as the mailed proof: 20 minutes at most, no refresh, never an administrator."""
+        guard(request)
+        email = clean_email(body.email)
+        if not mail_trial(request, email):
+            raise api_error(404, "not_found", "not found")
+        if not w["verify_ip"].allow(quota_mod.network(client_ip(request))) or not w["verify_mail"].allow(
+            _digest("code|" + email)
+        ):
+            raise refuse(429, "busy", {"Retry-After": "60"})
+        try:
+            session = acc.auth.dev_password(email, body.password.get_secret_value())
+            try:
+                current = acc.auth.user(session["access_token"])
+                if not (current and current.get("id") == session["user"].get("id")
+                        and current.get("email") == email and current.get("email_confirmed_at")
+                        and acc.trial_allowed(email)):
+                    raise AuthError("invalid_credentials")
+            except AuthError:
+                acc.auth.logout(session["access_token"])
+                raise
+            found, sealed = acc.sign_in(session, time.time(), via="email")
+            now = time.time()
+            deadline = min(app.state.sso.mail_trial[0], int(now) + 1200,
+                           int(jwt_claims(session["access_token"]).get("exp") or 0))
+            if not acc.trial_allowed(found.email) or deadline <= now:
+                acc.forget_token(session["access_token"])
+                acc.auth.logout(session["access_token"])
+                raise AuthError("invalid_credentials")
+            sealed = acc.seal(found, session, now, trial_until=deadline)
+        except AuthError as e:
+            print(json.dumps({"event": "auth", "step": "qa_password", "error": e.code, "status": e.status,
+                              "reason": e.reason}), flush=True)  # fmt: skip
+            status = {"invalid_credentials": 401, "invalid_code": 401, "busy": 429}.get(e.code, 503)
+            raise refuse(status, "invalid_credentials" if status == 401 else e.code,
+                         {"Retry-After": "60"} if status == 429 else None) from None
+        pending(request, sealed, max_age=int(deadline - now))
+        request.state.bird_member = found
+        return {"account": found.public(), "quota": usage_of(request, found)}
+
     if acc.dev_email:
         @app.post("/api/auth/dev/password")
         def dev_password(body: DevPasswordBody, request: Request) -> dict:
