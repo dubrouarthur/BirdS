@@ -325,3 +325,73 @@ test("an empty file is refused when it is attached, in both languages", async ()
     assert.equal(ok.content, "abcd");
   } finally { state.health = old; }
 });
+
+test("a copy the server already holds is joined at the first part and kept only as long as the server says", async t => {
+  const doc = binary(5_000_000);
+  const seen = [];
+  const clock = t.mock.method(Date, "now", () => 2e12);
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    seen.push(JSON.parse(init.body).part);
+    return Response.json({ upload_id: id, complete: true, expires_in: 420 });
+  });
+  const cache = new Map();
+  const out = await uploadAttachments({ attachments:[doc] }, options({cache}));
+  assert.deepEqual(seen, [0]);
+  assert.equal(out.attachments[0].upload_id, id);
+  // 420 s left on the server: reused for two minutes, then sent again (the server decides what it still holds).
+  clock.mock.mockImplementation(() => 2e12 + 110_000);
+  await uploadAttachments({ attachments:[doc] }, options({cache}));
+  assert.deepEqual(seen, [0]);
+  clock.mock.mockImplementation(() => 2e12 + 130_000);
+  await uploadAttachments({ attachments:[doc] }, options({cache}));
+  assert.deepEqual(seen, [0, 0]);
+});
+
+test("the day's quota refused at the first part reaches the chat with its details, and a continuation says so", async t => {
+  const doc = binary(2_000_001);
+  const detail = { code:"quota_reached", quota:{ scope:"messages", messages:{ limit:2, remaining:0 } } };
+  const sent = [];
+  const f = t.mock.method(globalThis, "fetch", async (_, init) => {
+    sent.push(init.headers);
+    return Response.json({detail}, {status:429, headers:{"Retry-After":"3600"}});
+  });
+  const waits = [];
+  const error = await uploadAttachments({ attachments:[doc] }, options({ wait: async ms => { waits.push(ms); } }))
+    .then(() => null, e => e);
+  assert.equal(error.code, "quota_reached");
+  assert.deepEqual(error.detail, detail);
+  assert.equal(error.headers.get("Retry-After"), "3600");
+  assert.equal(f.mock.callCount(), 1);
+  assert.deepEqual(waits, []);
+  assert.equal("X-Bird-Continuation" in sent[0], false);
+  f.mock.mockImplementation(async (_, init) => { sent.push(init.headers); return success(); });
+  await uploadAttachments({ attachments:[doc], agent_slice:"signed" }, options());
+  await uploadAttachments({ attachments:[doc], approved:["signed"] }, options());
+  assert.equal(sent[1]["X-Bird-Continuation"], "1");
+  assert.equal(sent.at(-1)["X-Bird-Continuation"], "1");
+});
+
+test("a new upload refused as unknown after its first part starts again once (a guest's second tab replaced the cookie)", async t => {
+  const doc = binary(5_000_000);
+  const seen = [];
+  let lost = 1;
+  const f = t.mock.method(globalThis, "fetch", async (_, init) => {
+    const p = JSON.parse(init.body);
+    seen.push([p.part, p.upload_id || null]);
+    if (p.part === 1 && lost-- > 0) return Response.json({detail:{code:"attachment_invalid"}},{status:410});
+    return Response.json({ upload_id: p.upload_id || (seen.length > 2 ? "b".repeat(26) : id) });
+  });
+  const out = await uploadAttachments({ attachments:[doc] }, options());
+  assert.deepEqual(seen.map(s => s[0]), [0,1,0,1,2]);
+  assert.equal(seen[2][1], null);
+  assert.equal(out.attachments[0].upload_id, "b".repeat(26));
+  // Still unknown after the restart: the refusal stands.
+  seen.length = 0;
+  f.mock.mockImplementation(async (_, init) => {
+    const p = JSON.parse(init.body);
+    seen.push(p.part);
+    return p.part ? Response.json({detail:{code:"attachment_invalid"}},{status:410}) : success();
+  });
+  await assert.rejects(uploadAttachments({ attachments:[doc] }, options()), {code:"attachment_invalid", status:410});
+  assert.deepEqual(seen, [0,1,0,1]);
+});

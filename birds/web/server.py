@@ -3399,6 +3399,35 @@ def create_app(
                         store=getattr(app.state, "engine_store", None), client_ip=client_ip,
                         extras_of=engine_extras.Resolver(connectors_cfg, studio_cfg,
                                                          http_factory=getattr(app.state, "engine_mcp_http", None)))  # fmt: skip
+
+    def upload_admission(request: Request) -> None:
+        """Before a document travels for a new message: refuse now what /api/chat would refuse for the day's
+        messages. Read-only (the cookie, or the account's last count checked again before a refusal): nothing is
+        charged, and /api/chat remains the real admission."""
+        mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()
+        if not quota_applies(mode):
+            return
+        member = member_of(request)
+        policy = quota_policy(mode, member)
+        if policy is None:
+            return
+        now = app.state.quota_clock()
+        m, a = quota_mod.cost()
+        if member is None:
+            state = quota_state(request, policy, now)
+        else:
+            if tracking and hosted_cache:
+                return  # a monthly allowance: decided by /api/chat with the model and its rate
+            state = accounts.usage(member, policy, now)
+            if state is not None and quota_mod.refusal(policy, state, m, 0) is not None:
+                state = accounts.usage(member, policy, now, fresh=True)  # never refuse on an old count
+            if state is None:
+                return
+        scope = quota_mod.refusal(policy, state, m, 0)
+        if scope is not None:
+            raise quota_refuse(policy, state, scope, now)
+
+    app.state.upload_admission = upload_admission
     chat_upload.register(app, s, same_origin=same_origin, check_access=check_access, client_ip=client_ip,
                          api_error=ApiError)
     # moteur (Atelier): the engine's model relay, machine tokens only, the model's key stays here (docs/ENGINE.md):

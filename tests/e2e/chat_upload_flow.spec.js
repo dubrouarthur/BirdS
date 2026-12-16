@@ -87,22 +87,24 @@ async function reuse(browser, mobile) {
   assert.deepEqual(log.parts, [0, 1, 2], "the follow-up must not upload the file again");
   assert.equal(log.posts[1].attachments[0].upload_id, id);
   assert.equal(log.posts[1].attachments[0].content, "");
-  // The server no longer has the reference: one silent renewal, then the answer.
+  // The server refuses the reference (gone: 410, or an incomplete or damaged copy: 422): one silent
+  // renewal, then the answer. The server still holds this visitor's copy, so one small request renews it.
   let refused = 0;
   await page.route("**/api/chat", route => refused++ ? route.continue()
-    : route.fulfill({ status: 410, contentType: "application/json",
+    : route.fulfill({ status: mobile ? 410 : 422, contentType: "application/json",
       body: JSON.stringify({ detail: { code: "attachment_invalid", message: "the document upload is unavailable" } }) }));
   await page.fill("#composer-input", ui.fr ? "Et maintenant un résumé." : "And now a summary.");
   await ui.send();
   await ui.answered(3);
   await page.unroute("**/api/chat");
-  assert.deepEqual(log.parts, [0, 1, 2, 0, 1, 2]);
+  assert.deepEqual(log.parts, [0, 1, 2, 0], "the copy the server holds is joined at its first part");
   assert.equal(log.posts.length, 4);
-  assert.notEqual(log.posts[3].attachments[0].upload_id, id);
+  assert.equal(log.posts[3].attachments[0].upload_id, id);
+  assert.equal(log.posts[3].attachments[0].content, "");
   assert.equal(await page.locator(".turn-bird .turn-error, .turn-bird [data-act='retry']").count(), 0);
   await ui.shot("reuse");
   await ui.close();
-  console.log("reuse", mobile ? 360 : 1280, "3 parts for 2 messages, 1 renewal after a 410");
+  console.log("reuse", mobile ? 360 : 1280, "3 parts for 2 messages, 1 renewal in one request after a", mobile ? 410 : 422);
 }
 
 // The file of a queued message leaves the composer and is shown on that message.

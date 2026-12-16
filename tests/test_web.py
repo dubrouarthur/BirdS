@@ -1009,7 +1009,9 @@ def test_static_payload_budget():
     transfer = STATIC_DIR / "chat-upload.js"
     # Resuming a part after a network drop, waiting out an upload rate limit and reusing a
     # reference over the messages of a conversation live here too, still off the startup path.
-    assert transfer.stat().st_size < 9_500
+    # Joining a copy the server already holds, the remaining life of a reference, the day's quota
+    # said before the transfer and one restart after a replaced guest cookie (+0.9 kB).
+    assert transfer.stat().st_size < 10_400
     assert 'import("./chat-upload.js")' in (STATIC_DIR / "app.js").read_text()
     assert 'from "./chat-upload.js"' not in (STATIC_DIR / "app.js").read_text()
     place = STATIC_DIR / "brief-place.js"

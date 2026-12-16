@@ -4814,7 +4814,11 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         const raw = error instanceof UploadError ? error.code : "attachment_upload";
         const code = raw === "rate_limited" ? "attachment_busy" : raw;
         turn.status = "error";
-        turn.error = { code, message: errorText(code, t, turn.mode) };
+        if (code === "quota_reached") {
+          // Refused before the transfer, as /api/chat would.
+          if (owner === accountEmail()) quotaRefused(error.detail, error.headers);
+          turn.error = { code, message: httpMessage(429, error.detail) };
+        } else turn.error = { code, message: errorText(code, t, turn.mode) };
       } finally {
         streamNotice(turn);
       }
@@ -4841,8 +4845,8 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     let response = reattachOnly
       ? await reattach(conv, turn, controller, watch, "rs.picking")
       : await post(body);
-    if (!reattachOnly && response.status === 410 && body.attachments?.some(a => a.upload_id)) {
-      // A kept reference ended on the server (30 minutes, or another session): the files travel once more.
+    if (!reattachOnly && [410, 422].includes(response.status) && body.attachments?.some(a => a.upload_id)) {
+      // A kept reference ended on the server (30 minutes, another session) or is unusable (422): the files travel once more.
       const gone = (await response.clone().json().catch(() => null))?.detail?.code === "attachment_invalid";
       if (gone) {
         uploaded.clear();

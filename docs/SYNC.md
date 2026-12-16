@@ -63,6 +63,28 @@ Après un refus HTTP 413, Bird peut refaire une seule tentative allégée sur le
 compte si la conversation n’a pas changé. Un message invite à télécharger les fichiers
 qui n’ont pas pu être sauvegardés. Les anciens fichiers déjà écartés ne sont pas récupérés.
 
+### Documents joints de plus de 2 Mo : copie de transfert
+
+Un PDF ou un fichier bureautique de plus de 2 Mo voyage par parties (`POST /api/chat/upload`,
+`birds/web/chat_upload.py`). Le serveur en garde une copie scellée, liée au compte ou au visiteur,
+pendant 30 minutes à partir de la première partie. Elle sert aux messages suivants de la conversation
+et n’est jamais relue par un navigateur. Ce n’est pas une sauvegarde : elle ne fait pas partie de
+l’historique du compte.
+
+- Le même fichier (nom, taille, SHA-256) renvoyé par la même personne pendant ce délai rejoint la copie
+  existante : la réponse à la première partie porte `complete: true`, rien n’est stocké en double. Après
+  un rechargement, joindre de nouveau le fichier coûte donc une seule requête.
+- Chaque réponse donne `expires_in` (secondes restantes). Le navigateur réutilise la référence jusqu’à
+  cinq minutes avant la fin, puis renvoie le fichier.
+- La copie quitte le stockage deux minutes après son expiration (migration
+  `20261216120000_chat_upload_expiry.sql`, à déployer avec cette version ; la purge à 24 heures de `0026`
+  reste le filet). Maximum attendu : une copie par fichier et par personne, deux pendant le
+  chevauchement de deux demi-heures.
+- Quand les messages du jour sont épuisés, la première partie d’un nouveau message est refusée
+  (`429 quota_reached`) avant l’envoi du document. `/api/chat` reste le seul contrôle qui compte.
+- Limites par minute : 36 parties par compte, 36 par adresse pour les visiteurs, 8 nouveaux fichiers ;
+  `Retry-After` donne l’attente réelle et le navigateur reprend le même envoi.
+
 ## Historique de compte et options de synchronisation
 
 Le navigateur lit `workspace` dans `/api/auth/me` ou `GET /api/workspace` avant tout envoi.

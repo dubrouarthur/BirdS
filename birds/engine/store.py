@@ -40,6 +40,7 @@ CALL_ID = re.compile(r"^[A-Za-z0-9_.:\-]{1,96}$")
 FKEY = re.compile(r"^[a-f0-9]{16,64}$")
 OWNER = re.compile(r"^[a-z]{1,4}-[a-f0-9]{16,64}$")
 KEEP_S = 24 * 3600  # rows of a turn are kept this long, then purged
+UPLOAD_GRACE_S = 120  # an expired chat upload stays this long, for a read that started in time
 MAX_BODY = 6_000_000  # characters of one sealed body (base64): a call record, a session
 MAX_FILE = 25_000_000  # bytes of one file before sealing
 STATUSES = ("done", "error", "pending", "denied")
@@ -190,7 +191,9 @@ class MemoryCalls:
             self.files.pop(k, None)
 
     def _purge(self, now: float) -> int:
-        old = [t for t, s in self.sessions.items() if now - s["created"] > KEEP_S]
+        # A chat document's sealed copy (owner ``up-``) goes at its expiry, not a day later (migration 20261216120000).
+        old = [t for t, s in self.sessions.items() if now - s["created"] > KEEP_S
+               or (s["owner"].startswith("up-") and s["exp"] < now - UPLOAD_GRACE_S)]  # fmt: skip
         for t in old:
             self._drop(t)
         return len(old)
