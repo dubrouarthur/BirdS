@@ -547,7 +547,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         """« auto »: the canvas makes a project by itself for each page it writes, as Claude Code would (no click):
         its first version is the first commit, every later one a commit, « Annuler » a restore."""
         gate(request)
-        return {"auto": auto_projects(store)}
+        from . import publish_vercel
+
+        # « publish »: only present once « Publier » is set up (docs/PUBLISH.md); absent, the canvas shows nothing new
+        return {"auto": auto_projects(store), **({"publish": True} if publish_vercel.enabled() else {})}
 
     @app.post("/api/code/project/new")
     async def project_new(body: NewBody, request: Request) -> dict:

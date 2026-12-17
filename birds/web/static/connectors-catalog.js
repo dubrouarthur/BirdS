@@ -39,7 +39,7 @@ function services(catalog, saved) {
   return items;
 }
 
-export function openCatalog(trigger, { url, load, savedList, candidateEl, removeAsk }) {
+export function openCatalog(trigger, { url, load, savedList, candidateEl, removeAsk, headers }) {
   const active = document.querySelector(".cn-catalog[open]");
   if (active) return active;
   const href = new URL("./connectors-catalog.css", import.meta.url).href;
@@ -69,6 +69,7 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
     h("div", { class: "cn-filters" }, all, mine, count));
   const results = h("div", { class: "cn-results" });
   let items, saved, onlyMine = false, previous, scrollTop = 0, unavailable;
+  let publishing = null;
   const personal = briefCatalog(dialog, main, () => {
     if (results.isConnected) render();
   });
@@ -162,7 +163,7 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
       if (item === previous) tile.dataset.previous = "1";
       grid.append(h("li", null, tile));
     }
-    results.replaceChildren(grid, footer);
+    results.replaceChildren(...(publishing && !q && !category.value ? [publishing] : []), grid, footer);
   }
 
   function browse() {
@@ -227,6 +228,9 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
       if (!dialog.open) return;
       unavailable = !Array.isArray(mcp?.[0]?.candidates) || !Array.isArray(mcp?.[0]?.categories);
       const [catalog, mine] = unavailable ? [{categories: [], candidates: []}, {list: []}] : mcp;
+      // « Publication » (publish-settings.js): only when the server says the feature is on, else nothing is loaded
+      if (catalog.publish === true && !publishing)
+        publishing = await import("./publish-settings.js").then((m) => m.publishSettings(headers || (() => ({}))), () => null);
       saved = new Map(mine.list.map((rec) => [keyOf(rec.url), rec]));
       items = services(catalog, saved);
       const selected = category.value;

@@ -1,0 +1,158 @@
+"""« Publier » on a local Bird with a FAKE Vercel (docs/PUBLISH.md § Essayer en local): the real app and its real
+pages, a signed-in test person, and tests/publish_fakes.py in place of api.vercel.com and *.vercel.app. Nothing
+leaves the machine. For screenshots and the end-to-end browser test (tests/test_publish_e2e.py); never a proof of
+the real service's behaviour.
+
+    python scripts/publish_demo.py --port 9591 [--signed-out] [--dormant] [--github]
+
+The page that would be Vercel's consent screen is served here at /__fake/vercel/install (the real one is on
+vercel.com; « Connecter Vercel » is sent here instead). GET /__fake/seed makes a small app and returns its project id.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from fastapi import Request  # noqa: E402 - after the path above (a route's annotation must resolve)
+
+APP = {
+    "index.html": """<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invités de la fête</title><link rel="stylesheet" href="style.css"></head>
+<body><main><header><h1>Fête du 20 décembre</h1><p id="count"></p></header>
+<ul id="list"></ul><form id="add"><input name="name" placeholder="Ajouter un invité" aria-label="Nom de l'invité" required>
+<button>Ajouter</button></form></main><script src="app.js"></script></body></html>
+""",
+    "style.css": """body{margin:0;font:15px/1.45 system-ui,sans-serif;color:#1f2430;background:#fff}
+main{max-width:34rem;margin:0 auto;padding:24px}header{display:flex;justify-content:space-between;align-items:baseline}
+h1{font-size:20px;margin:0}ul{list-style:none;margin:16px 0;padding:0}li{padding:10px 0;border-top:1px solid #eceef2}
+form{display:flex;gap:8px}input{flex:1;padding:8px 12px;border:1px solid #d4d7de;border-radius:9px}
+button{padding:8px 14px;border:0;border-radius:9px;background:#3b4cca;color:#fff;font-weight:600}
+""",
+    "app.js": """window.App = { guests: ["Camille Morel", "Théo Durand", "Léa Bernard", "Nora Roussel"] };
+const list = document.getElementById("list"), count = document.getElementById("count");
+function draw() { list.replaceChildren(...App.guests.map((g) => Object.assign(document.createElement("li"), { textContent: g })));
+  count.textContent = App.guests.length + " invités"; }
+document.getElementById("add").addEventListener("submit", (e) => { e.preventDefault();
+  App.guests.push(new FormData(e.target).get("name")); e.target.reset(); draw(); });
+draw();
+""",
+}
+PERSON = SimpleNamespace(id="00000000-0000-4000-8000-0000000000aa", email="ines@example.invalid", tier="free")
+
+
+def build(args):
+    import httpx
+    from fastapi.responses import HTMLResponse, JSONResponse
+
+    from birds.harness import guard
+    from birds.web import codegit_web
+    from birds.web.server import create_app
+    from birds.web.settings import Settings
+    from birds.web.studio import chat_store
+    from tests import publish_fakes as fk
+
+    if not args.dormant:
+        os.environ["BIRD_VERCEL_CLIENT_ID"] = fk.CLIENT_ID
+        os.environ["BIRD_VERCEL_CLIENT_SECRET"] = fk.CLIENT_SECRET
+        os.environ["BIRD_VERCEL_INTEGRATION_SLUG"] = "bird-demo"
+    if args.github:
+        os.environ.setdefault("BIRD_GITHUB_CLIENT_ID", "Iv1.0000000000000000")
+        os.environ.setdefault("BIRD_GITHUB_CLIENT_SECRET", "demo")
+    os.environ.setdefault("BIRD_RATE_LIMIT", "0")
+    guard.resolve = lambda host: ["76.76.21.21"]  # no DNS: every name « resolves » to a public address, then the fake
+    from urllib.parse import quote
+
+    from birds.web import publish_vercel
+
+    # the consent screen is this server's own page (the real one is https://vercel.com/integrations/<slug>/new)
+    publish_vercel.install_url = lambda cfg, state: "/__fake/vercel/install?state=" + quote(state)
+    settings = dataclasses.replace(Settings.from_env(), pin_dns=False)
+    settings.base_url = None
+    app = create_app(settings)
+    fake = fk.FakeVercel()
+    fake.polls_before_ready = 2
+    app.state.publish_fake = fake
+    app.state.publish_http = lambda: httpx.Client(transport=httpx.MockTransport(fake))
+    app.state.connectors.store = chat_store.MemoryStore()
+    signed = {"on": not args.signed_out}
+    app.state.account_of = lambda request: PERSON if signed["on"] else None
+
+    @app.get("/__fake/seed")
+    def seed(request: Request, name: str = "Invités de la fête", key: str = ""):
+        store = codegit_web.STORE
+        token, repo = store.new(name, {"kind": "canvas"}, owner=codegit_web.WHO(request))
+        files = dict(APP)
+        if key:
+            files["config.js"] = 'const key = "sk_live_' + "a" * 24 + '";\n'
+        with store.lock(token):
+            head, _ = repo.commit({p: t.encode() for p, t in files.items()}, "Première version de la liste d'invités",
+                               author=("Bird", "bird@askbird.io"))
+        return JSONResponse({"project": token, "head": head, "name": name, "files": files})
+
+    @app.get("/__fake/reset")
+    def reset():
+        """A clean slate between two walks: nobody connected, nothing published on the fake."""
+        with app.state.connectors.store._lock:
+            app.state.connectors.store.data.clear()
+        fake.__init__()
+        fake.polls_before_ready = 2
+        signed["on"] = not args.signed_out
+        return JSONResponse({"ok": True})
+
+    @app.get("/__fake/commit")
+    def commit(project: str, text: str = "<p>Plat préféré</p>"):
+        store = codegit_web.STORE
+        repo = store.open(project)
+        with store.lock(project):
+            files = dict(repo.files_at())
+            files["index.html"] = files["index.html"] + text.encode()
+            head, _ = repo.commit(files, "Ajoute le plat préféré", author=("Bird", "bird@askbird.io"))
+        return JSONResponse({"head": head})
+
+    @app.get("/__fake/sign")
+    def sign(on: int = 1):
+        signed["on"] = bool(on)
+        return JSONResponse({"signed": signed["on"]})
+
+    @app.get("/__fake/fail")
+    def fail(what: str = ""):
+        fake.fail = {w for w in what.split(",") if w}
+        return JSONResponse({"fail": sorted(fake.fail)})
+
+    @app.get("/__fake/vercel/install")
+    def install(state: str = ""):
+        from urllib.parse import urlencode
+
+        q = {"error": "access_denied"} if os.environ.get("PUBLISH_DEMO_DECLINE") else {"code": fk.CODE, "state": state, "configurationId": fk.INSTALL}
+        to = "/api/publish/vercel/oauth/callback?" + urlencode(q)
+        return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>Faux Vercel</title>'
+                            f'<p>Faux écran d\'accord (démo locale).</p><a id="allow" href="{to}">Autoriser</a>')
+
+    return app
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--port", type=int, default=9591)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--signed-out", action="store_true")
+    p.add_argument("--dormant", action="store_true", help="without the Vercel settings: nothing must show")
+    p.add_argument("--github", action="store_true", help="offer « Connecter GitHub » (a placeholder OAuth app)")
+    args = p.parse_args(argv)
+    import uvicorn
+
+    app = build(args)
+    print(f"Bird + fake Vercel  http://{args.host}:{args.port}", flush=True)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

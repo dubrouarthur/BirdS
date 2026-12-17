@@ -391,7 +391,7 @@ export async function openConnectorCatalog(trigger = document.activeElement, url
   sheet();
   try {
     const { openCatalog } = await import("./connectors-catalog.js");
-    return openCatalog(trigger, { url, load: () => api(`/api/connectors/catalog?lang=${lang()}`), savedList, candidateEl, removeAsk });
+    return openCatalog(trigger, { url, load: () => api(`/api/connectors/catalog?lang=${lang()}`), savedList, candidateEl, removeAsk, headers: () => hooks.headers() });
   } catch {
     toast(t("cn.set.down"), "error");
   }

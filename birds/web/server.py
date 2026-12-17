@@ -3455,6 +3455,14 @@ def create_app(
                          rate_allow=lambda request: limiter.allow(client_ip(request)), backend=side or demo,
                          egress_cfg=_geo_cfg(), http_factory=getattr(app.state, "code_http", None),
                          store=getattr(app.state, "code_store", None), client_ip=client_ip)  # fmt: skip
+    # « Publier » an app on the person's own Vercel account (birds/web/publish_web.py, docs/PUBLISH.md): every
+    # route answers 404 until BIRD_VERCEL_CLIENT_ID and BIRD_VERCEL_CLIENT_SECRET are set
+    from . import publish_web
+
+    publish_web.register(app, s, guard_request=guard_request, check_access=check_access,
+                         rate_allow=lambda request: limiter.allow(client_ip(request)), store=codegit_web.STORE,
+                         who=codegit_web.WHO, egress_cfg=_geo_cfg(),
+                         http_factory=lambda: getattr(app.state, "publish_http", lambda: None)())  # fmt: skip
     # the Session panel's snapshot (birds/web/session_web.py, docs/ENVIRONMENTS.md): 404 with BIRD_SESSION_PANEL=0
     session_web.register(app, s, guard_request=guard_request, check_access=check_access, client_ip=client_ip)
     # moteur (engine-everywhere): Bird's tools for the engine over MCP (birds/web/engine_web.py, birds/engine/):

@@ -40,6 +40,7 @@ import { autoCanvas, excelTwin, interruptedCode } from "./conversation-data.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
 import { autoGit, chipOf } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
+import { publishChip } from "./canvas-publish-chip.js"; // « Publier » (empty until set up)
 import { diffBlocks } from "./canvas-docdiff.js";
 import { ariaKeys, isMac, keyLabel, outline, panelCommand, shortcutGroups, withKeys } from "./canvas-shortcuts.js";
 import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
@@ -6036,6 +6037,7 @@ function codeView(a, doc) {
       ),
     ),
     gitChip(a),
+    publishChip(a, () => handlers.headers()),
     view.tab === "preview" && WEB_PREVIEW.has(lang)
       ? deviceBar()
       : h("span", {

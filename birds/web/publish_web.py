@@ -1,0 +1,691 @@
+"""« Publier » an app of the code canvas (docs/PUBLISH.md): the routes behind the one button and its dialog.
+
+The contract is the GitHub one (``codegit_web.py``): ``prepare`` answers the card « Ce qui sera publié » with a
+confirmation signed for ten minutes over exactly what it shows (project, version, files, address, Vercel team,
+warnings to tick); ``run`` re-reads the project and refuses on any difference (409 ``confirm_stale``) or a missing
+tick (409 ``ack_required``). ``run`` then streams its real steps (files sent, build, verification) and Bird says
+« En ligne » only after its own server fetched the public page.
+
+Rules this module holds:
+
+- **Dormant by default.** Without ``BIRD_VERCEL_CLIENT_ID`` and ``BIRD_VERCEL_CLIENT_SECRET`` every route answers
+  404 and nothing else in Bird changes.
+- **A Bird account.** The connection is one sealed record in the account's connector store (never a browser copy,
+  never an MCP connector of the chat: ``chat_store.PUBLISH_IDS``).
+- **The model never publishes.** No tool reaches these routes: they want a same-origin request of the signed-in
+  person and, for every write, a confirmation this server signed for that person's click.
+- **Nothing secret on a public page.** A file that looks like a key blocks the publication (no tick box).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets as pysecrets
+import time
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from birds.canvas import gitrepo
+from birds.canvas.gitrepo import GitError
+
+from . import codegit_account, tokens
+from . import codegit_github as gh
+from . import publish_vercel as pv
+from .studio import seal
+
+_LOG = logging.getLogger("birds.publish")
+CONFIRM_TTL = 600
+MAX_VERSIONS = 30
+MAX_APPS = 40  # the « Créé par Bird » list kept beside the connection
+COOKIE = "bird_vc_oauth"
+OAUTH_PATH = "/api/publish/vercel/oauth"
+_PROJECT = r"^cp_[0-9a-f]{32}$"
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+MESSAGES = {
+    "publish_off": {"fr": "La publication n'est pas activée sur ce Bird.", "en": "Publishing is not set up on this Bird."},
+    "account_required": {"fr": "Créez un compte Bird pour publier : vos accès y sont gardés chiffrés.",
+                         "en": "Create a Bird account to publish: your access is kept encrypted there."},
+    "vercel_required": {"fr": "Connectez Vercel pour mettre l'app en ligne.", "en": "Connect Vercel to put the app online."},
+    "vercel_lost": {"fr": "La connexion a expiré.", "en": "The connection has expired."},
+    "vercel_scope": {"fr": "Bird n'a pas le droit de créer un projet dans cet espace Vercel. Autorisez « Tous les projets ».",
+                     "en": "Bird is not allowed to create a project in this Vercel team. Allow “All projects”."},
+    "vercel_name_taken": {"fr": "Cette adresse est déjà utilisée. Essayez {hint}.",
+                          "en": "This address is already in use. Try {hint}."},
+    "vercel_rate": {"fr": "L'hébergeur demande d'attendre un peu avant de réessayer.",
+                    "en": "The host asks to wait a little before trying again."},
+    "vercel_plan": {"fr": "Votre offre chez l'hébergeur ne permet pas cette publication.",
+                    "en": "Your plan at the host does not allow this publication."},
+    "vercel_upload": {"fr": "L'hébergeur a refusé l'envoi. La version précédente reste en ligne.",
+                      "en": "The host refused the upload. The previous version stays live."},
+    "vercel_refused": {"fr": "L'hébergeur a refusé l'envoi. La version précédente reste en ligne.",
+                       "en": "The host refused the upload. The previous version stays live."},
+    "vercel_build": {"fr": "L'hébergeur n'a pas pu mettre cette version en ligne. La version précédente reste en ligne.",
+                     "en": "The host could not put this version online. The previous version stays live."},
+    "vercel_slow": {"fr": "L'hébergeur met plus de temps que prévu. Réessayez dans un instant.",
+                    "en": "The host is taking longer than expected. Try again in a moment."},
+    "vercel_unreachable": {"fr": "L'hébergeur ne répond pas. Rien n'a été modifié.",
+                           "en": "The host is not responding. Nothing was changed."},
+    "vercel_egress": {"fr": "Cette adresse n'est pas autorisée.", "en": "This address is not allowed."},
+    "vercel_not_found": {"fr": "Ce projet n'existe plus chez l'hébergeur. Publiez à nouveau pour le recréer.",
+                         "en": "This project no longer exists at the host. Publish again to recreate it."},
+    "verify_failed": {"fr": "L'app est en ligne mais ne répond pas comme prévu.",
+                      "en": "The app is live but does not respond as expected."},
+    "verify_protected": {"fr": "L'adresse demande une connexion à l'hébergeur : vos visiteurs ne la verraient pas. "
+                               "Désactivez la protection des déploiements du projet chez Vercel.",
+                         "en": "The address asks to sign in at the host: your visitors would not see it. Turn off "
+                               "the project's deployment protection at Vercel."},
+    "secret_found": {"fr": "Un fichier semble contenir une clé. Publier la rendrait lisible par tous : retirez-la pour publier.",
+                     "en": "A file seems to contain a key. Publishing would make it readable by anyone: remove it to publish."},
+    "no_index": {"fr": "Cette app n'a pas de page d'accueil (index.html) : il n'y a rien à mettre en ligne.",
+                 "en": "This app has no home page (index.html): there is nothing to put online."},
+    "too_large": {"fr": "Cette app dépasse la taille qu'une publication accepte.",
+                  "en": "This app is larger than a publication accepts."},
+    "bad_name": {"fr": "Utilisez des lettres minuscules, des chiffres et des tirets.",
+                 "en": "Use lower-case letters, digits and hyphens."},
+    "limit_apps": {"fr": "Vous avez atteint le nombre d'apps en ligne de votre compte. Retirez-en une pour publier celle-ci.",
+                   "en": "You reached your account's number of live apps. Take one offline to publish this one."},
+    "confirm_invalid": {"fr": "Cette carte a expiré.", "en": "This card has expired."},
+    "confirm_stale": {"fr": "Le projet a changé depuis cette carte.", "en": "The project changed since this card."},
+    "ack_required": {"fr": "Cochez les avertissements d'abord.", "en": "Tick the warnings first."},
+    "not_published": {"fr": "Cette app n'est pas en ligne.", "en": "This app is not online."},
+    "bad_version": {"fr": "Cette version n'a jamais été publiée.", "en": "This version was never published."},
+    "store": {"fr": "Vos connexions sont momentanément indisponibles.", "en": "Your connections are temporarily unavailable."},
+    "busy": {"fr": "Une publication est déjà en cours pour cette app.", "en": "A publication is already running for this app."},
+}
+
+
+def lang_of(v) -> str:
+    return "en" if v == "en" else "fr"
+
+
+def msg(code: str, lang: str, **kw) -> str:
+    text = (MESSAGES.get(code) or MESSAGES["vercel_refused"])[lang_of(lang)]
+    return text.format(**kw) if kw else text
+
+
+def fail(status: int, code: str, lang: str = "fr", **extra) -> HTTPException:
+    fmt = {k: v for k, v in extra.items() if k == "hint"}
+    if code == "vercel_name_taken" and "hint" not in fmt:
+        fmt["hint"] = "…"
+    return HTTPException(status, {"code": code, "message": msg(code, lang, **fmt), **extra})
+
+
+class Ref(BaseModel):
+    project: str = Field(pattern=_PROJECT)
+    lang: str = "fr"
+
+
+class PrepareBody(Ref):
+    name: str = Field(default="", max_length=60)  # the address wanted for a first publication
+    head: str = Field(default="", max_length=40)  # « Revenir à cette version »: a head already published
+    action: str = Field(default="publish", pattern=r"^(publish|unpublish)$")
+
+
+class RunBody(PrepareBody):
+    confirm: str = Field(max_length=4000)
+    ack: list[str] = Field(default_factory=list, max_length=8)
+
+
+class DisconnectBody(BaseModel):
+    confirm: bool = False
+    lang: str = "fr"
+
+
+def enabled() -> bool:
+    return pv.enabled()
+
+
+def public_view(pub: dict | None) -> dict | None:
+    """A project's publication for the page: the address, the state, the versions. No Vercel id."""
+    if not isinstance(pub, dict) or not isinstance(pub.get("versions"), list):
+        return None
+    versions = [{"n": v.get("n"), "head": v.get("head"), "short": str(v.get("head") or "")[:7],
+                 "subject": str(v.get("subject") or "")[:200], "at": v.get("at"), "files": v.get("files"),
+                 "bytes": v.get("bytes"), "verified": bool(v.get("verified")),
+                 **({"of": v["of"]} if isinstance(v.get("of"), int) else {})}
+                for v in pub["versions"] if isinstance(v, dict)]  # fmt: skip
+    return {"url": pub.get("url") or None, "host": pub.get("host") or None, "name": pub.get("name") or "",
+            "state": pub.get("state") or "offline", "current": pub.get("current"), "at": pub.get("at"),
+            "head": pub.get("head"), "team": pub.get("team") or "", "versions": versions[::-1],
+            "github": pub.get("github") or None}  # fmt: skip
+
+
+def behind(repo, pub: dict | None, limit: int = 50) -> int:
+    """How many versions of the project are not online (0: up to date; ``limit``: at least that many)."""
+    head = repo.ref()
+    live = (pub or {}).get("head")
+    if not head or not live or head == live:
+        return 0
+    n = 0
+    for c in repo.log(limit=limit):
+        if c.sha == live:
+            return n
+        n += 1
+    return max(1, n)
+
+
+def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow, store, who, egress_cfg=None,
+             http_factory=None) -> None:  # fmt: skip
+    """``store``: the code projects (``codegit_web.register``'s). ``who(request)``: the owner of what a request
+    makes. ``http_factory()``: a fresh httpx client (tests and the local demo: a fake Vercel)."""
+    secret = settings.signing_secret
+    running: set[str] = set()
+
+    if egress_cfg is None:
+        from pathlib import Path
+
+        from birds.harness import Config
+
+        egress_cfg = Config(workspace=Path("."), audit_file=None, pin_dns=getattr(settings, "pin_dns", True))
+
+    def http():
+        import httpx
+
+        made = http_factory() if http_factory else None  # tests and the local demo: a fake Vercel
+        return made or httpx.Client(trust_env=False)
+
+    def on(lang: str = "fr") -> dict:
+        cfg = pv.settings()
+        if cfg is None:
+            raise fail(404, "publish_off", lang)
+        return cfg
+
+    def gate(request: Request, lang: str = "fr") -> dict:
+        cfg = on(lang)
+        guard_request(request)
+        check_access(request)
+        return cfg
+
+    def member(request: Request, lang: str):
+        me, account = codegit_account.current(request)
+        if account is None:
+            raise fail(401, "account_required", lang)
+        return me, account
+
+    def project_key(token: str) -> str:
+        return hmac.new(secret, ("publish-project:" + token).encode(), hashlib.sha256).hexdigest()[:24]
+
+    def opened(token: str, lang: str, request: Request):
+        try:
+            repo = store.open(token)
+        except GitError:
+            raise HTTPException(404, {"code": "not_found", "message": "not found"}) from None
+        if not store.allowed(token, who(request)):
+            raise HTTPException(404, {"code": "not_found", "message": "not found"})
+        return repo
+
+    # ---- the account's sealed connection
+
+    def record_of(me, account) -> dict | None:
+        try:
+            records = account.store.call("list", me.user_id, {})["connectors"]
+        except Exception:  # noqa: BLE001 - never a database error to the page
+            raise fail(503, "store") from None
+        return next((r for r in records if r.get("id") == pv.RECORD_ID and r.get("url") == pv.RECORD_URL
+                     and r.get("has_secret") is True), None)  # fmt: skip
+
+    def connection(me, account) -> dict | None:
+        rec = record_of(me, account)
+        if rec is None:
+            return None
+        about = rec.get("about") if isinstance(rec.get("about"), dict) else {}
+        apps = [a for a in about.get("apps") or [] if isinstance(a, dict)]
+        return {"connected": True, "team": str(about.get("team") or ""), "apps": apps[:MAX_APPS]}
+
+    def sealed_of(me, account) -> tuple[dict, str]:
+        rec = record_of(me, account)
+        if rec is None:
+            raise fail(409, "vercel_required")
+        try:
+            sealed = account.store.call("secrets", me.user_id, {"ids": [pv.RECORD_ID]})["secrets"].get(pv.RECORD_ID)
+        except Exception:  # noqa: BLE001
+            raise fail(503, "store") from None
+        if not sealed:
+            raise fail(409, "vercel_required")
+        return rec, sealed
+
+    def credential(me, account, lang: str) -> tuple[dict, dict, str]:
+        rec, sealed = sealed_of(me, account)
+        try:
+            return rec, pv.unpack(seal.open_sealed(account.key, sealed, owner=me.owner, url=pv.RECORD_URL)), sealed
+        except (seal.SealError, pv.VercelError):
+            raise fail(401, "vercel_lost", lang) from None
+
+    def client(cfg: dict, cred: dict) -> pv.Vercel:
+        h = http()
+        try:
+            token = pv.fresh_token(cfg, cred, h, egress_cfg)
+        except pv.VercelError:
+            h.close()
+            raise
+        return pv.Vercel(token, cred.get("t"), h, egress_cfg)
+
+    def vfail(e: pv.VercelError, lang: str, **extra) -> HTTPException:
+        status = (401 if e.code == "lost" else 403 if e.code == "scope" else 409 if e.code == "name_taken"
+                  else 429 if e.code == "rate" else 402 if e.code == "plan" else 404 if e.code == "not_found"
+                  else 502)  # fmt: skip
+        return fail(status, "vercel_" + e.code, lang, **extra)
+
+    def remember_app(me, account, rec: dict, sealed: str, app_row: dict | None, key: str) -> None:
+        """The « Créé par Bird » line of the connection (name, address, state: nothing secret)."""
+        about = dict(rec.get("about") or {})
+        apps = [a for a in about.get("apps") or [] if isinstance(a, dict) and a.get("k") != key]
+        if app_row:
+            apps.insert(0, {**app_row, "k": key})
+        about["apps"] = apps[:MAX_APPS]
+        spec = {"id": pv.RECORD_ID, "url": pv.RECORD_URL, "label": "Vercel", "auth": {"kind": "oauth"}, "tools": [],
+                "about": about}  # fmt: skip
+        try:
+            account.store.call("save", me.user_id, {"connector": spec, "token_sealed": sealed})
+        except Exception:  # noqa: BLE001 - the app is online all the same: only the list is behind
+            _LOG.warning("publish: the connection's app list was not updated")
+
+    def limit() -> int:
+        try:
+            return max(1, min(200, int(os.environ.get("BIRD_PUBLISH_LIMIT") or 10)))
+        except ValueError:
+            return 10
+
+    # ---- config and state
+
+    @app.get("/api/publish/config")
+    def publish_config(request: Request, response: Response) -> dict:
+        """What the canvas and Réglages need to draw: the feature is on (else 404), whether the person has an
+        account, and their Vercel connection (the team's name and what Bird put online there)."""
+        on()
+        guard_request(request)
+        response.headers["Cache-Control"] = "private, no-store"
+        me, account = codegit_account.current(request)
+        if account is None:
+            return {"enabled": True, "signed": False}
+        return {"enabled": True, "signed": True, "vercel": connection(me, account) or {"connected": False}}
+
+    @app.post("/api/publish/status")
+    def publish_status(body: Ref, request: Request) -> dict:
+        """One project's publication: online or not, how far behind, the versions (for the chip, the chat card,
+        the Session panel and « Gérer »)."""
+        lang = lang_of(body.lang)
+        gate(request, lang)
+        repo = opened(body.project, lang, request)
+        pub = store.meta(body.project).get("publish")
+        me, account = codegit_account.current(request)
+        out = {"signed": account is not None, "publication": public_view(pub), "behind": behind(repo, pub),
+               "head": repo.ref(), "name": store.meta(body.project).get("name") or ""}  # fmt: skip
+        if account is not None:
+            out["vercel"] = connection(me, account) or {"connected": False}
+        return out
+
+    # ---- OAuth: the person installs Bird's integration on their Vercel team, in a tab they opened
+
+    def binding(nonce: str, owner: str) -> str:
+        return hmac.new(secret, f"vc_oauth:{nonce}:{owner}".encode(), hashlib.sha256).hexdigest()
+
+    def callback_url(request: Request) -> str:
+        base = (os.environ.get("BIRD_PUBLIC_URL") or str(request.base_url)).rstrip("/")
+        return base + OAUTH_PATH + "/callback"
+
+    @app.get(OAUTH_PATH + "/start")
+    def vercel_oauth_start(request: Request):
+        cfg = on()
+        guard_request(request)
+        me, account = codegit_account.current(request)
+        if account is None:
+            raise fail(401, "account_required")
+        nonce = pysecrets.token_urlsafe(18)
+        state = tokens.sign({"k": "vc_oauth", "n": binding(nonce, me.owner)}, secret, 600)
+        r = RedirectResponse(pv.install_url(cfg, state), status_code=302)
+        r.set_cookie(COOKIE, nonce, max_age=600, httponly=True, samesite="lax",
+                     secure=request.url.scheme == "https", path=OAUTH_PATH)  # fmt: skip
+        return r
+
+    @app.get(OAUTH_PATH + "/callback")
+    async def vercel_oauth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+        cfg = on()
+        if not rate_allow(request):
+            raise HTTPException(429, {"code": "rate_limited", "message": "too many requests"})
+        nonce = request.cookies.get(COOKIE) or ""
+        me, account = await asyncio.to_thread(codegit_account.current, request)
+        if error or not code:
+            return _page("", "declined")
+        if account is None or not nonce:
+            return _page("", "state")
+        if state:
+            try:
+                st = tokens.verify(state, secret)
+            except tokens.TokenError:
+                return _page("", "state")
+            if st.get("k") != "vc_oauth" or not hmac.compare_digest(str(st.get("n") or ""), binding(nonce, me.owner)):
+                return _page("", "state")
+        elif not cfg["state_optional"]:
+            # Vercel did not send the state back: refused unless the owner knowingly relies on the cookie alone
+            # (BIRD_VERCEL_STATE_OPTIONAL=1, docs/PUBLISH.md).
+            return _page("", "state")
+        if not re.fullmatch(r"[A-Za-z0-9_.~-]{8,200}", code):
+            return _page("", "code")
+
+        def work() -> str:
+            h = http()
+            try:
+                got = pv.exchange(cfg, code, callback_url(request), h, egress_cfg)
+                first = got.get("access_token") or pv.fresh_token(cfg, pv.unpack(pv.pack(got)), h, egress_cfg)
+                team = pv.Vercel(first, got.get("team_id"), h, egress_cfg).label()
+            finally:
+                h.close()
+            old = record_of(me, account)
+            about = {"publisher": "Vercel", "source": "bird", "publish": "vercel", "team": team,
+                     "apps": ((old or {}).get("about") or {}).get("apps") or []}  # fmt: skip
+            sealed = seal.seal(account.key, pv.pack(got), owner=me.owner, url=pv.RECORD_URL)
+            spec = {"id": pv.RECORD_ID, "url": pv.RECORD_URL, "label": "Vercel", "auth": {"kind": "oauth"},
+                    "tools": [], "about": about}  # fmt: skip
+            if account.store.call("save", me.user_id, {"connector": spec, "token_sealed": sealed}).get("ok") is not True:
+                raise RuntimeError("save failed")
+            return team
+
+        try:
+            team = await asyncio.to_thread(work)
+        except pv.VercelError:
+            return _page("", "exchange")
+        except Exception:  # noqa: BLE001 - the store refused or is away: the page says so, no detail
+            return _page("", "store")
+        _LOG.info("publish: a Vercel connection was saved")  # no name, no id
+        return _page(team, "")
+
+    @app.post("/api/publish/vercel/disconnect")
+    async def vercel_disconnect(body: DisconnectBody, request: Request) -> dict:
+        """« Déconnecter »: Bird's access is removed at Vercel (best effort) and the sealed record deleted. The
+        apps stay online on the person's account; Bird can no longer update them."""
+        lang = lang_of(body.lang)
+        cfg = gate(request, lang)
+        me, account = member(request, lang)
+        if body.confirm is not True:
+            raise HTTPException(422, {"code": "confirm_required", "message": "confirm first"})
+
+        def work() -> bool:
+            revoked = False
+            try:
+                _, cred, _ = credential(me, account, lang)
+                c = client(cfg, cred)
+                try:
+                    revoked = c.remove_installation(cred["i"])
+                finally:
+                    c.close()
+            except (HTTPException, pv.VercelError):
+                pass  # nothing to revoke, or Vercel is away: the record goes all the same
+            try:
+                account.store.call("delete", me.user_id, {"id": pv.RECORD_ID})
+            except Exception:  # noqa: BLE001
+                raise fail(503, "store", lang) from None
+            return revoked
+
+        revoked = await asyncio.to_thread(work)
+        return {"ok": True, "revoked": revoked}
+
+    # ---- the card and the publication
+
+    def plan(body: PrepareBody, repo, meta: dict, lang: str) -> dict:
+        pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
+        tip = repo.ref()
+        if not tip:
+            raise fail(422, "no_index", lang)
+        head = tip
+        rollback = None
+        if body.head:
+            match = next((v for v in pub.get("versions") or [] if isinstance(v, dict) and v.get("head") == body.head), None)
+            if not _SHA.match(body.head) or match is None or not repo.has(body.head):
+                raise fail(422, "bad_version", lang)
+            head, rollback = body.head, match.get("n")
+        commit = repo.commit_of(head)
+        tree = repo.read_tree(commit.tree)
+        hidden = sorted(p for p in tree if any(part.startswith(".") for part in p.split("/")))
+        files = {p: (m, repo.get(s)[1]) for p, (m, s) in tree.items()
+                 if m in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) and p not in hidden}  # fmt: skip
+        if "index.html" not in files:
+            raise fail(422, "no_index", lang)
+        report = gh.scan(files)
+        if len(files) > pv.MAX_FILES or report["bytes"] > pv.MAX_BYTES or any(len(d) > pv.MAX_FILE for _, d in files.values()):
+            raise fail(413, "too_large", lang)
+        blobs = {p: d for p, (_, d) in files.items()}
+        hard = pv.hard_secrets(blobs)
+        blocked = report["secrets"] + [{"path": p, "why": "supabase_secret"} for p in hard
+                                       if not any(s["path"] == p for s in report["secrets"])]  # fmt: skip
+        live = pub.get("state") in ("live", "unverified") and isinstance(pub.get("project"), str)
+        if live:
+            target = {"mode": "update", "name": pub.get("name") or "", "project": pub["project"]}
+        else:
+            name = (body.name or "").strip().lower() or pv.slug_of(meta.get("name"))
+            if not pv.valid_slug(name):
+                raise fail(422, "bad_name", lang)
+            target = {"mode": "new", "name": name, "project": ""}
+        digest = hashlib.sha256("\n".join(f"{p}:{tree[p][1]}" for p in sorted(files)).encode()).hexdigest()[:32]
+        return {"head": head, "tip": tip, "subject": commit.subject, "files": blobs, "report": report,
+                "blocked": blocked[:20], "hidden": hidden[:20], "target": target, "digest": digest,
+                "ack": ["executables"] if report["executables"] else [], "rollback": rollback,
+                "next": int(pub.get("seq") or 0) + 1}  # fmt: skip
+
+    @app.post("/api/publish/prepare")
+    async def publish_prepare(body: PrepareBody, request: Request) -> dict:
+        """« Ce qui sera publié »: the address, the files and their size, the last changes, what blocks or needs a
+        tick, and a confirmation signed for ten minutes over exactly that. Nothing is sent anywhere yet."""
+        lang = lang_of(body.lang)
+        gate(request, lang)
+        me, account = member(request, lang)
+        repo = opened(body.project, lang, request)
+
+        def work() -> dict:
+            meta = store.meta(body.project)
+            rec, cred, _ = credential(me, account, lang)
+            team = str((rec.get("about") or {}).get("team") or "")
+            inst = hashlib.sha256(cred["i"].encode()).hexdigest()[:16]
+            if body.action == "unpublish":
+                pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
+                if pub.get("state") not in ("live", "unverified") or not pub.get("project"):
+                    raise fail(409, "not_published", lang)
+                confirm = tokens.sign({"k": "unpublish", "p": project_key(body.project), "v": pub["project"],
+                                       "inst": inst}, secret, CONFIRM_TTL)  # fmt: skip
+                return {"action": "unpublish", "host": pub.get("host"), "confirm": confirm, "expires_in": CONFIRM_TTL}
+            p = plan(body, repo, meta, lang)
+            t = p["target"]
+            if t["mode"] == "new":
+                apps = [a for a in (rec.get("about") or {}).get("apps") or [] if isinstance(a, dict) and a.get("state") == "live"]
+                if len(apps) >= limit():
+                    raise fail(409, "limit_apps", lang, limit=limit())
+            last = repo.log(p["head"], limit=1)
+            parent = last[0].parents[0] if last and last[0].parents and repo.has(last[0].parents[0]) else None
+            pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
+            since = pub.get("head") if pub.get("head") and repo.has(pub["head"]) and pub["head"] != p["head"] else parent
+            changes = repo.changes(since, p["head"])
+            out = {"action": "publish", "mode": t["mode"], "name": t["name"],
+                   "address": (pub.get("host") if t["mode"] == "update" else None) or f"{t['name']}.vercel.app",
+                   "address_final": t["mode"] == "update", "team": team, "head": p["head"][:7],
+                   "message": p["subject"][:200], "version": p["next"], "rollback": p["rollback"],
+                   "count": len(p["files"]), "bytes": p["report"]["bytes"], "files": sorted(p["files"])[:200],
+                   "report": {"executables": p["report"]["executables"], "large": p["report"]["large"]},
+                   "hidden": p["hidden"], "blocked": p["blocked"], "ack": p["ack"],
+                   "changes": changes[:30], "changed": len(changes), "expires_in": CONFIRM_TTL}  # fmt: skip
+            if not p["blocked"]:
+                out["confirm"] = tokens.sign({"k": "publish", "p": project_key(body.project), "head": p["head"],
+                                              "t": t, "d": p["digest"], "inst": inst, "ack": p["ack"]},
+                                             secret, CONFIRM_TTL)  # fmt: skip
+            return out
+
+        return await asyncio.to_thread(work)
+
+    def checked(body: RunBody, request: Request, kind: str, lang: str):
+        me, account = member(request, lang)
+        repo = opened(body.project, lang, request)
+        try:
+            card = tokens.verify(body.confirm, secret)
+        except tokens.TokenError:
+            raise fail(400, "confirm_invalid", lang) from None
+        if card.get("k") != kind or card.get("p") != project_key(body.project):
+            raise fail(409, "confirm_stale", lang)
+        rec, cred, sealed = credential(me, account, lang)
+        if card.get("inst") != hashlib.sha256(cred["i"].encode()).hexdigest()[:16]:
+            raise fail(409, "confirm_stale", lang)  # another Vercel connection than the one the card showed
+        return me, account, repo, card, rec, cred, sealed
+
+    @app.post("/api/publish/run")
+    def publish_run(body: RunBody, request: Request):
+        """The publication the person confirmed. Checked first against the project as it is now (409 on any
+        difference); then a stream of JSON lines, one per real step, ending with the result or the failure."""
+        lang = lang_of(body.lang)
+        cfg = gate(request, lang)
+        me, account, repo, card, rec, cred, sealed = checked(body, request, "publish", lang)
+        meta = store.meta(body.project)
+        p = plan(body, repo, meta, lang)
+        if p["blocked"]:
+            raise fail(422, "secret_found", lang, files=[b["path"] for b in p["blocked"]])
+        if card.get("head") != p["head"] or card.get("t") != p["target"] or card.get("d") != p["digest"]:
+            raise fail(409, "confirm_stale", lang)
+        missing = [k for k in card.get("ack") or [] if k not in body.ack]
+        if missing:
+            raise fail(409, "ack_required", lang, missing=missing)
+        if body.project in running:
+            raise fail(409, "busy", lang)
+        try:
+            api = client(cfg, cred)
+        except pv.VercelError as e:
+            raise vfail(e, lang) from None
+        running.add(body.project)
+        key = project_key(body.project)
+        t = p["target"]
+        files = p["files"]
+
+        def line(**event) -> bytes:
+            return (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+
+        def stream():
+            step = "project"
+            project = None
+            try:
+                yield line(step="project", state="run")
+                if t["mode"] == "update":
+                    project = api.project(t["project"])
+                if project is None:
+                    project = api.create_project(t["name"])
+                yield line(step="project", state="done")
+                step = "upload"
+                total = len(files)
+                yield line(step="upload", state="run", done=0, total=total)
+                for i, (_, data) in enumerate(sorted(files.items()), 1):
+                    api.upload(data)
+                    yield line(step="upload", state="run", done=i, total=total)
+                yield line(step="upload", state="done", done=total, total=total)
+                step = "deploy"
+                yield line(step="deploy", state="run")
+                dep = api.wait(api.deploy(project, pv.file_entries(files)))
+                yield line(step="deploy", state="done")
+                step = "verify"
+                yield line(step="verify", state="run")
+                host = pv.address(dep, project["name"])
+                check = pv.verify(host or "", files["index.html"], api.http, egress_cfg)
+                now = int(time.time())
+                state = "live" if check["ok"] else "unverified"
+                with store.lock(body.project):
+                    m = store.meta(body.project)
+                    pub = m.get("publish") if isinstance(m.get("publish"), dict) else {}
+                    n = int(pub.get("seq") or 0) + 1
+                    version = {"n": n, "head": p["head"], "at": now, "subject": p["subject"][:200],
+                               "files": len(files), "bytes": p["report"]["bytes"], "deployment": dep["id"],
+                               "verified": bool(check["ok"]), **({"of": p["rollback"]} if p["rollback"] else {})}  # fmt: skip
+                    m["publish"] = {**pub, "provider": "vercel", "project": project["id"], "name": project["name"],
+                                    "host": host or pub.get("host"), "url": f"https://{host}" if host else pub.get("url"),
+                                    "state": state, "seq": n, "current": n, "head": p["head"], "at": now,
+                                    "team": str((rec.get("about") or {}).get("team") or ""),
+                                    "versions": ([v for v in pub.get("versions") or [] if isinstance(v, dict)]
+                                                 + [version])[-MAX_VERSIONS:]}  # fmt: skip
+                    store.write_meta(body.project, m)
+                view = public_view(m["publish"])
+                remember_app(me, account, rec, sealed, {"name": project["name"], "url": view["url"], "host": view["host"], "state": state,
+                                                        "version": n, "title": str(m.get("name") or "")[:80]}, key)  # fmt: skip
+                _LOG.info("publish: %d files online, verified=%s", len(files), bool(check["ok"]))  # no name, no URL
+                if not check["ok"]:
+                    code = "verify_protected" if check.get("why") == "protected" else "verify_failed"
+                    yield line(step="verify", state="failed")
+                    yield line(error={"code": code, "message": msg(code, lang), "step": "verify"}, publication=view)
+                    return
+                yield line(step="verify", state="done")
+                yield line(done=True, publication=view, exact=bool(check.get("exact")), version=n)
+            except pv.VercelError as e:
+                code = "vercel_" + e.code
+                hint = f"{t['name']}-2"[:52] if e.code == "name_taken" else ""
+                yield line(step=step, state="failed")
+                yield line(error={"code": code, "step": step, "message": msg(code, lang, **({"hint": hint} if hint else {})),
+                                  **({"hint": hint} if hint else {})})  # fmt: skip
+            except GitError:
+                yield line(step=step, state="failed")
+                yield line(error={"code": "busy", "step": step, "message": msg("busy", lang)})
+            except Exception:  # noqa: BLE001 - never a stack or a provider message on the page
+                _LOG.exception("publish: unexpected failure at step %s", step)
+                yield line(step=step, state="failed")
+                yield line(error={"code": "vercel_refused", "step": step, "message": msg("vercel_refused", lang)})
+            finally:
+                running.discard(body.project)
+                api.close()
+
+        return StreamingResponse(stream(), media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})  # fmt: skip
+
+    @app.post("/api/publish/unpublish")
+    async def publish_unpublish(body: RunBody, request: Request) -> dict:
+        """« Retirer du web »: the project is deleted at Vercel (the address stops answering). The Bird project,
+        its versions and the list of what was published are kept."""
+        lang = lang_of(body.lang)
+        cfg = gate(request, lang)
+        me, account, repo, card, rec, cred, sealed = checked(body, request, "unpublish", lang)
+
+        def work() -> dict:
+            meta = store.meta(body.project)
+            pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
+            if pub.get("project") != card.get("v") or pub.get("state") not in ("live", "unverified"):
+                raise fail(409, "confirm_stale", lang)
+            try:
+                api = client(cfg, cred)
+                try:
+                    api.delete_project(pub["project"])
+                finally:
+                    api.close()
+            except pv.VercelError as e:
+                raise vfail(e, lang) from None
+            try:
+                with store.lock(body.project):
+                    m = store.meta(body.project)
+                    cur = m.get("publish") if isinstance(m.get("publish"), dict) else {}
+                    m["publish"] = {**cur, "state": "offline", "project": "", "current": None, "head": None,
+                                    "at": int(time.time())}  # fmt: skip
+                    store.write_meta(body.project, m)
+            except GitError:
+                raise fail(409, "busy", lang) from None
+            remember_app(me, account, rec, sealed, None, project_key(body.project))
+            return {"ok": True, "publication": public_view(m["publish"])}
+
+        return await asyncio.to_thread(work)
+
+
+def _page(team: str, error: str) -> HTMLResponse:
+    """Bird's own page in the tab the person opened (no inline script, CSP unchanged): it tells the tab that asked
+    and says the tab can be closed. Never a token, never an id."""
+    import html
+
+    page = ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Vercel · Bird</title>'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<meta name="color-scheme" content="light dark">'
+            f'<meta name="bird-publish" content="vercel" data-team="{html.escape(team)}" '
+            f'data-error="{html.escape(error)}">'
+            '<link rel="stylesheet" href="/static/publish-done.css">'
+            '<script type="module" src="/static/publish-done.js"></script></head><body>'
+            '<main class="pd"><span class="pd-mark" aria-hidden="true"></span>'
+            '<h1 class="pd-title" role="status">Connexion à Vercel… / Connecting to Vercel…</h1>'
+            '<p class="pd-text"></p></main></body></html>')  # fmt: skip
+    response = HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    response.delete_cookie(COOKIE, path=OAUTH_PATH)
+    return response

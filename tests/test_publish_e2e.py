@@ -1,0 +1,63 @@
+"""« Publier » in a real browser (docs/PUBLISH.md): the real app on a local port with a FAKE Vercel
+(scripts/publish_demo.py), walked by Playwright (scripts/publish_e2e.js): the button, the dialog, the connection in
+another tab, the signed card, the real steps, « En ligne », Réglages. Skipped where node or Playwright is missing."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _has_playwright() -> bool:
+    node = shutil.which("node")
+    if not node:
+        return False
+    try:
+        return subprocess.run([node, "-e", "require('playwright')"], cwd=ROOT, capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+@pytest.mark.skipif(not _has_playwright(), reason="node with Playwright is not installed here")
+def test_publish_end_to_end_in_a_browser(tmp_path):
+    port = _free_port()
+    env = {**os.environ, "BIRD_DATA_DIR": str(tmp_path), "PYTHONPATH": str(ROOT)}
+    env.pop("PUBLISH_DEMO_DECLINE", None)
+    server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "publish_demo.py"), "--port", str(port), "--github"],
+                              cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # fmt: skip
+    try:
+        for _ in range(120):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                break
+            except OSError:
+                if server.poll() is not None:
+                    pytest.fail("the demo server stopped: " + (server.stdout.read().decode(errors="replace")[-800:]))
+                time.sleep(0.25)
+        else:
+            pytest.fail("the demo server did not start")
+        walk = subprocess.run(["node", str(ROOT / "scripts" / "publish_e2e.js")], cwd=ROOT, capture_output=True, text=True,
+                              timeout=240, env={**env, "BIRD_URL": f"http://127.0.0.1:{port}/", "SHOTS": ""})  # fmt: skip
+        assert walk.returncode == 0, walk.stdout[-2000:] + walk.stderr[-800:]
+        assert walk.stdout.strip().endswith("ok")
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()

@@ -1,0 +1,132 @@
+# Publier une app créée dans Bird
+
+Un bouton **« Publier »** sur une app construite dans le canevas. Une fenêtre avec au plus trois lignes, chacune
+connectée au moment où elle sert :
+
+1. **Mettre en ligne** (Vercel, obligatoire) ;
+2. **Garder les données** (Supabase, seulement quand l'app a un plan de données ; lot 3, pas encore livré) ;
+3. **Garder le code** (GitHub, facultatif ; réutilise la connexion GitHub existante : un compte déjà connecté
+   apparaît connecté tout de suite).
+
+Puis la carte signée **« Ce qui sera publié »**, la progression réelle, la vérification faite par le serveur, la puce
+**« En ligne »**, et le bloc **Publication** dans Réglages › Connecteurs.
+
+## La fonction est dormante tant que ses réglages sont absents
+
+Sans `BIRD_VERCEL_CLIENT_ID` **et** `BIRD_VERCEL_CLIENT_SECRET` : aucune route (404 `publish_off`), aucun bouton,
+aucun bloc dans Réglages, aucun module au catalogue. La page l'apprend par deux réponses qui existent déjà
+(`POST /api/code/project/config` et `GET /api/connectors/catalog` portent `publish: true` seulement quand la fonction
+est active) : en production, aucune requête de plus et aucun changement tant que le propriétaire n'a rien réglé.
+Testé : `tests/test_publish_web.py` (`test_everything_is_dormant…`, `test_the_app_factory_keeps…`).
+
+| Réglage | Rôle |
+| --- | --- |
+| `BIRD_VERCEL_CLIENT_ID`, `BIRD_VERCEL_CLIENT_SECRET` | l'intégration Vercel de Bird ; les deux activent la fonction |
+| `BIRD_VERCEL_INTEGRATION_SLUG` | le nom court de l'intégration dans l'adresse d'installation (défaut `askbird`) |
+| `BIRD_VERCEL_STATE_OPTIONAL=1` | à poser seulement si la sonde montre que Vercel ne renvoie pas `state` : la liaison repose alors sur le cookie HttpOnly seul |
+| `BIRD_PUBLISH_LIMIT` | nombre d'apps en ligne par compte (défaut 10, de 1 à 200) |
+| `BIRD_PUBLIC_URL`, `BIRD_STUDIO_KEY` | déjà utilisés par GitHub : adresse publique pour le retour OAuth, clé de scellement |
+
+Aucune migration : la connexion est un enregistrement scellé du magasin de connecteurs existant
+(`public.bird_connectors`, identifiant `publish-vercel`), jamais listé parmi les connecteurs du chat. Le plan
+d'accès (`Access`) n'a pas de drapeau « publier » : il demanderait une migration ; la limite passe par
+`BIRD_PUBLISH_LIMIT`.
+
+## Étapes à faire une fois par le propriétaire
+
+1. Sur vercel.com, dans l'équipe de Bird : **Integrations Console → Create Integration**, type **intégration
+   « Vercel API »** (pas une intégration « native » de marketplace).
+2. **Redirect URL**, exactement : `https://<domaine de Bird>/api/publish/vercel/oauth/callback`
+   (soit `{BIRD_PUBLIC_URL}/api/publish/vercel/oauth/callback` ; ajouter celle de la préproduction si besoin,
+   et `http://127.0.0.1:<port>/api/publish/vercel/oauth/callback` pour un essai local).
+3. Permissions demandées : lire et écrire les **projets** et les **déploiements** ; lire l'équipe ou l'utilisateur
+   (pour afficher « espace … »). Activer les **jetons de courte durée** si la console le propose.
+4. Poser `BIRD_VERCEL_CLIENT_ID`, `BIRD_VERCEL_CLIENT_SECRET` et `BIRD_VERCEL_INTEGRATION_SLUG` sur un environnement
+   de test, puis lancer la sonde sur un compte Vercel jetable, **hors de l'équipe de Bird** :
+
+   ```
+   .venv/bin/python -I scripts/publish_probe.py --redirect https://<domaine>/api/publish/vercel/oauth/callback
+   ```
+
+   Elle parcourt la vraie chaîne (adresse d'installation, échange du code, jeton court, création du projet, envoi
+   d'un fichier, déploiement, état, vérification de la page, suppression du projet, retrait de l'installation) et
+   affiche chaque inconnue du lot 0 : CONFIRMED / NOT CONFIRMED / TO CHECK BY HAND. Reporter le résultat ci-dessous.
+5. Seulement ensuite, poser les réglages en production.
+
+## Comment ça marche
+
+Le contrat est celui de GitHub (`birds/web/codegit_web.py`) : **préparer** rend une carte et un jeton signé valable
+10 minutes ; **exécuter** refuse tout ce qui ne correspond plus à la carte.
+
+| Route | Rôle |
+| --- | --- |
+| `GET /api/publish/config` | fonction active, compte présent, connexion Vercel (nom de l'espace, « Créé par Bird ») |
+| `POST /api/publish/status` | la publication d'un projet : en ligne ou non, retard, versions |
+| `GET /api/publish/vercel/oauth/start` | ouvre l'accord chez Vercel (nouvel onglet, navigation de premier niveau) |
+| `GET /api/publish/vercel/oauth/callback` | échange le code, scelle l'enregistrement, page d'atterrissage sans jeton |
+| `POST /api/publish/vercel/disconnect` | `{confirm: true}` : retire l'accès chez Vercel (au mieux) et l'enregistrement |
+| `POST /api/publish/prepare` | la carte « Ce qui sera publié » + `confirm` signé (ou `blocked` si une clé est trouvée) |
+| `POST /api/publish/run` | publie ; flux NDJSON des étapes réelles `project`, `upload`, `deploy`, `verify` |
+| `POST /api/publish/unpublish` | retire l'app du web (carte signée `action: unpublish`) |
+
+- **Compte Bird obligatoire** (401 `account_required`) ; écriture seulement depuis la même origine ; le projet d'une
+  autre personne est introuvable (404).
+- **OAuth** : `state` signé lié au compte et à un nonce posé en cookie HttpOnly sur le chemin du retour ; un
+  changement de compte pendant l'accord arrête tout avant l'échange.
+- **Secrets** : le jeton d'installation est scellé côté serveur (`studio/seal.py`) ; il n'atteint ni le navigateur
+  ni le modèle. Les réponses ne portent qu'un nom d'espace et des adresses.
+- **Sorties** : uniquement `api.vercel.com` et l'adresse `*.vercel.app` rendue par Vercel pour la vérification, par
+  le garde d'egress (hôte exact, https, pas de redirection suivie). Le navigateur ne contacte aucun tiers : la CSP
+  est inchangée.
+- **Clés dans les fichiers** : toute clé d'allure secrète bloque la publication (pas de jeton signé, 422
+  `secret_found` à l'exécution). Les fichiers exécutables demandent une case cochée (409 `ack_required`). Les
+  fichiers cachés ne sont pas publiés ; `index.html` est requis.
+- **Carte périmée** : nouvelle version du projet, autre nom, autre connexion → 409 `confirm_stale` ; jeton expiré
+  ou falsifié → 400 `confirm_invalid`.
+- **Vérification** : après le déploiement, le serveur lit la page à son adresse. « En ligne » n'est affiché que si
+  elle répond 200 ; sinon l'état est « adresse non confirmée » (jamais « En ligne »). L'adresse affichée est celle
+  que Vercel a rendue, jamais une adresse devinée.
+- **Continuité** : `meta["publish"]` du projet garde l'adresse, l'état et les versions publiées (30 au plus) ; la
+  puce du canevas passe de « Publier » à « En ligne » ou « En ligne · N versions de retard » ; le panneau Session
+  affiche « En ligne sur … » ; Réglages › Connecteurs liste « Créé par Bird » et propose « Déconnecter » derrière une
+  confirmation.
+
+Fichiers : `birds/web/publish_vercel.py` (client Vercel), `birds/web/publish_web.py` (routes),
+`birds/web/static/canvas-publish*.js|css`, `publish-settings.js`, `publish-done.js|css`.
+
+## Phrases sur le prix
+
+Aucun chiffre de prix ni de quota n'est affirmé. Phrases utilisées (français, parité anglaise), chacune avec le
+lien « Voir les conditions de Vercel » (https://vercel.com/pricing, nouvel onglet) :
+
+- « avec Vercel, un hébergeur. Gratuit sur l'offre gratuite de Vercel, selon leurs conditions. »
+- « L'offre gratuite de Vercel, selon leurs conditions. »
+- « Sur votre compte, jamais via Bird : ce qui dépasse l'offre gratuite de Vercel, selon leurs conditions. »
+- « Gratuit sur l'offre gratuite de Vercel, selon leurs conditions. » · « Rien n'est facturé par Bird. »
+
+## Vérifié / non vérifié
+
+**Vérifié ici** : tout le parcours contre un **faux** Vercel fidèle à la documentation officielle
+(`tests/publish_fakes.py`) : routes, refus, scellement, hôtes de sortie, et le parcours complet dans un vrai
+navigateur (`tests/test_publish_e2e.py`, `scripts/publish_e2e.js`).
+
+**Non vérifié sur le vrai service** (aucune intégration enregistrée, aucun compte de test) ; la sonde les tranche :
+
+- (a) une intégration non revue peut être installée par un compte hors de l'équipe de Bird ;
+- (b) la forme de l'adresse d'installation `https://vercel.com/integrations/<slug>/new?state=…` et le renvoi de `state` ;
+- (c) les permissions exactes pour créer projets et déploiements ;
+- (d) une installation limitée à « certains projets » couvre un projet créé par l'intégration ;
+- (e) la forme des fichiers par empreinte (`{file, sha, size}`), les versions des routes de suppression de projet
+  (`DELETE /v9/projects/{id}`) et de retrait d'installation (`DELETE /v1/integrations/configuration/{id}`) ;
+- (f) le domaine de production rendu quand `<nom>.vercel.app` est déjà pris (lu dans `alias` du déploiement) ;
+- `ssoProtection: null` à la création rend bien l'adresse publique (sinon la vérification échoue et Bird le dit) ;
+- le jeton de courte durée (`grant_type=client_credentials` + `installation_id`) ; à défaut Bird utilise le jeton
+  scellé de l'installation ;
+- le nom de l'espace (`GET /v2/teams/{id}`, `GET /v2/user`) : sans droit, la ligne reste « Connecté » sans nom.
+
+## Essayer en local
+
+```
+.venv/bin/python scripts/publish_demo.py --port 9591 --github      # la vraie app + un faux Vercel, rien ne sort
+BIRD_URL=http://127.0.0.1:9591/ SHOTS=/tmp/shots SIZES=1280,360 SCHEMES=light,dark node scripts/publish_e2e.js
+```

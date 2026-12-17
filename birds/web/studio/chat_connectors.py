@@ -40,6 +40,7 @@ from birds.harness import guard, mcp_github
 from birds.harness.extras import ExtraTool
 from birds.harness.tools.connectors import connector_id as connector_id
 
+from .. import publish_vercel
 from . import chat_store as store_mod
 from . import identity, mcp, oauth, runner, seal, spec
 
@@ -471,7 +472,8 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
             candidates.append({**candidate, "token": card_token(candidate, cfg.secret), "category": entry["category"],
                                "uses": [example] if example else []})
         return JSONResponse({"categories": [{"id": c["id"], "label": c[lg]} for c in catalog["categories"]],
-                             "candidates": candidates}, headers={"Cache-Control": "private, no-store"})
+                             "candidates": candidates, **({"publish": True} if publish_vercel.enabled() else {})},
+                            headers={"Cache-Control": "private, no-store"})
 
     @app.get("/api/connectors")
     async def connectors_list(request: Request) -> dict:
@@ -485,7 +487,7 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
     @app.delete("/api/connectors/{cid}")
     async def connectors_delete(cid: str, request: Request) -> dict:
         guard_request(request)
-        if not _ID.match(cid) or cid in store_mod.PERSONAL_IDS.values():
+        if not _ID.match(cid) or cid in store_mod._NOT_MCP:
             raise fail(422, "bad_request")
         me, st = account(request)
         if st is None:
