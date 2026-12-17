@@ -89,7 +89,7 @@ def test_generated_picture_survives_an_earlier_media_lookup_without_billing_agai
         for _ in range(2):
             picture, = files.file_media(c, "", web=False)
             assert picture.kind == "generated" and picture.alias == name
-            assert picture.credit == picture.alt == "Illustration créée avec BirdImage v1"  # the public name
+            assert picture.credit == picture.alt == "Illustration générée par IA · BirdImage v1"  # AI, public name
             assert picture.data.startswith(b"\xff\xd8") and b"confidential" not in picture.data
         assert ig.QUOTA.used(who) == 1 and len(p.seen) == 1
         note = image.generate_image({"prompt": "a second picture"}, c)

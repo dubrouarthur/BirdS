@@ -124,13 +124,16 @@ documents, offres, console), c'est « BirdImage v1 » : `IMAGE_PUBLIC_NAME` dans
 `tests/test_image_public_name.py` garde égaux. L'étape d'une image dit ce qui a été fait (« Image créée · BirdImage
 v1 · version 2 », « Image non générée ») et n'affiche ni le texte que l'outil rend au modèle (ses consignes,
 l'identifiant interne, le nom du fichier) ni le service qui l'a dessinée. Les textes lus par le modèle (résultat de
-l'outil, notes de l'agent) et les données (`source.model`, libellé de l'endpoint par défaut, métadonnées du fichier)
+l'outil, notes de l'agent, défaut renvoyé quand un document Word laisse de côté l'image trouvée :
+`office_media.model_alt`) et les données (`source.model`, libellé de l'endpoint par défaut, métadonnées du fichier)
 gardent l'identifiant interne `IMAGE_BRAND` (« birdimage ») : les changer serait un changement de prompt, à mesurer
 avant / après. La console lit ce libellé, comme celui d'une liste enregistrée avant le changement de nom, en « BirdImage
 v1 » (`imageEndpointLabel`) et le réenregistre en identifiant interne quand on le garde. « Générée par IA » reste là
 où il informe : le texte alternatif, la copie de la fiche, les crédits des documents (« Illustration générée par IA ·
-BirdImage v1 », « Illustration créée avec BirdImage v1 ») et les métadonnées du fichier téléchargé (marque IPTC
-« trainedAlgorithmicMedia », `ai_generated` dans la description EXIF).
+BirdImage v1 », EN « AI-generated illustration · BirdImage v1 », pour l'image du tour comme pour une image précédente :
+`office_media.ai_credit`) et les métadonnées du fichier téléchargé (marque IPTC « trainedAlgorithmicMedia »,
+`ai_generated` dans la description EXIF). Dans un document Word ou PowerPoint, l'image est réencodée sans ces
+métadonnées : le crédit et le texte alternatif le disent à leur place.
 
 ## 5. Configuration
 
