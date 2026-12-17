@@ -1828,6 +1828,24 @@ class Loop:
                 # a parser makes of it; it is never executed (module comment « a generation cut by the output limit »)
                 answer = text.split("</think>", 1)[-1]
                 dangling = cut_call(answer) if limit_hit else None
+                native_cut = out.get("cut_call") if limit_hit and dangling is None else None
+                if isinstance(native_cut, dict):
+                    # the chat route: the provider's parser holds the call the limit cut, so the text shows none.
+                    # Same answer as a cut read in the text: never executed, « write the file in parts ».
+                    dangling = {"at": len(answer), "name": str(native_cut.get("name") or ""),
+                                "path": str(native_cut.get("path") or "")}
+                elif out.get("incomplete_tool_batch") and not limit_hit and not parsed["tool_calls"] and not said.strip():
+                    # a native batch the provider sent malformed, in an output that was not cut: said as such, once
+                    mem["malformed_n"] += 1
+                    if mem["malformed"] < MALFORMED_MAX:
+                        mem["malformed"] += 1
+                        gen += 1
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            agent._reset("tool")
+                        messages.append({"role": "assistant", "content": "",
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "user", "content": harness_note(MALFORMED[lang])})
+                        continue
                 if dangling is not None:
                     # A closed parameter alone is not a closed call. Only preserve an independent,
                     # complete local file version before a cut to another file. Never run a command
