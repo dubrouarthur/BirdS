@@ -3179,6 +3179,9 @@ class Agent:
                 # and nothing forces an Office file or a single picture; the model decides how many it makes
                 picture_task = "pictures" if ("generate_image" in self._allowed() - routed
                                               and not (who and who.closed)) else ""  # fmt: skip
+            if picture_task == "new" and agentfirst.several_pictures(req):
+                # « une présentation sur Monaco, génère des images pour chaque diapo »: several pictures, not ONCE
+                picture_task = "illustrated"
             if picture_task == "new" and ("generate_image" not in self._allowed() - routed or (who and who.closed)):
                 picture_task = "unavailable"
                 routed.add("generate_image")

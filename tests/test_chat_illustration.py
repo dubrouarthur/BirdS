@@ -229,6 +229,25 @@ def test_the_drawing_tool_never_stands_in_for_a_picture_in_a_file(
     assert ("unknown tool 'draw_scene'" in result) is not drawn
 
 
+@pytest.mark.parametrize("prompt,several", [
+    ("Fais une présentation sur Monaco et génère des images pour chaque diapo.", True),
+    ("Crée une présentation sur Lyon avec 3 photos générées par BirdImage.", True),
+    (REQUEST, False), (WORD, False), ("Make a deck and generate a picture for each slide.", True),
+])
+def test_several_pictures_are_read_in_the_plural_or_per_slide(prompt, several):
+    assert agentfirst.several_pictures(prompt) is several
+
+
+def test_pictures_generated_for_each_slide_are_not_limited_to_one(monkeypatch, provider, office_runner):  # noqa: F811
+    shots = [call("generate_image", prompt=f"Monaco view {i}", title=f"Monaco {i}") for i in range(2)]
+    prompts, receipts, _ = _chat(monkeypatch, provider,
+                                 "Fais une présentation sur Monaco et génère des images pour chaque diapo.",
+                                 [*shots, SLIDES, "Prêt."], runner=office_runner, pictures=2)
+    assert "ONCE" not in prompts[0]["messages"][-1]["content"]
+    assert "generate_image" in prompts[1]["tools"]
+    assert len(provider.seen) == 2 and sum(r["images"] for r in receipts) == 2
+
+
 def test_a_presentation_makes_a_few_pictures_never_a_gallery(monkeypatch, provider, office_runner):  # noqa: F811
     from birds.harness import agent as agent_module
 

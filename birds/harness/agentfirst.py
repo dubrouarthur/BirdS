@@ -531,6 +531,15 @@ def illustration_route(request: str) -> str:
     return ""
 
 
+def several_pictures(request: str) -> bool:
+    """Pictures in the plural, or one per slide / section: « génère des images pour chaque diapo », « 3 photos »."""
+    text = unicodedata.normalize("NFKD", (request or "").casefold().replace("’", "'"))
+    text = " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
+    text = re.sub(r'`[^`]*`|"[^"]*"|«[^»]*»|“[^”]*”', " ", text)
+    return bool(re.search(r"\b(?:illustrations|images|photos|visuels|pictures|visuals)\b|\b(?:chaque|par|each|per|every) "
+                          r"(?:diapo\w*|slide|page|section|partie|chapitre)\b", text))
+
+
 def file_asked(request: str) -> set[str]:
     """The new files the task plan reads in the person's own words (plan.py): « slides », « document », « sheet »."""
     try:
