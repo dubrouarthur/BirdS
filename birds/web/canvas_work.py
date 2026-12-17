@@ -1145,8 +1145,9 @@ def _start(agent, p, request, ctx, *, token: str, repo, extra: dict, system, bod
         body = preferences + "\n\n" + body
         extra["ask_chars"] = extra.get("ask_chars", 0) + len(preferences) + 2
     if not extra.get("new") and (left := _plan_left(token)):
-        # the plan the previous turn left unfinished: shown again (the card, the reminders) and told to the model
-        project_state["todos"] = left
+        # the plan the previous turn left unfinished, told to the model as state: it becomes this turn's plan (the
+        # card, the reminders, the end gate, « Continuer ») only when the model takes it up with todo_write. Never
+        # put back as this turn's own list: an unrelated request was then pushed to finish it (review 17/12/2026)
         note = PLAN_LEFT[lg].format(items="\n".join(f"- {t['text']}" for t in left))
         body = body + "\n\n" + note
     a = _loop_agent(agent, tools, lvl)
@@ -1739,12 +1740,18 @@ STOP_DETAIL = {
 }
 
 
-def _keep_plan(token, project: dict) -> None:
+def _keep_plan(token, project: dict, reason: str = "answer") -> None:
     """The items of the plan not done at the end of a turn, kept with the project (its metadata, like the page's
-    checks): the next turn starts from them instead of forgetting the plan. A finished plan clears them."""
+    checks): the next turn is told of them (``PLAN_LEFT``) instead of forgetting the plan. ``reason``: why the turn
+    ended (the loop's ``stop_reason``). A plan this turn wrote (todo_write) replaces the one kept, and clears it once
+    finished. A turn that wrote none and that the model ended itself did not take the plan up: its request replaced
+    it, and the plan is dropped (review 17/12/2026: kept, it came back on every later turn). A turn stopped before the
+    model could decide (the loop's detectors, the time, the person's Stop) keeps it as it was."""
     from . import codegit_web
 
     if not token:
+        return
+    if "todos" not in project and reason != "answer":
         return
     left = [{"text": str(t.get("text") or "")[:200], "status": "pending"} for t in project.get("todos") or []
             if isinstance(t, dict) and t.get("status") != "done" and str(t.get("text") or "").strip()][:12]
@@ -2295,7 +2302,7 @@ def _finish(run, loop, ctx, lang: str):
         run.answer = (text + "\n\n" if text else "") + summary(repo, project, run, lang, page,
                                                                 bool(extra.get("page")))  # fmt: skip
         run.chips = chips(project, lang, repo, run)
-    _keep_plan(extra.get("token"), project)
+    _keep_plan(extra.get("token"), project, run.stop_reason)
     work_report(run)
     # the answer's figures are the harness's own (files, +/−, checks): no « Vérifications faites n/n chiffres » card
     # under a code turn (backends.py reads harness_answer; live 11/12/2026: « 2/2 chiffres retrouvés » under a

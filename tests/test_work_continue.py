@@ -11,6 +11,7 @@ import pytest
 
 from birds.canvas import work as workmod
 from birds.web import canvas_work, codegit_web
+from tests.test_work_loop import fake_runner  # noqa: F401 - the fixture, used by name
 from tests.test_work_qwen import SECRET, call, loop_for
 
 PAGE = '<!doctype html><html lang="fr"><body><h1>Loire</h1></body></html>\n'
@@ -108,6 +109,56 @@ def test_the_unfinished_plan_is_kept_with_the_project_and_cleared_when_done(stor
     canvas_work._keep_plan(token, {"todos": [{"text": "Écrire index.html", "status": "done"}]})
     assert canvas_work._plan_left(token) == [] and "plan_left" not in store.meta(token)
     canvas_work._keep_plan(None, {"todos": TODOS})  # no project: nothing to keep, no error
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_an_unrelated_turn_is_told_the_plan_left_but_never_pushed_to_finish_it(store, tmp_path, monkeypatch):
+    # review 17/12/2026: the plan a stopped turn left was put back as this turn's own to-do list, so « Mets le titre
+    # en bleu » got the end gate's « Termine-les », the « Continuer » chip, and the same plan again on every turn
+    from birds.canvas import acceptance, turn
+    from tests.test_work_new_project import CSS, INDEX, Ctx, Req, agent_for, checked, script_checks
+
+    monkeypatch.setattr(codegit_web, "WHO", lambda request: "user:42")
+    monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (False, "runner_old"))
+    script_checks(monkeypatch, [checked(), checked()])
+    token, repo = store.new("Kanban", {"kind": "bird"}, owner="user:42")
+    repo.commit({"index.html": INDEX.encode(), "css/style.css": CSS.encode(), "js/store.js": b"window.App = {};\n",
+                 "js/app.js": b"document.title = 'Kanban';\n"}, "Kanban")  # fmt: skip
+    left = [{"text": "Écrire la page contact.html", "status": "pending"},
+            {"text": "Ajouter un formulaire d'inscription", "status": "pending"}]
+    canvas_work._keep_plan(token, {"todos": left}, "no_progress")
+    assert canvas_work._plan_left(token) == left
+
+    def turn_of(texts, ask):
+        doc = canvas_work.page_doc(canvas_work._tree_text(store.open(token)), lang="fr")
+        req = Req()
+        req.canvas = {"project": {"id": token, "head": store.open(token).ref()}, "doc": doc}
+        p = turn.Plan(mode="patch", kind="code", aid="a0123456789ab", base=doc, version=1)
+        return canvas_work.run_work(agent_for(tmp_path, texts), p, req, Ctx(), user_sent=ask, words=ask, system=None,
+                                    history=[], lang="fr")  # fmt: skip
+
+    edit = call("project_edit", path="css/style.css", message="Titre en bleu",
+                edits=[{"old": "margin: 0;", "new": "margin: 0; color: blue;"}])
+    run = turn_of([edit, "Le titre est en bleu."], "Mets le titre en bleu.")
+    sent = [str(m["content"]) for m in run.messages if m["role"] == "user"]
+    assert "Écrire la page contact.html" in sent[0] and "pas une consigne" in sent[0]  # told once, as state
+    assert not any("Ta liste de tâches a encore" in x or "Rappel : ta liste" in x for x in sent)
+    assert run.chips[0]["label"] != "Continuer" and "Reste à faire" not in run.answer
+    assert "color: blue" in store.open(token).files_at()["css/style.css"].decode()
+    # the request replaced the plan (the model did not take it up): the next turn starts without it
+    assert canvas_work._plan_left(token) == []
+
+
+def test_the_plan_left_is_kept_by_a_turn_stopped_before_the_model_could_take_it_up(store):
+    token, _ = store.new("Loire", {"kind": "bird"})
+    left = [{"text": "Écrire js/app.js", "status": "pending"}]
+    canvas_work._keep_plan(token, {"todos": left}, "no_progress")
+    for reason in ("no_progress", "stuck", "budget", "empty_output", "timeout", "stopped"):
+        canvas_work._keep_plan(token, {}, reason)  # no plan of its own: stopped first, the plan stays
+        assert canvas_work._plan_left(token) == left
+    # a plan of its own replaces it, finished or not
+    canvas_work._keep_plan(token, {"todos": [{"text": "Écrire js/app.js", "status": "done"}]}, "no_progress")
+    assert canvas_work._plan_left(token) == []
 
 
 def test_one_log_line_per_turn_with_counters_only(capsys):
