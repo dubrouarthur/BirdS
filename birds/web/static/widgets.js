@@ -25,6 +25,7 @@ import { DIAGRAM_RENDER, diagramText } from "./diagram.js"; // diagrams (make_di
 import { QR_RENDER, qrText } from "./qr.js"; // QR codes (make_qr)
 import { IMAGE_RENDER, imageText } from "./image-card.js"; // generated pictures (generate_image)
 export { imageProgress } from "./image-card.js";
+import { IMAGE_SET_RENDER, groupImages } from "./image-set.js"; // several pictures in one answer: one carousel
 import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
@@ -2693,6 +2694,7 @@ const RENDER = {
   ...DIAGRAM_RENDER, // diagrams (diagram.js)
   ...QR_RENDER, // QR codes (qr.js)
   ...IMAGE_RENDER, // generated pictures (image-card.js)
+  ...IMAGE_SET_RENDER, // two or more of them in one answer: one carousel (image-set.js)
   ...ROUTE_RENDER, // road routes (route.js)
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
@@ -2736,7 +2738,8 @@ export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
   // the console of Bird Runner is never drawn among the cards, in the chat as on a shared page (owner, 11/12/2026:
   // « pas besoin d'afficher le runner dans l'UI si on clique pas sur le détail du think »): it opens from its step in
   // the turn's details (terminal.js stepConsole); the pictures a run drew stay as their own card (threadCards)
-  const list = threadCards(widgets || []).filter((w) => w && RENDER[w.type]);
+  // the pictures of an answer, when it made two or more, are one carousel at the place of the first (image-set.js)
+  const list = groupImages(threadCards(widgets || []).filter((w) => w && RENDER[w.type]));
   // a card of a type this page does not know, from a server deployed since it loaded (state.stale): never dropped in
   // silence, one line under the answer says a reload shows it (the card is kept with the turn, drawn after it)
   const newer = state.stale && unknownTypes(widgets, KNOWN).length ? newerNote() : null;

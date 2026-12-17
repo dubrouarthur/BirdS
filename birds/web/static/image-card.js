@@ -53,6 +53,16 @@ export const IMAGE_STRINGS = {
     restore: "Reprendre la v{n}",
     "version.alt": "Version {n} : {title}",
     left: "{left} sur {limit} images restantes aujourd'hui",
+    set: "Images",
+    "set.role": "carrousel",
+    "set.slide": "diapositive",
+    "set.label": "{i} sur {n} : {title}",
+    "set.live": "Image {i} sur {n} : {title}",
+    "set.count": "{i} / {n}",
+    "set.pick": "Choisir une image",
+    "set.thumb": "Image {i} : {title}",
+    "set.prev": "Image précédente",
+    "set.next": "Image suivante",
     gone: "L'image n'est plus sur cet appareil.",
     "gone.tip": "Joignez votre exemplaire pour le retoucher, ou créez une autre image avec la même description.",
     "refused.title": "Image non générée",
@@ -115,6 +125,16 @@ export const IMAGE_STRINGS = {
     restore: "Go back to v{n}",
     "version.alt": "Version {n}: {title}",
     left: "{left} of {limit} pictures left today",
+    set: "Pictures",
+    "set.role": "carousel",
+    "set.slide": "slide",
+    "set.label": "{i} of {n}: {title}",
+    "set.live": "Picture {i} of {n}: {title}",
+    "set.count": "{i} / {n}",
+    "set.pick": "Choose a picture",
+    "set.thumb": "Picture {i}: {title}",
+    "set.prev": "Previous picture",
+    "set.next": "Next picture",
     gone: "The picture is no longer on this device.",
     "gone.tip": "Attach your copy to edit it, or create a different image from the same description.",
     "refused.title": "Picture not made",
@@ -137,7 +157,7 @@ export const IMAGE_STRINGS = {
   },
 };
 
-function it(key, vars) {
+export function it(key, vars) {
   const pick = (o) => key.split(".").reduce((x, k) => (x == null ? x : x[k]), o);
   let s = IMAGE_STRINGS[lang()][key] ?? pick(IMAGE_STRINGS[lang()]) ?? IMAGE_STRINGS.fr[key] ?? pick(IMAGE_STRINGS.fr) ?? key;
   for (const [k, v] of Object.entries(vars || {})) s = String(s).replaceAll(`{${k}}`, String(v));
@@ -146,7 +166,7 @@ function it(key, vars) {
 
 // the card's sheet, loaded with the module (same directory, same version): no other file needs to know about it
 let sheetAsked = false;
-function useSheet() {
+export function useSheet() {
   if (sheetAsked || typeof document === "undefined" || !document.head) return;
   sheetAsked = true;
   const href = new URL("./image-card.css", import.meta.url).href;
@@ -320,14 +340,42 @@ function allowance(w) {
   return h("p", { class: "image-left muted", text });
 }
 
-function zoom(made, w) {
+/** « Agrandir »: the picture full size. `list` holds [{made, w}]; with several (a carousel, image-set.js), previous /
+ *  next and the arrow keys move between them, `moved(i)` follows, `done()` runs once the viewer is closed. */
+export function zoom(list, at = 0, moved, done) {
+  const n = list.length;
+  let i = Math.max(0, Math.min(n - 1, at));
+  const img = h("img", {});
+  const name = n > 1 && h("p", { class: "image-zoom-name", "aria-live": "polite" });
+  const step = (d) => {
+    const k = Math.max(0, Math.min(n - 1, i + d));
+    if (k !== i) (i = k), show(), moved?.(i);
+  };
+  const nav = n > 1 && ["prev", "next"].map((d) =>
+    button(`btn-ghost btn-icon image-zoom-${d}`, "chevron", it(`set.${d}`), () => step(d === "next" ? 1 : -1), { "data-act": `zoom-${d}` }));
   const dlg = h(
     "dialog",
-    { class: "image-zoom", "aria-label": w.title || it("title") },
-    h("img", { src: made.url, alt: w.alt || "", width: w.width, height: w.height }),
-    h("form", { method: "dialog", class: "image-zoom-bar" }, h("button", { class: "btn btn-outline btn-small", type: "submit", text: it("close") })),
+    { class: "image-zoom" },
+    img,
+    h("form", { method: "dialog", class: "image-zoom-bar" }, name, nav,
+      h("button", { class: "btn btn-outline btn-small", type: "submit", autofocus: true, text: it("close") })),
   );
-  dlg.addEventListener("close", () => dlg.remove());
+  function show() {
+    const { made, w } = list[i];
+    img.src = made.url;
+    for (const [k, v] of [["alt", w.alt || ""], ["width", w.width], ["height", w.height]]) img.setAttribute(k, v);
+    dlg.setAttribute("aria-label", w.title || it("title"));
+    if (!name) return;
+    name.textContent = `${it("set.count", { i: i + 1, n })} · ${w.title || it("title")}`;
+    nav.forEach((b, k) => b.setAttribute("aria-disabled", String(k ? i === n - 1 : i === 0)));
+  }
+  show();
+  dlg.addEventListener("keydown", (e) => {
+    if (n < 2 || e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    step(e.key === "ArrowRight" ? 1 : -1);
+  });
+  dlg.addEventListener("close", () => (dlg.remove(), done?.()));
   dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
   document.body.append(dlg);
   if (dlg.showModal) dlg.showModal();
@@ -389,40 +437,49 @@ export function renderImage(w, turn) {
     return notice("quota", uid, it(one ? "quota.title.one" : "quota.title"), [it(key, { limit: w.limit, time: clock(w.resets) }), anon && it("quota.anon")], anon ? signIn(uid) : null);
   }
 
+  const section = h("section", { class: "widget widget-image od-card", "aria-labelledby": `${uid}-name`, "data-widget": "image", "data-state": "ok", "data-version": String(w.version) });
+  imageParts(w, turn, section, { uid });
+  return section;
+}
+
+/**
+ * A ready picture (state ok) drawn into `root`: a card of its own, or one slide of a carousel (image-set.js) with
+ * exactly the same actions on that picture. opts.slide: the picture first, its name under it (the frame's size is the
+ * carousel's), opts.gap right under the picture; opts.zoom(): the viewer over the group; opts.shown(made): decoded.
+ */
+export function imageParts(w, turn, root, opts = {}) {
+  const uid = opts.uid || `image-${++seq}`;
   const figure = h("figure", { class: "image-figure", "data-loading": "1", "aria-busy": "true" });
-  figure.style.setProperty("--image-ratio", `${w.width} / ${w.height}`); // CSSOM (CSP: no style attribute)
-  figure.style.setProperty("--image-w", String(Math.round((w.width / w.height) * 1000) / 1000));
+  if (!opts.slide) {
+    figure.style.setProperty("--image-ratio", `${w.width} / ${w.height}`); // CSSOM (CSP: no style attribute)
+    figure.style.setProperty("--image-w", String(Math.round((w.width / w.height) * 1000) / 1000));
+  }
   const status = h("p", { class: "image-status muted", role: "status", text: it("loading") });
   const actions = h("div", { class: "image-actions" });
   const more = h("div", { class: "image-more" });
   const [toggle, list] = versions(w, turn, uid);
-
-  const section = h(
-    "section",
-    { class: "widget widget-image od-card", "aria-labelledby": `${uid}-name`, "data-widget": "image", "data-state": "ok", "data-version": String(w.version) },
-    h(
-      "div",
-      { class: "image-head" },
-      h("h3", { class: "eyebrow widget-title", text: it("title") }),
-      h("p", { class: "image-name", id: `${uid}-name`, text: w.title || it("title") }),
-      w.version > 1 && h("span", { class: "image-badge", text: it("version", { n: w.version }) }),
-    ),
-    figure,
-    status,
-    h("p", { class: "image-caption muted", "data-part": "source", text: sourceLine(w) }),
-    actions,
-    more,
+  const head = h(
+    "div",
+    { class: "image-head" },
+    !opts.slide && h("h3", { class: "eyebrow widget-title", text: it("title") }),
+    h("p", { class: "image-name", id: `${uid}-name`, text: w.title || it("title") }),
+    w.version > 1 && h("span", { class: "image-badge", text: it("version", { n: w.version }) }),
   );
+  const caption = h("p", { class: "image-caption muted", "data-part": "source", text: sourceLine(w) });
+  root.append(...(opts.slide ? [figure, opts.gap, head] : [head, figure]).filter(Boolean), status, caption, actions, more);
 
   const gone = () => {
-    figure.remove();
+    if (opts.slide) figure.replaceChildren(icon("image")); // a slide keeps its frame: the carousel does not move
+    else figure.remove();
+    figure.removeAttribute("data-loading");
+    figure.removeAttribute("aria-busy");
     status.className = "image-note image-note-main";
     status.textContent = it("gone");
     actions.replaceChildren(
       button("btn-outline btn-small", "copy", it("copy"), () => copyText(w.prompt || "", it("copied")), { "data-act": "image-copy" }),
     );
     more.replaceChildren(h("p", { class: "image-note muted", text: it("gone.tip") }));
-    section.setAttribute("data-state", "gone");
+    root.setAttribute("data-state", "gone");
   };
 
   const show = (file) => {
@@ -434,6 +491,7 @@ export function renderImage(w, turn) {
       figure.removeAttribute("data-loading");
       figure.removeAttribute("aria-busy");
       status.remove();
+      opts.shown?.(made);
     };
     img.addEventListener("load", ready, { once: true });
     img.addEventListener("error", gone, { once: true });
@@ -447,7 +505,7 @@ export function renderImage(w, turn) {
       button("btn-outline btn-small", "download", it("download"), () => download(fileName(w), "image/jpeg", made.blob), { "data-act": "image-download" }),
       button("btn-outline btn-small", "retry", it("regen"), () => edit(file, w.title, it("regen.ask")), { "data-act": "image-regen" }),
       button("btn-outline btn-small", "spark", it("vary"), () => edit(file, w.title, it("vary.ask")), { "data-act": "image-vary" }),
-      button("btn-ghost btn-small", "expand", it("zoom"), () => zoom(made, w), { "data-act": "image-zoom" }),
+      button("btn-ghost btn-small", "expand", it("zoom"), () => (opts.zoom ? opts.zoom() : zoom([{ made, w }])), { "data-act": "image-zoom", "aria-haspopup": "dialog" }),
       toggle,
       ].filter(Boolean),
     );
@@ -487,11 +545,11 @@ export function renderImage(w, turn) {
     tries += 1;
     const final = Boolean(turn?.answer); // the answer is complete: its files are all here
     if ((final && tries > 4) || tries > 450) return gone();
-    if (tries > 8 && !section.isConnected) return undefined; // replaced by a newer drawing of the same card
+    if (tries > 8 && !root.isConnected) return undefined; // replaced by a newer drawing of the same card
     return setTimeout(look, 400);
   };
   look();
-  return section;
+  return { uid };
 }
 
 export const IMAGE_RENDER = { image: renderImage };

@@ -926,9 +926,15 @@ def test_static_payload_budget():
     dev_form = STATIC_DIR / "account-dev.js"
     assert dev_form.stat().st_size < 2_500
     # Image cards come with the first rich answer. The edit dialog only loads on explicit request.
-    image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css")}
+    image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css",
+                                               "image-set.js")}
     # Split the conversational image cards from the editor loaded on user action.
-    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 30_000
+    # Several pictures of one answer as one carousel (17/12/2026): the card's builder shared with each slide, the viewer
+    # moving between the pictures, the carousel's rules in image-card.css (one frame as tall as the tallest picture and
+    # as wide as the widest) and its FR/EN words; measured 38463 (+600)
+    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 39_063
+    # the carousel itself (image-set.js: grouping, slides, arrows, thumbnails, keys, swipe): measured 9483 (+600)
+    assert (STATIC_DIR / "image-set.js").stat().st_size < 10_083
     assert sum(p.stat().st_size for p in image_ui if p.stem == "image-edit") < 9_500
     # Only a page check with screenshots fetches the thumbnail strip and zoom controls.
     page_preview = {STATIC_DIR / name for name in ("pagecheck-preview.js", "pagecheck.css")}
@@ -1512,7 +1518,9 @@ def test_static_payload_budget():
     # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
     # Write-path fixes (17/12/2026): module scripts and a page that is a script in the bundler, the refusals said in
     # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
-    assert total < 4482731, f"static payload is {total} bytes"
+    # Several pictures of one answer as one carousel: its place in the widgets, « Livrables » bringing a picture's
+    # slide forward (+414 bytes; the carousel itself is capped with the image card above). Measured 4482545.
+    assert total < 4483145, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
