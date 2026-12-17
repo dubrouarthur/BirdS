@@ -29,6 +29,7 @@ import re
 import secrets as pysecrets
 import threading
 import time
+from types import SimpleNamespace
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
@@ -38,8 +39,9 @@ from starlette.background import BackgroundTask
 from birds.canvas import gitrepo
 from birds.canvas.gitrepo import GitError
 
-from . import codegit_account, tokens
+from . import codegit_account, publish_data_web, tokens
 from . import codegit_github as gh
+from . import publish_data as pdata
 from . import publish_git as pg
 from . import publish_vercel as pv
 from .studio import seal
@@ -138,6 +140,7 @@ MESSAGES = {
     "git_vercel": {"fr": "Vercel n'a pas pu lire le dépôt {repo} : la version y est enregistrée et l'app est mise en ligne par envoi direct. Pour relier les deux, autorisez l'application GitHub de Vercel à accéder à ce dépôt, puis publiez à nouveau.",
                    "en": "Vercel could not read the repository {repo}: the version is saved there and the app goes online by direct upload. To link them, allow Vercel's GitHub app to access this repository, then publish again."},
 }
+MESSAGES.update(publish_data_web.MESSAGES)  # the data step's own sentences (Supabase)
 
 
 def lang_of(v) -> str:
@@ -149,11 +152,11 @@ def msg(code: str, lang: str, **kw) -> str:
     return text.format(**kw) if kw else text
 
 
-def steps_of(kind: str) -> list[str]:
-    """The steps the page shows for a route: the repository first when the version goes there, no file upload
-    when Vercel deploys from the repository."""
-    return ((["github"] if kind in ("git", "push") else []) + ["project"] + ([] if kind == "git" else ["upload"])
-            + ["deploy", "verify"])  # fmt: skip
+def steps_of(kind: str, data: bool = False) -> list[str]:
+    """The steps the page shows for a route: the data first when the app keeps some, then the repository when the
+    version goes there, no file upload when Vercel deploys from the repository."""
+    return ((["data"] if data else []) + (["github"] if kind in ("git", "push") else []) + ["project"]
+            + ([] if kind == "git" else ["upload"]) + ["deploy", "verify"])  # fmt: skip
 
 
 def fail(status: int, code: str, lang: str = "fr", **extra) -> HTTPException:
@@ -173,6 +176,7 @@ class PrepareBody(Ref):
     head: str = Field(default="", max_length=40)  # « Revenir à cette version »: a head already published
     action: str = Field(default="publish", pattern=r"^(publish|unpublish)$")
     code: bool = True  # False: the person unticked « Enregistrer chaque version publiée dans … »
+    data: publish_data_web.DataTarget | None = None  # where the app's data goes (only read when it has a data plan)
 
 
 class RunBody(PrepareBody):
@@ -203,7 +207,7 @@ def public_view(pub: dict | None) -> dict | None:
     return {"url": pub.get("url") or None, "host": pub.get("host") or None, "name": pub.get("name") or "",
             "state": pub.get("state") or "offline", "current": pub.get("current"), "at": pub.get("at"),
             "head": pub.get("head"), "team": pub.get("team") or "", "versions": versions[::-1],
-            "github": _code_view(pub.get("github"))}  # fmt: skip
+            "github": _code_view(pub.get("github")), "data": publish_data_web.view(pub.get("data"))}  # fmt: skip
 
 
 def _code_view(g) -> dict | None:
@@ -445,6 +449,23 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         except ValueError:
             return 10
 
+    # « Garder les données »: the Supabase connection and the data step (publish_data_web.py), dormant without
+    # its own two settings
+    dk = publish_data_web.register(app, SimpleNamespace(
+        secret=secret, on=on, gate=gate, member=member, http=http, egress=egress_cfg, guard_request=guard_request,
+        rate_allow=rate_allow, fail=fail, msg=msg, lang_of=lang_of, page=_page, store=store))  # fmt: skip
+
+    def plan_at(repo, head: str | None) -> dict | None:
+        """The app's data plan at a version (its ``bird.data.json``, validated), when the data step exists here."""
+        if not head or not dk.offered():
+            return None
+        try:
+            tree = repo.read_tree(repo.commit_of(head).tree)
+            entry = tree.get(pdata.FILE)
+            return pdata.parse(repo.get(entry[1])[1]) if entry and entry[0] in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) else None
+        except (GitError, ValueError, KeyError):
+            return None
+
     # ---- config and state
 
     @app.get("/api/publish/config")
@@ -457,7 +478,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         me, account = codegit_account.current(request)
         if account is None:
             return {"enabled": True, "signed": False}
-        return {"enabled": True, "signed": True, "vercel": connection(me, account) or {"connected": False}}
+        return {"enabled": True, "signed": True, "vercel": connection(me, account) or {"connected": False},
+                **({"supabase": dk.connection(me, account)} if dk.offered() else {})}  # fmt: skip
 
     @app.post("/api/publish/status")
     def publish_status(body: Ref, request: Request) -> dict:
@@ -472,6 +494,12 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                "head": repo.ref(), "name": store.meta(body.project).get("name") or ""}  # fmt: skip
         if account is not None:
             out["vercel"] = connection(me, account) or {"connected": False}
+        dplan = plan_at(repo, out["head"])
+        if dplan is not None:
+            # the app keeps data (its validated plan): the dialog shows the « Données » line
+            out["data"] = {"tables": pdata.summary(dplan)}
+            if account is not None:
+                out["supabase"] = dk.connection(me, account)
         return out
 
     # ---- OAuth: the person installs Bird's integration on their Vercel team, in a tab they opened
@@ -668,18 +696,27 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                    "report": {"executables": p["report"]["executables"], "large": p["report"]["large"]},
                    "hidden": p["hidden"], "blocked": p["blocked"], "ack": p["ack"],
                    "changes": changes[:30], "changed": len(changes), "expires_in": CONFIRM_TTL}  # fmt: skip
-            if not p["blocked"]:
+            dplan = pdata.plan_of(p["files"]) if dk.offered() and not p["blocked"] else None
+            signed_data = None
+            if dplan is not None:
+                # the app keeps data: where it goes and exactly which tables will be made (reads Supabase)
+                out["data"], signed_data = dk.card(body.data, meta, dplan, t["name"], me, account, lang)
+            if not p["blocked"] and (dplan is None or signed_data is not None):
                 route = route_of(body, repo, meta, p, me, account, lang)
+                if dplan is not None and route["kind"] == "git":
+                    # the generated configuration file is not in the repository: Vercel is sent the files
+                    route = {"kind": "push", "repo": route["repo"], "branch": route["branch"], "why": "git_data"}
                 kind = route["kind"]
                 names = {"repo": route.get("repo", ""), "branch": route.get("branch", "")}
                 out["route"] = {**route, "push": kind in ("git", "push"),
                                 **({"message": msg(route["why"], lang, **names)} if route.get("why") else {})}
-                out["steps"] = steps_of(kind)
+                out["steps"] = steps_of(kind, dplan is not None)
                 if kind == "git":
                     out["hidden"] = []  # the repository holds them: they are named with what it holds besides
                 out["confirm"] = tokens.sign({"k": "publish", "p": project_key(body.project), "head": p["head"],
                                               "t": t, "d": p["digest"], "inst": inst, "ack": p["ack"],
-                                              "r": {"k": kind, **names}}, secret, CONFIRM_TTL)  # fmt: skip
+                                              "r": {"k": kind, **names},
+                                              **({"data": signed_data} if signed_data else {})}, secret, CONFIRM_TTL)  # fmt: skip
             return out
 
         return await asyncio.to_thread(work)
@@ -715,6 +752,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         missing = [k for k in card.get("ack") or [] if k not in body.ack]
         if missing:
             raise fail(409, "ack_required", lang, missing=missing)
+        dplan = pdata.plan_of(p["files"]) if dk.offered() else None
+        signed_data = card["data"] if isinstance(card.get("data"), dict) else None
+        if (dplan is None) != (signed_data is None):
+            raise fail(409, "confirm_stale", lang)  # the data step the card showed is not the one this version needs
         key = project_key(body.project)
         t = p["target"]
         if not reserve(body.project):
@@ -730,7 +771,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         except BaseException:
             release(body.project)
             raise
-        files = p["files"]
+        files = dict(p["files"])
         route = card.get("r") if isinstance(card.get("r"), dict) and card["r"].get("k") in ("git", "push") else {"k": "direct"}
         if route["k"] != "direct" and pg.linked(meta) != {"repo": route.get("repo"), "branch": route.get("branch")}:
             release(body.project)
@@ -755,7 +796,23 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 yield note(why)
                 yield line(reroute="direct")  # the page adds the « Envoi des fichiers » step back
 
+            dres = {}  # the data step's outcome: {"ok", "file", "name"}
+
+            def kept():
+                """The publication stops after the data step succeeded: said, so nothing is half-done in silence."""
+                if dres.get("ok"):
+                    yield line(note={"code": "data_kept", "message": msg("data_kept", lang, name=dres["name"])})
+
             try:
+                if signed_data is not None:
+                    # the data first: the tables in the person's Supabase project, then the file the app reads. A
+                    # failure stops here: nothing is put online, and the last line says what exists now.
+                    step = "data"
+                    yield from dk.step(signed_data, dplan, body.project, t["name"], me, account, lang, line, dres,
+                                       live=t["mode"] == "update")  # fmt: skip
+                    if not dres.get("ok"):
+                        return
+                    files[pdata.CONFIG_FILE] = dres["file"]
                 if route["k"] in ("git", "push"):
                     step = "github"
                     yield line(step="github", state="run")
@@ -883,14 +940,17 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 code = "vercel_" + e.code
                 hint = f"{t['name']}-2"[:52] if e.code == "name_taken" else ""
                 yield line(step=step, state="failed")
+                yield from kept()
                 yield line(error={"code": code, "step": step, "message": msg(code, lang, **({"hint": hint} if hint else {})),
                                   **({"hint": hint} if hint else {})})  # fmt: skip
             except GitError:
                 yield line(step=step, state="failed")
+                yield from kept()
                 yield line(error={"code": "busy", "step": step, "message": msg("busy", lang)})
             except Exception:  # noqa: BLE001 - never a stack or a provider message on the page
                 _LOG.exception("publish: unexpected failure at step %s", step)
                 yield line(step=step, state="failed")
+                yield from kept()
                 yield line(error={"code": "vercel_refused", "step": step, "message": msg("vercel_refused", lang)})
             finally:
                 release(body.project)
@@ -944,21 +1004,24 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         return await asyncio.to_thread(work)
 
 
-def _page(team: str, error: str) -> HTMLResponse:
+def _page(team: str, error: str, provider: str = "vercel", cookies=((COOKIE, OAUTH_PATH),)) -> HTMLResponse:
     """Bird's own page in the tab the person opened (no inline script, CSP unchanged): it tells the tab that asked
-    and says the tab can be closed. Never a token, never an id."""
+    and says the tab can be closed. Never a token, never an id. ``provider``: ``vercel`` or ``supabase`` (the
+    account that was being connected); ``cookies``: the ones of that connection, removed here."""
     import html
 
-    page = ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Vercel · Bird</title>'
+    name = "Supabase" if provider == "supabase" else "Vercel"
+    page = (f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>{name} · Bird</title>'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<meta name="color-scheme" content="light dark">'
-            f'<meta name="bird-publish" content="vercel" data-team="{html.escape(team)}" '
+            f'<meta name="bird-publish" content="{"supabase" if provider == "supabase" else "vercel"}" data-team="{html.escape(team)}" '
             f'data-error="{html.escape(error)}">'
             '<link rel="stylesheet" href="/static/publish-done.css">'
             '<script type="module" src="/static/publish-done.js"></script></head><body>'
             '<main class="pd"><span class="pd-mark" aria-hidden="true"></span>'
-            '<h1 class="pd-title" role="status">Connexion à Vercel… / Connecting to Vercel…</h1>'
+            f'<h1 class="pd-title" role="status">Connexion à {name}… / Connecting to {name}…</h1>'
             '<p class="pd-text"></p></main></body></html>')  # fmt: skip
     response = HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
-    response.delete_cookie(COOKIE, path=OAUTH_PATH)
+    for cookie, path in cookies:
+        response.delete_cookie(cookie, path=path)
     return response

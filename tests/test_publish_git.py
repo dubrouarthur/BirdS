@@ -441,7 +441,7 @@ def test_the_vercel_calls_of_the_repository_route_follow_the_documentation(monke
 
 def test_the_route_sentences_are_bilingual_say_what_happened_and_name_no_hardware():
     codes = [k for k in publish_web.MESSAGES if k.startswith("git_")]
-    assert len(codes) == 9
+    assert len(codes) == 10  # nine of the repository route, and « git_data » (an app that keeps data)
     for k in codes:
         fr, en = (publish_web.msg(k, lang, repo="a/b", branch="main") for lang in ("fr", "en"))
         assert "a/b" in fr and "a/b" in en and "{" not in fr + en

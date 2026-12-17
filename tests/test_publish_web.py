@@ -34,9 +34,11 @@ def site(tmp_path, monkeypatch):
     fake.github = github = fk.FakeGithub()
     state.github = github
 
+    state.supabase = supabase = fk.FakeSupabase()  # dormant here: its settings are only set by tests/test_publish_data.py
+
     def serve(request):
         state.hosts.append(request.url.host)
-        return (github if request.url.host == fk.GH_HOST else fake)(request)
+        return (github if request.url.host == fk.GH_HOST else supabase if request.url.host == fk.SB_HOST else fake)(request)
 
     monkeypatch.setenv("BIRD_VERCEL_CLIENT_ID", fk.CLIENT_ID)
     monkeypatch.setenv("BIRD_VERCEL_CLIENT_SECRET", fk.CLIENT_SECRET)

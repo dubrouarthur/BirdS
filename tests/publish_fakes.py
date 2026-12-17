@@ -1,5 +1,5 @@
-"""A fake of the Vercel HTTP API, and one of GitHub's MCP server, for « Publier » (tests/test_publish_web.py,
-tests/test_publish_git.py, scripts/publish_demo.py).
+"""A fake of the Vercel HTTP API, one of GitHub's MCP server and one of Supabase's Management API, for « Publier »
+(tests/test_publish_web.py, tests/test_publish_git.py, tests/test_publish_data.py, scripts/publish_demo.py).
 
 Request and response shapes follow Vercel's documentation (the pages are named in birds/web/publish_vercel.py). It is
 a fake: passing against it proves Bird's side of the contract, never the real service's behaviour.
@@ -7,8 +7,10 @@ a fake: passing against it proves Bird's side of the contract, never the real se
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import re
 from urllib.parse import parse_qs
 
 import httpx
@@ -22,6 +24,11 @@ INSTALL = "icfg_test0000000000000001"
 TEAM = "team_test000000000001"
 GH_TOKEN = "gho_" + "G" * 36
 GH_HOST = "api.githubcopilot.com"
+SB_HOST = "api.supabase.com"
+SB_CLIENT_ID = "7673bde9-be72-4d75-bd5e-b0dba2c49b38"
+SB_CLIENT_SECRET = "sba_test_secret_000000000000"
+SB_SECRET_KEY = "sb_secret_" + "X" * 30  # a project's secret key: must never leave this fake towards a page
+SB_DB_PASSWORDS: list[str] = []  # every db_pass a test run sent (asserted absent from every answer)
 
 
 class FakeVercel:
@@ -303,3 +310,228 @@ class FakeGithub:
         text = data if isinstance(data, str) else json.dumps(data)
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"],
                                          "result": {"content": [{"type": "text", "text": text}], "isError": error}})
+
+
+class FakeSupabase:
+    """Supabase's Management API with a memory (``httpx.MockTransport(FakeSupabase())``), as far as « Publier » uses
+    it: the OAuth token endpoint (authorization code with PKCE, refresh with rotation, revoke), organizations,
+    projects (list, read, create, available regions), a project's API keys and ``database/query``.
+
+    Shapes follow the published OpenAPI document (https://api.supabase.com/api/v1-json). The database is NOT a
+    Postgres: ``_sql`` understands exactly the statements ``birds/web/publish_data.py`` writes (the ``do`` block of
+    one table and the read-only look), and refuses anything else, which is itself a check that Bird sends nothing
+    but those. A fake: passing against it proves Bird's side, never Supabase's behaviour."""
+
+    def __init__(self):
+        self.orgs = [{"id": "org_1", "slug": "ines-org", "name": "Inès Martin"}]
+        self.projects: dict[str, dict] = {}  # ref -> {name, org, region, status, tables, polls}
+        self.codes: dict[str, str] = {}  # authorization code -> the PKCE challenge it was issued for
+        self.access: dict[str, bool] = {}  # access token -> still valid
+        self.refresh_tokens: set[str] = set()
+        self.n = 0
+        self.calls: list[tuple[str, str]] = []
+        self.sql: list[tuple[str, str, bool]] = []  # (ref, query, read_only)
+        self.fail: set[str] = set()
+        self.ready_after = 1  # polls before a new project is ACTIVE_HEALTHY
+        self.legacy_keys = False  # a project that only has the legacy anon / service_role keys
+        self.revoked: list[str] = []
+        self.bodies: list[bytes] = []  # every response body (asserted free of secrets by the tests)
+        self.add_project("Fête", ref="abcdefghijklmnopqrst")
+
+    # -- what a test prepares
+
+    def add_project(self, name: str, ref: str | None = None, status: str = "ACTIVE_HEALTHY", org: str = "ines-org") -> str:
+        ref = ref or "".join(chr(97 + (b % 26)) for b in hashlib.sha256(f"{name}{len(self.projects)}".encode()).digest()[:20])
+        self.projects[ref] = {"name": name, "org": org, "region": "eu-west-3", "status": status, "tables": {}, "polls": 0}
+        return ref
+
+    def foreign_table(self, ref: str, name: str, columns=("id", "title")) -> None:
+        """A table the person made themselves (no Bird comment, no row level security)."""
+        self.projects[ref]["tables"][name] = {"note": "", "rls": False, "columns": list(columns), "policies": []}
+
+    def authorize(self, query: dict) -> str:
+        """What the consent screen does when the person allows: a code bound to the PKCE challenge of the request."""
+        assert query["client_id"] == [SB_CLIENT_ID] and query["response_type"] == ["code"], query
+        assert query["code_challenge_method"] == ["S256"] and len(query["code_challenge"][0]) == 43, query
+        assert query["redirect_uri"][0].endswith("/api/publish/supabase/oauth/callback"), query
+        self.n += 1
+        code = f"sbcode_{self.n:04d}_abcdefgh"
+        self.codes[code] = query["code_challenge"][0]
+        return code
+
+    def expire(self) -> None:
+        """Every access token issued so far stops working (as after its hour)."""
+        for t in self.access:
+            self.access[t] = False
+
+    # -- the HTTP side
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        r = self._serve(request)
+        self.bodies.append(r.content)
+        return r
+
+    @staticmethod
+    def _j(status: int, body) -> httpx.Response:
+        return httpx.Response(status, json=body)
+
+    def _issue(self) -> dict:
+        self.n += 1
+        access, refresh = f"sbp_oauth_{self.n:04d}_" + "A" * 24, f"sbr_{self.n:04d}_" + "R" * 24
+        self.access[access] = True
+        self.refresh_tokens.add(refresh)
+        return {"access_token": access, "refresh_token": refresh, "expires_in": 3600, "token_type": "Bearer", "project_refs": None}
+
+    def _serve(self, request: httpx.Request) -> httpx.Response:
+        assert request.url.host == SB_HOST, request.url.host
+        path, method = request.url.path, request.method
+        self.calls.append((method, path))
+        if "down" in self.fail:
+            return self._j(503, {"message": "unavailable"})
+        if path == "/v1/oauth/token" and method == "POST":
+            return self._token(request)
+        if path == "/v1/oauth/revoke" and method == "POST":
+            body = json.loads(request.content)
+            assert set(body) == {"client_id", "client_secret", "refresh_token"}
+            if body["client_id"] != SB_CLIENT_ID or body["client_secret"] != SB_CLIENT_SECRET:
+                return self._j(401, {"message": "Unauthorized"})
+            self.revoked.append(body["refresh_token"])
+            self.refresh_tokens.discard(body["refresh_token"])
+            return httpx.Response(204)
+        auth = request.headers.get("authorization") or ""
+        if not self.access.get(auth.removeprefix("Bearer ")):
+            return self._j(401, {"message": "Unauthorized"})
+        q = parse_qs(request.url.query.decode())
+        if path == "/v1/organizations" and method == "GET":
+            return self._j(200, self.orgs)
+        if path == "/v1/projects/available-regions" and method == "GET":
+            assert q.get("organization_slug") and any(o["slug"] == q["organization_slug"][0] for o in self.orgs)
+            groups = [{"name": "Europe", "code": "emea", "type": "smartGroup"}, {"name": "Americas", "code": "americas", "type": "smartGroup"},
+                      {"name": "Asia-Pacific", "code": "apac", "type": "smartGroup"}]
+            return self._j(200, {"recommendations": {"smartGroup": groups[0], "specific": []}, "all": {"smartGroup": groups, "specific": []}})
+        if path == "/v1/projects" and method == "GET":
+            return self._j(200, [self._project(ref) for ref in self.projects])
+        if path == "/v1/projects" and method == "POST":
+            return self._create(json.loads(request.content))
+        m = re.fullmatch(r"/v1/projects/([a-z]{20})(/.*)?", path)
+        if not m or m.group(1) not in self.projects:
+            return self._j(404, {"message": "Project not found"})
+        ref, rest = m.group(1), m.group(2) or ""
+        p = self.projects[ref]
+        if rest == "" and method == "GET":
+            p["polls"] += 1
+            if p["status"] == "COMING_UP" and p["polls"] > self.ready_after and "init" not in self.fail:
+                p["status"] = "ACTIVE_HEALTHY"
+            if p["status"] == "COMING_UP" and "init" in self.fail:
+                p["status"] = "INIT_FAILED"
+            return self._j(200, self._project(ref))
+        if rest == "/api-keys" and method == "GET":
+            assert q.get("reveal") == ["true"]
+            if "keys" in self.fail:
+                return self._j(200, [{"name": "secret", "type": "secret", "api_key": SB_SECRET_KEY}])
+            anon = _jwt({"role": "anon", "ref": ref})
+            legacy = [{"name": "anon", "type": "legacy", "api_key": anon},
+                      {"name": "service_role", "type": "legacy", "api_key": _jwt({"role": "service_role", "ref": ref})}]
+            new = [{"name": "default", "type": "publishable", "api_key": "sb_publishable_" + ref[:10] + "0123456789"},
+                   {"name": "default", "type": "secret", "api_key": SB_SECRET_KEY}]
+            return self._j(200, legacy if self.legacy_keys else legacy + new)
+        if rest == "/database/query" and method == "POST":
+            body = json.loads(request.content)
+            assert set(body) == {"query", "read_only"} and isinstance(body["read_only"], bool), body
+            self.sql.append((ref, body["query"], body["read_only"]))
+            if p["status"] != "ACTIVE_HEALTHY":
+                return self._j(400, {"message": "project is not ready"})
+            return self._sql(p, body["query"], body["read_only"])
+        return self._j(404, {"message": "Not found"})
+
+    def _token(self, request) -> httpx.Response:
+        assert request.headers["content-type"].startswith("application/x-www-form-urlencoded")
+        form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+        basic = "Basic " + base64.b64encode(f"{SB_CLIENT_ID}:{SB_CLIENT_SECRET}".encode()).decode()
+        if request.headers.get("authorization") != basic:  # the guide: the client id and secret as HTTP Basic
+            return self._j(401, {"message": "Unauthorized"})
+        assert "client_secret" not in form
+        if form.get("grant_type") == "authorization_code":
+            challenge = self.codes.pop(form.get("code", ""), None)  # a code is used once
+            made = base64.urlsafe_b64encode(hashlib.sha256(form.get("code_verifier", "").encode()).digest()).rstrip(b"=").decode()
+            if challenge is None or made != challenge or not form.get("redirect_uri", "").endswith("/api/publish/supabase/oauth/callback"):
+                return self._j(400, {"error": "invalid_grant"})
+            return self._j(201, self._issue())
+        if form.get("grant_type") == "refresh_token":
+            if "token_busy" in self.fail:
+                return self._j(503, {"message": "unavailable"})
+            if form.get("refresh_token") not in self.refresh_tokens:
+                return self._j(400, {"error": "invalid_grant"})
+            self.refresh_tokens.discard(form["refresh_token"])  # rotation: a refresh token is used once
+            return self._j(201, self._issue())
+        return self._j(400, {"error": "unsupported_grant_type"})
+
+    def _project(self, ref: str) -> dict:
+        p = self.projects[ref]
+        return {"id": ref, "ref": ref, "organization_id": "org_1", "organization_slug": p["org"], "name": p["name"],
+                "region": p["region"], "created_at": "2026-12-17T10:00:00Z", "status": p["status"],
+                "database": {"host": f"db.{ref}.supabase.co", "version": "17", "postgres_engine": "17", "release_channel": "ga"}}
+
+    def _create(self, body: dict) -> httpx.Response:
+        assert set(body) == {"name", "organization_slug", "db_pass", "region_selection"}, sorted(body)
+        assert body["region_selection"]["type"] == "smartGroup" and len(body["db_pass"]) >= 32
+        SB_DB_PASSWORDS.append(body["db_pass"])
+        if "plan" in self.fail:
+            return self._j(402, {"message": "The organization has reached its project limit"})
+        if not any(o["slug"] == body["organization_slug"] for o in self.orgs):
+            return self._j(403, {"message": "Forbidden"})
+        ref = self.add_project(body["name"], status="COMING_UP", org=body["organization_slug"])
+        self.projects[ref]["region"] = {"emea": "eu-west-3", "americas": "us-east-1", "apac": "ap-southeast-1"}[body["region_selection"]["code"]]
+        out = self._project(ref)
+        out.pop("database")
+        return self._j(201, out)
+
+    # -- the « database »: exactly the statements publish_data.py writes
+
+    _LOOK = re.compile(r"select c\.relname as name, .* where n\.nspname = 'public' and c\.relname in \(([a-z0-9_', ]+)\)", re.S)
+    _DO = re.compile(r"do \$bird\$\nbegin\n(.*)end\n\$bird\$;", re.S)
+
+    def _sql(self, p: dict, query: str, read_only: bool) -> httpx.Response:
+        look = self._LOOK.fullmatch(query)
+        if look:
+            names = re.findall(r"'([a-z][a-z0-9_]*)'", look.group(1))
+            return self._j(201, [{"name": n, "note": t["note"], "rls": t["rls"], "columns": list(t["columns"])}
+                                 for n, t in p["tables"].items() if n in names])
+        do = self._DO.fullmatch(query)
+        if read_only or not do:
+            return self._j(400, {"message": "syntax error"})
+        work = json.loads(json.dumps(p["tables"]))  # the block is applied whole or not at all
+        for stmt in [x.strip() for x in re.split(r";\n", do.group(1)) if x.strip()]:
+            if stmt == "end if":
+                continue
+            name = (re.search(r'public\."([a-z][a-z0-9_]*)"', stmt) or [None, None])[1]
+            if name is None:
+                return self._j(400, {"message": "syntax error"})
+            if "sql:" + name in self.fail:
+                return self._j(400, {"message": f"permission denied for table {name}"})
+            if stmt.startswith("create table if not exists"):
+                cols = re.findall(r'^\s+"([a-z][a-z0-9_]*)" ', stmt, re.M)
+                work.setdefault(name, {"note": "", "rls": False, "columns": cols, "policies": []})
+            elif stmt.startswith("alter table") and "add column if not exists" in stmt:
+                col = re.search(r'add column if not exists "([a-z][a-z0-9_]*)" ', stmt)[1]
+                if col not in work[name]["columns"]:
+                    work[name]["columns"].append(col)
+            elif stmt.startswith("alter table") and stmt.endswith("enable row level security"):
+                work[name]["rls"] = True
+            elif stmt.startswith("if not exists (select 1 from pg_policies"):
+                pol = re.search(r'create policy "([a-z_]+)" on', stmt)[1]
+                if pol not in work[name]["policies"]:
+                    work[name]["policies"].append(pol)
+            elif stmt.startswith("grant "):
+                continue
+            elif stmt.startswith("comment on table"):
+                work[name]["note"] = re.search(r"is '([a-z0-9:]+)'", stmt)[1]
+            else:
+                return self._j(400, {"message": "statement not understood by the fake: " + stmt[:60]})
+        p["tables"] = work
+        return self._j(201, [])
+
+
+def _jwt(payload: dict) -> str:
+    part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()  # noqa: E731
+    return f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part(payload)}.{'s' * 43}"
