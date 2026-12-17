@@ -1,5 +1,5 @@
 // Owner-only catalogue. Keep the numbers received from the server in memory for this view only.
-import { cacheRates, cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, includedOnPlan,
+import { cacheRates, cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, imageEndpointLabel, includedOnPlan,
   modelProblem, modelRates, suggestedAllowance, suggestedDebit, minimumImageDebit, unitEconomics } from "./cloud-margin.js";
 export { includedOnPlan };
 
@@ -224,8 +224,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const off = permissionKeys(anon).filter(k => !a[k]).map(k => permissions[k]);
     const parts = [workspace(p), maxLevel + " " + levels[a.max_reflexion]];
     if (!anon && tracked) {
-      if (cloudImageAccess(p) === "on") parts.push(msg("birdimage autorisé", "birdimage allowed"));
-      else off.push("birdimage");
+      if (cloudImageAccess(p) === "on") parts.push(msg(`${IMAGE_PUBLIC_NAME} autorisé`, `${IMAGE_PUBLIC_NAME} allowed`));
+      else off.push(IMAGE_PUBLIC_NAME);
     } else if (!anon) parts.push(imageLabel + " " + (a.images ?? defaultLabel));
     if (off.length) parts.push(msg("Accès désactivés — ", "Disabled access — ") + off.join(", "));
     return parts.join(" · ");
@@ -362,12 +362,12 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           access:{ chat:chat.checked, images:permission } });
         images.disabled = state === "unpaid" || state === "chat-off";
         images.checked = state === "on";
-        help.textContent = state === "unpaid" ? msg("birdimage est réservé aux offres payantes.", "birdimage requires a paid plan.")
-          : state === "chat-off" ? msg("Activez le chat hébergé pour autoriser birdimage.", "Enable hosted chat to allow birdimage.")
+        help.textContent = state === "unpaid" ? msg(`${IMAGE_PUBLIC_NAME} est réservé aux offres payantes.`, `${IMAGE_PUBLIC_NAME} requires a paid plan.`)
+          : state === "chat-off" ? msg(`Activez le chat hébergé pour autoriser ${IMAGE_PUBLIC_NAME}.`, `Enable hosted chat to allow ${IMAGE_PUBLIC_NAME}.`)
           : msg("Les créations et retouches utilisent les crédits mensuels de l’offre.",
             "Image generation and edits use the plan’s monthly credits.");
       };
-      toggles.append(h("label", {}, [images, msg("birdimage · Création et retouche", "birdimage · Generate and edit images")]));
+      toggles.append(h("label", {}, [images, msg(`${IMAGE_PUBLIC_NAME} · Création et retouche`, `${IMAGE_PUBLIC_NAME} · Generate and edit images`)]));
       section.append(help);
       form.addEventListener("input", event => {
         if (event.target === images) permission = images.checked ? null : 0;
@@ -572,7 +572,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       ]))) : note(msg("Aucun relevé ce mois-ci.", "No records this month.")),
       c.images > 0 && h("div", { class:"credit-images" }, [
         h("div", { class:"sub-row" }, [
-          h("span", { text:msg("Dont birdimage · ", "Includes birdimage · ") + num(c.images) + (c.images === 1 ? " image" : " images") }),
+          h("span", { text:msg(`Dont ${IMAGE_PUBLIC_NAME} · `, `Includes ${IMAGE_PUBLIC_NAME} · `) + num(c.images) + (c.images === 1 ? " image" : " images") }),
           h("strong", { text:credit(c.image_amount_micros) }),
         ]),
         c.image_unknown > 0 && note(msg("Coût inconnu pour ", "Unknown cost for ") + num(c.image_unknown) +
@@ -694,7 +694,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       ]))),
       h("a", { href:"/admin/images", target:"_blank", rel:"noopener noreferrer", class:"sub-note",
         title:msg("Ouvrir dans un nouvel onglet", "Open in a new tab"),
-        text:msg("birdimage · Tarifs des images et retouches", "birdimage · Image and edit rates") }),
+        text:msg(`${IMAGE_PUBLIC_NAME} · Tarifs des images et retouches`, `${IMAGE_PUBLIC_NAME} · Image and edit rates`) }),
     ]);
   }
   function planPicker(book, plan, back, configured) {
@@ -833,6 +833,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const previous = Object.fromEntries(keys.map(k => [k, ep[k] ?? null]));
     const automated = msg("Automatique", "Automatic");
     const unit = msg("Image de 1 Mpx", "1 MP image");
+    // the endpoint as the console names it (cloud-margin.js), unless it is the public name the dialog's title says
+    const named = imageEndpointLabel(ep);
+    const what = [named !== IMAGE_PUBLIC_NAME && named, unit].filter(Boolean).join(" · ");
     const explanation = msg("Une image de 1 024 × 1 024 px vaut 1 Mpx. Les tarifs automatiques sont indicatifs. Le décompte suit les unités facturées.",
       "A 1,024 × 1,024 px image is 1 MP. Automatic rates are estimates. Usage follows billed units.");
     const rows = operations.map(([name, c, p, state]) => {
@@ -845,8 +848,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     });
     const edit = msg("Modifier les tarifs", "Edit rates");
     function open(back) {
-      const { dlg, form, error, submit, actions, showError, reject, saving } = modal("birdimage · " + edit, back);
-      form.append(note([ep.label || ep.id, unit].join(" · ")), note(referenceNote));
+      const { dlg, form, error, submit, actions, showError, reject, saving } = modal(IMAGE_PUBLIC_NAME + " · " + edit, back);
+      form.append(note(what), note(referenceNote));
       const inputs = {};
       function input(key) {
         const decimal = v => v == null ? "" : String(v / 1e6).replace(".", msg(",", "."));
@@ -902,8 +905,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             rateSummary(next[c] ?? defaults[c], next[p] ?? defaults[p]));
         }
         if (!summary.length) return dlg.close();
-        if (!await askConfirm({ primary:true, title:msg("Appliquer ces tarifs à birdimage ?", "Apply these rates to birdimage?"),
-          body:[ep.label || ep.id, unit, ...summary].join(" · "), ok:save })) return;
+        if (!await askConfirm({ primary:true, title:msg(`Appliquer ces tarifs à ${IMAGE_PUBLIC_NAME} ?`, `Apply these rates to ${IMAGE_PUBLIC_NAME}?`),
+          body:[what, ...summary].join(" · "), ok:save })) return;
         if (!current() || !dlg.open) return dlg.close();
         saving(true);
         const r = await call("/api/admin/images/" + encodeURIComponent(ep.id) + "/rates", {
@@ -921,7 +924,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           return showError(msg("Enregistrement non confirmé. Vérifiez les tarifs après actualisation.",
             "Save not confirmed. Refresh and verify the rates."));
         dlg.close();
-        toast(msg("Tarifs de birdimage enregistrés.", "birdimage rates saved."));
+        toast(msg(`Tarifs de ${IMAGE_PUBLIC_NAME} enregistrés.`, `${IMAGE_PUBLIC_NAME} rates saved.`));
         refresh(back.id);
       };
       dlg.showModal();

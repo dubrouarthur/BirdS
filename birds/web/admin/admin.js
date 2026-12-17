@@ -3,6 +3,7 @@
 // the language and theme the app already keeps (bird.prefs); no admin data is cached.
 
 import { ADMIN_STRINGS } from "./admin-i18n.js";
+import { IMAGE_PUBLIC_NAME } from "./cloud-margin.js";
 
 // ------------------------------------------------------------------ pure helpers (tests/js/admin.test.mjs)
 
@@ -1686,7 +1687,7 @@ function imageProfiles(result, catalogue) {
   const supplier = ep && [kind?.[state.lang] || ep.kind, ep.provider].filter(Boolean).join(" · ");
   return h("section", { class:"model-box model-images", "aria-labelledby":"image-model-heading" }, [
     h("div", { class:"model-top" }, [
-      h("h2", { id:"image-model-heading", text:"birdimage" }),
+      h("h2", { id:"image-model-heading", text:IMAGE_PUBLIC_NAME }),
       h("span", { class:"badge badge-soft", text:t(!known ? "models.imageUnavailable" :
         active ? "models.state.on" : "models.imageOff") }),
     ]),

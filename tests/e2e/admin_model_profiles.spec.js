@@ -22,7 +22,10 @@ async function check(browser, lang, width) {
     {...rate,id:"qwen3-vl",label:"Example legacy",enabled:false,min_plan:"pro"},
   ];
   let stored = {version:1,published:false,models:[...builtins,hf],plans,topup_cents:500};
-  const image = {id:"hf-image", model_label:"birdimage", model:"internal/image", enabled:true,
+  // the stored label as the server keeps it: the internal id (fresh install), or an older engine's name (a list saved
+  // before the rename); the console shows neither
+  const image = {id:"hf-image", label:width >= 1200 ? "birdimage" : "Qwen-Image (Hugging Face)",
+    model_label:"birdimage", model:"internal/image", enabled:true,
     default:true, kind:"hf_providers", provider:"fal-ai", key_set:true,
     cost_micros:27000, price_micros:162000, rate_revision:"a".repeat(32), pricing:{generate:"custom", edit:"automatic"},
     rate_defaults:{cost_micros:18000,price_micros:108000,edit_cost_micros:31000,edit_price_micros:186000}};
@@ -196,7 +199,7 @@ async function check(browser, lang, width) {
   await press("#tab-images");
   await el("#manage-image-models").waitFor();
   assert.equal(await el("#manage-image-models").getAttribute("href"),"/admin/images");
-  assert.equal(await el("#image-model-heading").innerText(),"birdimage");
+  assert.equal(await el("#image-model-heading").innerText(),"BirdImage v1");
   const content = await el("#panel").innerText();
   assert.match(content, /0[.,]027.*0[.,]162/s);
   assert.match(content, /0[.,]031.*0[.,]186/s);
@@ -205,7 +208,13 @@ async function check(browser, lang, width) {
   await press(".model-image-prices .sub-unit-rates summary");
   assert.match(await el(".model-image-prices .sub-unit-rates").innerText(),/×6.*83[,.]33\s*%/s);
   await shot("generators");
+  const hidden = /birdimage|[Qq]wen|hf-image/; // the internal id, the old engine, the endpoint's id
+  assert.doesNotMatch(content, hidden);
   await press("#edit-image-rates");
+  const rates = await el(".sub-dialog").innerText();
+  assert.match(rates, en ? /BirdImage v1 · Edit rates/ : /BirdImage v1 · Modifier les tarifs/);
+  assert.match(rates, en ? /^1 MP image$/m : /^Image de 1 Mpx$/m);
+  assert.doesNotMatch(rates, hidden);
   await el("#image-cost_micros").fill("0,03");
   await el("#image-price_micros").fill("");
   await press("#sub-save");
@@ -220,6 +229,11 @@ async function check(browser, lang, width) {
   assert.match(await el(".sub-dialog").innerText(),/×1[,.]667.*40\s*%/s);
   await shot("generator-editor");
   await press("#sub-save");
+  const approve = await el("dialog[open]:has(#dlg-confirm-title)").innerText();
+  assert.match(approve, en ? /Apply these rates to BirdImage v1\?/ : /Appliquer ces tarifs à BirdImage v1/);
+  assert.match(approve, en ? /1 MP image · Generation · / : /Image de 1 Mpx · Création · /);
+  assert.doesNotMatch(approve, hidden);
+  await shot("generator-confirm");
   await confirm();
   await el(".model-image-prices td").filter({hasText:/^0[.,]05$/}).waitFor();
   assert.deepEqual(imageWrites,[{cost_micros:30000,price_micros:50000,edit_cost_micros:null,edit_price_micros:null}]);

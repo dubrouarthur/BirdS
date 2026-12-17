@@ -43,15 +43,18 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         return route.abort();
       });
       await page.goto("http://127.0.0.1/admin/images");
+      await page.locator(".img-ep").waitFor();
+      assert.doesNotMatch(await page.locator("#main").innerText(), /\bnull\b/); // no form open: no stray text
       const open = async () => {
         await page.locator(".img-actions button").nth(1).click();
         await page.locator("#img-form").waitFor();
         const visible = await page.locator("#main").evaluate(el => [el.innerText,
           ...Array.from(el.querySelectorAll("input:not([type=hidden])"), input => input.value)].join(" "));
         assert.doesNotMatch(visible, /qwen/i);
-        assert.match(visible, /birdimage/);
+        assert.doesNotMatch(visible, /birdimage/); // the internal id stays in the data
+        assert.match(visible, /BirdImage v1/);
         assert.match(visible, /Apache-2.0/);
-        assert.match(await page.title(), /^birdimage/);
+        assert.match(await page.title(), /^BirdImage v1 · /);
       };
       const save = async () => {
         await page.locator('#img-form button[type=submit]').click();
@@ -73,6 +76,8 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('input[name=steps]').fill("5");
       await save();
+      // the form shows the public name; kept as it is, the label is stored as the internal id, as the server wrote it
+      assert.equal(writes[0].label, "birdimage");
       assert.equal(writes[0].model, endpoint.model);
       assert.equal(writes[0].steps, 5);
       assert.equal(writes[0].license, endpoint.license);
@@ -139,7 +144,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       assert.equal(writes[4].edit_cost_micros, 30000);
       assert.deepEqual(errors, []);
       await page.close();
-      console.log(lang, "birdimage");
+      console.log(lang, "BirdImage v1");
     }
   } finally { await browser.close(); }
 })();

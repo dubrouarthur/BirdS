@@ -1,6 +1,6 @@
 // Unit tests of the image card (image-card.js, generate_image): strings in both languages, the shape check, the
 // plain-text copy, the next asks, and the card itself under the tiny DOM (picture from the answer's file through a
-// blob: address, alt text, AI caption with model, source and licence, actions, versions, refusal and quota states,
+// blob: address, alt text, caption « BirdImage v1 · licence … », actions, versions, refusal and quota states,
 // « no longer on this device »).
 // Run: node --test tests/js/image-card.test.mjs
 import assert from "node:assert/strict";
@@ -94,23 +94,68 @@ test("the shape check: Bird's own file name, the same element and version", () =
 });
 
 test("caption, copy text, file name and next asks", () => {
-  assert.equal(sourceLine(W), "Image générée par IA · modèle birdimage · via Hugging Face Inference Providers · licence Apache-2.0");
+  assert.equal(sourceLine(W), "BirdImage v1 · licence Apache-2.0");
   const text = imageText(W);
+  // the copy keeps saying the picture was made by AI; its last line is the caption
   assert.match(text, /^Image générée par IA — Chat astronaute \(Version 2\)/);
   assert.match(text, /a photorealistic astronaut cat at sunset/);
   assert.match(text, /À éviter : text/);
-  assert.match(text, /birdimage/);
-  assert.doesNotMatch(text, /qwen/i);
+  assert.match(text, /\nBirdImage v1 · licence Apache-2\.0$/);
+  assert.doesNotMatch(text, /qwen|hugging face|inference providers|\bvia\b/i);
   assert.equal(fileName(W), "chat-astronaute-v2.jpg");
   assert.equal(fileName({ title: "Été à la plage !", version: 1 }), "ete-a-la-plage-v1.jpg");
   assert.deepEqual(imageAsks(W).map((c) => c[0]), ["Plus réaliste", "Au coucher du soleil", "En aquarelle"]); // already wide
   assert.equal(imageAsks({ ...W, aspect: "square" }).length, 4);
   assert.deepEqual(imageAsks({ ...W, state: "quota" }), []);
   state.prefs.lang = "en";
-  assert.match(sourceLine(W), /^AI-generated picture · model birdimage/);
-  assert.equal(sourceLine({ source: { model: "Qwen Image Edit Plus", label: "Qwen-Image (Hugging Face)", license: "Apache-2.0" } }),
-    "AI-generated picture · model birdimage · licence Apache-2.0");
-  assert.match(sourceLine({}), /birdimage/);
+  assert.equal(sourceLine(W), "BirdImage v1 · licence Apache-2.0");
+  assert.match(imageText(W), /^AI-generated picture — Chat astronaute \(Version 2\)\n[^]*\nBirdImage v1 · licence Apache-2\.0$/);
+  state.prefs.lang = "fr";
+});
+
+test("the caption under a picture is « BirdImage v1 · licence … » and nothing else, in both languages", () => {
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    assert.equal(sourceLine(W), "BirdImage v1 · licence Apache-2.0", lang);
+    // no licence known: the name alone, never a dangling separator
+    for (const w of [{ ...W, source: { label: "Hugging Face Inference Providers", model: "birdimage" } },
+      { ...W, source: { license: "" } }, { ...W, source: { license: "  " } }, { ...W, source: { license: 2 } },
+      { ...W, source: undefined }, { ...W, source: null }, {}]) {
+      assert.equal(sourceLine(w), "BirdImage v1", `${lang} ${JSON.stringify(w.source)}`);
+    }
+    // conversations saved before: another engine name or a provider in source.label / source.model
+    for (const source of [
+      { label: "Hugging Face Inference Providers", model: "Qwen-Image-2512", license: "Apache-2.0" },
+      { label: "Qwen-Image (Hugging Face)", model: "Qwen Image Edit Plus", license: "Apache-2.0" },
+      { label: "Bird Image", model: "Bird Image", license: "Apache-2.0" },
+      { label: "API d'images compatible OpenAI", model: "birdimage", license: "Apache-2.0" },
+    ]) {
+      assert.equal(sourceLine({ ...W, source }), "BirdImage v1 · licence Apache-2.0", `${lang} ${source.label}`);
+      assert.match(imageText({ ...W, source }), /\nBirdImage v1 · licence Apache-2\.0$/);
+    }
+    // the card itself: the caption reads exactly that, the provider is never on screen
+    const el = renderImage({ ...W, source: { label: "Hugging Face Inference Providers", model: "Qwen-Image-2512",
+      license: "Apache-2.0" } }, turnOf(W.file));
+    const caption = el.querySelector(".image-caption");
+    assert.equal(caption.textContent, "BirdImage v1 · licence Apache-2.0");
+    assert.equal(caption.getAttribute("data-part"), "source");
+    assert.doesNotMatch(caption.textContent, /hugging|qwen|providers|\bvia\b|IA|AI|modèle|model\b/);
+    assert.doesNotMatch(texts(el), /hugging face|inference providers|qwen/i);
+    // « générée par IA » stays where it informs: the alt text (written by the server in the conversation's language)
+    assert.match(el.querySelector(".image-picture").getAttribute("alt"), /^Image générée par IA : Chat astronaute/);
+    assert.match(texts(el.querySelector("summary")), lang === "fr" ? /^Description envoyée à BirdImage v1$/
+      : /^Description sent to BirdImage v1$/);
+  }
+  state.prefs.lang = "fr";
+  // a picture without its alt text still says it was made by AI when it has no title either
+  const bare = renderImage({ ...W, alt: "", title: "" }, turnOf(W.file));
+  assert.equal(bare.querySelector(".image-picture").getAttribute("alt"), "Image générée par IA");
+  // the paid-plan invitation names the same public name
+  const anon = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "anon", resets: 0 }, turnOf());
+  assert.match(texts(anon), /Créer avec BirdImage v1/);
+  state.prefs.lang = "en";
+  assert.match(texts(renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "anon", resets: 0 },
+    turnOf())), /Create with BirdImage v1/);
   state.prefs.lang = "fr";
 });
 
@@ -131,8 +176,8 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
   assert.equal(fig.getAttribute("data-loading"), null);
   assert.equal(el.querySelector(".image-status"), null);
   assert.match(texts(el), /Version 2/);
-  assert.match(texts(el.querySelector(".image-caption")), /Image générée par IA · modèle birdimage · via Hugging Face/);
-  assert.doesNotMatch(texts(el), /qwen/i);
+  assert.equal(texts(el.querySelector(".image-caption")), "BirdImage v1 · licence Apache-2.0");
+  assert.doesNotMatch(texts(el), /qwen|hugging face/i);
   assert.deepEqual(acts(el).filter((a) => !/chip|restore|copy|details/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom", "image-versions"]);
   // Suggestions open the review dialog on exactly this file. No unbound send.
   asked.length = 0;

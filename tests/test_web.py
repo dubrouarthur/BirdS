@@ -1545,8 +1545,10 @@ def test_static_payload_budget():
     # Its review round: the switch dimmed while it saves, the focus kept on it (app.css +0.1 kB). Measured 4484541.
     # Several pictures of one answer as one carousel: its place in the widgets, « Livrables » bringing a picture's
     # slide forward (+414 bytes; the carousel itself is capped with the image card above). Measured 4482545.
-    # Both merged (17/12/2026): MEASURED_PLACEHOLDER
-    assert total < BUDGET_PLACEHOLDER, f"static payload is {total} bytes"
+    # The image model's public name « BirdImage v1 », one constant (answers-i18n.js IMAGE_PUBLIC_NAME) for the tool
+    # label, the activity line and the edited photo's label (+565 bytes; 17/12/2026). Measured 4482696.
+    # Sandbox, carousel and BirdImage v1 merged together (17/12/2026): exactly the sum. Measured 4485520.
+    assert total < 4486120, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

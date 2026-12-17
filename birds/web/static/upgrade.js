@@ -1,6 +1,7 @@
 // The public catalogue is a read-only comparison. Never infer the plan from a role or a price.
 import { $, button, h, icon, state } from "./core.js";
 import { sheet } from "./lazy.js";
+import { IMAGE_PUBLIC_NAME } from "./answers-i18n.js";
 
 const ids = ["free", "essential", "plus", "pro", "max"];
 const count = n => Number.isSafeInteger(n) && n >= 0;
@@ -32,7 +33,7 @@ function offers(quote) {
     const models = quote.models.filter(m => m.plan_ids ? m.plan_ids.includes(id) : rank(m) <= ids.indexOf(id));
     if (!models.length) return;
     rows.push({ id, price: p.price_cents, months: p.months, models: models.map(m => m.label),
-      spaces: p.workspaces, examples: ex, images: quote.image_model === "birdimage" && (ex?.images || ex?.edits) });
+      spaces: p.workspaces, examples: ex, images: quote.image_model === IMAGE_PUBLIC_NAME && (ex?.images || ex?.edits) });
   }
   return rows;
 }
@@ -67,7 +68,7 @@ function comparison(rows, current, en, keep) {
           amount(p.price) + (en ? " / month" : " / mois") :
         p.price ? en ? "Billed monthly" : "Facturation mensuelle" : en ? "Free account" : "Compte gratuit" }),
       fact("chat", ...p.models.map(label => h("span", { text: label + " + BirdCloud" }))),
-      ...(ex?.images || ex?.edits ? [fact("image", images, p.images && h("span", { text: "birdimage + BirdCloud" }))] : []),
+      ...(ex?.images || ex?.edits ? [fact("image", images, p.images && h("span", { text: IMAGE_PUBLIC_NAME + " + BirdCloud" }))] : []),
       ...(p.spaces !== undefined ? [fact("monitor", space)] : []),
       ...(ex ? [h("div", { class: "upgrade-example" },
         h("h4", { text: en ? "One month of usage" : "Exemple sur un mois" }),

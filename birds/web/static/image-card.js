@@ -5,6 +5,7 @@
 // Built with h() only. States: ok (skeleton until the picture is decoded), refused (content rules), quota (the day's
 // allowance), and « the picture is no longer on this device » (a conversation reopened elsewhere).
 import { button, copyText, download, h, icon, state } from "./core.js";
+import { IMAGE_PUBLIC_NAME } from "./answers-i18n.js";
 
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
 const FILE = /^bird-image-([0-9a-f]{8})-v(\d{1,3})\.jpg$/;
@@ -24,8 +25,6 @@ export const IMAGE_STRINGS = {
     "quota.title.one": "Image du jour utilisée",
     version: "Version {n}",
     caption: "Image générée par IA",
-    model: "modèle {model}",
-    via: "via {label}",
     license: "licence {license}",
     loading: "Affichage de l'image…",
     download: "Télécharger",
@@ -37,7 +36,7 @@ export const IMAGE_STRINGS = {
     close: "Fermer",
     copy: "Copier la description",
     copied: "Description copiée",
-    details: "Description envoyée à birdimage",
+    details: `Description envoyée à ${IMAGE_PUBLIC_NAME}`,
     negative: "À éviter",
     seed: "Graine",
     size: "{w} × {h} px",
@@ -78,7 +77,7 @@ export const IMAGE_STRINGS = {
     "quota.deployment": "Bird a atteint son nombre d'images pour aujourd'hui. Cela repart à {time}.",
     "quota.anon": "Création et retouche avec un forfait payant.",
     "closed.title": "Création d’images indisponible",
-    "closed.title.anon": "Créer avec birdimage",
+    "closed.title.anon": `Créer avec ${IMAGE_PUBLIC_NAME}`,
     "quota.closed": "Ce compte ne permet pas de créer ou de retoucher des images.",
     "quota.closed.anon": "Connectez-vous avec un forfait payant pour créer ou retoucher des images.",
     text: "Image générée par IA — {title}",
@@ -96,8 +95,6 @@ export const IMAGE_STRINGS = {
     "quota.title.one": "Daily image used",
     version: "Version {n}",
     caption: "AI-generated picture",
-    model: "model {model}",
-    via: "via {label}",
     license: "licence {license}",
     loading: "Showing the picture…",
     download: "Download",
@@ -109,7 +106,7 @@ export const IMAGE_STRINGS = {
     close: "Close",
     copy: "Copy the description",
     copied: "Description copied",
-    details: "Description sent to birdimage",
+    details: `Description sent to ${IMAGE_PUBLIC_NAME}`,
     negative: "To avoid",
     seed: "Seed",
     size: "{w} × {h} px",
@@ -150,7 +147,7 @@ export const IMAGE_STRINGS = {
     "quota.deployment": "Bird has reached its number of pictures for today. It starts again at {time}.",
     "quota.anon": "Image creation and editing require a paid plan.",
     "closed.title": "Image generation unavailable",
-    "closed.title.anon": "Create with birdimage",
+    "closed.title.anon": `Create with ${IMAGE_PUBLIC_NAME}`,
     "quota.closed": "This account does not allow image creation or editing.",
     "quota.closed.anon": "Sign in with a paid plan to create or edit images.",
     text: "AI-generated picture — {title}",
@@ -254,17 +251,11 @@ export function fileName(w) {
 }
 
 export function sourceLine(w) {
-  const src = w.source || {};
-  // Saved conversations can still contain an older engine name. Use the same public
-  // name in the caption, clipboard and text exports. Keep the provider and licence.
-  return [
-    it("caption"),
-    it("model", { model: "birdimage" }),
-    src.label && !/qwen/i.test(src.label) && it("via", { label: src.label }),
-    src.license && it("license", { license: src.license }),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // Under the picture: the public name and the licence, nothing else. Never the provider, nor an older engine name
+  // a saved conversation may hold in source.label / source.model. « Générée par IA » stays in the alt text, the copy
+  // (imageText) and the file's own metadata.
+  const license = typeof w.source?.license === "string" ? w.source.license.trim() : "";
+  return [IMAGE_PUBLIC_NAME, license && it("license", { license })].filter(Boolean).join(" · ");
 }
 
 const ruleOf = (w) => (Object.hasOwn(IMAGE_STRINGS.fr.refused, String(w.rule)) ? String(w.rule) : "provider");

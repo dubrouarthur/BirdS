@@ -8,7 +8,7 @@ const { chromium } = require("playwright");
 const base = (process.env.BIRD_URL || "http://127.0.0.1:9461").replace(/\/$/, "");
 const shots = process.env.SHOTS;
 const pricing = {
-  image_model: "birdimage",
+  image_model: "BirdImage v1",
   models: [
     {id: "bird35", min_plan: "free", label: "Bird35B"},
     {id: "ext-example", min_plan: "plus", label: "Example", plan_ids: ["plus","pro","max"]},
@@ -130,7 +130,7 @@ async function check(browser, lang, width, colorScheme) {
   assert.match(await panel.innerText(), en
     ? /Each image you generate or edit also uses credits/
     : /Chaque image générée ou retouchée utilise aussi des crédits/);
-  assert.equal(await imageLabel.innerText(), "birdimage + BirdCloud");
+  assert.equal(await imageLabel.innerText(), "BirdImage v1 + BirdCloud");
   const checkWidth = () => page.evaluate(() => Array.from(document.querySelectorAll(".where, .where *"))
     .filter(x => x.clientWidth && x.scrollWidth > x.clientWidth + 1).map(x => x.tagName + x.className));
   // A stale mobile grid rule once put the estimate and the model link in
@@ -251,7 +251,7 @@ async function check(browser, lang, width, colorScheme) {
     assert.equal(await picker.inputValue(), plan);
     assert.equal(await included.isVisible(), plan !== "free");
     assert.equal(await excluded.isVisible(), plan === "free");
-    assert.equal(await imageLabel.textContent(), plan === "free" ? "" : "birdimage + BirdCloud");
+    assert.equal(await imageLabel.textContent(), plan === "free" ? "" : "BirdImage v1 + BirdCloud");
     if (plan === "free") {
       assert.match(await excluded.innerText(), en ? /visitors.*Discovery/ : /sans compte.*Découverte/);
     } else {

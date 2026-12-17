@@ -108,8 +108,9 @@ tire une nouvelle graine. La fiche affiche « Version 2 », liste les versions p
 
 ## 4. La fiche
 
-Image dans un cadre clair ou sombre, texte alternatif = titre + résumé de la description, légende « Image générée par
-IA · modèle Bird Image · via Hugging Face Inference Providers · licence Apache-2.0 », actions **Télécharger**,
+Image dans un cadre clair ou sombre, texte alternatif « Image générée par IA : titre. résumé de la description »,
+légende « BirdImage v1 · licence Apache-2.0 » (la licence vient de `source.license` ; sans licence connue, « BirdImage
+v1 » seul ; jamais le fournisseur, même pour une fiche enregistrée avant), actions **Télécharger**,
 **Régénérer**, **Varier**, **Agrandir**, versions précédentes, puces de suite (« Plus réaliste », « Au coucher du
 soleil », « En aquarelle », « Format paysage »), description envoyée au modèle d'image (repliée, copiable), images
 restantes du jour quand il en reste trois ou moins. Squelette animé tant que l'image n'est pas affichée ; états
@@ -124,8 +125,8 @@ Quand une même réponse porte deux images prêtes ou plus (par exemple les visu
 prenaient plusieurs écrans). Le regroupement vient des résultats d'outil de la réponse (les fiches `image` vérifiées
 par le serveur), jamais de son texte ; une image seule garde sa fiche, un refus ou un quota reste sa propre fiche.
 
-Une grande image à la fois, son titre dessous, puis sa légende (IA, modèle, source, licence : toujours visible pour
-l'image affichée) et exactement les actions de la fiche simple, appliquées à cette image (Retoucher, Télécharger,
+Une grande image à la fois, son titre dessous, puis sa légende (« BirdImage v1 · licence … », toujours visible
+pour l'image affichée) et exactement les actions de la fiche simple, appliquées à cette image (Retoucher, Télécharger,
 Régénérer, Varier, Agrandir, versions, puces). Compteur « 1 / 3 », flèches précédent / suivant sur l'image (jamais de
 retour au début, pas de défilement automatique), bande de vignettes sous l'image (des points quand la fiche fait moins
 de 250 px), glissement au doigt (événements pointeur), flèches du clavier quand le focus est dans le carrousel,
@@ -145,6 +146,23 @@ garde un seul cadre pour le groupe (aussi large que l'image la plus large, aussi
 ajustée à l'écran) : précédent / suivant restent en place d'une image à l'autre. En couleurs forcées, la vignette
 courante garde un anneau épais et son point la couleur de surbrillance du système. Quand la réponse est redessinée,
 la bande ramène la vignette courante dans sa vue.
+
+**Nom public.** Partout où une personne lit le nom du modèle d'image (fiche, ligne d'étapes, crédits écrits dans les
+documents, offres, console), c'est « BirdImage v1 » : `IMAGE_PUBLIC_NAME` dans `birds/harness/imagegen.py` (serveur),
+`birds/web/static/answers-i18n.js` (chat) et `birds/web/admin/cloud-margin.js` (console), que
+`tests/test_image_public_name.py` garde égaux. L'étape d'une image dit ce qui a été fait (« Image créée · BirdImage
+v1 · version 2 », « Image non générée ») et n'affiche ni le texte que l'outil rend au modèle (ses consignes,
+l'identifiant interne, le nom du fichier) ni le service qui l'a dessinée. Les textes lus par le modèle (résultat de
+l'outil, notes de l'agent, défaut renvoyé quand un document Word laisse de côté l'image trouvée :
+`office_media.model_alt`) et les données (`source.model`, libellé de l'endpoint par défaut, métadonnées du fichier)
+gardent l'identifiant interne `IMAGE_BRAND` (« birdimage ») : les changer serait un changement de prompt, à mesurer
+avant / après. La console lit ce libellé, comme celui d'une liste enregistrée avant le changement de nom, en « BirdImage
+v1 » (`imageEndpointLabel`) et le réenregistre en identifiant interne quand on le garde. « Générée par IA » reste là
+où il informe : le texte alternatif, la copie de la fiche, les crédits des documents (« Illustration générée par IA ·
+BirdImage v1 », EN « AI-generated illustration · BirdImage v1 », pour l'image du tour comme pour une image précédente :
+`office_media.ai_credit`) et les métadonnées du fichier téléchargé (marque IPTC « trainedAlgorithmicMedia »,
+`ai_generated` dans la description EXIF). Dans un document Word ou PowerPoint, l'image est réencodée sans ces
+métadonnées : le crédit et le texte alternatif le disent à leur place.
 
 ## 5. Configuration
 

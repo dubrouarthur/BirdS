@@ -3,12 +3,13 @@
 // The session is the console's cookie (HttpOnly); writes carry the X-Bird-Admin header. A key is never typed here:
 // an entry names the environment variable that holds it. Every node is built with textContent (no HTML from data).
 
-import { DEFAULT_MARGIN_BPS, formatMargin, minimumImageDebit, unitEconomics } from "/admin/assets/cloud-margin.js";
+import { DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, imageEndpointLabel, minimumImageDebit, storedImageLabel,
+  unitEconomics } from "/admin/assets/cloud-margin.js";
 
 const TEXT = {
   fr: {
     pill: "Administration", back: "← Console", other: "English", loading: "Chargement…",
-    title: "birdimage · Services de génération",
+    title: `${IMAGE_PUBLIC_NAME} · Services de génération`,
     intro: "Le service auquel Bird demande ses images. Un seul est utilisé à la fois : celui par défaut, s'il est activé et que sa clé est présente. La clé n'est jamais saisie ici : indiquez le nom de la variable d'environnement qui la contient.",
     "src.console": "Liste enregistrée depuis cette page", "src.env": "Liste fournie par l'environnement (BIRD_IMAGE_*)",
     "src.default": "Configuration par défaut", "src.off": "Génération d'image coupée (BIRD_IMAGE=0)",
@@ -55,7 +56,7 @@ const TEXT = {
   },
   en: {
     pill: "Administration", back: "← Console", other: "Français", loading: "Loading…",
-    title: "birdimage · Generation services",
+    title: `${IMAGE_PUBLIC_NAME} · Generation services`,
     intro: "The service Bird asks its pictures from. One is used at a time: the default one, when it is enabled and its key is present. A key is never typed here: give the name of the environment variable that holds it.",
     "src.console": "List saved from this page", "src.env": "List given by the environment (BIRD_IMAGE_*)",
     "src.default": "Default configuration", "src.off": "Image generation switched off (BIRD_IMAGE=0)",
@@ -179,9 +180,10 @@ function resultNode(ep) {
   );
 }
 
-const brand = "birdimage";
+// the public name people read; an endpoint's label goes through the console's one mapping (cloud-margin.js)
+const brand = IMAGE_PUBLIC_NAME;
 const legacy = value => /qwen/i.test(value || "");
-const endpointLabel = ep => legacy(ep.label) ? brand : ep.label;
+const endpointLabel = imageEndpointLabel;
 
 function endpointCard(ep) {
   const off = !ep.enabled;
@@ -388,7 +390,7 @@ function render() {
       d.source === "console" && h("button", { class: "btn btn-quiet btn-small", type: "button", onclick: reset, text: t("reset") }),
       h("button", { class: "btn btn-primary btn-small", type: "button", id: "img-add", disabled: d.endpoints.length >= d.max, onclick: () => openForm(null), text: t("add") }),
     ),
-    formNode(),
+    ...[formNode()].filter(Boolean), // no open form: nothing (replaceChildren would write « null »)
     d.endpoints.length ? h("ul", { class: "img-list" }, d.endpoints.map(endpointCard)) : h("p", { class: "card img-empty", text: t("none") }),
   );
 }
@@ -406,7 +408,8 @@ async function submit(event) {
   const fd = new FormData(event.target);
   const id = String(fd.get("id") || "").trim().toLowerCase(); // prettier-ignore
   const body = {
-    label: String(fd.get("label") || "").trim(),
+    label: storedImageLabel(String(fd.get("label") || "").trim()), // the public name kept: the internal id stored
+
     kind: String(fd.get("kind") || ""),
     base_url: String(fd.get("base_url") || "").trim(),
     model: String(fd.get("model") || "").trim(),

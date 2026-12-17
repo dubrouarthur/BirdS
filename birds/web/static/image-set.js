@@ -1,6 +1,6 @@
 // Several pictures in one answer (generate_image, docs/IMAGES.md): ONE carousel card instead of a stack of cards.
 // The group comes from the answer's own tool results (the image widgets the server checked, birds/web/images_web.py),
-// never from its text. One large picture at a time with its name, AI caption, source and licence, and exactly the
+// never from its text. One large picture at a time with its name and caption (« BirdImage v1 · licence … »), and the
 // actions of a card of its own (image-card.js imageParts, acting on that picture); previous / next over the picture,
 // a strip of thumbnails under it (dots when the card is very narrow), swipe on touch, the arrow keys; no autoplay.
 // Every slide is drawn, stacked in one grid cell, in one shared frame: the card never changes height (no jump).

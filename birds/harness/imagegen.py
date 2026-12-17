@@ -56,7 +56,10 @@ KIND_LABEL = {
 HF_ROUTER = "https://router.huggingface.co"
 HF_HUB_API = "https://huggingface.co/api/models/"
 DEFAULT_MODEL = "Qwen/Qwen-Image-2512"
-IMAGE_BRAND = "birdimage"
+IMAGE_BRAND = "birdimage"  # internal id: the model's texts, endpoint labels, card and file metadata (source.model)
+# The name a person reads: the chat card, the credits written into documents, the offers, the console. The same
+# string as IMAGE_PUBLIC_NAME in birds/web/static/answers-i18n.js (tests/test_image_public_name.py keeps them equal).
+IMAGE_PUBLIC_NAME = "BirdImage v1"
 DEFAULT_KEY_ENV = "HF_TOKEN"
 # Public Hub inferenceProviderMapping for Qwen/Qwen-Image-Edit-2511 (task image-to-image).
 # Keep this separate from text-to-image discovery: never submit an edit to a generator.

@@ -15,7 +15,7 @@ const pricing = {
     { id:"pro", price_cents:2199, months:1, workspaces:4, examples:{ reports:1111, edits:99 } },
     { id:"max", price_cents:9900, months:1, workspaces:6, examples:{ reports:2222, images:231, edits:122 } },
   ],
-  image_model:"birdimage", provider:"private-label", credit_cents:987654, cost_input_micros:987655,
+  image_model:"BirdImage v1", provider:"private-label", credit_cents:987654, cost_input_micros:987655,
 };
 async function scenario(browser, lang, width, role, scope) {
   const en = lang === "en", phone = width < 600, max = role === "max";
@@ -126,7 +126,7 @@ async function scenario(browser, lang, width, role, scope) {
     if (phone) await modal.locator("select").selectOption("plus");
     else await modal.locator('input[value="essential"]').press("ArrowDown");
     await detail.getByText(/Mandarine/).waitFor();
-    assert.match(await detail.innerText(), /birdimage/);
+    assert.match(await detail.innerText(), /BirdImage v1 \+ BirdCloud/);
     assert.doesNotMatch(await modal.textContent(), /private-label|987654|987655/);
     await fits();
     await shot("plus");
