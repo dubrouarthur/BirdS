@@ -903,7 +903,10 @@ def test_static_payload_budget():
     publish = {STATIC_DIR / n for n in ("canvas-publish.js", "canvas-publish-data.js", "canvas-publish-chip.js",
                                         "canvas-publish.css", "publish-settings.js", "publish-done.js", "publish-done.css",
                                         "canvas-publish-manage.js")}  # « Gérer »: versions, rollback, take offline
-    assert sum(p.stat().st_size for p in publish) < 86_000
+    # review of 17/12/2026 (+7.2 kB): the access really granted and the Vercel team on the card, a way back after
+    # « Déconnecter », the compact chip (glyph + count), the landing page in Bird's language and theme with its six
+    # outcomes, « et N autres », the toast of a publication whose dialog was closed. Measured 90185.
+    assert sum(p.stat().st_size for p in publish) < 91_700
     assert not {p.name for p in publish} & set(assets.ENGINE)  # none is in the first screen's graph
     revisions |= publish
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}
@@ -941,8 +944,10 @@ def test_static_payload_budget():
     canvas = {STATIC_DIR / name for name in ("canvas.js", "canvas.css", "charts2.js")}
     labels = STATIC_DIR / "canvas-i18n.js"
     assert sum(p.stat().st_size for p in cloud) <= 16_000
-    assert sum(p.stat().st_size for p in canvas) <= 470_697
-    assert labels.stat().st_size <= 40_062
+    # the canvas bundler promotes a script with import/export to a module and names a page that is a script (+0.7 kB,
+    # 17/12/2026, merged with the publish chip: measured 470097)
+    assert sum(p.stat().st_size for p in canvas) <= 470_700
+    assert labels.stat().st_size <= 39_800
     center = {STATIC_DIR / name for name in ("cloud-center.js", "cloud-center.css", "env-startup.js")}
     assert sum(p.stat().st_size for p in center) <= 18_000
     consent = STATIC_DIR / "workspace-consent.js"
@@ -1505,6 +1510,8 @@ def test_static_payload_budget():
     # Measured 4475765.
     # « Publier »: the Session panel's « En ligne sur … » row with its bilingual labels and the catalogue's hook for
     # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
+    # Write-path fixes (17/12/2026): module scripts and a page that is a script in the bundler, the refusals said in
+    # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
     assert total < 4482731, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

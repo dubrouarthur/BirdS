@@ -311,7 +311,7 @@ class RemoteStore(Store):
     """``Store`` with the projects in Supabase and a cache in this instance's temporary folder."""
 
     def __init__(self, remote, ring: crypto.Keyring, secret: bytes, ttl_days: float = 30.0, *,
-                 cache: str | os.PathLike | None = None, max_projects: int = 50, max_owner_bytes: int = 200_000_000,
+                 cache: str | os.PathLike | None = None, max_projects: int = 500, max_owner_bytes: int = 200_000_000,
                  max_project_bytes: int = 45_000_000):  # fmt: skip
         if ring is None:
             raise ValueError("the Supabase code store needs BIRD_DATA_KEY")
@@ -693,7 +693,7 @@ def store_from(settings, env=None) -> Store:
         mb = 1_000_000
         return RemoteStore(SupabaseCode(settings.supabase_url, settings.supabase_secret_key),
                            crypto.Keyring.from_env(), settings.signing_secret, ttl,
-                           max_projects=int(_env_num(env, "BIRD_CODE_MAX_PROJECTS", 50)),
+                           max_projects=int(_env_num(env, "BIRD_CODE_MAX_PROJECTS", 500)),
                            max_owner_bytes=int(_env_num(env, "BIRD_CODE_QUOTA_MB", 200) * mb),
                            max_project_bytes=int(_env_num(env, "BIRD_CODE_PROJECT_MB", 45) * mb))  # fmt: skip
     return Store(env.get("BIRD_CODE_DIR") or None, settings.signing_secret, ttl)

@@ -76,7 +76,7 @@ async function walk(browser, w, scheme) {
   await tab.waitForURL(/__fake\/vercel\/install/);
   await shot(p, "f2-attente", w, scheme);
   await tab.locator("#allow").click();
-  await tab.waitForSelector(".pd.is-ok, .pd.is-declined, .pd.is-failed");
+  await tab.waitForSelector(".pd.is-ok, .pd.is-failed");
   check(await tab.locator(".pd.is-ok").count() === 1, "the landing page says Vercel is connected");
   check(!(await tab.content()).includes("vca_"), "no token on the landing page");
   await shot(tab, "f2-retour", w, scheme);
@@ -91,6 +91,7 @@ async function walk(browser, w, scheme) {
   const cardText = await p.locator(".pb-card").innerText();
   check(cardText.includes("invites-de-la-fete.vercel.app"), "the card shows the address");
   check(/3 (fichiers|files)/.test(cardText), "the card counts the files");
+  check(cardText.includes("ines-martin"), "the card names the Vercel team it publishes to");
   await shot(p, "f4-carte", w, scheme);
   await p.locator('[data-k="pub-name-edit"]').click();
   await p.locator('[data-k="pub-name"]').fill("Invités Inès");

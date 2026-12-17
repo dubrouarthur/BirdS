@@ -27,11 +27,13 @@ import logging
 import os
 import re
 import secrets as pysecrets
+import threading
 import time
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from birds.canvas import gitrepo
 from birds.canvas.gitrepo import GitError
@@ -44,6 +46,8 @@ from .studio import seal
 _LOG = logging.getLogger("birds.publish")
 CONFIRM_TTL = 600
 MAX_VERSIONS = 30
+HELD = ("live", "unverified", "pending")  # Bird has a project at Vercel for this app (pending: created, not online yet)
+ABOUT_BYTES = 3000  # the connector record's « about » column is capped (4000 bytes): the list stays under it
 MAX_APPS = 40  # the « Créé par Bird » list kept beside the connection
 COOKIE = "bird_vc_oauth"
 OAUTH_PATH = "/api/publish/vercel/oauth"
@@ -58,6 +62,8 @@ MESSAGES = {
     "vercel_lost": {"fr": "La connexion a expiré.", "en": "The connection has expired."},
     "vercel_scope": {"fr": "Bird n'a pas le droit de créer un projet dans cet espace Vercel. Autorisez « Tous les projets ».",
                      "en": "Bird is not allowed to create a project in this Vercel team. Allow “All projects”."},
+    "vercel_forbidden": {"fr": "Vercel a refusé cette action dans cet espace. Rien n'a été modifié. Réessayez ; si le refus continue, reconnectez Vercel dans Réglages › Connecteurs.",
+                         "en": "Vercel refused this action in this team. Nothing was changed. Try again; if it keeps being refused, reconnect Vercel in Settings › Connectors."},
     "vercel_name_taken": {"fr": "Cette adresse est déjà utilisée. Essayez {hint}.",
                           "en": "This address is already in use. Try {hint}."},
     "vercel_rate": {"fr": "L'hébergeur demande d'attendre un peu avant de réessayer.",
@@ -99,6 +105,17 @@ MESSAGES = {
     "not_published": {"fr": "Cette app n'est pas en ligne.", "en": "This app is not online."},
     "bad_version": {"fr": "Cette version n'a jamais été publiée.", "en": "This version was never published."},
     "store": {"fr": "Vos connexions sont momentanément indisponibles.", "en": "Your connections are temporarily unavailable."},
+    "not_found": {"fr": "Ce projet est introuvable.", "en": "This project was not found."},
+    "rate_limited": {"fr": "Trop de demandes. Réessayez dans un instant.", "en": "Too many requests. Try again in a moment."},
+    "confirm_required": {"fr": "Confirmez d'abord.", "en": "Confirm first."},
+    "other_connection": {"fr": "Cette app a été publiée avec une autre connexion Vercel. Reconnectez ce compte Vercel pour la retirer du web, ou retirez-la depuis Vercel.",
+                         "en": "This app was published with another Vercel connection. Reconnect that Vercel account to take it offline, or remove it from Vercel."},
+    "vercel_gone": {"fr": "Le projet de cette app n'existe plus chez l'hébergeur. Rien n'a été publié : préparez une nouvelle publication.",
+                    "en": "This app's project no longer exists at the hosting service. Nothing was published: prepare a new publication."},
+    "vercel_alias": {"fr": "L'hébergeur n'a pas pu attribuer l'adresse. La version précédente reste en ligne.",
+                     "en": "The hosting service could not assign the address. The previous version stays online."},
+    "vercel_settings": {"fr": "L'hébergeur a refusé de servir ces fichiers tels quels (dossier public/ ou package.json). Rien n'a été publié.",
+                        "en": "The hosting service refused to serve these files as they are (a public/ folder or a package.json). Nothing was published."},
     "busy": {"fr": "Une publication est déjà en cours pour cette app.", "en": "A publication is already running for this app."},
 }
 
@@ -179,6 +196,23 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     makes. ``http_factory()``: a fresh httpx client (tests and the local demo: a fake Vercel)."""
     secret = settings.signing_secret
     running: set[str] = set()
+    running_lock = threading.Lock()
+
+    def reserve(token: str) -> bool:
+        """One publication at a time per project (in this process), taken before any network call."""
+        with running_lock:
+            if token in running:
+                return False
+            running.add(token)
+            return True
+
+    def release(token: str) -> None:
+        with running_lock:
+            running.discard(token)
+
+    def fingerprint(cred: dict) -> str:
+        """Which Vercel installation: on the signed card and kept with the publication (never the id itself)."""
+        return hashlib.sha256(cred["i"].encode()).hexdigest()[:16]
 
     if egress_cfg is None:
         from pathlib import Path
@@ -220,9 +254,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         try:
             repo = store.open(token)
         except GitError:
-            raise HTTPException(404, {"code": "not_found", "message": "not found"}) from None
+            raise fail(404, "not_found", lang) from None
         if not store.allowed(token, who(request)):
-            raise HTTPException(404, {"code": "not_found", "message": "not found"})
+            raise fail(404, "not_found", lang)
         return repo
 
     # ---- the account's sealed connection
@@ -271,23 +305,52 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             raise
         return pv.Vercel(token, cred.get("t"), h, egress_cfg)
 
+    def known(e: pv.VercelError, api, cred: dict) -> pv.VercelError:
+        """A 403 said for what it is: « autorisez tous les projets » only when the installation really is limited
+        to selected projects (Vercel says so); otherwise a refusal whose reason Bird does not know, and does not
+        invent."""
+        if e.code != "scope" or api.selection(cred["i"]) == "selected":
+            return e
+        return pv.VercelError("forbidden", 403)
+
     def vfail(e: pv.VercelError, lang: str, **extra) -> HTTPException:
-        status = (401 if e.code == "lost" else 403 if e.code == "scope" else 409 if e.code == "name_taken"
+        status = (401 if e.code == "lost" else 404 if e.code == "gone" else 403 if e.code in ("scope", "forbidden") else 409 if e.code == "name_taken"
                   else 429 if e.code == "rate" else 402 if e.code == "plan" else 404 if e.code == "not_found"
                   else 502)  # fmt: skip
         return fail(status, "vercel_" + e.code, lang, **extra)
 
-    def remember_app(me, account, rec: dict, sealed: str, app_row: dict | None, key: str) -> None:
-        """The « Créé par Bird » line of the connection (name, address, state: nothing secret)."""
-        about = dict(rec.get("about") or {})
-        apps = [a for a in about.get("apps") or [] if isinstance(a, dict) and a.get("k") != key]
-        if app_row:
-            apps.insert(0, {**app_row, "k": key})
-        about["apps"] = apps[:MAX_APPS]
-        spec = {"id": pv.RECORD_ID, "url": pv.RECORD_URL, "label": "Vercel", "auth": {"kind": "oauth"}, "tools": [],
-                "about": about}  # fmt: skip
+    def app_rows(rec: dict | None) -> list[dict]:
+        return [a for a in ((rec or {}).get("about") or {}).get("apps") or [] if isinstance(a, dict)]
+
+    def counted(rec: dict | None, but: str = "") -> int:
+        """Apps that hold a place in the account's limit: everything Bird has at Vercel (online, to check, or a
+        project created whose first publication did not finish), except the project being published."""
+        return sum(1 for a in app_rows(rec) if a.get("state") != "offline" and a.get("k") != but)
+
+    def remember_app(me, account, sealed: str, app_row: dict | None, key: str) -> None:
+        """The « Créé par Bird » line of the connection (name, address, state: nothing secret). Written on the
+        record as it is NOW: when the connection was removed or replaced meanwhile (« Déconnecter » during a
+        publication), nothing is written, so a credential that was deleted never comes back."""
         try:
-            account.store.call("save", me.user_id, {"connector": spec, "token_sealed": sealed})
+            rec = record_of(me, account)
+            now = account.store.call("secrets", me.user_id, {"ids": [pv.RECORD_ID]})["secrets"].get(pv.RECORD_ID)
+            if rec is None or not now or now != sealed:
+                return
+            about = dict(rec.get("about") or {})
+            apps = [a for a in app_rows(rec) if a.get("k") != key]
+            if app_row:
+                apps.insert(0, {"k": key, **{f: str(app_row.get(f) or "")[:80] for f in ("name", "host", "state", "title")}})
+            apps = apps[:MAX_APPS]
+            # the record's « about » is a small column: the oldest lines go first, a line that counts is never cut
+            while len(apps) > 1 and len(json.dumps({**about, "apps": apps}, ensure_ascii=False).encode()) > ABOUT_BYTES:
+                gone = next((n for n in range(len(apps) - 1, 0, -1) if apps[n].get("state") == "offline"), None)
+                if gone is None:
+                    break
+                apps.pop(gone)
+            about["apps"] = apps
+            spec = {"id": pv.RECORD_ID, "url": pv.RECORD_URL, "label": "Vercel", "auth": {"kind": "oauth"}, "tools": [],
+                    "about": about}  # fmt: skip
+            account.store.call("save", me.user_id, {"connector": spec, "token_sealed": now})
         except Exception:  # noqa: BLE001 - the app is online all the same: only the list is behind
             _LOG.warning("publish: the connection's app list was not updated")
 
@@ -339,9 +402,13 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     def vercel_oauth_start(request: Request):
         cfg = on(request)
         guard_request(request)
+        # Only Bird's own page may start a connection: a link or a frame on another site cannot plant the cookie
+        # (browsers say where a navigation comes from; « none » is an address typed by the person).
+        if (request.headers.get("sec-fetch-site") or "same-origin").lower() not in ("same-origin", "none"):
+            return _page("", "origin")
         me, account = codegit_account.current(request)
         if account is None:
-            raise fail(401, "account_required")
+            return _page("", "account")  # said on the page of the tab, which tells the dialog (never raw JSON)
         nonce = pysecrets.token_urlsafe(18)
         state = tokens.sign({"k": "vc_oauth", "n": binding(nonce, me.owner)}, secret, 600)
         r = RedirectResponse(pv.install_url(cfg, state), status_code=302)
@@ -351,9 +418,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
     @app.get(OAUTH_PATH + "/callback")
     async def vercel_oauth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
-        cfg = on(request)
+        cfg = await asyncio.to_thread(on, request)
         if not rate_allow(request):
-            raise HTTPException(429, {"code": "rate_limited", "message": "too many requests"})
+            return _page("", "rate")
         nonce = request.cookies.get(COOKIE) or ""
         me, account = await asyncio.to_thread(codegit_account.current, request)
         if error or not code:
@@ -406,10 +473,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         """« Déconnecter »: Bird's access is removed at Vercel (best effort) and the sealed record deleted. The
         apps stay online on the person's account; Bird can no longer update them."""
         lang = lang_of(body.lang)
-        cfg = gate(request, lang)
-        me, account = member(request, lang)
+        cfg = await asyncio.to_thread(gate, request, lang)
+        me, account = await asyncio.to_thread(member, request, lang)
         if body.confirm is not True:
-            raise HTTPException(422, {"code": "confirm_required", "message": "confirm first"})
+            raise fail(422, "confirm_required", lang)
 
         def work() -> bool:
             revoked = False
@@ -433,7 +500,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
     # ---- the card and the publication
 
-    def plan(body: PrepareBody, repo, meta: dict, lang: str) -> dict:
+    def plan(body: PrepareBody, repo, meta: dict, lang: str, inst: str) -> dict:
         pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
         tip = repo.ref()
         if not tip:
@@ -459,14 +526,17 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         hard = pv.hard_secrets(blobs)
         blocked = report["secrets"] + [{"path": p, "why": "supabase_secret"} for p in hard
                                        if not any(s["path"] == p for s in report["secrets"])]  # fmt: skip
-        live = pub.get("state") in ("live", "unverified") and isinstance(pub.get("project"), str)
-        if live:
+        held = pub.get("state") in HELD and isinstance(pub.get("project"), str) and bool(pub.get("project"))
+        # published with another Vercel connection: this one cannot update that project, so it is a new publication
+        # (a publication made before the fingerprint was kept counts as this connection's)
+        other = held and bool(pub.get("inst")) and pub.get("inst") != inst
+        if held and not other:
             target = {"mode": "update", "name": pub.get("name") or "", "project": pub["project"]}
         else:
             name = (body.name or "").strip().lower() or pv.slug_of(meta.get("name"))
             if not pv.valid_slug(name):
                 raise fail(422, "bad_name", lang)
-            target = {"mode": "new", "name": name, "project": ""}
+            target = {"mode": "new", "name": name, "project": "", **({"other": True} if other else {})}
         digest = hashlib.sha256("\n".join(f"{p}:{tree[p][1]}" for p in sorted(files)).encode()).hexdigest()[:32]
         return {"head": head, "tip": tip, "subject": commit.subject, "files": blobs, "report": report,
                 "blocked": blocked[:20], "hidden": hidden[:20], "target": target, "digest": digest,
@@ -478,28 +548,28 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         """« Ce qui sera publié »: the address, the files and their size, the last changes, what blocks or needs a
         tick, and a confirmation signed for ten minutes over exactly that. Nothing is sent anywhere yet."""
         lang = lang_of(body.lang)
-        gate(request, lang)
-        me, account = member(request, lang)
+        await asyncio.to_thread(gate, request, lang)  # the session is read off the event loop
+        me, account = await asyncio.to_thread(member, request, lang)
         repo = opened(body.project, lang, request)
 
         def work() -> dict:
             meta = store.meta(body.project)
             rec, cred, _ = credential(me, account, lang)
             team = str((rec.get("about") or {}).get("team") or "")
-            inst = hashlib.sha256(cred["i"].encode()).hexdigest()[:16]
+            inst = fingerprint(cred)
             if body.action == "unpublish":
                 pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
-                if pub.get("state") not in ("live", "unverified") or not pub.get("project"):
+                if pub.get("state") not in HELD or not pub.get("project"):
                     raise fail(409, "not_published", lang)
+                if pub.get("inst") and pub["inst"] != inst:
+                    raise fail(409, "other_connection", lang)
                 confirm = tokens.sign({"k": "unpublish", "p": project_key(body.project), "v": pub["project"],
                                        "inst": inst}, secret, CONFIRM_TTL)  # fmt: skip
                 return {"action": "unpublish", "host": pub.get("host"), "confirm": confirm, "expires_in": CONFIRM_TTL}
-            p = plan(body, repo, meta, lang)
+            p = plan(body, repo, meta, lang, inst)
             t = p["target"]
-            if t["mode"] == "new":
-                apps = [a for a in (rec.get("about") or {}).get("apps") or [] if isinstance(a, dict) and a.get("state") == "live"]
-                if len(apps) >= limit():
-                    raise fail(409, "limit_apps", lang, limit=limit())
+            if t["mode"] == "new" and counted(rec, project_key(body.project)) >= limit():
+                raise fail(409, "limit_apps", lang, limit=limit())
             last = repo.log(p["head"], limit=1)
             parent = last[0].parents[0] if last and last[0].parents and repo.has(last[0].parents[0]) else None
             pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
@@ -507,7 +577,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             changes = repo.changes(since, p["head"])
             out = {"action": "publish", "mode": t["mode"], "name": t["name"],
                    "address": (pub.get("host") if t["mode"] == "update" else None) or f"{t['name']}.vercel.app",
-                   "address_final": t["mode"] == "update", "team": team, "head": p["head"][:7],
+                   "address_final": t["mode"] == "update" and bool(pub.get("host")), "other": bool(t.get("other")), "team": team, "head": p["head"][:7],
                    "message": p["subject"][:200], "version": p["next"], "rollback": p["rollback"],
                    "count": len(p["files"]), "bytes": p["report"]["bytes"], "files": sorted(p["files"])[:200],
                    "report": {"executables": p["report"]["executables"], "large": p["report"]["large"]},
@@ -531,7 +601,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         if card.get("k") != kind or card.get("p") != project_key(body.project):
             raise fail(409, "confirm_stale", lang)
         rec, cred, sealed = credential(me, account, lang)
-        if card.get("inst") != hashlib.sha256(cred["i"].encode()).hexdigest()[:16]:
+        if card.get("inst") != fingerprint(cred):
             raise fail(409, "confirm_stale", lang)  # another Vercel connection than the one the card showed
         return me, account, repo, card, rec, cred, sealed
 
@@ -543,7 +613,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         cfg = gate(request, lang)
         me, account, repo, card, rec, cred, sealed = checked(body, request, "publish", lang)
         meta = store.meta(body.project)
-        p = plan(body, repo, meta, lang)
+        inst = fingerprint(cred)
+        p = plan(body, repo, meta, lang, inst)
         if p["blocked"]:
             raise fail(422, "secret_found", lang, files=[b["path"] for b in p["blocked"]])
         if card.get("head") != p["head"] or card.get("t") != p["target"] or card.get("d") != p["digest"]:
@@ -551,15 +622,21 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         missing = [k for k in card.get("ack") or [] if k not in body.ack]
         if missing:
             raise fail(409, "ack_required", lang, missing=missing)
-        if body.project in running:
-            raise fail(409, "busy", lang)
-        try:
-            api = client(cfg, cred)
-        except pv.VercelError as e:
-            raise vfail(e, lang) from None
-        running.add(body.project)
         key = project_key(body.project)
         t = p["target"]
+        if not reserve(body.project):
+            raise fail(409, "busy", lang)
+        try:
+            # the limit again, on the record as it is now (two cards prepared side by side)
+            if t["mode"] == "new" and counted(record_of(me, account), key) >= limit():
+                raise fail(409, "limit_apps", lang, limit=limit())
+            api = client(cfg, cred)
+        except pv.VercelError as e:
+            release(body.project)
+            raise vfail(e, lang) from None
+        except BaseException:
+            release(body.project)
+            raise
         files = p["files"]
 
         def line(**event) -> bytes:
@@ -572,8 +649,29 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 yield line(step="project", state="run")
                 if t["mode"] == "update":
                     project = api.project(t["project"])
-                if project is None:
+                    if project is None:
+                        # the card said « update »: never a new project in silence. The record is cleared so that
+                        # the next card is a new publication, with its own address and the limit checked.
+                        with store.lock(body.project):
+                            m = store.meta(body.project)
+                            cur = m.get("publish") if isinstance(m.get("publish"), dict) else {}
+                            m["publish"] = {**cur, "state": "offline", "project": "", "current": None, "head": None}
+                            store.write_meta(body.project, m)
+                        remember_app(me, account, sealed, None, key)
+                        raise pv.VercelError("gone", 404)
+                else:
                     project = api.create_project(t["name"])
+                    # kept at once: if anything fails after this, the retry updates this project (no orphan, no
+                    # name taken by ourselves) and it holds its place in the account's limit
+                    with store.lock(body.project):
+                        m = store.meta(body.project)
+                        cur = m.get("publish") if isinstance(m.get("publish"), dict) else {}
+                        m["publish"] = {**cur, "provider": "vercel", "project": project["id"], "name": project["name"],
+                                        "state": "pending", "inst": inst, "host": None, "url": None, "current": None,
+                                        "head": None, "versions": [v for v in cur.get("versions") or [] if isinstance(v, dict)]}  # fmt: skip
+                        store.write_meta(body.project, m)
+                    remember_app(me, account, sealed, {"name": project["name"], "state": "pending",
+                                                       "title": str(m.get("name") or "")}, key)  # fmt: skip
                 yield line(step="project", state="done")
                 step = "upload"
                 total = len(files)
@@ -599,7 +697,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                     version = {"n": n, "head": p["head"], "at": now, "subject": p["subject"][:200],
                                "files": len(files), "bytes": p["report"]["bytes"], "deployment": dep["id"],
                                "verified": bool(check["ok"]), **({"of": p["rollback"]} if p["rollback"] else {})}  # fmt: skip
-                    m["publish"] = {**pub, "provider": "vercel", "project": project["id"], "name": project["name"],
+                    m["publish"] = {**pub, "provider": "vercel", "project": project["id"], "name": project["name"], "inst": inst,
                                     "host": host or pub.get("host"), "url": f"https://{host}" if host else pub.get("url"),
                                     "state": state, "seq": n, "current": n, "head": p["head"], "at": now,
                                     "team": str((rec.get("about") or {}).get("team") or ""),
@@ -607,8 +705,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                                                  + [version])[-MAX_VERSIONS:]}  # fmt: skip
                     store.write_meta(body.project, m)
                 view = public_view(m["publish"])
-                remember_app(me, account, rec, sealed, {"name": project["name"], "url": view["url"], "host": view["host"], "state": state,
-                                                        "version": n, "title": str(m.get("name") or "")[:80]}, key)  # fmt: skip
+                remember_app(me, account, sealed, {"name": project["name"], "host": view["host"], "state": state,
+                                                   "title": str(m.get("name") or "")}, key)  # fmt: skip
                 _LOG.info("publish: %d files online, verified=%s", len(files), bool(check["ok"]))  # no name, no URL
                 if not check["ok"]:
                     code = "verify_protected" if check.get("why") == "protected" else "verify_failed"
@@ -618,6 +716,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 yield line(step="verify", state="done")
                 yield line(done=True, publication=view, exact=bool(check.get("exact")), version=n)
             except pv.VercelError as e:
+                e = known(e, api, cred)
                 code = "vercel_" + e.code
                 hint = f"{t['name']}-2"[:52] if e.code == "name_taken" else ""
                 yield line(step=step, state="failed")
@@ -631,10 +730,14 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 yield line(step=step, state="failed")
                 yield line(error={"code": "vercel_refused", "step": step, "message": msg("vercel_refused", lang)})
             finally:
-                running.discard(body.project)
+                release(body.project)
                 api.close()
 
-        return StreamingResponse(stream(), media_type="application/x-ndjson",
+        def end() -> None:  # the stream was never read (the person left at once): the place is given back all the same
+            release(body.project)
+            api.close()
+
+        return StreamingResponse(stream(), media_type="application/x-ndjson", background=BackgroundTask(end),
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})  # fmt: skip
 
     @app.post("/api/publish/unpublish")
@@ -642,18 +745,23 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         """« Retirer du web »: the project is deleted at Vercel (the address stops answering). The Bird project,
         its versions and the list of what was published are kept."""
         lang = lang_of(body.lang)
-        cfg = gate(request, lang)
-        me, account, repo, card, rec, cred, sealed = checked(body, request, "unpublish", lang)
+        cfg = await asyncio.to_thread(gate, request, lang)
+        me, account, repo, card, rec, cred, sealed = await asyncio.to_thread(checked, body, request, "unpublish", lang)
 
         def work() -> dict:
             meta = store.meta(body.project)
             pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
-            if pub.get("project") != card.get("v") or pub.get("state") not in ("live", "unverified"):
+            if pub.get("project") != card.get("v") or pub.get("state") not in HELD:
                 raise fail(409, "confirm_stale", lang)
+            if pub.get("inst") and pub["inst"] != fingerprint(cred):
+                # another Vercel account than the one that holds the project: a 404 there would not mean « removed »
+                raise fail(409, "other_connection", lang)
             try:
                 api = client(cfg, cred)
                 try:
                     api.delete_project(pub["project"])
+                except pv.VercelError as e:
+                    raise known(e, api, cred) from None
                 finally:
                     api.close()
             except pv.VercelError as e:
@@ -667,7 +775,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                     store.write_meta(body.project, m)
             except GitError:
                 raise fail(409, "busy", lang) from None
-            remember_app(me, account, rec, sealed, None, project_key(body.project))
+            remember_app(me, account, sealed, None, project_key(body.project))
             return {"ok": True, "publication": public_view(m["publish"])}
 
         return await asyncio.to_thread(work)

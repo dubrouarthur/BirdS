@@ -489,7 +489,7 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
 - **durée** : `BIRD_CODE_TTL_DAYS` (30) sans usage → ligne et archive supprimées (au plus une fois par heure, à la
   création d'un projet) ; compte supprimé → `user_id` passe à null : projet refusé aussitôt, puis balayé ; création
   jamais écrite → balayée après un jour ;
-- **quotas** : `BIRD_CODE_MAX_PROJECTS` (50 projets), `BIRD_CODE_QUOTA_MB` (200 Mo d'archives), `BIRD_CODE_PROJECT_MB`
+- **quotas** : `BIRD_CODE_MAX_PROJECTS` (500 projets), `BIRD_CODE_QUOTA_MB` (200 Mo d'archives), `BIRD_CODE_PROJECT_MB`
   (45 Mo par archive) par propriétaire, vérifiés dans la base (`413 quota` / `too_large`, message FR/EN) ; Supabase
   injoignable → `503 store_error` « réessayez dans un instant ».
 

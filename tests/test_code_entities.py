@@ -65,6 +65,29 @@ def test_project_write_saves_the_decoded_page_and_says_so(tmp_path):
     assert repo.files_at(None)["index.html"] == PAGE.encode()
 
 
+@pytest.mark.parametrize("marker", ["#!/usr/bin/env html", "#!/usr/bin/env node\nimport * as THREE from 'three';\n",
+                                    "# placeholder\n", "TODO"])
+def test_a_marker_is_not_saved_as_the_entry_page(tmp_path, marker):
+    from birds.harness import guard
+    from birds.web import codegit_tools, codegit_web
+
+    store = codegit_web.Store(tmp_path / "objects", b"e" * 32)
+    token, repo = store.new("Loire", {"kind": "bird"})
+    tools = {t.name: t for t in codegit_tools.work_tools(store, token, lang="fr")}
+    with pytest.raises(guard.ToolError, match="marker, not a page"):
+        tools["project_write"].run(dict(path="index.html", content=marker))
+    assert not repo.ref()
+    tools["project_write"].run(dict(path="index.html", content=PAGE))
+    assert repo.files_at(None)["index.html"] == PAGE.encode()
+
+
+def test_a_shebang_is_refused_in_any_page_but_text_fragments_stay_legal():
+    assert "marker" in incomplete_html("pages/histoire.html", "#!/usr/bin/env html")
+    assert incomplete_html("partials/note.html", "Bonjour") == ""
+    assert incomplete_html("snippet.html", "<h1>Bloc</h1>") == ""
+    assert incomplete_html("index.html", "<p>Suite</p>", continuation=True) == ""
+
+
 def test_project_edit_decodes_escaped_quotes_and_leaves_a_shown_sample_alone(tmp_path):
     from birds.canvas.coderepair import decode_edits
     from birds.web import codegit_tools, codegit_web
@@ -93,26 +116,3 @@ def test_project_edit_decodes_escaped_quotes_and_leaves_a_shown_sample_alone(tmp
                         ("notes.md", [{"old": "a", "new": "&lt;b&gt;x&lt;/b&gt;"}]), ("index.html", "x"),
                         ("index.html", [{"old": 1, "new": "&lt;p&gt;x&lt;/p&gt;"}])):
         assert decode_edits(path, page, edits) == (edits, False)
-
-
-@pytest.mark.parametrize("marker", ["#!/usr/bin/env html", "#!/usr/bin/env node\nimport * as THREE from 'three';\n",
-                                    "# placeholder\n", "TODO"])
-def test_a_marker_is_not_saved_as_the_entry_page(tmp_path, marker):
-    from birds.harness import guard
-    from birds.web import codegit_tools, codegit_web
-
-    store = codegit_web.Store(tmp_path / "objects", b"e" * 32)
-    token, repo = store.new("Loire", {"kind": "bird"})
-    tools = {t.name: t for t in codegit_tools.work_tools(store, token, lang="fr")}
-    with pytest.raises(guard.ToolError, match="marker, not a page"):
-        tools["project_write"].run(dict(path="index.html", content=marker))
-    assert not repo.ref()
-    tools["project_write"].run(dict(path="index.html", content=PAGE))
-    assert repo.files_at(None)["index.html"] == PAGE.encode()
-
-
-def test_a_shebang_is_refused_in_any_page_but_text_fragments_stay_legal():
-    assert "marker" in incomplete_html("pages/histoire.html", "#!/usr/bin/env html")
-    assert incomplete_html("partials/note.html", "Bonjour") == ""
-    assert incomplete_html("snippet.html", "<h1>Bloc</h1>") == ""
-    assert incomplete_html("index.html", "<p>Suite</p>", continuation=True) == ""

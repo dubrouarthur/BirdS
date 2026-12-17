@@ -1,5 +1,5 @@
 // The « Publier » button of the code canvas (docs/PUBLISH.md), and what it becomes once the app is online: « En
-// ligne », « 2 modifications à publier ». Loaded with the canvas; it stays an empty slot, and loads nothing else,
+// ligne », « 2 versions à publier ». Loaded with the canvas; it stays an empty slot, and loads nothing else,
 // until the server says publishing is set up (/api/code/project/config: « publish »). The dialog, its sentences and
 // its styles are fetched on the first need.
 
@@ -61,8 +61,12 @@ function draw(slot) {
       if (act || !m.openManage) m.openPublish(ctx, { card: chip.kind !== "publish" });
       else m.openManage(ctx);
     },
-  }, chip.kind === "publish" ? icon("upload") : h("span", { class: "cv-publed", "aria-hidden": "true" }), h("span", { class: "cv-pubchip-text", text: label }));
+  }, chip.kind === "live" ? h("span", { class: "cv-publed", "aria-hidden": "true" }) : icon(chip.kind === "unverified" ? "alert" : "upload"),
+    chip.kind === "behind" && h("span", { class: "cv-pubchip-n num", "aria-hidden": "true", text: String(chip.n) }), // the count, when the row is narrow
+    h("span", { class: "cv-pubchip-text", text: label }));
+  const held = slot.contains(document.activeElement); // a redraw never drops the keyboard focus
   slot.replaceChildren(btn);
+  if (held) btn.focus();
 }
 
 async function act(slot, what) {
