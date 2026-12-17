@@ -103,7 +103,10 @@ Après ce correctif, kanban et budget repassés deux fois avec le code livré :
 Résultat : 4 tours sur 4 finis par une réponse, 0 marqueur, 0 refus de sujet. Les deux budgets ont leur script.
 Pages : 3 sur 4 sans erreur JavaScript. Le budget du passage 3 lève une erreur dans son propre code : `app.js` crée
 `new BudgetLogic()` sans lui passer les données, d'où « Cannot read properties of undefined (reading
-'getMonthlyStats') ». C'est une erreur du code généré, pas une boucle ; la vérification de fin ne la voit pas encore.
+'getMonthlyStats') ». C'est une erreur du code généré, pas une boucle. Sur ce banc local, Bird Runner n'est pas
+configuré : la page n'est pas ouverte dans un navigateur et la réponse le dit (« Non vérifié dans le navigateur »). En
+production, la vérification de la page relève les erreurs JavaScript (au chargement et après les clics) et les renvoie
+au modèle avant qu'il conclue.
 
 ## Ce qui est en place
 
