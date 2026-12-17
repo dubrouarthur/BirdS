@@ -1,4 +1,7 @@
 // Gross margin is a guide. Only the data format determines validity.
+// The image model's public name in the console, as people read it everywhere else: the same string as
+// IMAGE_PUBLIC_NAME in birds/harness/imagegen.py and birds/web/static/answers-i18n.js (tests/test_image_public_name.py).
+export const IMAGE_PUBLIC_NAME = "BirdImage v1";
 const valid = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
 const baseRates = ["input_micros", "output_micros", "cost_input_micros", "cost_output_micros"];
 export const cacheRates = ["cached_input_micros", "cost_cached_input_micros"];

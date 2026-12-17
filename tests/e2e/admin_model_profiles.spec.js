@@ -196,7 +196,7 @@ async function check(browser, lang, width) {
   await press("#tab-images");
   await el("#manage-image-models").waitFor();
   assert.equal(await el("#manage-image-models").getAttribute("href"),"/admin/images");
-  assert.equal(await el("#image-model-heading").innerText(),"birdimage");
+  assert.equal(await el("#image-model-heading").innerText(),"BirdImage v1");
   const content = await el("#panel").innerText();
   assert.match(content, /0[.,]027.*0[.,]162/s);
   assert.match(content, /0[.,]031.*0[.,]186/s);

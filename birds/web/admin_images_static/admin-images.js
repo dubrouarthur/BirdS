@@ -3,12 +3,12 @@
 // The session is the console's cookie (HttpOnly); writes carry the X-Bird-Admin header. A key is never typed here:
 // an entry names the environment variable that holds it. Every node is built with textContent (no HTML from data).
 
-import { DEFAULT_MARGIN_BPS, formatMargin, minimumImageDebit, unitEconomics } from "/admin/assets/cloud-margin.js";
+import { DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, minimumImageDebit, unitEconomics } from "/admin/assets/cloud-margin.js";
 
 const TEXT = {
   fr: {
     pill: "Administration", back: "← Console", other: "English", loading: "Chargement…",
-    title: "birdimage · Services de génération",
+    title: `${IMAGE_PUBLIC_NAME} · Services de génération`,
     intro: "Le service auquel Bird demande ses images. Un seul est utilisé à la fois : celui par défaut, s'il est activé et que sa clé est présente. La clé n'est jamais saisie ici : indiquez le nom de la variable d'environnement qui la contient.",
     "src.console": "Liste enregistrée depuis cette page", "src.env": "Liste fournie par l'environnement (BIRD_IMAGE_*)",
     "src.default": "Configuration par défaut", "src.off": "Génération d'image coupée (BIRD_IMAGE=0)",
@@ -55,7 +55,7 @@ const TEXT = {
   },
   en: {
     pill: "Administration", back: "← Console", other: "Français", loading: "Loading…",
-    title: "birdimage · Generation services",
+    title: `${IMAGE_PUBLIC_NAME} · Generation services`,
     intro: "The service Bird asks its pictures from. One is used at a time: the default one, when it is enabled and its key is present. A key is never typed here: give the name of the environment variable that holds it.",
     "src.console": "List saved from this page", "src.env": "List given by the environment (BIRD_IMAGE_*)",
     "src.default": "Default configuration", "src.off": "Image generation switched off (BIRD_IMAGE=0)",
@@ -179,9 +179,10 @@ function resultNode(ep) {
   );
 }
 
-const brand = "birdimage";
+// the public name people read; the built-in endpoint is labelled with the internal id « birdimage » (IMAGE_BRAND)
+const brand = IMAGE_PUBLIC_NAME;
 const legacy = value => /qwen/i.test(value || "");
-const endpointLabel = ep => legacy(ep.label) ? brand : ep.label;
+const endpointLabel = ep => legacy(ep.label) || ep.label === "birdimage" ? brand : ep.label;
 
 function endpointCard(ep) {
   const off = !ep.enabled;
