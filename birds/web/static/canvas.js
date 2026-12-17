@@ -40,7 +40,7 @@ import { autoCanvas, excelTwin, interruptedCode } from "./conversation-data.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
 import { autoGit, chipOf } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
-import { publishChip } from "./canvas-publish-chip.js"; // « Publier » (empty until set up)
+import { publishChip, publishStrip } from "./canvas-publish-chip.js"; // « Publier » (empty until set up)
 import { diffBlocks } from "./canvas-docdiff.js";
 import { ariaKeys, isMac, keyLabel, outline, panelCommand, shortcutGroups, withKeys } from "./canvas-shortcuts.js";
 import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
@@ -1274,7 +1274,8 @@ export function canvasCard(turn) {
   const openIt = () => openCard(a, v);
   // A tap on the cover opens the deck. Keyboard users have one Open button.
   thumb?.addEventListener("click", openIt);
-  return h(
+  // an app that is online: its « En ligne » card follows every turn that changes it (docs/PUBLISH.md)
+  const card = h(
     "div",
     { class: `cv-card cv-card-${kind}${thumb ? " has-thumb" : ""}` },
     thumb ||
@@ -1325,6 +1326,8 @@ export function canvasCard(turn) {
       !writing && nativeButton(a, doc, kind),
     ),
   );
+  if (liveCode && !writing) publishStrip(a, () => handlers.headers(), card);
+  return card;
 }
 
 /** Open the card's revision and highlight the newest change. */

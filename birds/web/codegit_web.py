@@ -550,7 +550,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         from . import publish_vercel
 
         # « publish »: only present once « Publier » is set up (docs/PUBLISH.md); absent, the canvas shows nothing new
-        return {"auto": auto_projects(store), **({"publish": True} if publish_vercel.enabled() else {})}
+        return {"auto": auto_projects(store), **({"publish": True} if publish_vercel.open_to(request) else {})}
 
     @app.post("/api/code/project/new")
     async def project_new(body: NewBody, request: Request) -> dict:

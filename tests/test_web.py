@@ -901,8 +901,9 @@ def test_static_payload_budget():
     # « Publier » (docs/PUBLISH.md): the canvas chip's dialog, its texts, Réglages' block and the landing page of the
     # tab that connected. Fetched on a click (or when the server says the feature is on), never for the first screen.
     publish = {STATIC_DIR / n for n in ("canvas-publish.js", "canvas-publish-data.js", "canvas-publish-chip.js",
-                                        "canvas-publish.css", "publish-settings.js", "publish-done.js", "publish-done.css")}
-    assert sum(p.stat().st_size for p in publish) < 66_000
+                                        "canvas-publish.css", "publish-settings.js", "publish-done.js", "publish-done.css",
+                                        "canvas-publish-manage.js")}  # « Gérer »: versions, rollback, take offline
+    assert sum(p.stat().st_size for p in publish) < 86_000
     assert not {p.name for p in publish} & set(assets.ENGINE)  # none is in the first screen's graph
     revisions |= publish
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}

@@ -133,6 +133,32 @@ def test_the_app_factory_keeps_the_routes_dormant_in_a_plain_deployment(monkeypa
     assert c.post("/api/code/project/config", json={}).json()["publish"] is True
 
 
+def test_a_beta_list_hides_everything_from_the_accounts_outside_it(site, monkeypatch):
+    c = site.client
+    pid = project(site)
+    monkeypatch.setenv("BIRD_PUBLISH_BETA_EMAILS", " Someone@Example.invalid , other@example.invalid")
+    # ADA (private@example.invalid) is not on the list: the same answers as switched off, no hint in the two flags
+    for method, path, body in [("get", "config", None), ("post", "status", {"project": pid}),
+                               ("post", "prepare", {"project": pid}), ("post", "run", {"project": pid, "confirm": "x"}),
+                               ("post", "unpublish", {"project": pid, "confirm": "x"}),
+                               ("get", "vercel/oauth/start", None), ("get", "vercel/oauth/callback", None),
+                               ("post", "vercel/disconnect", {"confirm": True})]:
+        r = getattr(c, method)(API + path, **({"json": body} if body else {}), **({"follow_redirects": False} if method == "get" else {}))
+        assert r.status_code == 404 and r.json()["detail"]["code"] == "publish_off", (path, r.status_code)
+    assert "publish" not in c.post("/api/code/project/config", json={}).json()
+    assert site.hosts == []
+    assert pv.open_to(SimpleNamespace()) is False  # nobody signed in, or accounts away: closed
+    # on the list, whatever the case: everything as without a beta
+    monkeypatch.setenv("BIRD_PUBLISH_BETA_EMAILS", "x@example.invalid,PRIVATE@example.INVALID")
+    assert c.get(API + "config").json()["enabled"] is True
+    assert c.post("/api/code/project/config", json={}).json()["publish"] is True
+    connect(site)
+    assert c.post(API + "prepare", json={"project": pid}).status_code == 200
+    # an empty list is no list
+    monkeypatch.setenv("BIRD_PUBLISH_BETA_EMAILS", " , ")
+    assert pv.beta_emails() == frozenset() and c.get(API + "config").status_code == 200
+
+
 def test_the_session_panel_learns_the_address_only_for_an_app_that_is_online(tmp_path):
     from birds.envs import snapshot
     from tests.test_envs_snapshot import repo_with
@@ -575,3 +601,50 @@ def test_messages_are_bilingual_and_never_name_hardware():
     for code, pair in publish_web.MESSAGES.items():
         assert set(pair) == {"fr", "en"} and pair["fr"] and pair["en"], code
         assert not re.search(r"(?i)gpu|serveur de calcul|carte graphique", pair["fr"] + pair["en"])
+
+
+# ---------------------------------------------------------------- lot 2: new version, rollback, take offline
+
+
+def test_a_new_version_a_rollback_and_taking_the_app_offline(site):
+    connect(site)
+    pid = project(site)
+    c = site.client
+    publish(site, pid)
+    first = c.post(API + "status", json={"project": pid}).json()
+    host, v1 = first["publication"]["host"], first["publication"]["versions"][0]
+    assert first["behind"] == 0 and first["publication"]["state"] == "live" and v1["n"] == 1
+    # Bird moves ahead: the status counts it, the new card is an update of the same address
+    c.post("/api/code/project/commit", json={"project": pid, "files": [{"path": "index.html", "text": PAGE + "<p>2</p>"}]})
+    assert c.post(API + "status", json={"project": pid}).json()["behind"] == 1
+    card, events = publish(site, pid)
+    assert card["address"] == host and events[-1]["done"] is True
+    assert len(site.fake.projects) == 1  # the same Vercel project, a new deployment
+    assert site.fake.sites[host]["index.html"].endswith(b"<p>2</p>")
+    now = c.post(API + "status", json={"project": pid}).json()
+    assert now["behind"] == 0 and now["publication"]["current"] == 2 and [v["n"] for v in now["publication"]["versions"]] == [2, 1]
+    # « Revenir à cette version »: only a head that was published, through a card of its own
+    assert c.post(API + "prepare", json={"project": pid, "head": "0" * 40}).status_code in (404, 409, 422)
+    card, events = publish(site, pid, head=v1["head"])
+    assert events[-1]["done"] is True and not site.fake.sites[host]["index.html"].endswith(b"<p>2</p>")
+    back = c.post(API + "status", json={"project": pid}).json()
+    assert back["publication"]["current"] == 3 and back["publication"]["versions"][0]["of"] == 1
+    assert back["behind"] == 1  # Bird's newest version is not the one online
+    # « Retirer du web »: a signed card of its own; a publish card does not do it
+    wrong = c.post(API + "prepare", json={"project": pid}).json()
+    r = c.post(API + "unpublish", json={"project": pid, "action": "unpublish", "confirm": wrong["confirm"]})
+    assert r.status_code == 409 and site.fake.projects
+    off = c.post(API + "prepare", json={"project": pid, "action": "unpublish"}).json()
+    assert off["action"] == "unpublish" and off["host"] == host
+    r = c.post(API + "unpublish", json={"project": pid, "action": "unpublish", "confirm": off["confirm"]})
+    assert r.status_code == 200, r.text
+    assert site.fake.projects == {} and host not in site.fake.sites
+    gone = c.post(API + "status", json={"project": pid}).json()
+    assert gone["publication"]["state"] == "offline" and len(gone["publication"]["versions"]) == 3  # the history stays
+    assert c.get(API + "config").json()["vercel"]["apps"] == []
+    # the same card twice: nothing left to remove
+    r = c.post(API + "unpublish", json={"project": pid, "action": "unpublish", "confirm": off["confirm"]})
+    assert r.status_code == 409
+    # and it can go online again
+    _, events = publish(site, pid)
+    assert events[-1]["done"] is True

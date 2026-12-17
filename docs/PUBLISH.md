@@ -16,7 +16,7 @@ Puis la carte signée **« Ce qui sera publié »**, la progression réelle, la 
 Sans `BIRD_VERCEL_CLIENT_ID` **et** `BIRD_VERCEL_CLIENT_SECRET` : aucune route (404 `publish_off`), aucun bouton,
 aucun bloc dans Réglages, aucun module au catalogue. La page l'apprend par deux réponses qui existent déjà
 (`POST /api/code/project/config` et `GET /api/connectors/catalog` portent `publish: true` seulement quand la fonction
-est active) : en production, aucune requête de plus et aucun changement tant que le propriétaire n'a rien réglé.
+est active) : en production, aucune route nouvelle n'est appelée et rien ne change à l'écran tant que le propriétaire n'a rien réglé.
 Testé : `tests/test_publish_web.py` (`test_everything_is_dormant…`, `test_the_app_factory_keeps…`).
 
 | Réglage | Rôle |
@@ -24,6 +24,7 @@ Testé : `tests/test_publish_web.py` (`test_everything_is_dormant…`, `test_the
 | `BIRD_VERCEL_CLIENT_ID`, `BIRD_VERCEL_CLIENT_SECRET` | l'intégration Vercel de Bird ; les deux activent la fonction |
 | `BIRD_VERCEL_INTEGRATION_SLUG` | le nom court de l'intégration dans l'adresse d'installation (défaut `askbird`) |
 | `BIRD_VERCEL_STATE_OPTIONAL=1` | à poser seulement si la sonde montre que Vercel ne renvoie pas `state` : la liaison repose alors sur le cookie HttpOnly seul |
+| `BIRD_PUBLISH_BETA_EMAILS` | bêta : liste d'adresses séparées par des virgules (casse ignorée). Tant qu'elle est posée, seuls ces comptes connectés voient « Publier » ; pour tous les autres, mêmes réponses que fonction éteinte (404 `publish_off`, pas de bouton, pas de bloc dans Réglages). Absente ou vide : ouverte à tous les comptes |
 | `BIRD_PUBLISH_LIMIT` | nombre d'apps en ligne par compte (défaut 10, de 1 à 200) |
 | `BIRD_PUBLIC_URL`, `BIRD_STUDIO_KEY` | déjà utilisés par GitHub : adresse publique pour le retour OAuth, clé de scellement |
 
@@ -91,8 +92,22 @@ Le contrat est celui de GitHub (`birds/web/codegit_web.py`) : **préparer** rend
   affiche « En ligne sur … » ; Réglages › Connecteurs liste « Créé par Bird » et propose « Déconnecter » derrière une
   confirmation.
 
+- **Nouvelle version** : dès que Bird a une version de plus que ce qui est en ligne, la puce dit
+  « N modifications à publier » ; un clic ouvre la carte de la nouvelle version (même projet Vercel, même adresse).
+- **Carte « En ligne » dans le chat** : sous la carte de l'app, à chaque tour qui la fait évoluer : l'adresse, le
+  retard, et les suites « Publier la nouvelle version », « Ouvrir », « Gérer ». Rien n'est ajouté tant que l'app
+  n'est pas en ligne.
+- **« Gérer »** : onglet Versions (ce qui est en ligne, « Revenir à cette version » : repasse par la carte signée et
+  crée une nouvelle publication de l'ancienne version) et onglet Réglages (adresse, hébergement, « Retirer du web »
+  et « Déconnecter Vercel », chacun derrière une confirmation dont « Annuler » reçoit le focus). « Retirer du web »
+  supprime le projet chez Vercel avec sa propre carte signée (`action: unpublish`) ; l'app et l'historique restent
+  dans Bird.
+
+Pas encore livré : le module de catalogue `publish_app` (le modèle n'ouvre donc pas encore l'entrée « Publier » ; tout
+passe par les boutons) et les données (Supabase).
+
 Fichiers : `birds/web/publish_vercel.py` (client Vercel), `birds/web/publish_web.py` (routes),
-`birds/web/static/canvas-publish*.js|css`, `publish-settings.js`, `publish-done.js|css`.
+`birds/web/static/canvas-publish*.js|css` (dont `canvas-publish-manage.js`), `publish-settings.js`, `publish-done.js|css`.
 
 ## Phrases sur le prix
 

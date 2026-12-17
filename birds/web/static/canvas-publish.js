@@ -64,6 +64,10 @@ function shell(title) {
  * ``ctx``: {project, headers(), name?}. ``head``: a version already published, to put back online
  * (« Revenir à cette version »). ``card``: go straight to the card when everything needed is connected.
  */
+/** « Gérer »: what is online for this app, its versions and its settings (canvas-publish-manage.js, on first use). */
+export const openManage = async (ctx, opts) =>
+  (await import("./canvas-publish-manage.js")).openManage(ctx, { api, tell, shell, openPublish }, opts);
+
 export async function openPublish(ctx, { head = "", card = false } = {}) {
   const ui = shell(t("pub.title"));
   const { dialog, body } = ui;
@@ -407,7 +411,8 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       list,
       saved?.repo && h("p", { class: "pb-note", text: t("pub.done.code", { repo: saved.repo }) }),
       saved?.error && h("p", { class: "pb-note is-bad", role: "alert", text: t("pub.code.failed", { why: saved.error }) }),
-      h("div", { class: "pb-acts is-start" }, open, copy),
+      h("div", { class: "pb-acts is-start" }, open, copy,
+        h("button", { type: "button", class: "btn btn-outline", "data-k": "pub-manage", text: t("pub.manage"), onclick: () => { dialog.close(); openManage(ctx); } })),
     );
     announce(t("pub.done"));
     open.focus();

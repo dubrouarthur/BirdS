@@ -73,6 +73,29 @@ def enabled() -> bool:
     return settings() is not None
 
 
+def beta_emails() -> frozenset[str]:
+    """``BIRD_PUBLISH_BETA_EMAILS`` (comma-separated, case-insensitive): while it is set, only these signed-in
+    accounts see « Publier »; for everyone else the feature answers exactly as when it is switched off."""
+    raw = os.environ.get("BIRD_PUBLISH_BETA_EMAILS") or ""
+    return frozenset(e for e in (x.strip().lower() for x in raw.split(",")) if e)
+
+
+def open_to(request) -> bool:
+    """The feature exists for this request: its settings are present and, during a beta, the person is on the list."""
+    if settings() is None:
+        return False
+    beta = beta_emails()
+    if not beta:
+        return True
+    from .studio import identity
+
+    try:
+        email = identity.current(request).email
+    except Exception:  # noqa: BLE001 - an accounts failure never opens the beta
+        return False
+    return bool(email and email.strip().lower() in beta)
+
+
 def install_url(cfg: dict, state: str) -> str:
     """Where « Connecter Vercel » sends the new tab (a top-level navigation, never a fetch from the page).
     Doc: https://vercel.com/docs/integrations/create-integration/vercel-api-integrations (not verified live)."""

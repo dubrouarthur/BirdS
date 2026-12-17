@@ -193,14 +193,16 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         made = http_factory() if http_factory else None  # tests and the local demo: a fake Vercel
         return made or httpx.Client(trust_env=False)
 
-    def on(lang: str = "fr") -> dict:
+    def on(request: Request, lang: str = "fr") -> dict:
+        """The settings, or 404: switched off, or (BIRD_PUBLISH_BETA_EMAILS) a person outside the beta: the same
+        answer either way, so nothing tells an outsider the feature exists."""
         cfg = pv.settings()
-        if cfg is None:
+        if cfg is None or not pv.open_to(request):
             raise fail(404, "publish_off", lang)
         return cfg
 
     def gate(request: Request, lang: str = "fr") -> dict:
-        cfg = on(lang)
+        cfg = on(request, lang)
         guard_request(request)
         check_access(request)
         return cfg
@@ -301,7 +303,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     def publish_config(request: Request, response: Response) -> dict:
         """What the canvas and Réglages need to draw: the feature is on (else 404), whether the person has an
         account, and their Vercel connection (the team's name and what Bird put online there)."""
-        on()
+        on(request)
         guard_request(request)
         response.headers["Cache-Control"] = "private, no-store"
         me, account = codegit_account.current(request)
@@ -335,7 +337,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
     @app.get(OAUTH_PATH + "/start")
     def vercel_oauth_start(request: Request):
-        cfg = on()
+        cfg = on(request)
         guard_request(request)
         me, account = codegit_account.current(request)
         if account is None:
@@ -349,7 +351,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
     @app.get(OAUTH_PATH + "/callback")
     async def vercel_oauth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
-        cfg = on()
+        cfg = on(request)
         if not rate_allow(request):
             raise HTTPException(429, {"code": "rate_limited", "message": "too many requests"})
         nonce = request.cookies.get(COOKIE) or ""

@@ -472,7 +472,7 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
             candidates.append({**candidate, "token": card_token(candidate, cfg.secret), "category": entry["category"],
                                "uses": [example] if example else []})
         return JSONResponse({"categories": [{"id": c["id"], "label": c[lg]} for c in catalog["categories"]],
-                             "candidates": candidates, **({"publish": True} if publish_vercel.enabled() else {})},
+                             "candidates": candidates, **({"publish": True} if publish_vercel.open_to(request) else {})},
                             headers={"Cache-Control": "private, no-store"})
 
     @app.get("/api/connectors")

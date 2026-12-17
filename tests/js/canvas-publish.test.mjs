@@ -98,9 +98,9 @@ test("no figure about Vercel's plan is stated: no price, no quota, only their te
 });
 
 test("the dialog and Réglages only use strings that exist", () => {
-  for (const file of ["canvas-publish.js", "publish-settings.js", "canvas-publish-chip.js"]) {
+  for (const file of ["canvas-publish.js", "publish-settings.js", "canvas-publish-chip.js", "canvas-publish-manage.js"]) {
     const src = readFileSync(new URL(`../../birds/web/static/${file}`, import.meta.url), "utf8");
-    for (const [, key] of src.matchAll(/\bt\("(pub\.[a-z0-9_.]+)"/g)) assert.ok(key in P.PUB_STRINGS.fr, `${file}: ${key}`);
+    for (const [, key] of src.matchAll(/\b(?:t|say)\("(pub\.[a-z0-9_.]+)"/g)) assert.ok(key in P.PUB_STRINGS.fr, `${file}: ${key}`);
   }
 });
 
