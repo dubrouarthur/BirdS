@@ -121,12 +121,14 @@ en grand dans la page.
 **Nom public.** Partout où une personne lit le nom du modèle d'image (fiche, ligne d'étapes, crédits écrits dans les
 documents, offres, console), c'est « BirdImage v1 » : `IMAGE_PUBLIC_NAME` dans `birds/harness/imagegen.py` (serveur),
 `birds/web/static/answers-i18n.js` (chat) et `birds/web/admin/cloud-margin.js` (console), que
-`tests/test_image_public_name.py` garde égaux. Les textes lus par le modèle (résultat de l'outil, notes de l'agent) et
-les données (`source.model`, libellé de l'endpoint par défaut, métadonnées du fichier) gardent l'identifiant interne
-`IMAGE_BRAND` (« birdimage ») : les changer serait un changement de prompt, à mesurer avant / après. « Générée par IA »
-reste là où il informe : le texte alternatif, la copie de la fiche, les crédits des documents (« Illustration générée
-par IA · BirdImage v1 », « Illustration créée avec BirdImage v1 ») et les métadonnées du fichier téléchargé (marque IPTC
-« trainedAlgorithmicMedia », `ai_generated` dans la description EXIF).
+`tests/test_image_public_name.py` garde égaux. L'étape d'une image dit ce qui a été fait (« Image créée · BirdImage
+v1 · version 2 », « Image non générée ») et n'affiche ni le texte que l'outil rend au modèle (ses consignes,
+l'identifiant interne, le nom du fichier) ni le service qui l'a dessinée. Les textes lus par le modèle (résultat de
+l'outil, notes de l'agent) et les données (`source.model`, libellé de l'endpoint par défaut, métadonnées du fichier)
+gardent l'identifiant interne `IMAGE_BRAND` (« birdimage ») : les changer serait un changement de prompt, à mesurer
+avant / après. « Générée par IA » reste là où il informe : le texte alternatif, la copie de la fiche, les crédits des
+documents (« Illustration générée par IA · BirdImage v1 », « Illustration créée avec BirdImage v1 ») et les
+métadonnées du fichier téléchargé (marque IPTC « trainedAlgorithmicMedia », `ai_generated` dans la description EXIF).
 
 ## 5. Configuration
 

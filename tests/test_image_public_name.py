@@ -3,17 +3,24 @@
 One constant on each side, kept equal here: the server (birds/harness/imagegen.py IMAGE_PUBLIC_NAME), the chat
 (birds/web/static/answers-i18n.js), the console (birds/web/admin/cloud-margin.js) and the public site's allowlist
 (site/assets/cloud.js). The model's own texts and the data keep the internal id IMAGE_BRAND: changing them would be a
-prompt change, measured before and after. Documents that leave Bird keep saying the picture was made by AI.
+prompt change, measured before and after. Documents that leave Bird keep saying the picture was made by AI. The steps
+panel says what was made, never the tool's text for the model.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 import pytest
 
-from birds.harness import deckcode, imagegen, office_media
+from birds.harness import deckcode, guard, imagegen, office_media
+from birds.harness.agent import Step
+from birds.harness.tools import image as image_tool
+from birds.web.backends import HarnessBackend
+from tests.test_imagegen import KEY, Provider, fal_answer
+from tests.test_imagegen import ctx as image_ctx
 from tests.test_word_chat_images import context, current, earlier
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,3 +98,55 @@ def test_offers_name_the_public_name_only():
     assert "IMAGE_PUBLIC_NAME" in Path(cloud_pricing.__file__).read_text(encoding="utf-8")
     progress = cloud_pricing.image_progress(None, "u1", None, {"eligible": True, "enabled": True})
     assert progress["images"]["label"] == NAME
+
+
+# ---------------------------------------------------------------- the steps panel: what was made, in the person's words
+
+
+@pytest.fixture
+def image_service(monkeypatch):
+    """The built-in endpoint against a fake provider (tests/test_imagegen.py), with a fresh allowance."""
+    for k in [k for k in os.environ if k.startswith("BIRD_IMAGE")]:
+        monkeypatch.delenv(k)
+    monkeypatch.setenv("HF_TOKEN", KEY)
+    monkeypatch.setattr(guard, "resolve", lambda h: ["93.184.216.34"])
+    monkeypatch.setattr(imagegen, "sleep", lambda s: None)
+    monkeypatch.setattr(imagegen, "_SOURCE", [None])
+    held = imagegen.QUOTA
+    imagegen.install_quota(imagegen.Quota())
+    yield
+    imagegen.install_quota(held)
+
+
+@pytest.mark.parametrize("lang, request_text, line", [
+    ("fr", "Génère une image d'un phare pour ma présentation.", "Image créée · BirdImage v1 · version 1"),
+    ("fr", "Génère une image d'un phare.", "Image créée · BirdImage v1 · version 1"),
+    ("en", "Make a picture of a lighthouse for my slides.", "Picture created · BirdImage v1 · version 1"),
+])  # fmt: skip
+def test_the_steps_panel_says_what_was_made_never_the_tools_text(image_service, tmp_path, lang, request_text, line):
+    """The tool's text is for the model (its directions in English or French, the internal id, the file's name) and
+    stays as it is; the step shows a line for the person and no preview, and never the service that drew the picture."""
+    c = image_ctx(tmp_path, Provider(fal_answer()), lang=lang)
+    c.request = c.message = request_text
+    args = {"prompt": "un phare au crépuscule sur la côte bretonne", "title": "Phare"}
+    result = image_tool.generate_image(args, c)
+    assert ("birdimage created bird-image-" in result) is ("ma présentation" in request_text or "slides" in request_text)
+    step = Step(generation=0, tool="generate_image", arguments=args, info=dict(c.step_info), result=result[:200],
+                chars=len(result))  # as the agent keeps it (agent.py: result[:200])
+    event = HarnessBackend._step_event(0, step, lang)
+    assert (event["status"], event["summary"], event["preview"]) == ("done", line, "")
+    assert event["info"]["widget"]["state"] == "ok" and "image" not in event["info"]  # no endpoint, no provider
+    assert "fal-ai" not in str(event["info"])
+
+
+def test_a_later_version_and_a_picture_not_made_read_as_such():
+    def event(card, lang="fr"):
+        step = Step(generation=0, tool="generate_image", arguments={"prompt": "un phare"}, info={"widget": card},
+                    result="Image non générée : cette description n'entre pas dans ce que Bird illustre. Dis-le.",
+                    chars=300)  # fmt: skip
+        return HarnessBackend._step_event(0, step, lang)
+
+    assert event({"type": "image", "state": "ok", "version": 3})["summary"] == "Image créée · BirdImage v1 · version 3"
+    for card in ({"type": "image", "state": "refused", "rule": "gore"}, {"type": "image", "state": "quota"}, {}):
+        fr, en = event(card), event(card, "en")
+        assert (fr["summary"], fr["preview"], en["summary"]) == ("Image non générée", "", "Picture not made")
