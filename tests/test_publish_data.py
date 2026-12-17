@@ -500,7 +500,7 @@ def test_a_new_project_is_created_in_the_persons_account_with_a_password_nobody_
     target = {"org": "ines-org", "region": "emea"}
     card, events = publish(dsite, pid, data=target)
     d = card["data"]
-    assert d["mode"] == "new" and d["project"] == {"name": "ma-page", "ref": "", "region": "emea", "org": "Inès Martin"}
+    assert d["mode"] == "new" and d["project"] == {"name": "ma-page", "ref": "", "region": "Europe", "org": "Inès Martin"}  # Supabase's own name of the region
     assert all(t["action"] == "create" for t in d["tables"])
     assert events[-1]["done"] is True
     ref = next(r for r, p in dsite.supabase.projects.items() if p["name"] == "ma-page")
@@ -534,6 +534,9 @@ def test_a_creation_that_fails_midway_says_what_exists_and_the_retry_reuses_the_
     dsite.supabase.fail.clear()
     # the same choice again: the project Bird created is reused, the table that was missing is made
     card2, events2 = publish(dsite, pid, data=target)
+    d2 = card2["data"]  # the card says so: that project, the table already made, the one still to make
+    assert d2["mode"] == "existing" and d2["project"]["name"] == "ma-page" and pdata.valid_ref(d2["project"]["ref"])
+    assert [(t["name"], t["action"]) for t in d2["tables"]] == [("guests", "keep"), ("notes", "create")]
     assert events2[-1]["done"] is True
     assert [p for m, p in dsite.supabase.calls if (m, p) == ("POST", "/v1/projects")] == ["/v1/projects"]
     assert len([p for p in dsite.supabase.projects.values() if p["name"] == "ma-page"]) == 1

@@ -400,6 +400,10 @@ def register(app: FastAPI, k: SimpleNamespace) -> SimpleNamespace:
             raise k.fail(409, "supabase_required", lang)
         if (ref and not pdata.valid_ref(ref)) or (not ref and not (ps.valid_org(org) and ps.valid_region(region))):
             raise k.fail(422, "supabase_bad_target", lang)
+        if not ref and cur is not None and cur.get("made") is True and cur.get("state") == "pending":
+            # Bird already created a project for this app in a publication that did not finish: that one is used
+            # (never a second one), and the card says what it holds now
+            ref, org, region = cur["ref"], "", ""
         tables = pdata.summary(plan)
         try:
             api = client(cfg, me, account, lang)
@@ -413,9 +417,11 @@ def register(app: FastAPI, k: SimpleNamespace) -> SimpleNamespace:
                     acts = pdata.actions(plan, pdata.seen(api.query(ref, pdata.look_sql(plan), read_only=True)))
                 else:
                     found = next((o for o in api.organizations() if o["slug"] == org), None)
-                    if found is None or not any(r["code"] == region for r in api.regions(org)["regions"]):
+                    where = next((r for r in api.regions(org)["regions"] if r["code"] == region), None) if found else None
+                    if found is None or where is None:
                         raise k.fail(422, "supabase_bad_target", lang)
-                    project = {"ref": "", "name": name, "region": region, "org": org, "org_name": found["name"]}
+                    # the region as Supabase names it (« Europe »), the organization by its name
+                    project = {"ref": "", "name": name, "region": where["name"], "org": org, "org_name": found["name"]}
                     acts = pdata.actions(plan, {})
             finally:
                 api.close()
