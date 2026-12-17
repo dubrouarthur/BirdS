@@ -20,10 +20,13 @@
   energy »), « c'est ça Bird » : le titre qui ouvre le site corporate comme la fenêtre d'accueil du chat. Il est porté par
   la **légèreté** et la **liberté d'installer nos modèles** où l'on veut, là où l'énergie est disponible, sur des sources
   d'énergie variées ; toujours mettre en avant le **modèle français** (« conçu en France »).
-- **Trois façons d'utiliser Bird.** En ligne ; Bird local (le modèle sur le PC de la personne) garde **toutes** les
-  fonctions du mode en ligne, relais de Bird compris pour ce qui demande une clé serveur ; le **mode sécurisé**
-  (page en localhost, isolé) est le seul à accéder à l'ordinateur : un mode à part, hors ligne garanti par l'OS, dont
-  les conversations ne sortent jamais (`docs/SECURE_MODE.md`).
+- **Quatre façons d'utiliser Bird.** En ligne ; Bird local (le modèle sur le PC de la personne) garde **toutes** les
+  fonctions du mode en ligne, relais de Bird compris pour ce qui demande une clé serveur ; **Bird Desktop** (décision
+  du 17/12/2026) : l'application de bureau qui prend la main sur l'ordinateur (fichiers, programmes, console) et
+  planifie des tâches, avec le modèle en ligne par l'API de Bird et un **compte Bird** (comme Hermes Desktop avec un
+  compte Nous Portal), sous accord de la personne (politique d'accord, arrêt toujours visible, journal local) ; le
+  **mode sécurisé** (page en localhost, isolé) : un mode à part, hors ligne garanti par l'OS, dont les conversations ne
+  sortent jamais (`docs/SECURE_MODE.md`). Seuls Bird Desktop et le mode sécurisé accèdent à l'ordinateur.
 - Interface claire et simple, au niveau de Claude ou ChatGPT : peu d'éléments à l'écran, beaucoup d'espace, la
   richesse apparaît quand elle sert (modules), jamais d'encombrement.
 - **Continuité des échanges.** Quand un échange fait évoluer un élément (document, diapos, site web, graphique, carte,

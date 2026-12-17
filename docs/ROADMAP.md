@@ -2,6 +2,18 @@
 
 ## Suivi du 17 décembre 2026
 
+### Bird Desktop et tâches programmées (priorité n° 1)
+
+- Décision du propriétaire : Bird aura son **Bird Desktop**, comme Hermes Desktop, en mieux : il planifie des tâches et
+  prend la main sur l'ordinateur (fichiers, programmes, console) en passant par l'API de Bird avec un compte Bird,
+  sous accord de la personne, avec arrêt toujours visible et journal local. Le mode sécurisé reste l'option hors ligne.
+- Comparatif vérifié avec Hermes Agent : [`COMPARATIF-HERMES-AGENT-2026-12-17.md`](COMPARATIF-HERMES-AGENT-2026-12-17.md)
+  (74 fonctionnalités : 13 en production, 31 partielles, 12 servies autrement, 16 absentes, 2 hors sujet ; plan en
+  12 chantiers dont Bird Desktop en tête), détail dans
+  [`COMPARATIF-HERMES-AGENT-2026-12-17-DETAIL.md`](COMPARATIF-HERMES-AGENT-2026-12-17-DETAIL.md).
+- Conception en cours (étude d'Hermes Desktop et de son cron, deux conceptions indépendantes, un plan relu), puis
+  construction par lots.
+
 ### Publier une app du canevas
 
 [Fonctionnement, réglages, étapes du propriétaire, vérifié / non vérifié](PUBLISH.md)
