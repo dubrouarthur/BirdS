@@ -108,14 +108,25 @@ tire une nouvelle graine. La fiche affiche « Version 2 », liste les versions p
 
 ## 4. La fiche
 
-Image dans un cadre clair ou sombre, texte alternatif = titre + résumé de la description, légende « Image générée par
-IA · modèle Bird Image · via Hugging Face Inference Providers · licence Apache-2.0 », actions **Télécharger**,
+Image dans un cadre clair ou sombre, texte alternatif « Image générée par IA : titre. résumé de la description »,
+légende « BirdImage v1 · licence Apache-2.0 » (la licence vient de `source.license` ; sans licence connue, « BirdImage
+v1 » seul ; jamais le fournisseur, même pour une fiche enregistrée avant), actions **Télécharger**,
 **Régénérer**, **Varier**, **Agrandir**, versions précédentes, puces de suite (« Plus réaliste », « Au coucher du
 soleil », « En aquarelle », « Format paysage »), description envoyée au modèle d'image (repliée, copiable), images
 restantes du jour quand il en reste trois ou moins. Squelette animé tant que l'image n'est pas affichée ; états
 « Image non générée », « Images du jour utilisées », et « L'image n'est plus sur cet appareil » avec « Recréer
 l'image ». 360 px et bureau, clavier et lecteur d'écran. Bird n'a pas de canvas d'image : « Agrandir » ouvre l'image
 en grand dans la page.
+
+**Nom public.** Partout où une personne lit le nom du modèle d'image (fiche, ligne d'étapes, crédits écrits dans les
+documents, offres, console), c'est « BirdImage v1 » : `IMAGE_PUBLIC_NAME` dans `birds/harness/imagegen.py` (serveur),
+`birds/web/static/answers-i18n.js` (chat) et `birds/web/admin/cloud-margin.js` (console), que
+`tests/test_image_public_name.py` garde égaux. Les textes lus par le modèle (résultat de l'outil, notes de l'agent) et
+les données (`source.model`, libellé de l'endpoint par défaut, métadonnées du fichier) gardent l'identifiant interne
+`IMAGE_BRAND` (« birdimage ») : les changer serait un changement de prompt, à mesurer avant / après. « Générée par IA »
+reste là où il informe : le texte alternatif, la copie de la fiche, les crédits des documents (« Illustration générée
+par IA · BirdImage v1 », « Illustration créée avec BirdImage v1 ») et les métadonnées du fichier téléchargé (marque IPTC
+« trainedAlgorithmicMedia », `ai_generated` dans la description EXIF).
 
 ## 5. Configuration
 
