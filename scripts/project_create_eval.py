@@ -109,8 +109,8 @@ def run_case(case: dict, arm: str, tmp: Path) -> dict:
         err = f"{type(e).__name__}: {str(e)[:300]}"
     seconds = round(time.monotonic() - t0, 1)
     logging.getLogger("birds.canvas").removeHandler(handler)
-    doc = (run.canvas or {}).get("doc") if run is not None and run.canvas else None
-    project = (run.canvas or {}).get("project") if run is not None and run.canvas else None
+    canvas = getattr(run, "canvas", None) or {}  # a harness answer (a storage refusal) has no canvas
+    doc, project = canvas.get("doc"), canvas.get("project")
     if project:
         files = {k: v.decode("utf-8", "replace") for k, v in store.open(project["id"]).files_at().items()}
     else:
