@@ -43,7 +43,7 @@ def test_one_empty_length_continues_the_actual_page_request(tmp_path, level, emp
     expected = SPEC.max_tokens + int(reflexion.LEVELS[level].think_tokens * SPEC.autonomy.think_scale)
     assert [c["max_tokens"] for c in calls] == [expected, expected]
     assert all("_agent_output" not in c and "_resume_output" not in c for c in calls)
-    assert "reasoning_effort" not in calls[0] and calls[1]["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in calls[0] and calls[1]["reasoning_effort"] == "none"
     assert not run.thoughts and not run.think_cut and not run.reflexion["cut"]
     assert not run.salvaged
     assert run.report["completion_tokens"] == 8192 + 33 and run.report["prompt_tokens"] == 140
@@ -114,7 +114,7 @@ def test_extended_request_falls_back_only_on_a_confirmed_rejection(status):
     rendered = prompt(tokenizer(), [{"role": "user", "content": ASK}], [], True)
     if status in (400, 422):
         result = llm.generate(rendered, 25_000, [], agent_output=True, resume_output=True)
-        assert calls[0]["reasoning_effort"] == "low" and "reasoning_effort" not in calls[1]
+        assert calls[0]["reasoning_effort"] == "none" and "reasoning_effort" not in calls[1]
         assert "navy" in result["text"]
         assert [c["max_tokens"] for c in calls] == [16_384, 8192]
         assert calls[1]["messages"] == calls[0]["messages"]
