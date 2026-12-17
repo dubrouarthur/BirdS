@@ -63,3 +63,33 @@ def test_project_write_saves_the_decoded_page_and_says_so(tmp_path):
     said = tools["project_write"].run(dict(path="index.html", content=_esc(PAGE), message="Écrit l'accueil"))
     assert "decoded" in said
     assert repo.files_at(None)["index.html"] == PAGE.encode()
+
+
+def test_project_edit_decodes_escaped_quotes_and_leaves_a_shown_sample_alone(tmp_path):
+    from birds.canvas.coderepair import decode_edits
+    from birds.web import codegit_tools, codegit_web
+
+    store = codegit_web.Store(tmp_path / "objects", b"e" * 32)
+    token, repo = store.new("Loire", {"kind": "bird"})
+    tools = {t.name: t.run for t in codegit_tools.work_tools(store, token, lang="fr")}
+    page = ('<!doctype html>\n<html lang="fr"><body>\n<h1>Loire</h1>\n<pre>&lt;b&gt;gras&lt;/b&gt;</pre>\n'
+            "<p>Fin</p>\n</body></html>\n")
+    tools["project_write"](dict(path="index.html", content=page))
+    # the model escapes what it quotes: `old` only matches once decoded, `new` is decoded with it
+    said = tools["project_edit"](dict(path="index.html", edits=[{
+        "old": "&lt;h1&gt;Loire&lt;/h1&gt;", "new": "&lt;h1&gt;Châteaux &amp;amp; jardins&lt;/h1&gt;"}]))
+    assert "decoded" in said and b"<h1>Ch\xc3\xa2teaux &amp; jardins</h1>" in repo.files_at(None)["index.html"]
+    # `old` is in the file, `new` is escaped markup with no raw tag: decoded
+    said = tools["project_edit"](dict(path="index.html", edits=[{
+        "old": "<p>Fin</p>", "new": "&lt;section&gt;&lt;h2&gt;Chambord&lt;/h2&gt;&lt;/section&gt;"}]))
+    assert "decoded" in said and b"<section><h2>Chambord</h2></section>" in repo.files_at(None)["index.html"]
+    # escaped code the page shows, replaced by escaped code: exactly as written
+    said = tools["project_edit"](dict(path="index.html", edits=[{
+        "old": "&lt;b&gt;gras&lt;/b&gt;", "new": "&lt;i&gt;italique&lt;/i&gt;"}]))
+    assert "decoded" not in said and b"<pre>&lt;i&gt;italique&lt;/i&gt;</pre>" in repo.files_at(None)["index.html"]
+    # an ordinary edit, a text with an entity, another kind of file and another shape are untouched
+    for path, edits in (("index.html", [{"old": "<h1>", "new": "<h1 class=\"a\">"}]),
+                        ("index.html", [{"old": "Loire", "new": "Loire &amp; Cher"}]),
+                        ("notes.md", [{"old": "a", "new": "&lt;b&gt;x&lt;/b&gt;"}]), ("index.html", "x"),
+                        ("index.html", [{"old": 1, "new": "&lt;p&gt;x&lt;/p&gt;"}])):
+        assert decode_edits(path, page, edits) == (edits, False)

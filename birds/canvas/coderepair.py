@@ -232,6 +232,31 @@ def decode_entities(path: str, text: str) -> tuple[str, bool]:
     return out, out != text
 
 
+def decode_edits(path: str, before: str, edits: object) -> tuple[object, bool]:
+    """The edits of a markup or code file whose quotes arrive entity-escaped, decoded: an ``old`` that is not in the
+    file as sent but is once decoded (the model escapes what it sends: its ``new`` is decoded with it), and a ``new``
+    made of escaped tags with no raw tag, unless the text it replaces is itself escaped code the page shows. Anything
+    else, and any other shape, is returned as it came."""
+    if not isinstance(edits, list) or not path.lower().endswith(_MARKUP_EXT + _CODE_EXT):
+        return edits, False
+    out, changed = [], False
+    for e in edits:
+        if not isinstance(e, dict) or not isinstance(e.get("old"), str) or not isinstance(e.get("new"), str):
+            out.append(e)
+            continue
+        old, new = e["old"], e["new"]
+        plain = _html.unescape(old)
+        if old and old not in before and plain != old and plain in before:
+            old, new = plain, _html.unescape(new)
+        elif "&lt;" not in old and path.lower().endswith(_MARKUP_EXT):
+            new = decode_entities(path, new)[0]
+        if (old, new) != (e["old"], e["new"]):
+            changed = True
+            e = {**e, "old": old, "new": new}
+        out.append(e)
+    return (out, True) if changed else (edits, False)
+
+
 def _lang_attr(tag: str) -> bool:
     return bool(re.search(r"\blang\s*=", tag, re.I))
 
