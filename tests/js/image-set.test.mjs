@@ -76,7 +76,7 @@ test("French first, English parity for the carousel's words", () => {
   assert.equal(IMAGE_STRINGS.en["set.role"], "carousel");
 });
 
-test("the card: a region, one slide group per picture, the first shown with its source and licence", () => {
+test("the card: a region, one slide group per picture, the first shown with its caption « BirdImage v1 · licence »", () => {
   const el = draw(turnOf(A, B, C));
   assert.equal(el.getAttribute("role"), "region");
   assert.equal(el.getAttribute("aria-roledescription"), "carrousel");
@@ -96,7 +96,7 @@ test("the card: a region, one slide group per picture, the first shown with its 
   // every slide is a full picture card: name under the picture, caption with model, source and licence, actions
   for (const s of slides) {
     assert.equal(s.children[0].className, "image-figure");
-    assert.match(s.querySelector(".image-caption").textContent, /Image générée par IA · modèle birdimage · via Hugging Face Inference Providers · licence Apache-2.0/);
+    assert.equal(s.querySelector(".image-caption").textContent, "BirdImage v1 · licence Apache-2.0");
     assert.deepEqual(s.querySelectorAll("[data-act]").map((b) => b.getAttribute("data-act")).filter((a) => !/chip|copy|details/.test(a)),
       ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom"]);
   }
