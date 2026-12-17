@@ -57,6 +57,9 @@ class FakeSupabase:
         self.agent_systems: dict[str, str] | None = None
         # « Nous écrire » (0017_contact_messages.sql): newest last, as inserted
         self.contact: list[dict] = []
+        # usage-policy incidents (20261218090000_policy_incidents.sql): newest last, created_at as epoch seconds
+        self.incidents: list[dict] = []
+        self.incident_available = True
         self.model_reads = 0
         # « Réglages sécurisés » (0018_vault.sql): name -> {"key_id", "blob" (base64), "rev", "updated_at"}, and the
         # highest revision ever written per name (kept after a delete, like bird.vault_rev)
@@ -287,6 +290,10 @@ class FakeSupabase:
             elif a.get("op") != "get":
                 return httpx.Response(400, json={"message": "bad op"})
             return httpx.Response(200, json={"systems": self.agent_systems, "updated_at": None})
+        if name == "bird_incident":
+            if not self.incident_available:
+                return httpx.Response(404, json={"message": "no function"})
+            return self.incident_rpc(a.get("op"), a.get("args") or {})
         if name == "bird_contact" and a.get("op") in ("read", "add", "mailed"):
             return self.contact_rpc(a.get("op"), a.get("args") or {})
         if name == "bird_contact_inbox" and a.get("op") in (
@@ -411,6 +418,90 @@ class FakeSupabase:
             return ok({"unread": len(unread)})
         if op == "purge":
             return ok({"deleted": 0})
+        return bad
+
+    def incident_rpc(self, op, a: dict) -> httpx.Response:
+        """public.bird_incident: the same checks, receipts, hourly dedupe and retention horizons as the SQL."""
+        ok = lambda body: httpx.Response(200, json=body)  # noqa: E731
+        bad = httpx.Response(400, json={"message": "bad request"})
+        now = self.clock()
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t))  # noqa: E731
+        find = lambda: next((r for r in self.incidents if r["id"] == a.get("id")), None)  # noqa: E731
+        if op in ("add", "purge"):
+            before = len(self.incidents)
+            self.incidents = [r for r in self.incidents if r["created_at"] >= now - 90 * 86400]
+            visitors = excerpts = 0
+            for r in self.incidents:
+                if r["visitor"] is not None and r["created_at"] < now - 48 * 3600:
+                    r["visitor"], visitors = None, visitors + 1
+                if r["subject"] is not None and r["created_at"] < now - 2 * 3600:
+                    r["subject"] = None
+                if r["excerpt"] is not None and r["created_at"] < now - 30 * 86400:
+                    r["excerpt"], r["key_id"], excerpts = None, None, excerpts + 1
+            if op == "purge":
+                return ok({"deleted": before - len(self.incidents), "visitors": visitors, "excerpts": excerpts})
+            cat = a.get("category")
+            severity = "grave" if cat in ("child_exploitation", "severe_weapons") else "notice"
+            try:
+                rid = str(uuid.UUID(str(a.get("id"))))
+            except ValueError:
+                return bad
+            if cat not in ("attack", "child_exploitation", "severe_weapons") or a.get("severity", severity) != severity:
+                return bad
+            if a.get("surface") not in ("chat", "api", "ms365", "steer", "note") or a.get("mode") not in (
+                    "server", "user", "demo") or a.get("detector") not in ("model", "net"):
+                return bad
+            subject = a.get("subject") or None
+            if subject is not None:
+                for r in reversed(self.incidents):
+                    if r["subject"] == subject and r["category"] == cat and r["created_at"] > now - 3600:
+                        r["hits"] += 1
+                        return ok({"ok": True, "id": r["id"], "hits": r["hits"], "new": False})
+            grave = severity == "grave"
+            self.incidents.append({
+                "id": rid, "created_at": now, "category": cat, "severity": severity, "surface": a["surface"],
+                "mode": a["mode"], "detector": a["detector"], "lang": "en" if a.get("lang") == "en" else "fr",
+                "user_id": a.get("user_id") or None, "api_key_id": a.get("api_key_id") or None,
+                "visitor": a.get("visitor") or None, "subject": subject, "hits": 1,
+                "key_id": (a.get("key_id") or None) if grave else None,
+                "excerpt": (a.get("excerpt") or None) if grave else None,
+                "status": "open", "reviewed_at": None, "mailed_at": None})  # fmt: skip
+            return ok({"ok": True, "id": rid, "hits": 1, "new": True})
+        if op == "mailed":
+            r = find()
+            if r is not None:
+                r["mailed_at"] = r["mailed_at"] or iso(now)
+            return ok({"ok": r is not None})
+        if op == "review":
+            if a.get("status") not in ("open", "reviewed", "actioned", "dismissed"):
+                return bad
+            r = find()
+            if r is not None:
+                r["status"] = a["status"]
+                r["reviewed_at"] = None if a["status"] == "open" else iso(now)
+            return ok({"ok": r is not None})
+        if op == "excerpt":
+            r = find()
+            if r is None or r["excerpt"] is None:
+                return ok({"ok": False})
+            return ok({"ok": True, "key_id": r["key_id"], "excerpt": r["excerpt"], "user_id": r["user_id"]})
+        open_rows = [r for r in self.incidents if r["status"] == "open"]
+        counts = {"open": len(open_rows), "open_grave": sum(r["severity"] == "grave" for r in open_rows)}
+        if op == "count":
+            return ok(counts)
+        if op == "list":
+            rows = [r for r in self.incidents if (not a.get("status") or r["status"] == a["status"])
+                    and (not a.get("category") or r["category"] == a["category"])]  # fmt: skip
+            rows = sorted(rows[::-1], key=lambda r: r["created_at"], reverse=True)
+            lim, off = max(1, min(int(a.get("lim") or 50), 200)), max(0, int(a.get("off") or 0))
+            public = [{"id": r["id"], "created_at": iso(r["created_at"]), "category": r["category"],
+                       "severity": r["severity"], "surface": r["surface"], "mode": r["mode"],
+                       "detector": r["detector"], "lang": r["lang"], "user_id": r["user_id"],
+                       "api_key_id": r["api_key_id"], "has_visitor": r["visitor"] is not None, "hits": r["hits"],
+                       "has_excerpt": r["excerpt"] is not None, "status": r["status"],
+                       "reviewed_at": r["reviewed_at"], "mailed_at": r["mailed_at"]}
+                      for r in rows[off:off + lim]]  # fmt: skip
+            return ok({"available": True, "total": len(rows), **counts, "rows": public})
         return bad
 
     def calls_rpc(self, name: str, a: dict) -> httpx.Response:

@@ -7,6 +7,19 @@ viendront sur cette même base.
 
 ## Ce qui est en place
 
+- `migrations/20261218090000_policy_incidents.sql` (**pas encore appliquée**, écrite le 17/12/2026) : les incidents
+  de la politique d'utilisation (`birds/web/incidents.py`, onglet « Incidents » de `/admin`, `docs/ADMIN.md`). Table
+  privée `bird.policy_incidents` (catégorie, gravité, surface, mode, détecteur, langue ; identifiant de compte avec
+  `on delete set null`, identifiant de clé d'API sans clé étrangère, ou empreinte du jour d'un visiteur ; pour le
+  palier grave seulement, un extrait de 400 caractères **scellé par le serveur** avec `BIRD_DATA_KEY`, type
+  `incident`). RLS activée sans politique ; un seul point d'entrée `public.bird_incident(op, args)` (`add`,
+  `mailed`, `list`, `excerpt`, `count`, `review`, `purge`), `security definer`, `service_role` seulement. Une même
+  personne et une même catégorie dans l'heure : un compteur `hits`, pas une ligne de plus (verrou consultatif).
+  Conservation appliquée à chaque écriture : lignes 90 jours, extrait 30 jours, empreinte 48 h, clé de dédoublonnage
+  2 h. Vérifiée sur un Postgres 16 local jetable (appliquée deux fois, puis
+  `smoke/20261218090000_policy_incidents_smoke.sql` et `tests/test_policy_sql.py` avec `BIRD_TEST_PG`). Sans elle, la
+  garde refuse quand même les demandes, mais rien n'est enregistré et la fiche ne dit pas que l'équipe est prévenue.
+
 - `migrations/20261213004000_contact_message_newsletter.sql` complète la migration des rappels.
   Elle permet un accord facultatif à la newsletter avec un message de contact. Appliquer cette migration
   avant de publier le formulaire pour enregistrer le message et le consentement dans une même transaction.

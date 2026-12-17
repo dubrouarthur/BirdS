@@ -303,6 +303,10 @@ class Settings:
     resend_api_key: str | None = field(default=None, repr=False)
     contact_to: str | None = field(default=None, repr=False)
     contact_from: str | None = None
+    # the usage-policy guard (birds/web/incidents.py, docs/ADMIN.md « Incidents »): a severe incident is e-mailed at once
+    # to BIRD_INCIDENT_TO (default: BIRD_CONTACT_TO, then the first BIRD_ADMIN_EMAILS), with the same Resend key and
+    # its own hourly budget; never the request's words
+    incident_to: str | None = field(default=None, repr=False)
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
     # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md): an allowance in credits, counted
@@ -599,6 +603,7 @@ class Settings:
             resend_api_key=get("BIRD_RESEND_API_KEY"),
             contact_to=(get("BIRD_CONTACT_TO") or "").strip().lower() or None,
             contact_from=get("BIRD_CONTACT_FROM"),
+            incident_to=(get("BIRD_INCIDENT_TO") or "").strip().lower() or None,
             rate_limit=_num(get("BIRD_RATE_LIMIT"), 20, int, 0),
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
             # the caps apply by default on the hosted deployment only (Vercel): one's own server has none
