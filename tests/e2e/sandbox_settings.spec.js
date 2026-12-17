@@ -1,0 +1,264 @@
+// « Paramètres de la sandbox »: every entry a person can click opens the private VM's settings, every time — Session's
+// header button and Environment row, in a chat without a project and with one, panel as a popup, a rail beside the
+// canvas or a sheet on a phone, while the snapshot is still on its way, on a slow or failed answer, from the Git menu's
+// « Environnement » and from Réglages › Sandbox. A person without a private VM is told what they can do.
+// The real page (index.html), a synthetic signed-in Premium account, no traffic to any other origin.
+//   node tests/e2e/sandbox_settings.spec.js            (SHOTS=dir keeps the screenshots)
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../../birds/web/static");
+const PID = "cp_" + "a".repeat(32);
+const NOW = Date.now();
+const TITLE = /^(Paramètres de la sandbox|Sandbox settings)$/;
+const PAGE = "<!doctype html><html lang=\"fr\"><title>Châteaux</title><h1>Châteaux de la Loire</h1><p>Chambord, Chenonceau.</p></html>";
+
+function conversations(lang) {
+  const fr = lang === "fr";
+  const run = (i) => ({ type: "step", index: i, tool: "run_python", status: "done", at: NOW - 60_000, seconds: 1,
+    arguments: { code: "print(sum(range(10)))" }, summary: "", info: { runner: true } });
+  const turn = (id, text, steps, extra = {}) => ({ role: "assistant", id, status: "done", ts: NOW - 50_000, started: NOW - 70_000,
+    text: "", reasoning: "", error: null, mode: "server", model: "bird-35b", steps, bg: {}, files: [],
+    answer: { content: text, sources: [], files: [], widgets: [], ...extra } });
+  const chat = { id: "c-chat", title: fr ? "Nombres premiers" : "Prime numbers", created: NOW - 90_000, updated: NOW - 50_000,
+    attachments: [], turns: [{ role: "user", id: "u1", content: fr ? "Calcule la somme de 0 à 9 en Python." : "Sum 0 to 9 in Python." },
+      turn("t1", fr ? "La somme vaut **45**." : "The sum is **45**.", [run(0)])] };
+  const doc = { kind: "code", title: "Châteaux", code: { lang: "html", entry: "index.html", text: PAGE, files: [{ name: "index.html", text: PAGE }] }, media: {} };
+  const project = { ...chat, id: "c-project", title: fr ? "Site des châteaux" : "Castles website",
+    repo: { id: PID, name: "Châteaux de la Loire", branch: "main" },
+    canvas: { active: "a1", list: { a1: { aid: "a1", kind: "code", cur: 0, draft: null,
+      project: { id: PID, name: "Châteaux de la Loire", branch: "main", head: "c85a0fa" },
+      versions: [{ n: 1, at: NOW - 55_000, doc, label: "v1" }] } } },
+    turns: [chat.turns[0], turn("t1", fr ? "Le site est prêt." : "The site is ready.", [run(0)], { canvas: { aid: "a1", version: 1 } })] };
+  return [chat, project];
+}
+
+async function scenario(browser, { width, theme, lang, plan = "private", shots = "", extra = false }) {
+  const phone = width < 640;
+  const page = await browser.newPage({ viewport: { width, height: phone ? 780 : 900 }, deviceScaleFactor: 1,
+    colorScheme: theme, isMobile: phone, hasTouch: phone, locale: lang === "fr" ? "fr-FR" : "en-US" });
+  page.setDefaultTimeout(12000);
+  const errors = [], writes = [];
+  page.on("pageerror", (e) => errors.push("pageerror " + e.message));
+  page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push("console " + m.text()));
+  const env = { revision: "v1", ports: [3000], variables: ["REGION"], secrets: [], secret_storage: true, setup: "", instructions: "",
+    public_web: { mode: "ask", hosts: [], max_hosts: 8 }, package_access: true };
+  const net = { stateDelay: 0, envDelay: 0, envFail: 0 };
+  await page.addInitScript(([lang, theme, convs]) => {
+    if (window.top !== window) return;
+    localStorage.setItem("bird.prefs", JSON.stringify({ lang, theme, welcomed: true }));
+    localStorage.setItem("bird.convs", JSON.stringify(convs.map((c) => ({ id: c.id, title: c.title, created: c.created, updated: c.updated, n: c.turns.length }))));
+    for (const c of convs) localStorage.setItem("bird.conv." + c.id, JSON.stringify(c));
+  }, [lang, theme, conversations(lang)]);
+  await page.route("**/*", async (r) => {
+    const req = r.request(), url = new URL(req.url()), p = url.pathname;
+    if (url.origin !== "http://bird.test") return r.abort();
+    if (p === "/") return r.fulfill({ path: path.join(root, "index.html") });
+    if (p === "/canvas/frame") return r.fulfill({ contentType: "text/html", body: "<!doctype html><title>frame</title>" });
+    if (p.startsWith("/static/")) {
+      const file = path.resolve(root, p.slice(8));
+      if (file.startsWith(root + path.sep) && fs.existsSync(file)) return r.fulfill({ path: file });
+      return r.abort();
+    }
+    const ok = (json, status = 200) => r.fulfill({ status, json });
+    const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+    if (p === "/api/health") return ok({ modes: { server: true }, default_mode: "server", model_state: "ready", accounts: true,
+      session_panel: "1", limits: {}, monthly_tracking: plan === "public", models: [{ id: "bird-35b", label: "Bird35B", default: true, available: true }] });
+    if (p === "/api/auth/me") return ok({ enabled: true, account: { email: "ada@example.test", name: "Ada", tier: "pro" } });
+    if (p === "/api/session/state") {
+      const body = req.postDataJSON();
+      if (net.stateDelay) await wait(net.stateDelay);
+      if (!body.project) return ok({ v: 1, environment: { etag: "a1", id: "atelier", name: "Atelier", kind: "dedicated", mode: "online",
+        place: "Ordinateur isolé réservé à votre compte", state: "unavailable", issue: "idle", project: null, can_configure_project: true,
+        network: { level: "none", declared: null } } });
+      return ok({ v: 1, environment: { etag: "p1", id: "atelier", name: "Atelier", kind: "dedicated", mode: "online", place: "Atelier",
+        state: "ready", network: { level: "none", declared: "none" }, public_web: env.public_web, package_access: env.package_access } });
+    }
+    // plan « public »: the account lost its private VM (another plan) while the chat still showed the machine
+    if (p === "/api/session/cloud") return ok(plan === "private" ? { private_chat: true, projects: true, packages: true }
+      : { private_chat: false, projects: false });
+    if (p === "/api/session/environment") {
+      if (net.envDelay) await wait(net.envDelay);
+      const body = req.postDataJSON();
+      if (Object.keys(body).join() !== "project") writes.push(body);
+      assert.equal(body.project, PID);
+      if (net.envFail) return net.envFail--, ok({ detail: { code: "unavailable" } }, 503);
+      return ok(env);
+    }
+    if (p === "/api/code/project/list") return ok({ projects: [{ project: PID, name: "Châteaux de la Loire", branch: "main" }] });
+    if (["/api/session/public-web", "/api/code/project/new"].includes(p)) writes.push(p);
+    return ok({});
+  });
+  await page.goto("http://bird.test/");
+  await page.waitForSelector("#composer-input");
+  const press = (loc) => (phone ? loc.tap() : loc.click());
+  const dialog = page.locator("dialog[open]").last();
+  const tag = (name) => `${width}-${theme}-${lang}-${name}`;
+  const shot = async (name) => {
+    if (!shots) return;
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(400); // the tap highlight of the trigger fades
+    await page.screenshot({ path: path.join(shots, tag(name) + ".png"), animations: "disabled", caret: "hide" });
+  };
+  const closePanel = async () => { if (await page.$("#session-panel:not([hidden])")) await press(page.locator("#session-panel .sp-close")); };
+  async function openConv(id) {
+    await page.waitForSelector(`[data-conv="${id}"]`, { state: "attached" });
+    await closePanel();
+    if (!(await page.locator(`[data-conv="${id}"] .conv-open`).isVisible())) await press(page.locator("#btn-menu"));
+    await press(page.locator(`[data-conv="${id}"] .conv-open`));
+    await page.waitForSelector('[data-turn="t1"]');
+    await page.waitForSelector("#btn-session:not([hidden])");
+  }
+  async function openPanel() {
+    if (!(await page.$("#session-panel:not([hidden])"))) await press(page.locator("#btn-session"));
+    await page.waitForSelector('#session-panel:not([hidden]) [data-block="environment"]');
+    if (await page.$('[data-key="head-environment"][aria-expanded="false"]')) await press(page.locator('[data-key="head-environment"]'));
+  }
+  const settled = (expect) => dialog.getByText(expect).first().waitFor({ timeout: 8000 });
+  async function closes(name, key) {
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+    if (key) assert.equal(await page.evaluate(() => document.activeElement?.dataset?.key), key, `${tag(name)}: focus back on the trigger`);
+  }
+  // One entry of Session: the dialog is on screen right after the click, focus inside, then the settings expected.
+  async function entry(selector, expect, name, { mode, also } = {}) {
+    await openPanel();
+    const trigger = page.locator(selector).first();
+    await trigger.waitFor();
+    const key = await trigger.getAttribute("data-key");
+    const was = await page.$eval("#session-panel", (el) => el.dataset.mode);
+    if (mode) assert.equal(was, mode, `${tag(name)}: panel mode`);
+    await press(trigger);
+    await dialog.waitFor({ timeout: 2000 }).catch(async () => {
+      await shot(name + "-missing");
+      const menu = await page.locator("#rp-menu:not([hidden])").count();
+      throw new Error(`${tag(name)}: no dialog after a click on ${selector}${menu ? " (the Git repository menu opened instead)" : ""}`);
+    });
+    assert.match((await dialog.locator("h2").first().innerText()).trim(), TITLE, `${tag(name)}: dialog title`);
+    assert.ok(await dialog.evaluate((d) => d.contains(document.activeElement)), `${tag(name)}: focus inside the dialog`);
+    await settled(expect);
+    if (also) assert.match(await dialog.innerText(), also, `${tag(name)}: dialog text`);
+    assert.ok(await dialog.evaluate((d) => d.contains(document.activeElement)), `${tag(name)}: focus still inside`);
+    assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${tag(name)}: nothing overflows sideways`);
+    await shot(name);
+    await closes(name, key);
+    return was;
+  }
+
+  const vm = lang === "fr" ? /Sandbox privée/ : /Private sandbox/;
+  const network = lang === "fr" ? /Accès au réseau/ : /Network access/;
+  const modes = [];
+  // 1. A chat without a code project, after Python ran on the private VM: the account's VM, never the Git menu.
+  await openConv("c-chat");
+  if (plan === "public") {
+    await entry('#session-panel [data-key="env-settings"]', lang === "fr" ? /dépend de votre offre/ : /depends on your plan/, "public",
+      { also: /Sandbox publique[^]*Mettre à niveau|Public sandbox[^]*Upgrade/ });
+    assert.deepEqual(errors, [], errors.join("\n"));
+    await page.close();
+    return console.log("OK no private VM: the dialog says what to do", width, theme, lang);
+  }
+  modes.push(await entry('#session-panel [data-key="env-settings"]', vm, "chat-header"));
+  modes.push(await entry('#session-panel [data-key="env-project"]', vm, "chat-row"));
+  if (extra) {
+    // 1b. From that dialog, « Configurer » for a project opens its VM settings on top; Escape goes back one level.
+    await openPanel();
+    await press(page.locator('#session-panel [data-key="env-settings"]'));
+    await settled(vm);
+    const inner = dialog.locator("#cl-project + button");
+    await press(inner);
+    await page.locator(".ec-dialog[open]").getByText(network).first().waitFor({ timeout: 8000 });
+    assert.equal(await page.locator("dialog[open]").count(), 2, "the project's settings open above the account's");
+    await shot("chat-nested");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelectorAll("dialog[open]").length === 1);
+    assert.ok(await inner.evaluate((b) => b === document.activeElement), "focus back on « Configurer » in the dialog");
+    await closes("chat-nested", "env-settings");
+  }
+  // 2. A chat with a code project: the project's VM controls (network, scripts, previews, keys, variables).
+  await openConv("c-project");
+  modes.push(await entry('#session-panel [data-key="env-settings"]', network, "project-header"));
+  modes.push(await entry('#session-panel [data-key="env-web"]', network, "project-row"));
+  if (extra) {
+    // 3. A slow answer: the dialog is there at once and says it is opening; Escape during the wait leaves nothing behind.
+    net.envDelay = 2500;
+    await openPanel();
+    await press(page.locator('#session-panel [data-key="env-settings"]'));
+    await dialog.locator('[role="status"]').filter({ hasText: /Ouverture|Opening/ }).waitFor({ timeout: 600 });
+    assert.equal(await dialog.getAttribute("aria-busy"), "true");
+    await shot("loading");
+    await settled(network);
+    await closes("loading", "env-settings");
+    await press(page.locator('#session-panel [data-key="env-settings"]'));
+    await dialog.waitFor({ timeout: 600 });
+    await closes("loading-escape", "env-settings");
+    await page.waitForTimeout(3000);
+    assert.equal(await page.locator("dialog[open]").count(), 0, "a dialog closed while loading stays closed");
+    net.envDelay = 0;
+    // 4. A failed answer: said in the dialog, « Réessayer » opens the full settings (never fewer settings than the VM has).
+    net.envFail = 1;
+    await press(page.locator('#session-panel [data-key="env-settings"]'));
+    await dialog.locator('[role="alert"]').waitFor();
+    await shot("failed");
+    await press(dialog.getByRole("button", { name: /Réessayer|Retry/ }));
+    await settled(network);
+    await closes("failed", "env-settings");
+    // 5. Clicked while the snapshot is being read again (a setting saved elsewhere resets it): the dialog waits for it.
+    net.stateDelay = 1500;
+    await page.evaluate(() => {
+      document.querySelector('#session-panel [data-key="env-settings"]').click();
+      document.dispatchEvent(new Event("bird:cloud-settings"));
+    });
+    await dialog.locator('[role="status"]').waitFor({ timeout: 600 });
+    await settled(network);
+    await closes("wait");
+    net.stateDelay = 0;
+    // 6. The canvas open beside: Session becomes a rail at this width; both entries still open the settings.
+    if (!phone) {
+      await closePanel();
+      await press(page.locator('[data-act="cv-open-a1"]').first());
+      await page.waitForFunction(() => document.documentElement.classList.contains("cv-open"));
+      modes.push(await entry('#session-panel [data-key="env-settings"]', network, "canvas-header"));
+      modes.push(await entry('#session-panel [data-key="env-web"]', network, "canvas-row"));
+      await page.keyboard.press("Escape");
+    }
+    // 7. From the Git menu's « Environnement » (Session closed): the Environment block, then the settings.
+    await closePanel();
+    await press(page.locator("#rp-button"));
+    await press(page.locator('[data-act="rp-environment"]'));
+    await page.waitForSelector('#session-panel:not([hidden]) [data-key="env-web"]');
+    await entry('#session-panel [data-key="env-web"]', network, "git-menu");
+    // 8. Réglages › Sandbox › Configurer (the same dialog as Session's, from the settings page).
+    await closePanel();
+    await page.goto("http://bird.test/#reglages-environnement");
+    await page.locator("#cl-project + button").waitFor();
+    await press(page.locator("#cl-project + button"));
+    await settled(network);
+    assert.ok(await dialog.evaluate((d) => d.contains(document.activeElement)), "settings page: focus inside the dialog");
+    await shot("settings-page");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.matches("#cl-project + button"));
+  }
+  assert.deepEqual(writes, [], "opening the settings never writes");
+  assert.deepEqual(errors, [], errors.join("\n"));
+  await page.close();
+  console.log("OK", width, theme, lang, "panel modes", [...new Set(modes)].join(" "));
+}
+
+(async () => {
+  const shots = process.env.SHOTS || "";
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    for (const [width, theme, lang, extra] of [[1280, "light", "fr", true], [360, "dark", "fr", true], [1280, "dark", "en"], [360, "light", "en"]])
+      await scenario(browser, { width, theme, lang, shots, extra });
+    await scenario(browser, { width: 1280, theme: "light", lang: "fr", plan: "public", shots });
+    await scenario(browser, { width: 360, theme: "dark", lang: "en", plan: "public", shots });
+  } finally {
+    await browser.close();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
