@@ -43,6 +43,8 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         return route.abort();
       });
       await page.goto("http://127.0.0.1/admin/images");
+      await page.locator(".img-ep").waitFor();
+      assert.doesNotMatch(await page.locator("#main").innerText(), /\bnull\b/); // no form open: no stray text
       const open = async () => {
         await page.locator(".img-actions button").nth(1).click();
         await page.locator("#img-form").waitFor();

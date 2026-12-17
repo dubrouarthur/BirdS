@@ -390,7 +390,7 @@ function render() {
       d.source === "console" && h("button", { class: "btn btn-quiet btn-small", type: "button", onclick: reset, text: t("reset") }),
       h("button", { class: "btn btn-primary btn-small", type: "button", id: "img-add", disabled: d.endpoints.length >= d.max, onclick: () => openForm(null), text: t("add") }),
     ),
-    formNode(),
+    ...[formNode()].filter(Boolean), // no open form: nothing (replaceChildren would write « null »)
     d.endpoints.length ? h("ul", { class: "img-list" }, d.endpoints.map(endpointCard)) : h("p", { class: "card img-empty", text: t("none") }),
   );
 }
