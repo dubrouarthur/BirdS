@@ -57,7 +57,7 @@ module.exports = async function more({ p, w, scheme, seed, shot, check }) {
   await p.locator('[data-k="pub-manage"]').click();
   await p.locator(".pb-vers").waitFor();
   check((await p.locator(".pb-ver").count()) === 2, "two versions listed");
-  check((await p.locator(".pb-ver.is-cur").getAttribute("data-n")) === "2", "version 2 is the one online");
+  check((await p.locator(".pb-ver.pb-now").getAttribute("data-n")) === "2", "version 2 is the one online");
   check(await p.evaluate(() => document.activeElement?.getAttribute("role") === "tab"), "focus lands on the tabs");
   await shot(p, "f7-gerer-versions", w, scheme);
   // --- back to version 1, through the same signed card

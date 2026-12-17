@@ -411,7 +411,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       list,
       saved?.repo && h("p", { class: "pb-note", text: t("pub.done.code", { repo: saved.repo }) }),
       saved?.error && h("p", { class: "pb-note is-bad", role: "alert", text: t("pub.code.failed", { why: saved.error }) }),
-      h("div", { class: "pb-acts is-start" }, open, copy,
+      h("div", { class: "pb-acts pb-lead" }, open, copy,
         h("button", { type: "button", class: "btn btn-outline", "data-k": "pub-manage", text: t("pub.manage"), onclick: () => { dialog.close(); openManage(ctx); } })),
     );
     announce(t("pub.done"));

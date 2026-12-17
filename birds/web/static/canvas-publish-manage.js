@@ -39,11 +39,11 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
     const word = pub.state === "offline" ? t("pub.m.offline") : !on ? t("pub.chip.unverified")
       : n ? t(n === 1 ? "pub.chip.behind.one" : "pub.chip.behind", { n }) : t("pub.chip.live");
     return h("div", { class: "pb-m-head" },
-      h("span", { class: `cv-publed${on && !n ? "" : " is-warn"}`, "aria-hidden": "true" }),
+      h("span", { class: `cv-publed${on && !n ? "" : " pb-late"}`, "aria-hidden": "true" }),
       h("div", { class: "pb-m-id" },
         pub.url && pub.state !== "offline"
           ? h("a", { class: "pb-url", href: pub.url, target: "_blank", rel: "noopener noreferrer", "data-k": "pub-m-url", text: pub.host })
-          : h("span", { class: "pb-url is-off", text: pub.host || ctx.name || "" }),
+          : h("span", { class: "pb-url pb-gone", text: pub.host || ctx.name || "" }),
         h("p", { class: "pb-m-state", "data-k": "pub-m-state", text: word })));
   }
 
@@ -52,7 +52,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
     const list = h("ol", { class: "pb-vers", reversed: "" }, ...(pub.versions || []).map((v) => {
       const cur = on && v.n === pub.current;
       const when = Number.isFinite(v.at) ? pd.ago(v.at, Date.now() / 1000, lang()) : "";
-      return h("li", { class: `pb-ver${cur ? " is-cur" : ""}`, "data-n": String(v.n) },
+      return h("li", { class: `pb-ver${cur ? " pb-now" : ""}`, "data-n": String(v.n) },
         h("div", { class: "pb-ver-text" },
           h("p", { class: "pb-ver-name" }, h("span", { text: t("pub.m.version", { n: v.n }) }),
             cur && h("span", { class: "pb-tag", text: t("pub.chip.live") }),
@@ -65,7 +65,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
       ? h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-m-again", onclick: () => again({}) }, icon("upload"), h("span", { text: t("pub.m.again") }))
       : n > 0 && h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-m-new", onclick: () => again({}) }, icon("upload"), h("span", { text: t("pub.m.new") }));
     return [n > 0 && on && h("p", { class: "pb-note", text: t(n === 1 ? "pub.m.behind.one" : "pub.m.behind", { n }) }),
-      next && h("div", { class: "pb-acts is-start pb-m-next" }, next), list];
+      next && h("div", { class: "pb-acts pb-lead pb-m-next" }, next), list];
   }
 
   /** One destructive action: its button, then the sentence and « Annuler » (focused) / the action. */

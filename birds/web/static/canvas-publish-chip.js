@@ -49,7 +49,7 @@ function draw(slot) {
   const act = chip.kind !== "live";
   const btn = h("button", {
     type: "button",
-    class: `cv-pubchip is-${chip.kind} btn btn-small ${chip.kind === "publish" ? "btn-primary" : "btn-outline"}`,
+    class: `cv-pubchip ${chip.kind === "unverified" ? "pb-unsure" : `is-${chip.kind}`} btn btn-small ${chip.kind === "publish" ? "btn-primary" : "btn-outline"}`,
     "data-k": "publish",
     title: chip.kind === "publish" ? say("pub.chip.tip") : label,
     "aria-label": chip.kind === "publish" ? `${label}. ${say("pub.chip.tip")}` : label,
@@ -81,7 +81,7 @@ function drawStrip(slot) {
   const next = (k, label, onclick, primary) =>
     h("button", { type: "button", class: `btn btn-small ${primary ? "btn-primary" : "btn-outline"}`, "data-k": k, text: say(label), onclick });
   slot.replaceChildren(
-    h("span", { class: `cv-publed${chip.kind === "live" ? "" : " is-warn"}`, "aria-hidden": "true" }),
+    h("span", { class: `cv-publed${chip.kind === "live" ? "" : " pb-late"}`, "aria-hidden": "true" }),
     h("span", { class: "cv-pubstrip-text" },
       h("strong", { text: chip.kind === "live" ? say("pub.c.live") : chip.kind === "behind" ? say(chip.n === 1 ? "pub.c.behind.one" : "pub.c.behind", { n: chip.n }) : say("pub.chip.unverified") }),
       h("a", { class: "cv-pubstrip-url", href: pub.url, target: "_blank", rel: "noopener noreferrer", text: pub.host })),
