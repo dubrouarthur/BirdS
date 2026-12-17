@@ -468,6 +468,23 @@ OFFICE_TARGET = re.compile(
     r"\b(?:word|docx?|powerpoint|pptx?|slides?|diapos?(?:itives?)?|diaporamas?|pr[ée]sentations?|"
     r"decks?|documents?|rapports?|reports?|brochures?|pdf)\b", re.I)
 _PICTURE = r"(?:illustration|image|photo|visuel|picture|visual)s?\b"
+# « Génère trois photos réalistes… », « Fais-moi 2 images… », « Generate three realistic photos… »: how many pictures,
+# and one adjective of a closed list in front of the noun (English puts it there), between the verb and the picture
+_HOW_MANY = (r"(?:\d{1,2}|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quelques|plusieurs|"
+             r"two|three|four|five|seven|eight|nine|ten|a few|some|several)")
+_LOOK = (r"(?:belles?|beaux?|jolie?s?|superbes?|magnifiques?|grandes?|petites?|realistes?|photorealistes?|"
+         r"beautiful|nice|great|stunning|realistic|photorealistic|ai|ia|hd)")
+
+
+def office_made(request: str) -> bool:
+    """The person asks Bird to make an Office file in this request (« fais un diaporama », « crée un rapport »,
+    « prepare a slide deck »): a making verb with the file within three words. Naming a file of theirs as the purpose
+    of pictures (« trois photos pour ma présentation », « images for my deck ») is not asking for one."""
+    text = unicodedata.normalize("NFKD", (request or "").casefold().replace("’", "'"))
+    text = " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
+    return bool(re.search(r"\b(?:fai[st]|faites|faire|cree[rz]?|genere[rz]?|prepare[rz]?|redige[rz]?|ecri[st]|ecrire|"
+                          r"make|create|generate|prepare|write|build|draft)(?:[- ]moi|[- ]nous| me| us)? "
+                          r"(?:[\w'-]+ ){0,3}?" + OFFICE_TARGET.pattern, text, re.I))  # fmt: skip
 
 
 def illustration_route(request: str) -> str:
@@ -490,8 +507,12 @@ def illustration_route(request: str) -> str:
                  r"prompt|tradui\w*|translate|recopie|quote|sans frais|gratuitement|for free|"
                  r"(?:description|instructions?|texte?|aide|conseils?|steps?|guide|method\w*) (?:pour|to))\b", text):
         return ""
-    if re.search(r"\b(?:genere[rz]?|cree[rz]?|generate|create|make)(?:[- ]moi| me)? (?:(?:avec|with) bird ?image )?"
-                 r"(?:(?:une?|an?|the|des|le|la|l')\s*)?(?:(?:originale?|new|nouvelle|nouveau|cover) )?" + _PICTURE, text):
+    # the person asks for pictures to be made: « génère », « crée », « fais » (French for « make », already accepted in
+    # English) right before the pictures, with their number and one look word at most in between
+    if re.search(r"\b(?:genere[rz]?|cree[rz]?|fai[st]|faites|generate|create|make)(?:[- ]moi|[- ]nous| me| us)? "
+                 r"(?:(?:avec|with) bird ?image )?(?:(?:une?|an?|the|des|les|le|la|l'|mes|my)\s*)?"
+                 r"(?:" + _HOW_MANY + r" )?(?:(?:originale?s?|new|nouvelles?|nouveaux?|cover) )?(?:" + _LOOK + r" )?"
+                 + _PICTURE, text):  # fmt: skip
         return "new"
     if re.search(r"\b(?:avec|with|ajoute|insere|include|add|insert) (?:(?:une?|an?|des|the) )?"
                  r"(?:(?:nouvelle|new|originale?) )?(?:" + _PICTURE + r" (?:generee?s?|generated) "

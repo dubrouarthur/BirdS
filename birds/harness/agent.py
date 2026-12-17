@@ -3163,18 +3163,23 @@ class Agent:
             who = image_service.caller()
             editing = bool(who and who.edit_requested and "generate_image" in self._allowed() - routed)
             picture_task = agentfirst.illustration_route(req) if (docs_native or deck_native) and not editing else ""
+            if picture_task == "new" and not agentfirst.office_made(req):
+                # pictures asked for a file of the person's (« trois photos pour ma présentation »): BirdImage is shown
+                # and nothing forces an Office file or a single picture; the model decides how many it makes
+                picture_task = "pictures" if ("generate_image" in self._allowed() - routed
+                                              and not (who and who.closed)) else ""  # fmt: skip
             if picture_task == "new" and ("generate_image" not in self._allowed() - routed or (who and who.closed)):
                 picture_task = "unavailable"
                 routed.add("generate_image")
             elif picture_task == "reuse":
                 routed.add("generate_image")
-            if editing or picture_task == "new":
+            if editing or picture_task in ("new", "pictures"):
                 deferred = [t for t in deferred if t["function"]["name"] != "generate_image"]
             if picture_task == "unavailable":
                 messages[-1]["content"] += (
                     "\n(BirdImage is unavailable for this request. Explain the missing illustration. "
                     "Make the requested Office file without it. Never claim a generated picture or substitute a web photo.)")
-            elif picture_task:
+            elif picture_task in ("new", "reuse"):
                 first = ("First call generate_image ONCE. Wait for its result before writing the document. "
                          "If the service cannot deliver a picture, report this and never retry generation. "
                          if picture_task == "new" else
@@ -5115,7 +5120,7 @@ class Agent:
                 if step.decision == "pause":
                     paused = True
                     break
-                if picture_task and step.tool == "generate_image" and step.decision != "rejected":
+                if picture_task in ("new", "reuse", "unavailable") and step.tool == "generate_image" and step.decision != "rejected":
                     ctx.await_illustration = False
                     routed.add("generate_image")
                     withdrawn.add("generate_image")

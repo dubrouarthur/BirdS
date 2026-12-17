@@ -23,6 +23,8 @@ from tests.test_monthly_images import ImagePlans, provider  # noqa: F401
 
 REQUEST = "Crée une présentation PowerPoint sur les jardins avec une image générée par BirdImage."
 WORD = "Fais un document Word sur les jardins. Génère une illustration en couverture."
+PICTURES = ("Génère trois photos réalistes pour ma présentation sur Monaco : le Rocher au lever du jour, le port Hercule "
+            "et le casino de Monte-Carlo.")
 PROMPT = "Private art direction for a spring garden"
 GENERATE = call("generate_image", prompt=PROMPT, title="Jardin de printemps")
 AGAIN = call("generate_image", prompt="Another version of the garden in spring")
@@ -56,9 +58,32 @@ d.save()""")
     ("Donne une description pour générer une illustration dans un document.", ""),
     ("Je ne veux pas créer une image pour ce document.", "reuse"),
     ("How do I generate an illustration for my presentation?", ""),
+    # production, 17/12/2026: a number, a look word or « fais » between the verb and the pictures withheld BirdImage
+    (PICTURES, "new"),
+    ("Fais-moi trois images pour ma présentation sur Monaco.", "new"),
+    ("Génère-moi 2 belles illustrations pour mon rapport sur les jardins partagés.", "new"),
+    ("Crée plusieurs illustrations pour mon document Word.", "new"),
+    ("Generate three realistic photos for my slide deck about Monaco.", "new"),
+    ("Make me 3 images for my presentation.", "new"),
+    ("Create some AI images for my report.", "new"),
+    ("Fais une présentation sur Monaco avec trois images.", ""),
+    ("Crée une présentation photos de Monaco.", ""),
+    ("Make me a deck with some pictures.", ""),
+    ("Explique comment créer trois images pour une présentation.", ""),
+    ("Traduis ce document : génère trois images de jardin.", ""),
 ])
 def test_office_picture_requires_explicit_generation(prompt, expected):
     assert agentfirst.illustration_route(prompt) == expected
+
+
+@pytest.mark.parametrize("prompt,made", [
+    (REQUEST, True), (WORD, True), ("Fais un diaporama et genere-moi une illustration de Lyon.", True),
+    ("Prepare a slide deck with an AI-generated image.", True), ("Crée un rapport avec une illustration générée par IA.", True),
+    (PICTURES, False), ("Fais-moi trois images pour ma présentation sur Monaco.", False),
+    ("Make me 3 images for my presentation.", False), ("Génère une photo de couverture pour mon rapport.", False),
+])
+def test_office_made_tells_a_file_to_make_from_pictures_for_a_file_of_the_person(prompt, made):
+    assert agentfirst.office_made(prompt) is made
 
 
 class _Plans(ImagePlans):
@@ -73,8 +98,8 @@ class _Plans(ImagePlans):
         return response
 
 
-def _chat(monkeypatch, transport, request, replies, *, runner=None, free=False, mode="auto", failed=False):
-    transport.plan = [httpx.ReadTimeout("image timeout")] if failed else [fal_answer(w=640, h=400)]
+def _chat(monkeypatch, transport, request, replies, *, runner=None, free=False, mode="auto", failed=False, pictures=1):
+    transport.plan = [httpx.ReadTimeout("image timeout")] if failed else [fal_answer(w=640, h=400)] * pictures
     llm = Scripted(replies)
     db = _Plans()
     if free:
@@ -132,6 +157,24 @@ def test_chat_generates_once_then_embeds_the_registered_picture(
     with Image.open(io.BytesIO(picture)) as bitmap:
         assert bitmap.size == (640, 400)
         assert bitmap.getpixel((1, 1)) == pytest.approx((200, 120, 40), abs=4)
+
+
+def test_pictures_for_a_presentation_of_the_person_are_all_made(monkeypatch, provider, office_runner):  # noqa: F811
+    """« Génère trois photos réalistes pour ma présentation … » (production, 17/12/2026: BirdImage was withheld and
+    Bird answered that it could not make photos): BirdImage is offered at once, nothing forces a single picture or an
+    Office file, and the three pictures are made."""
+    shots = [call("generate_image", prompt=p, title=t) for p, t in (
+        ("The Rock of Monaco at sunrise, realistic photo", "Le Rocher au lever du jour"),
+        ("Port Hercule in Monaco, realistic photo", "Le port Hercule"),
+        ("The Monte-Carlo casino, realistic photo", "Le casino de Monte-Carlo"))]
+    prompts, receipts, output = _chat(monkeypatch, provider, PICTURES, [*shots, "Voici les trois photos."],
+                                      runner=office_runner, mode="auto", pictures=3)
+    assert "generate_image" in prompts[0]["tools"]
+    assert "ONCE" not in prompts[0]["messages"][-1]["content"]
+    assert all("generate_image" in p["tools"] for p in prompts[:3])
+    assert len(provider.seen) == 3 and sum(r["images"] for r in receipts) == 3
+    answer, = [e for e in output if e["type"] == "answer"]
+    assert not [f for f in answer.get("files") or [] if f["name"].endswith((".pptx", ".docx"))]
 
 
 def test_gallery_cover_survives_illustration_and_single_slide_edit(
