@@ -1555,7 +1555,9 @@ class Loop:
             run.messages = messages
             return run
 
-        def finish(reason: str, text: str):
+        def finish(reason: str, text: str, detail: str = ""):
+            # which detector ended the turn (« le travail n'avançait plus » had four causes and one sentence)
+            mem["stop_detail"] = detail
             # A missing-file correction is still this same turn. Preserve the observed window,
             # user instructions and read indexes without carrying a stale answer or end gates.
             if reason == "answer":
@@ -1587,6 +1589,7 @@ class Loop:
                                   "cut_calls": mem["cuts"], "parallel_reads": mem["parallel"],
                                   "malformed_calls": mem["malformed_n"], "flips": mem["flips"],
                                   "runs_refused": mem["runs_refused"], "extended": policy.extended,
+                                  "stop_detail": mem.get("stop_detail") or "",
                                   "max_steps": policy.max_steps}  # fmt: skip
             return run
 
@@ -2278,10 +2281,10 @@ class Loop:
                     return finish("stuck", wrap_up("stuck", n=failures))
                 if flip >= FLIP_AT[2]:
                     # the fifth return to one state: nothing the model sends moves the work any more
-                    return finish("no_progress", wrap_up("no_progress"))
+                    return finish("no_progress", wrap_up("no_progress"), "flip")
                 if same_fail >= SAME_FAIL_AT[1]:
                     # the same failed check after a fifth change that did not touch it: the turn says what blocks
-                    return finish("no_progress", wrap_up("no_progress"))
+                    return finish("no_progress", wrap_up("no_progress"), "same_check")
                 if same_error >= SAME_ERROR_END:
                     # the same refusal a fifth time, two stop directives later: the turn ends and says what blocks
                     return finish("stuck", wrap_up("stuck", n=same_error))
@@ -2298,7 +2301,7 @@ class Loop:
             # Count generations, not calls in a batch. Let a corrected test or an edit in the same batch run.
             repeated_batches = repeated_batches + 1 if batch_size and refused_checks == batch_size else 0
             if repeated_batches >= 2 and not mem["steer_pending"] and not (box and box.waiting()):
-                return finish("no_progress", wrap_up("inconclusive"))
+                return finish("no_progress", wrap_up("inconclusive"), "replays")
             if wrote_now:
                 mem["idle"] = 0
             remind = self._todo_reminder(mem, gen)
@@ -2306,7 +2309,7 @@ class Loop:
                 messages.append({"role": "user", "content": harness_note(remind)})
             if mem["idle"] >= policy.no_progress:
                 if mem["nudged"]:
-                    return finish("no_progress", wrap_up("no_progress"))
+                    return finish("no_progress", wrap_up("no_progress"), "idle")
                 mem["nudged"], mem["idle"] = True, 0
                 messages.append({"role": "user", "content": harness_note(NUDGE[lang])})
 

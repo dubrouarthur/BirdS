@@ -1,0 +1,122 @@
+"""When work is left, the next step is « Continuer », written from the harness's own state; each detector that ends
+a turn says which it was; the unfinished plan is kept with the project for the next turn; one log line per turn.
+
+Production, 17/12/2026: two turns ended on « Arrêté : le travail n'avançait plus », 0/4 then 1/5 steps of the plan
+done, and the only chip offered was « Corrige les problèmes restants ». Local project, scripted model.
+"""
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from birds.canvas import work as workmod
+from birds.web import canvas_work, codegit_web
+from tests.test_work_qwen import SECRET, call, loop_for
+
+PAGE = '<!doctype html><html lang="fr"><body><h1>Loire</h1></body></html>\n'
+TODOS = [{"text": "Écrire index.html", "status": "done"}, {"text": "Écrire css/style.css", "status": "pending"},
+         {"text": "Écrire js/app.js", "status": "in_progress"}]
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    s = codegit_web.Store(tmp_path / "p", SECRET)
+    monkeypatch.setattr(codegit_web, "STORE", s)
+    return s
+
+
+def stopped(reason="no_progress", detail="idle"):
+    return SimpleNamespace(stop_reason=reason, report={"work": {"reason": reason, "stop_detail": detail}})
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_continue_comes_first_and_is_written_from_the_harness_state(store, lang):
+    token, repo = store.new("Loire", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Page")
+    project = {"todos": TODOS, "web_missing": ["css/style.css", "js/app.js"],
+               "last_page": {"checked": True, "ok": False, "head": repo.ref(),
+                             "problems": ["JavaScript error in js/app.js line 3: « x is not defined »"]}}
+    first, second, last = canvas_work.chips(project, lang, repo, stopped())
+    assert first["label"] == ("Continuer" if lang == "fr" else "Continue")
+    for fact in ("Écrire css/style.css", "Écrire js/app.js", "css/style.css, js/app.js", "x is not defined"):
+        assert fact in first["prompt"]
+    assert "Écrire index.html" not in first["prompt"] and len(first["prompt"]) <= canvas_work.CHIP_PROMPT
+    assert second["label"] == ("Corrige les problèmes restants" if lang == "fr" else "Fix what is left")
+    assert last["label"] == ("Annule ce tour" if lang == "fr" else "Undo this turn")
+    # a turn the model ended itself with its plan done keeps today's chips
+    done = {"todos": [{"text": "Écrire index.html", "status": "done"}], "last_page": project["last_page"]}
+    clean = SimpleNamespace(stop_reason="answer", report={"work": {"reason": "answer"}})
+    assert canvas_work.chips(done, lang, repo, clean) == canvas_work.chips(done, lang, repo)
+    assert canvas_work.chips(done, lang, repo)[0]["label"] == second["label"]
+    # the loop ended the turn with no plan at all: still « Continuer »
+    assert canvas_work.chips({}, lang, repo, stopped())[0]["label"] == first["label"]
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_a_project_with_no_page_that_opens_resumes_its_creation(store, lang):
+    token, repo = store.new("Jeu", {"kind": "bird"})
+    repo.commit({"index.html": b"#!/usr/bin/env node\nimport * as THREE from 'three';\nconst s = 1;\n"}, "Jeu")
+    project = {"todos": TODOS, "last_page": {"checked": True, "ok": False, "problems": ["index.html does not contain HTML"]}}
+    chip = canvas_work.chips(project, lang, repo, stopped())[0]
+    assert chip["label"] == ("Reprendre la création" if lang == "fr" else "Resume the creation")
+    assert "index.html" in chip["prompt"] and "Écrire js/app.js" in chip["prompt"]
+    # a project that is not a page (no HTML, no page check) simply continues
+    token, repo = store.new("Outil", {"kind": "bird"})
+    repo.commit({"main.py": b"print(1)\n"}, "Outil")
+    assert canvas_work.chips({"todos": TODOS}, lang, repo, stopped())[0]["label"] in ("Continuer", "Continue")
+
+
+def test_an_unverified_command_still_offers_only_the_review():
+    project = {"todos": TODOS, "last_run": {"unverified": True, "command": "x", "head": "a"}}
+    chips = canvas_work.chips(project, "fr", None, stopped())
+    assert len(chips) == 1 and chips[0]["label"] == "Faire le point"
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_each_detector_has_its_own_sentence(store, lang):
+    token, repo = store.new("Loire", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Page")
+    seen = set()
+    for detail in ("idle", "flip", "same_check", "replays", ""):
+        text = canvas_work.summary(repo, {}, stopped(detail=detail), lang)
+        line = text.splitlines()[-1]
+        assert line.startswith("- Arrêté : " if lang == "fr" else "- Stopped: ")
+        seen.add(line)
+    assert len(seen) == 5
+    assert set(canvas_work.STOP_DETAIL) == {"", "idle", "flip", "same_check", "replays"}
+    assert all(set(v) == {"fr", "en"} for v in canvas_work.STOP_DETAIL.values())
+
+
+def test_the_loop_reports_which_detector_stopped_it(store, tmp_path):
+    token, repo = store.new("Loire", {"kind": "zip"})
+    repo.commit({"README.md": b"# x\n"}, "Importe")
+    same = [call("project_read", path="README.md") for _ in range(12)]
+    loop, msgs, _ = loop_for(store, token, [*same, "Fini."], tmp_path, policy=workmod.WorkPolicy(end_gates=0, same_result=99))
+    run = loop.run(msgs)
+    assert run.stop_reason == "no_progress" and run.report["work"]["stop_detail"] == "idle"
+    loop, msgs, _ = loop_for(store, token, ["Fini."], tmp_path, policy=workmod.WorkPolicy(end_gates=0))
+    assert loop.run(msgs).report["work"]["stop_detail"] == ""
+
+
+def test_the_unfinished_plan_is_kept_with_the_project_and_cleared_when_done(store):
+    token, repo = store.new("Loire", {"kind": "bird"})
+    canvas_work._keep_plan(token, {"todos": TODOS})
+    assert canvas_work._plan_left(token) == [{"text": "Écrire css/style.css", "status": "pending"},
+                                             {"text": "Écrire js/app.js", "status": "pending"}]
+    note = canvas_work.PLAN_LEFT["fr"].format(items="- Écrire js/app.js")
+    assert "todo_write" in note and "pas une consigne" in note and "not an instruction" in canvas_work.PLAN_LEFT["en"]
+    canvas_work._keep_plan(token, {"todos": [{"text": "Écrire index.html", "status": "done"}]})
+    assert canvas_work._plan_left(token) == [] and "plan_left" not in store.meta(token)
+    canvas_work._keep_plan(None, {"todos": TODOS})  # no project: nothing to keep, no error
+
+
+def test_one_log_line_per_turn_with_counters_only(capsys):
+    work = {"steps": 9, "calls": 12, "writes": 1, "runs": 0, "seconds": 163.2, "gates": 0, "reason": "no_progress",
+            "stop_detail": "idle", "cut_calls": 2, "malformed_calls": 0, "flips": 0, "runs_refused": 0,
+            "compactions": 0, "tokens_out": 9000, "secret": "Crée un mini-site", "extended": False}
+    canvas_work.work_report(SimpleNamespace(report={"work": work}))
+    canvas_work.work_report(SimpleNamespace(report={}))
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.strip()]
+    assert len(lines) == 1 and lines[0]["event"] == "work_report"
+    assert lines[0]["reason"] == "no_progress" and lines[0]["stop_detail"] == "idle" and lines[0]["cut_calls"] == 2
+    assert "secret" not in lines[0] and "mini-site" not in json.dumps(lines[0])

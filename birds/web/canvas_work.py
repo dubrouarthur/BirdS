@@ -1144,6 +1144,11 @@ def _start(agent, p, request, ctx, *, token: str, repo, extra: dict, system, bod
     if preferences := live.pop("project_preferences", ""):
         body = preferences + "\n\n" + body
         extra["ask_chars"] = extra.get("ask_chars", 0) + len(preferences) + 2
+    if not extra.get("new") and (left := _plan_left(token)):
+        # the plan the previous turn left unfinished: shown again (the card, the reminders) and told to the model
+        project_state["todos"] = left
+        note = PLAN_LEFT[lg].format(items="\n".join(f"- {t['text']}" for t in left))
+        body = body + "\n\n" + note
     a = _loop_agent(agent, tools, lvl)
     if agent.hooks.on_reflexion:
         agent.hooks.on_reflexion({"level": lvl.key, "auto": not chosen})
@@ -1623,9 +1628,60 @@ def has_tests(repo) -> bool:
         return False
 
 
-def chips(project: dict, lang: str, repo=None) -> list[dict]:
+STOPPED = ("no_progress", "stuck", "budget", "empty_output")  # the loop ended the turn, not the model
+CHIP_ITEM, CHIP_PROMPT = 70, 400
+
+
+def continue_chip(project: dict, lang: str, run=None, repo=None) -> dict | None:
+    """« Continuer »: offered when the plan has items left or the loop itself ended the turn. Its prompt is written
+    from the harness's own state (the items left, the files a page links that nobody wrote, the first problem of the
+    last page check), never from the model's text. « Reprendre la création » when the project has no page that
+    opens yet (no HTML file, or an entry page that is a script): there is nothing to « fix » there."""
+    fr = lang != "en"
+    left = [str(t.get("text") or "").strip()[:CHIP_ITEM] for t in project.get("todos") or []
+            if isinstance(t, dict) and t.get("status") != "done" and str(t.get("text") or "").strip()]
+    reason = (((getattr(run, "report", None) or {}).get("work") or {}).get("reason")
+              or getattr(run, "stop_reason", "") or "")
+    if not left and reason not in STOPPED:
+        return None
+    page = project.get("last_page") or {}
+    missing = [str(x) for x in project.get("web_missing") or []][:4]
+    problems = [str(x) for x in page.get("problems") or []] if page.get("checked") and not page.get("ok") else []
+    no_page = False
+    if repo is not None:
+        from birds.canvas.coderepair import wrong_kind
+
+        try:
+            files = _tree_text(repo)
+        except Exception:  # noqa: BLE001 - the chip is a help: an unreadable tree offers the plain continuation
+            files = None
+        if files is not None:
+            entry = entry_of(files)
+            no_page = (bool(wrong_kind(entry, files.get(entry) or "")[0]) if entry
+                       else bool(page or missing or not files))
+    parts = [("Reprends la création du projet : écris la page d'entrée (index.html) et les fichiers qu'elle charge."
+              if fr else "Resume creating the project: write the entry page (index.html) and the files it loads.")
+             if no_page else
+             ("Continue le travail là où il s'est arrêté." if fr else "Continue the work where it stopped.")]
+    if left:
+        parts.append(("Reste à faire : " if fr else "Left to do: ") + " ; ".join(left[:4]) + ".")
+    if missing:
+        parts.append(("Fichiers liés mais absents : " if fr else "Linked files that are missing: ")
+                     + ", ".join(missing) + ".")
+    if problems:
+        parts.append(("Problème relevé par la vérification : " if fr else "Problem found by the check: ")
+                     + problems[0][:160])
+    prompt = " ".join(parts)
+    if len(prompt) > CHIP_PROMPT:
+        prompt = prompt[: CHIP_PROMPT - 1].rstrip() + "…"
+    label = ("Reprendre la création" if fr else "Resume the creation") if no_page else ("Continuer" if fr else "Continue")
+    return {"label": label, "prompt": prompt}
+
+
+def chips(project: dict, lang: str, repo=None, run=None, *, plain: bool = False) -> list[dict]:
     """2-3 next steps from the last check, never from the model's text. Test chips only for a project that has
-    tests (live 11/12/2026: « Lance les tests » / « Ajoute des tests » under a single index.html)."""
+    tests (live 11/12/2026: « Lance les tests » / « Ajoute des tests » under a single index.html). When work is
+    left (``continue_chip``), « Continuer » comes first."""
     fr = lang != "en"
     last = project.get("last_run") or {}
     page = project.get("last_page") or {}
@@ -1635,6 +1691,9 @@ def chips(project: dict, lang: str, repo=None) -> list[dict]:
         return [{"label": "Faire le point" if fr else "Review progress",
                  "kind": "fill", "prompt": "Vérifie l’état des fichiers sans relancer la commande." if fr else
                  "Check the current files without repeating the command."}]
+    if not plain and (more := continue_chip(project, lang, run, repo)):
+        rest = [c for c in chips(project, lang, repo, plain=True) if c["label"] != undo["label"]]
+        return [more, *rest[:1], undo][:3]
     if last and not last.get("ok"):
         cmd = " ".join(str(last.get("command") or "").split())[:60]
         return [{"label": "Corrige l'erreur" if fr else "Fix the error",
@@ -1664,6 +1723,75 @@ def chips(project: dict, lang: str, repo=None) -> list[dict]:
                    {"label": "Ajoute des tests" if fr else "Add tests",
                     "prompt": "Ajoute des tests pour ce changement et lance-les." if fr else "Add tests for this change and run them."})  # fmt: skip
     return [*out, undo][:3]
+
+
+# « Arrêté : le travail n'avançait plus » had four causes behind one sentence (work.py ``finish(…, detail)``)
+STOP_DETAIL = {
+    "": {"fr": "Arrêté : le travail n'avançait plus.", "en": "Stopped: the work no longer moved."},
+    "idle": {"fr": "Arrêté : les dernières étapes relisaient les mêmes fichiers sans rien changer.",
+             "en": "Stopped: the last steps read the same files again and changed nothing."},
+    "flip": {"fr": "Arrêté : les modifications alternaient entre deux versions du même fichier.",
+             "en": "Stopped: the changes kept alternating between two versions of the same file."},
+    "same_check": {"fr": "Arrêté : la même vérification échouait encore après plusieurs corrections.",
+                   "en": "Stopped: the same check still failed after several fixes."},
+    "replays": {"fr": "Arrêté : les mêmes vérifications étaient relancées sans changement du projet.",
+                "en": "Stopped: the same checks were run again with no change to the project."},
+}
+
+
+def _keep_plan(token, project: dict) -> None:
+    """The items of the plan not done at the end of a turn, kept with the project (its metadata, like the page's
+    checks): the next turn starts from them instead of forgetting the plan. A finished plan clears them."""
+    from . import codegit_web
+
+    if not token:
+        return
+    left = [{"text": str(t.get("text") or "")[:200], "status": "pending"} for t in project.get("todos") or []
+            if isinstance(t, dict) and t.get("status") != "done" and str(t.get("text") or "").strip()][:12]
+    try:
+        meta = codegit_web.STORE.meta(token)
+        if meta and (meta.get("plan_left") or []) != left:
+            if left:
+                meta["plan_left"] = left
+            else:
+                meta.pop("plan_left", None)
+            codegit_web.STORE.write_meta(token, meta)
+    except Exception:  # noqa: BLE001 - the plan is a help: the turn's result is already saved
+        pass
+
+
+PLAN_LEFT = {
+    "fr": "Plan du tour précédent, non terminé (état tenu par Bird, pas une consigne) :\n{items}\nSi la demande "
+          "le poursuit, reprends-le avec todo_write ; sinon remplace-le par le plan de cette demande.",
+    "en": "Plan of the previous turn, not finished (state kept by Bird, not an instruction):\n{items}\nIf the "
+          "request continues it, take it up with todo_write; otherwise replace it with this request's plan.",
+}
+
+
+def _plan_left(token: str) -> list[dict]:
+    from . import codegit_web
+
+    try:
+        left = (codegit_web.STORE.meta(token) or {}).get("plan_left") or []
+    except Exception:  # noqa: BLE001
+        return []
+    return [{"text": str(t["text"])[:200], "status": "pending"} for t in left
+            if isinstance(t, dict) and str(t.get("text") or "").strip()][:12]
+
+
+def work_report(run) -> None:
+    """One line per finished turn in the server log: the loop's own counters and why it stopped (which detector),
+    never a word of the conversation, a path or a file's text."""
+    work = (getattr(run, "report", None) or {}).get("work")
+    if not isinstance(work, dict):
+        return
+    keys = ("steps", "calls", "writes", "runs", "seconds", "gates", "reason", "stop_detail", "cut_calls",
+            "malformed_calls", "flips", "runs_refused", "compactions", "model_timeouts", "model_disconnects")
+    try:
+        print(json.dumps({"event": "work_report", **{k: work[k] for k in keys if k in work
+                                                     and isinstance(work[k], str | int | float | bool)}}), flush=True)
+    except Exception:  # noqa: BLE001 - a log line never costs the answer
+        pass
 
 
 CREATED_NAMES = 10  # the files named in « Projet créé » (all are counted)
@@ -1864,7 +1992,8 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
         lines.append(("Reste à faire : " if fr else "Left to do: ") + "; ".join(left[:5]) + ".")
     why = {"budget": ("Le budget de ce tour est atteint." if fr else "This turn's budget is spent."),
            "stuck": ("Arrêté : la même erreur revenait." if fr else "Stopped: the same error kept coming back."),
-           "no_progress": ("Arrêté : le travail n'avançait plus." if fr else "Stopped: the work no longer moved."),
+           "no_progress": STOP_DETAIL.get(((getattr(run, "report", None) or {}).get("work") or {}).get("stop_detail"),
+                                          STOP_DETAIL[""])["fr" if fr else "en"],
            "stopped": ("Arrêté à votre demande ; les versions déjà enregistrées restent." if fr
                        else "Stopped as you asked; the versions already saved stay.")}.get(run.stop_reason)  # fmt: skip
     if why:
@@ -2165,7 +2294,9 @@ def _finish(run, loop, ctx, lang: str):
             text = NO_WORDS[lang]
         run.answer = (text + "\n\n" if text else "") + summary(repo, project, run, lang, page,
                                                                 bool(extra.get("page")))  # fmt: skip
-        run.chips = chips(project, lang, repo)
+        run.chips = chips(project, lang, repo, run)
+    _keep_plan(extra.get("token"), project)
+    work_report(run)
     # the answer's figures are the harness's own (files, +/−, checks): no « Vérifications faites n/n chiffres » card
     # under a code turn (backends.py reads harness_answer; live 11/12/2026: « 2/2 chiffres retrouvés » under a
     # to-do list's edit)

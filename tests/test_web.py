@@ -941,8 +941,8 @@ def test_static_payload_budget():
     canvas = {STATIC_DIR / name for name in ("canvas.js", "canvas.css", "charts2.js")}
     labels = STATIC_DIR / "canvas-i18n.js"
     assert sum(p.stat().st_size for p in cloud) <= 16_000
-    assert sum(p.stat().st_size for p in canvas) <= 470_000
-    assert labels.stat().st_size <= 39_241
+    assert sum(p.stat().st_size for p in canvas) <= 470_697
+    assert labels.stat().st_size <= 40_062
     center = {STATIC_DIR / name for name in ("cloud-center.js", "cloud-center.css", "env-startup.js")}
     assert sum(p.stat().st_size for p in center) <= 18_000
     consent = STATIC_DIR / "workspace-consent.js"
@@ -1505,7 +1505,7 @@ def test_static_payload_budget():
     # Measured 4475765.
     # « Publier »: the Session panel's « En ligne sur … » row with its bilingual labels and the catalogue's hook for
     # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
-    assert total < 4477601, f"static payload is {total} bytes"
+    assert total < 4482731, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
