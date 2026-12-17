@@ -227,7 +227,7 @@ d.save()
 
     path, pics, (script, manifest) = opened(ctx)
     assert 'image="img1"' in script and '"img2"' in script
-    assert "birdimage" in manifest["pictures"][0]["credit"]
+    assert manifest["pictures"][0]["credit"] == "Illustration générée par IA · BirdImage v1"  # AI, public name
     assert all("generated" not in m and "alias" not in m for m in manifest["pictures"])
     assert [s.image.ext for s in pics] == ["jpg", "png"]
     assert pics[0]._element.nvPicPr.cNvPr.get("descr")

@@ -168,6 +168,21 @@ def chart_edit_summary(lang: str, version: int, edits: list) -> str:
     return f"Chart updated, version {version}{tail}" if en else f"Graphique mis à jour, version {version}{tail}"
 
 
+def image_summary(lang: str, card) -> str:
+    """« Image créée · BirdImage v1 · version 2 »: the step line of a generate_image call, from the card the tool really
+    made (tools/image.py); « Image non générée » for a refusal or the day's limit, the card under the answer says why.
+    Never the tool's text for the model: its directions, the internal id « birdimage », the file's name."""
+    from birds.harness.imagegen import IMAGE_PUBLIC_NAME
+
+    card = card if isinstance(card, dict) else {}
+    if card.get("state") != "ok":
+        return _t(lang, "Image non générée", "Picture not made")
+    n = card.get("version")
+    n = n if type(n) is int and n > 0 else 1
+    return _t(lang, f"Image créée · {IMAGE_PUBLIC_NAME} · version {n}",
+              f"Picture created · {IMAGE_PUBLIC_NAME} · version {n}")
+
+
 def _stems(words: set[str]) -> set[str]:
     return {w[:-1] if len(w) > 4 and w[-1] in "sx" else w for w in words}
 
@@ -5582,6 +5597,13 @@ class HarnessBackend:
             status = "done"
             summary = chart_edit_summary(lang, int(info.get("version") or 2), info.get("edits") or [])
             preview = ""
+        elif step.tool == "generate_image":
+            # Bird's own picture: the card under the answer shows it, the step says what was made in the person's words
+            # and has no preview (the tool's text is for the model). The service that drew it (info.image: endpoint,
+            # provider) never reaches the page.
+            status = "done"
+            summary = image_summary(lang, info.get("widget"))
+            info.pop("image", None)
         else:
             status = "done"
             summary = _t(

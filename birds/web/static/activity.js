@@ -225,7 +225,8 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false, i
   a.el.dataset.state = view.state;
   a.box.className = `steps act${writing ? " act-folded" : " act-live"}${work ? "" : " act-flat"}`;
   a.summary.tabIndex = work ? 0 : -1;
-  const text = writing ? summaryText(turn) || t("steps.title") : image && view.state !== "waiting" ? "birdimage" : view.text;
+  // an image step: the image model's public name (answers-i18n.js IMAGE_PUBLIC_NAME, through its tool label)
+  const text = writing ? summaryText(turn) || t("steps.title") : image && view.state !== "waiting" ? toolLabel("generate_image") : view.text;
   if (a.text !== text) {
     if (writing) a.now.replaceChildren(...summaryNodes(text).filter(Boolean)); // (a null child would read « null »)
     else a.now.textContent = text;

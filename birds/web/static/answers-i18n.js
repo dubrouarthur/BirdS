@@ -1,4 +1,7 @@
 // Tool and answer strings, merged into i18n.js by core.js.
+// The image model's public name, the one a person reads (card, steps, offers); same as IMAGE_PUBLIC_NAME in
+// birds/harness/imagegen.py. The model's own texts keep the internal id IMAGE_BRAND (« birdimage »).
+export const IMAGE_PUBLIC_NAME = "BirdImage v1";
 export const ANSWER_STRINGS = {
   fr: {
     "tool.lookup_entity": "Fiche encyclopédique",
@@ -27,7 +30,7 @@ export const ANSWER_STRINGS = {
     "tool.get_quote": "Cours de bourse",
     "tool.plot_function": "Graphique scientifique",
     "tool.draw_scene": "Dessin",
-    "tool.generate_image": "birdimage",
+    "tool.generate_image": IMAGE_PUBLIC_NAME,
     "tool.make_diagram": "Schéma",
     "tool.make_qr": "QR code",
     "tool.route_travel": "Itinéraire",
@@ -105,7 +108,7 @@ export const ANSWER_STRINGS = {
     "live.get_quote": "Bird consulte le cours",
     "live.plot_function": "Bird trace la courbe",
     "live.draw_scene": "Bird dessine",
-    "live.generate_image": "Création avec birdimage",
+    "live.generate_image": `Création avec ${IMAGE_PUBLIC_NAME}`,
     "live.make_diagram": "Bird trace le schéma",
     "live.make_qr": "Bird génère le QR code",
     "live.find_recipe": "Bird cherche la recette",
@@ -177,7 +180,7 @@ export const ANSWER_STRINGS = {
     "tool.get_quote": "Market quote",
     "tool.plot_function": "Scientific graph",
     "tool.draw_scene": "Drawing",
-    "tool.generate_image": "birdimage",
+    "tool.generate_image": IMAGE_PUBLIC_NAME,
     "tool.make_diagram": "Diagram",
     "tool.make_qr": "QR code",
     "tool.route_travel": "Route",
@@ -255,7 +258,7 @@ export const ANSWER_STRINGS = {
     "live.get_quote": "Bird is checking the quote",
     "live.plot_function": "Bird is plotting the curve",
     "live.draw_scene": "Bird is drawing",
-    "live.generate_image": "Creating with birdimage",
+    "live.generate_image": `Creating with ${IMAGE_PUBLIC_NAME}`,
     "live.make_diagram": "Bird is laying out the diagram",
     "live.make_qr": "Bird is making the QR code",
     "live.find_recipe": "Bird is looking for the recipe",

@@ -873,7 +873,10 @@ def test_static_payload_budget():
     assert preview.name not in assets.static_graph("app.js")
     revisions.add(preview)
     actions = STATIC_DIR / "session-actions.js"
-    assert actions.stat().st_size < 7_500
+    # One sandbox-settings dialog for every entry: loading line, retry, then the project's or the account's VM.
+    # Review round (17/12/2026): the chat by its id (a newer copy from another tab keeps the dialog working), the focus
+    # kept after « Réessayer », the retry waiting for the snapshot read again. Measured 9242.
+    assert actions.stat().st_size < 9_842
     assert actions.name not in assets.static_graph("app.js")
     revisions.add(actions)
     # Text ranges, paragraph controls and object positioning load only inside the editor.
@@ -938,9 +941,20 @@ def test_static_payload_budget():
     dev_form = STATIC_DIR / "account-dev.js"
     assert dev_form.stat().st_size < 2_500
     # Image cards come with the first rich answer. The edit dialog only loads on explicit request.
-    image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css")}
+    image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css",
+                                               "image-set.js")}
     # Split the conversational image cards from the editor loaded on user action.
-    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 30_000
+    # Several pictures of one answer as one carousel (17/12/2026): the card's builder shared with each slide, the viewer
+    # moving between the pictures, the carousel's rules in image-card.css (one frame as tall as the tallest picture and
+    # as wide as the widest) and its FR/EN words; measured 38463 (+600)
+    # Its review (17/12/2026): pinch-zoom kept on the picture; the « Description » summary named for the focus; one
+    # frame for the viewer over pictures of different shapes; the current thumbnail marked in forced colours; the
+    # strip's « drawn again » signal; measured 40564 (+600)
+    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 41_164
+    # the carousel itself (image-set.js: grouping, slides, arrows, thumbnails, keys, swipe): measured 9483 (+600)
+    # Its review: a pinch is no swipe; the focus follows a folded control to what unfolds it; the current thumbnail
+    # back in the strip's view when the answer is drawn again; measured 11737 (+600)
+    assert (STATIC_DIR / "image-set.js").stat().st_size < 12_337
     assert sum(p.stat().st_size for p in image_ui if p.stem == "image-edit") < 9_500
     # Only a page check with screenshots fetches the thumbnail strip and zoom controls.
     page_preview = {STATIC_DIR / name for name in ("pagecheck-preview.js", "pagecheck.css")}
@@ -948,7 +962,9 @@ def test_static_payload_budget():
     revisions |= page_preview
     # The project web settings dialog and its styles load only after a click in the Session panel.
     web_settings = {STATIC_DIR / name for name in ("env-settings.js", "env-settings.css")}
-    assert sum(p.stat().st_size for p in web_settings) < 10_500
+    # + after a failed save the focus goes back to « Enregistrer », to « Annuler » on a conflict (17/12/2026).
+    # Measured 10568.
+    assert sum(p.stat().st_size for p in web_settings) < 11_168
     revisions |= web_settings
     # Cloud controls load after the environment request, even inside Session. The canvas and
     # charts can load on demand or during idle time, but never block the chat or its engine.
@@ -1524,7 +1540,15 @@ def test_static_payload_budget():
     # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
     # Write-path fixes (17/12/2026): module scripts and a page that is a script in the bundler, the refusals said in
     # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
-    assert total < 4482731, f"static payload is {total} bytes"
+    # Sandbox settings: one dialog for every entry, its loading and retry lines, the account's private VM inside it,
+    # the plan hint of the public sandbox, and their bilingual labels (+2.3 kB). Measured 4484436.
+    # Its review round: the switch dimmed while it saves, the focus kept on it (app.css +0.1 kB). Measured 4484541.
+    # Several pictures of one answer as one carousel: its place in the widgets, « Livrables » bringing a picture's
+    # slide forward (+414 bytes; the carousel itself is capped with the image card above). Measured 4482545.
+    # The image model's public name « BirdImage v1 », one constant (answers-i18n.js IMAGE_PUBLIC_NAME) for the tool
+    # label, the activity line and the edited photo's label (+565 bytes; 17/12/2026). Measured 4482696.
+    # Sandbox, carousel and BirdImage v1 merged together (17/12/2026): exactly the sum. Measured 4485520.
+    assert total < 4486120, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

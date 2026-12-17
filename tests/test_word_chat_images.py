@@ -98,7 +98,8 @@ def test_make_word_pins_generated_image_across_a_second_script_and_keeps_png(cfg
     assert '"generated"' not in code and len(meta["pictures"]) == 2
     assert all(not ({"alias", "generated"} & m.keys()) for m in meta["pictures"])
     assert "Sources" not in [p.text for p in d.paragraphs]
-    assert sum("birdimage" in p.text for p in d.paragraphs) == 1
+    assert [p.text for p in d.paragraphs if "BirdImage" in p.text] == ["Crédit : Illustration générée par IA · BirdImage v1"]
+    assert not any("birdimage" in p.text for p in d.paragraphs)  # the public name, never the internal id
     assert "Jardin 1" in officemap.outline(first.read_bytes(), first.name)["text"]
 
     # A new generation in a later turn must not silently overwrite the previous cover.
@@ -161,14 +162,14 @@ def test_insert_named_current_and_previous_photos_after_paragraph_and_table_with
     assert doc.inline_shapes[0].height <= Cm(15)
     assert doc.tables[0].cell(0, 0).text == "Point de rencontre"
     assert doc.tables[0]._tbl.getnext().xpath(".//w:drawing")
-    assert [p.text for p in doc.paragraphs if p.text and "birdimage" not in p.text] == [
+    assert [p.text for p in doc.paragraphs if p.text and "BirdImage v1" not in p.text] == [
         "Parcours",
         "Plan du jardin",
         "La visite commence.",
         "Le bassin",
         "Sortie.",
     ]
-    assert sum("birdimage" in p.text for p in doc.paragraphs) == 2
+    assert sum("BirdImage v1" in p.text for p in doc.paragraphs) == 2
     again = change(ctx, {"op": "replace_text", "find": "Sortie.", "replace": "Départ."})
     assert reopen(again)[1] == pics
 

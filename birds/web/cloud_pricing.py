@@ -146,7 +146,7 @@ class StoredPrice(StrictRecord):
     def public_quote(self):
         # A product may have several internal routes. Expose one public row and keep the
         # exact per-provider price keys, cost and allowance amounts inside the ledger.
-        from birds.harness.imagegen import IMAGE_BRAND
+        from birds.harness.imagegen import IMAGE_PUBLIC_NAME
 
         rank = {plan.id: i for i, plan in enumerate(self.plans)}
         models = {}
@@ -160,7 +160,8 @@ class StoredPrice(StrictRecord):
                     row["min_plan"] = min(row["min_plan"], other["min_plan"], key=rank.get)
             models[row["id"]] = row
         plans = [p.model_dump(include={"id", "price_cents", "months"}) for p in self.plans]
-        return {"plans": plans, "models": list(models.values()), "image_model": IMAGE_BRAND}
+        # the image model's public name, the only one the offers show (upgrade.js, site/assets/cloud.js)
+        return {"plans": plans, "models": list(models.values()), "image_model": IMAGE_PUBLIC_NAME}
 
 
 def _image_examples() -> dict[str, int]:
@@ -357,11 +358,11 @@ def image_progress(rpc, uid, offer, generation):
     Validate the two snapshots against each other. A new receipt, a plan change or a
     UTC rollover between reads must never display figures from different months.
     """
-    from birds.harness.imagegen import IMAGE_BRAND
+    from birds.harness.imagegen import IMAGE_PUBLIC_NAME
 
     if not generation.get("eligible") or (offer and offer["plan_id"] == "free"):
         return {}
-    summary = {"label": IMAGE_BRAND, "enabled": generation.get("enabled") is True,
+    summary = {"label": IMAGE_PUBLIC_NAME, "enabled": generation.get("enabled") is True,
                "count": None, "percent": None, "incomplete": True}
     out = {"images": summary}
     if not offer or offer.get("uid") != uid:

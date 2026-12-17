@@ -480,7 +480,7 @@ PAGE = """<!doctype html>
     <meta name="color-scheme" content="light dark" />
     <meta name="robots" content="noindex, nofollow, noarchive" />
     <meta name="referrer" content="no-referrer" />
-    <title>birdimage · Administration</title>
+    <title>{image_name} · Administration</title>
     <link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/admin/assets/admin.css" />
     <link rel="stylesheet" href="/admin/images/assets/admin-images.css" />
@@ -506,3 +506,5 @@ PAGE = """<!doctype html>
   </body>
 </html>
 """
+# the tab's title before the script runs: the image model's public name, as everywhere a person reads it
+PAGE = PAGE.replace("{image_name}", IG.IMAGE_PUBLIC_NAME)

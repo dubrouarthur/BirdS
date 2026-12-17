@@ -679,8 +679,10 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         else:
             defects = docrender.check_doc(manifest, rendered, request, revision=base is not None)
         if base is None and metas and kind == "docx" and not manifest.get("images"):
+            from birds.harness.office_media import model_alt  # the model's words for a picture Bird made: unchanged
+
             defects.append("document: no picture used, while Bird found " + "; ".join(
-                f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one (d.image or the cover)")
+                f"{m['id']} ({model_alt(m['alt'])[:50]})" for m in metas) + " — use one (d.image or the cover)")
     except Exception:  # noqa: BLE001 - a check that fails never loses the file
         defects, checked = [], False
     if st.get("render_error"):  # said in the log, never hidden behind « pages as rendered »

@@ -104,7 +104,7 @@ def test_routes_and_page_are_for_the_admin_session_only():
     page = c.get("/admin/images")
     assert page.status_code == 200 and "no-store" in page.headers["cache-control"]
     assert "noindex" in page.headers["x-robots-tag"] and "/admin/images/assets/admin-images.js" in page.text
-    assert "birdimage" in page.text
+    assert "<title>BirdImage v1 · Administration</title>" in page.text  # the public name in the tab
     assert c.get("/admin/images/assets/admin-images.js").status_code == 200
     assert c.get("/admin/images/assets/admin-images.css").headers["content-type"].startswith("text/css")
     assert c.get("/admin/images/assets/admin.py").status_code == 404

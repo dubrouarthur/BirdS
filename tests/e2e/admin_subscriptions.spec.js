@@ -112,7 +112,7 @@ async function check(browser, lang, width) {
   assert.match(await el(".credit-detail li").first().innerText(), /Bird35B · Hugging Face/);
   assert.match(await numbers(".credit-detail li:last-child"),/0\.000001/);
   assert.match(await numbers(".credit-images"),/0\.000125/);
-  assert.match(await el(".credit-images").innerText(),/birdimage/);
+  assert.match(await el(".credit-images").innerText(),/BirdImage v1/);
   assert.equal(await el(".sub-dialog .credit-partial").count(),0);
   assert.ok(await el(".sub-dialog .sub-trend").isHidden());
   assert.doesNotMatch(await el(".sub-dialog .sub-selected").innerText(), /Messages par jour|Daily messages/);
@@ -131,7 +131,7 @@ async function check(browser, lang, width) {
   assert.match(await numbers("dialog[open]:has(#dlg-confirm-title)"),/10\.8/);
   const dailyCaps = /limites de secours|fallback limits|limites quotidiennes|daily limits|messages par jour|daily messages|dont missions agent|of which agent tasks|images par jour|daily images/i;
   assert.doesNotMatch(await el("#dlg-confirm-body").textContent(), dailyCaps);
-  assert.match(await el("#dlg-confirm-body").textContent(), /birdimage autorisé|birdimage allowed/);
+  assert.match(await el("#dlg-confirm-body").textContent(), /BirdImage v1 autorisé|BirdImage v1 allowed/);
   await page.keyboard.press("Escape");
   await el("#dlg-confirm-title").waitFor({state:"hidden"});
   await closeUsage();
@@ -228,7 +228,7 @@ async function check(browser, lang, width) {
   await press("#sub-save");
   await el("#dlg-confirm-title").waitFor();
   assert.doesNotMatch(await el("#dlg-confirm-body").textContent(), dailyCaps);
-  assert.match(await el("#dlg-confirm-body").textContent(), /(?:Accès désactivés|Disabled access).*birdimage/);
+  assert.match(await el("#dlg-confirm-body").textContent(), /(?:Accès désactivés|Disabled access).*BirdImage v1/);
   assert.ok((await el("#dlg-confirm-body").textContent()).includes(shared));
   await press("dialog[open]:has(#dlg-confirm-title) .btn-primary");
   await el(".sub-dialog [role=alert]").waitFor();
@@ -257,7 +257,7 @@ async function check(browser, lang, width) {
   await images.check();
   await press("#sub-save");
   await el("#dlg-confirm-title").waitFor();
-  assert.match(await el("#dlg-confirm-body").textContent(), /birdimage autorisé|birdimage allowed/);
+  assert.match(await el("#dlg-confirm-body").textContent(), /BirdImage v1 autorisé|BirdImage v1 allowed/);
   await press("dialog[open]:has(#dlg-confirm-title) .btn-primary");
   await el(".sub-dialog [role=alert]").waitFor();
   assert.equal(writes.pop().body.access.images, null);

@@ -12226,7 +12226,9 @@ body:has(#dock:not([hidden])) .toasts {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.switch:disabled {
+/* aria-disabled: busy saving, the focus stays on it (cloud-center.js) */
+.switch:disabled,
+.switch[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.5;
 }

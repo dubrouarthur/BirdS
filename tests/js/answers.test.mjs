@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ANSWER_STRINGS } from "../../birds/web/static/answers-i18n.js";
+import { ANSWER_STRINGS, IMAGE_PUBLIC_NAME } from "../../birds/web/static/answers-i18n.js";
 import { state, stepTool, toolLabel } from "../../birds/web/static/core.js";
 
 test("Bird's own card served by lookup_entity reads as Bird's card, never the encyclopedia", () => {
@@ -22,13 +22,15 @@ test("a tool id never reaches the screen", () => {
   state.prefs.lang = "fr";
   assert.equal(toolLabel("lookup_entity"), "Fiche encyclopédique");
   assert.equal(toolLabel("web_search"), "Recherche web");
-  assert.equal(toolLabel("generate_image"), "birdimage");
-  assert.match(ANSWER_STRINGS.fr["live.generate_image"], /birdimage/);
+  // the image model's public name, one constant for every place a person reads it
+  assert.equal(IMAGE_PUBLIC_NAME, "BirdImage v1");
+  assert.equal(toolLabel("generate_image"), "BirdImage v1");
+  assert.equal(ANSWER_STRINGS.fr["live.generate_image"], "Création avec BirdImage v1");
   assert.equal(toolLabel("some_new_tool"), "Outil");
   state.prefs.lang = "en";
   assert.equal(toolLabel("lookup_entity"), "Encyclopedia card");
-  assert.equal(toolLabel("generate_image"), "birdimage");
-  assert.match(ANSWER_STRINGS.en["live.generate_image"], /birdimage/);
+  assert.equal(toolLabel("generate_image"), "BirdImage v1");
+  assert.equal(ANSWER_STRINGS.en["live.generate_image"], "Creating with BirdImage v1");
   assert.equal(toolLabel("some_new_tool"), "Tool");
   state.prefs.lang = "fr";
 });

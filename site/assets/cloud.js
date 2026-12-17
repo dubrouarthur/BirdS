@@ -129,8 +129,9 @@
     }
     task.onchange = compare;
     compare();
-    // This is the only public name. Unknown labels and internal routes stay off the page.
-    const imageName = pricing.image_model === "birdimage" ? pricing.image_model : "";
+    // This is the only public name (IMAGE_PUBLIC_NAME, birds/harness/imagegen.py). Unknown labels and internal routes
+    // stay off the page.
+    const imageName = pricing.image_model === "BirdImage v1" ? pricing.image_model : "";
     function selectPlan() {
       const current = planPicker.value;
       for (const card of cards) {

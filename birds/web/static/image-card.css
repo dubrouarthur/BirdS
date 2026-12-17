@@ -72,6 +72,7 @@
   50% { transform: scale(.85) rotate(-12deg); opacity: .63; }
 }
 .widget-image {
+  --image-max: min(70vh, 640px); /* the picture's tallest frame (a card or a carousel's slides) */
   gap: 12px;
   max-inline-size: 640px;
 }
@@ -104,9 +105,9 @@
   position: relative;
   margin: 0;
   aspect-ratio: var(--image-ratio, 1 / 1);
-  max-block-size: min(70vh, 640px);
+  max-block-size: var(--image-max);
   inline-size: 100%;
-  max-inline-size: calc(min(70vh, 640px) * var(--image-w, 1));
+  max-inline-size: calc(var(--image-max) * var(--image-w, 1));
   justify-self: center;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -260,11 +261,13 @@
   border-inline-start: 3px solid var(--line-strong, var(--muted));
 }
 .image-zoom {
+  --zoom-max-w: min(96vw, 1400px); /* the largest picture the viewer shows, its bar (56 px) under it */
+  --zoom-max-h: calc(94vh - 56px);
   padding: 0;
   border: 0;
   border-radius: var(--radius, 12px);
   background: var(--surface);
-  max-inline-size: min(96vw, 1400px);
+  max-inline-size: var(--zoom-max-w);
   max-block-size: 94vh;
   overflow: auto;
 }
@@ -274,15 +277,40 @@
 .image-zoom img {
   display: block;
   max-inline-size: 100%;
-  max-block-size: calc(94vh - 56px);
+  max-block-size: var(--zoom-max-h);
   inline-size: auto;
   block-size: auto;
   margin: 0 auto;
 }
+/* several pictures (a carousel's): one frame for all of them (image-card.js zoom), each fitted in it, never enlarged */
+.image-zoom-set img {
+  inline-size: var(--zoom-w);
+  block-size: var(--zoom-h);
+  object-fit: scale-down;
+}
 .image-zoom-bar {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 4px;
   padding: 8px 12px;
+}
+.image-zoom-name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+.image-zoom-prev .icon,
+.image-set-prev .icon {
+  transform: scaleX(-1);
+}
+.image-zoom-bar [aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
 }
 @media (max-width: 480px) {
   .image-actions .btn {
@@ -307,4 +335,243 @@
 }
 .image-signin .acct-legal {
   margin-block-start: 10px;
+}
+/* Several pictures in one answer (image-set.js): one card, one picture at a time. The slides share one grid cell (the
+   card keeps its tallest slide's height) and one frame, as tall as the tallest picture (--image-w: its width / height)
+   and as wide as the widest (--image-wide); the arrows and the thumbnails sit over and under that frame. cqi is read
+   where the sizes are used, inside .image-set-view (the container). */
+.image-set {
+  --set-h: min(var(--image-max), calc(100cqi / var(--image-w)));
+  --set-w: min(100cqi, calc(var(--set-h) * var(--image-wide)));
+}
+.image-set-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.image-set-count {
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.image-set-view {
+  position: relative;
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+.image-set-track {
+  display: grid;
+}
+.image-slide {
+  grid-area: 1 / 1;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-inline-size: 0;
+}
+.image-slide:not(.is-current) {
+  visibility: hidden;
+}
+/* the app's reduced motion gives every property a 0.01 ms transition: visibility too, which would leave a slide just
+   brought forward hidden for one frame, and its button unable to take the focus (« Livrables », the arrow keys) */
+@media (prefers-reduced-motion: reduce) {
+  .image-slide,
+  .image-slide * {
+    transition-property: none;
+  }
+}
+.image-set .image-figure {
+  aspect-ratio: auto;
+  inline-size: var(--set-w);
+  block-size: var(--set-h);
+  max-inline-size: none;
+  max-block-size: none;
+  touch-action: pan-y pinch-zoom; /* a sideways move is a swipe, an upward one still scrolls the chat, two fingers zoom */
+}
+/* pinch-zoomed in (image-set.js): the picture and its arrows pan with the page, no swipe */
+.image-set[data-zoomed] .image-figure,
+.image-set[data-zoomed] .image-set-arrow {
+  touch-action: auto;
+}
+.image-set .image-figure > .icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: 32px;
+  block-size: 32px;
+  color: var(--muted);
+}
+.image-set-gap {
+  block-size: 44px;
+}
+.image-set-arrows {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-inline: auto;
+  padding-inline: 8px;
+  inline-size: var(--set-w);
+  block-size: var(--set-h);
+  pointer-events: none;
+}
+.image-set-arrow {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgb(13 13 16 / 0.18);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: pan-y pinch-zoom; /* a swipe may start on an arrow, as on the picture under it */
+}
+.image-set-arrow:hover {
+  background: var(--surface);
+}
+.image-set-arrow .icon {
+  inline-size: 20px;
+  block-size: 20px;
+}
+.image-set-arrow[aria-disabled="true"] {
+  cursor: default;
+}
+.image-set-arrow[aria-disabled="true"]:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.image-set-thumbs {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(var(--set-h) + 12px);
+  inset-inline: 0;
+  display: flex;
+  justify-content: flex-start;
+  justify-content: safe center;
+  gap: 6px;
+  block-size: 44px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* no visible effect: its start tells image-set.js the strip was just drawn (again), to bring the current thumbnail
+     back in view (a scroller drawn again starts at its beginning) */
+  animation: image-set-drawn 1ms;
+}
+@keyframes image-set-drawn {
+  from { opacity: 1; }
+}
+.image-set-thumb {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.image-set-thumb img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  opacity: 0.72;
+}
+.image-set-thumb:hover img,
+.image-set-thumb[aria-current="true"] img {
+  opacity: 1;
+}
+.image-set-thumb[aria-current="true"] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.image-set-thumb:focus-visible {
+  outline-offset: -2px;
+}
+.image-set-dot {
+  display: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.image-set-thumb:not(:has(img)) .image-set-dot {
+  display: block; /* the picture is not decoded yet, or no longer on this device */
+}
+/* very narrow: dots in place of the thumbnails, the same 44 px to touch */
+@container (max-width: 250px) {
+  .image-set-thumb {
+    border-color: transparent;
+    background: none;
+  }
+  .image-set-thumb[aria-current="true"] {
+    box-shadow: none;
+  }
+  .image-set-thumb img {
+    display: none;
+  }
+  .image-set-dot {
+    display: block;
+  }
+  .image-set-thumb[aria-current="true"] .image-set-dot {
+    background: var(--ink);
+  }
+}
+/* forced colours (Windows High Contrast) replace the ring's colour and drop its shadow, and paint every dot the colour
+   of the page: the current picture keeps a thicker ring and a dot of the system's highlight */
+@media (forced-colors: active) {
+  .image-set-thumb[aria-current="true"] {
+    border: 3px solid Highlight;
+  }
+  .image-set-dot {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .image-set-thumb[aria-current="true"] .image-set-dot {
+    background: Highlight;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .image-slide[data-enter="next"] .image-figure {
+    animation: image-in-next 240ms var(--ease, ease) both;
+  }
+  .image-slide[data-enter="prev"] .image-figure {
+    animation: image-in-prev 240ms var(--ease, ease) both;
+  }
+}
+@keyframes image-in-next {
+  from { transform: translateX(32px); opacity: 0.35; }
+}
+@keyframes image-in-prev {
+  from { transform: translateX(-32px); opacity: 0.35; }
+}
+@media print {
+  .image-set-track {
+    display: block;
+  }
+  .image-slide,
+  .image-slide:not(.is-current) {
+    visibility: visible;
+    margin-block-end: 16px;
+    break-inside: avoid;
+  }
+  .image-set-count,
+  .image-set-arrows,
+  .image-set-thumbs,
+  .image-set-gap,
+  .image-set .image-actions,
+  .image-set .image-more {
+    display: none;
+  }
 }
