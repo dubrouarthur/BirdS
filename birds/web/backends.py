@@ -4029,6 +4029,16 @@ def _canvas_with_plan(ctx, build, lang, *, offset, plan=None, page=False):
             # Signed UI state only. Don't feed labels back into project.todos or a prompt.
             run.state["canvas_progress"] = {"offset": offset, "plan": plan, "page": page}
         return run
+    if run.report.get("project_space") and (not plan or plan.get("source") == "model"):
+        from .project_space import PLAN_DOWN
+
+        # The project space was full (birds/web/project_space.py): nothing was made, so neither the model's own
+        # task list nor the page's milestones were started. They are taken down, never closed as « Partiellement
+        # fait » under an answer that says nothing was created. A harness task plan keeps its own end below.
+        run.plan = None
+        if plan or page:
+            emit(dict(PLAN_DOWN))
+        return run
     if run.plan and run.plan.get("source") == "model":
         plan = run.plan
     elif run.plan and not plan:
@@ -5338,10 +5348,13 @@ class HarnessBackend:
             # three next steps from the harness already fill the row: the model's call would add nothing (its items
             # only fill up to three), so it is not made. An image edit already has the image card's actions.
             # Never bill a second external generation for suggestions, or send a locally answered identity.
+            # A full project space (project_space.py) was said without the model: its one chip, « Relancer la
+            # demande », is the next step, never a model's call.
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
                 and not identity and self.model_key not in models.EXTERNAL_KEYS and not (self.model_key or "").startswith("ext-") \
                 and bool(content.strip()) and not api and not edit_image and len(first) < 3 and self._suggest_on(ctx) \
-                and not workbook_final and not getattr(run, "ask", None) and not report.get("engine_mode")
+                and not workbook_final and not getattr(run, "ask", None) and not report.get("engine_mode") \
+                and not report.get("project_space")
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():
                 # no full answer (cut by the time budget, the step budget, a loop): never a dead end, the next
                 # steps are written here, without the model (birds/harness/giveup.py)
@@ -5504,9 +5517,10 @@ class HarnessBackend:
 
         opts = ctx.geo or {}
         if not opts.get("on", True) or request.resume is not None:
-            # Local deliverables and their browser checks also survive confirmation and disabled geo.
+            # Local deliverables and their browser checks also survive confirmation and disabled geo, like the
+            # project space's numbers (project_space.py)
             cards = [w for w in getattr(run, "widgets", None) or []
-                     if isinstance(w, dict) and w.get("type") in ("workbook", "pagecheck")]
+                     if isinstance(w, dict) and w.get("type") in ("workbook", "pagecheck", "projectspace")]
             if not opts.get("on", True):
                 return build_widgets([], "", lang, _now(request.tz), ctx.secret or b"x", extra=cards) if cards else []
             return build_widgets(run.steps, "", lang, _now(request.tz), ctx.secret or b"x", extra=cards)

@@ -338,6 +338,66 @@ call). It is built file by file in the work loop (split css/ and js/, README, te
 in a browser before the end), shown in the canvas as each version is saved, and bound to its repository for the
 next turns. Live, on 3 requests: 11–14 files instead of 1–3, tests passing, every page checked.
 
+### Espace de projets plein (17/12/2026)
+
+*Demande : « vérifie bien que l'espace git soit libre avant de commencer à coder ; s'il est plein, demande à
+l'utilisateur de retirer des projets ».*
+
+Avant de coder une demande qui ouvrirait un projet neuf dans la boucle (`canvas_work.new_wanted`), le harnais lit une
+fois l'espace du compte connecté : `project_space.precheck`, un seul appel RPC `usage` au magasin Supabase. C'est la
+première chose faite une fois le tour reconnu comme une nouvelle demande de code. Aucun appel au modèle ne la précède
+pour le kit, la consigne, la boucle ou la page ; seul le routage du tour a déjà eu lieu.
+
+L'espace est plein quand le nombre de projets atteint le plafond, ou quand il reste moins de `RESERVE_BYTES` : 2 Mo,
+au plus un dixième du quota, la place d'une première version. Bird répond alors par lui-même, sans modèle et sans rien
+créer :
+
+- **la réponse**, courte, en français ou en anglais : ce qui est plein, avec les chiffres, et quoi faire (supprimer
+  dans « Gérer mes dépôts Bird », exporter d'abord pour garder une copie), puis relancer ;
+- **la carte `projectspace`** (`projectspace.js`, `projectspace.css`) :
+  - deux jauges, projets et stockage, avec leurs chiffres lus dans le magasin, jamais dans le texte du modèle ;
+  - chaque jauge dite en mots aux lecteurs d'écran ;
+  - le bouton « Gérer mes dépôts Bird » sur Bird en ligne. Le compte est lu au clic, une fois connu : un rechargement
+    ou un nouvel onglet dessine la conversation avant la réponse de `/api/auth/me`. Connecté, le gestionnaire s'ouvre ;
+    déconnecté depuis, le panneau du compte. Ailleurs (Bird local, mode sécurisé), la carte nomme ce lieu en mots ;
+  - `need`, la place libre qu'il faut à un projet neuf : la réserve, ou la taille de la première version refusée quand
+    elle est plus grande. Après une suppression dans le gestionnaire, la carte dit ce qu'elle change, d'après ses
+    chiffres et la taille de chaque projet supprimé : « 1 projet supprimé : vous pouvez relancer la demande. »
+    seulement si un projet neuf tient, sinon ce qui manque encore (« libérez encore 500 ko pour un nouveau projet »,
+    « supprimez-en encore 2 »). Sans `need`, elle ne promet rien : « 1 projet supprimé. » ;
+  - une carte personnelle : jamais dans un lien de partage (`share.PERSONAL_CARDS`, `docs/SHARE.md`) ;
+- **une puce « Relancer la demande »** : la demande de la personne, dans ses mots, jamais une reformulation du modèle.
+  La carte la porte (`asks`) : la page ne propose jamais une puce qui renvoie la demande même à laquelle elle répond,
+  sauf si une carte la déclare relançable ;
+- **la liste de tâches du modèle**, s'il en avait écrit une (Bird 35B en agent d'abord : `todo_write` puis
+  `create_in_canvas`), est retirée : rien n'a été commencé, elle n'est jamais close en « Partiellement fait » sous une
+  réponse qui dit que rien n'a été créé (`backends._canvas_with_plan`, `project_space.PLAN_DOWN`) ;
+- **le journal** : `code_path` `answer / precheck / space_full`, sans demande, propriétaire ni chiffre. Les suites
+  proposées par le modèle ne sont pas demandées.
+
+Rien ne bloque quand l'espace est inconnu ou que rien n'est créé : un visiteur (le RPC de création compte ses projets
+comme avant), le magasin disque (pas de quota par compte), un RPC `usage` en panne ou une réponse mal formée, un dépôt
+connecté par la personne, la modification d'un projet existant.
+
+Un refus qui n'arrive qu'après la vérification suit son propre chemin :
+
+- **une création refusée** (un autre onglet a fait le dernier projet entre la vérification et la création) garde le
+  comportement d'avant : la page est écrite d'un coup dans le canevas et la réponse dit qu'aucun dépôt n'a été créé.
+  Un compte connecté reçoit en plus la carte et « Libérez de la place dans « Gérer mes dépôts Bird » pour enregistrer
+  vos prochains projets. » (`project_space.attach`) ;
+- **une première version refusée pour sa taille** (la vérification voyait de la place, la page dépasse la marge) :
+  rien n'est enregistré et la réservation est rendue (`canvas_work.run_new`). Un compte connecté reçoit la réponse de
+  la vérification, la carte (son `need` : ce que pesait la version refusée, la réserve au moins) et la puce « Relancer
+  la demande » ; la liste de tâches est retirée ; journal `answer / first_version / space_full`
+  (`project_space.first_version_refused`).
+
+Un visiteur garde, dans les deux cas, l'avis du magasin seul.
+
+Tests : `tests/test_project_space.py` (30), `tests/js/projectspace.test.mjs` (12), la carte hors des liens de
+partage dans `tests/test_share.py`. Captures : `docs/screenshots/project-space/`, prises par
+`scripts/project_space_shots.js` sur `scripts/project_space_demo.py` (rechargement compris, le compte répondant 2 s
+plus tard) ; `--max-projects 20 --projects 12 --max-mb 9` y donne un espace plein par son stockage.
+
 ## Retrouver les dépôts de son compte
 
 Dans le sélecteur de dépôts du chat ou dans l’environnement cloud, choisir **Gérer mes dépôts Bird**.
@@ -491,7 +551,8 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
   jamais écrite → balayée après un jour ;
 - **quotas** : `BIRD_CODE_MAX_PROJECTS` (500 projets), `BIRD_CODE_QUOTA_MB` (200 Mo d'archives), `BIRD_CODE_PROJECT_MB`
   (45 Mo par archive) par propriétaire, vérifiés dans la base (`413 quota` / `too_large`, message FR/EN) ; Supabase
-  injoignable → `503 store_error` « réessayez dans un instant ».
+  injoignable → `503 store_error` « réessayez dans un instant ». Un compte connecté dont l'espace est plein l'apprend
+  avant que Bird code un projet neuf (« Espace de projets plein », plus haut).
 
 ## Sécurité
 
@@ -645,3 +706,12 @@ in the kit's structured call) is built in the work loop from its first file: spl
 run on Bird Runner, page checked in a browser before the turn may end; the canvas shows each saved version and binds
 the page to its repository. Live on 3 requests: 11–14 files instead of 1–3, tests passing, all pages checked
 (`docs/measures/project-create-2026-12-10.md`).
+
+**Project space full (17/12/2026).** Before Bird codes a request that would open a NEW project in the work loop, the
+harness reads the signed-in account's space once (one `usage` RPC), ahead of any model call for the kit, the brief,
+the loop or the page. When the count is reached, or less than 2 MB (at most a tenth of the quota) is left, Bird
+answers by itself, with no model call and nothing created: a short FR/EN answer with the numbers, the `projectspace`
+card (two meters with their numbers, « Manage Bird repositories » for a signed-in account online, a note after a
+deletion) and a « Send the request again » chip carrying the person's own words. An unknown space never blocks
+(visitor, disk store, `usage` RPC down, attached repository). A refusal that only shows at creation keeps the page
+written at once and adds the same card for an account.

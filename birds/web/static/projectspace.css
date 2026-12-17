@@ -1,0 +1,92 @@
+/* « Espace de projets plein » (projectspace.js, birds/web/project_space.py): the person's project space as the store
+   counted it, two small meters (projects, storage) and the button that opens « Gérer mes dépôts Bird ». Light and dark
+   through the app's tokens; the bars' lengths come from --ps-fill, set through the CSSOM (no style attribute). */
+.mod-projectspace svg.ps-icon {
+  color: var(--warn-ink);
+}
+.ps-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ps-meter {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.ps-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  font-size: 0.88rem;
+}
+.ps-label {
+  color: var(--ink-2);
+}
+.ps-value {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ps-meter.is-full .ps-value {
+  color: var(--warn-ink);
+}
+.ps-bar {
+  display: block;
+  block-size: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ps-fill {
+  display: block;
+  inline-size: var(--ps-fill, 0%);
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.ps-meter.is-full .ps-fill {
+  background: var(--warn-ink);
+}
+.ps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ps-elsewhere,
+.ps-note {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.ps-note {
+  color: var(--eco);
+}
+.ps-note:empty {
+  display: none;
+}
+@media (max-width: 480px) {
+  .ps-manage {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-block-size: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .ps-bar {
+    outline: 1px solid CanvasText;
+  }
+  .ps-fill,
+  .ps-meter.is-full .ps-fill {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

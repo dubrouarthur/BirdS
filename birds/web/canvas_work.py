@@ -1376,6 +1376,16 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
                 getattr(ctx, "cancel", None) and ctx.cancel.is_set()):
             code_path("direct", "empty", "pristine")
             return None
+    if unpublished and loop.project.get("save_error") == "quota" and not loop.project.get("save_uncertain"):
+        # the space had no room for this first version (nothing saved, the precheck saw room: a page past the
+        # margin, another tab's write): a signed-in account gets the check's own answer, card and relaunch chip,
+        # its task list taken down (project_space.first_version_refused); a visitor keeps the store's message
+        from . import project_space
+
+        if project_space.first_version_refused(out, request, lg, words, size=loop.project.get("save_size")):
+            code_path("answer", "first_version", "space_full")
+            if ctx is not None and loop.project.get("todos"):
+                ctx.emit(dict(project_space.PLAN_DOWN))
     if brief is not None and brief.steps:  # the searches the person already saw, first in « Ce que Bird a fait »
         out.steps = [*brief.steps, *(out.steps or [])]
     return out

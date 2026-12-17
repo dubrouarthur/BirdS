@@ -19,9 +19,10 @@ from . import (
     opendata_widgets,  # open data
 )
 
-# cards the harness computes itself (birds.harness.calc, birds.harness.research), kept from ``extra`` as they are
+# cards the harness computes itself (birds.harness.calc, birds.harness.research), kept from ``extra`` as they are;
+# « projectspace »: the numbers of a full project space, read from the store (birds/web/project_space.py)
 HARNESS_CARDS = ("calc", "research", "graph", "timeline", "matrix", "checklist", "report", "figures", "proscons",
-                 "glossary", "sourcecards", "pagecheck", "officeedit", "workbook")
+                 "glossary", "sourcecards", "pagecheck", "officeedit", "workbook", "projectspace")
 MAX_WIDGET_BYTES = 8_000
 MAX_LIST_BYTES = 16_000  # a map of up to 25 places (« montre sur une carte : a ; b ; c … »)
 MAX_REPORT_BYTES = 16_000  # the full deep research report (birds.harness.research_report.REPORT_BYTES)

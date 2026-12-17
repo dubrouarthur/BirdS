@@ -131,6 +131,24 @@ def test_options_unmask_and_files_are_the_persons_choice():
     assert SECRET_DOC not in text and "Lyon" not in text  # personal cards stay out whatever is ticked
 
 
+def test_the_project_space_card_is_personal():
+    """The « projectspace » card (birds/web/project_space.py) holds the person's own count, storage and quotas, and
+    its button manages their repositories: never in a shared page, whatever is ticked, counted as a personal card."""
+    space = {"type": "projectspace", "v": 1, "lang": "fr", "projects": 12, "max_projects": 12, "bytes": 8_300_000,
+             "max_bytes": 200_000_000, "full": "projects", "need": 2_000_000,
+             "asks": [{"label": "Relancer la demande", "prompt": "Crée un site pour ma boulangerie"}]}  # fmt: skip
+    c = raw_conv()
+    weather = {"type": "weather", "place": {"name": "Paris"}, "summary": {"label": "Soleil"}}
+    c["turns"][1]["answer"]["widgets"] = [weather, space]
+    for options in (share.Options(), share.Options(mask=False, files=True)):
+        snap, report = share.build(sign(c), options, RING)
+        text = json.dumps(snap, ensure_ascii=False)
+        assert "projectspace" not in text and "200000000" not in text and "boulangerie" not in text
+        assert [w["type"] for w in snap["turns"][1]["answer"]["widgets"]] == ["weather"]
+        assert report["excluded"]["personal_cards"] == 1 and report["cards"] == 1
+    assert "projectspace" in share.PERSONAL_CARDS
+
+
 def test_personal_data_finder_is_careful():
     found = share.find_personal
     assert [k for *_, k in found("IBAN FR76 3000 6000 0112 3456 7890 189")] == ["iban"]

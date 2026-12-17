@@ -1453,6 +1453,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 result = fn(args)
                 if risk == "write" and len(st["made"]) > made:
                     st.pop("save_error", None)
+                    st.pop("save_size", None)
                 return result
             except gitrepo.GitError as e:
                 # The model may claim success after a storage rejection. Preserve the reason through the
@@ -1462,6 +1463,13 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                     st["save_error"] = e.code
                     if e.code in {"store_error", "conflict"}:
                         st["save_uncertain"] = True  # a later refusal cannot disprove an earlier ambiguous commit
+                    # what the refused version weighed (codegit_store): the room a new project's first version
+                    # needs, said on the « projectspace » card (canvas_work.run_new)
+                    size = getattr(e, "size", None)
+                    if e.code == "quota" and isinstance(size, int) and size > 0:
+                        st["save_size"] = size
+                    else:
+                        st.pop("save_size", None)
                 raise guard.ToolError(f"{e.code}: {e.detail}" if e.detail else e.code) from None
             except (TypeError, ValueError, KeyError) as e:
                 raise guard.ToolError(f"invalid arguments ({type(e).__name__})") from None

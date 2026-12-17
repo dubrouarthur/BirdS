@@ -1740,6 +1740,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, **kw):
                 if getattr(result, "canvas", None) and p.mode == "create":
                     notice += _t(kw.get("lang"), " Le site reste disponible dans le canevas et en téléchargement.",
                                  " The site is still available in the canvas and as a download.")
+                from . import project_space
+
+                # a signed-in account: the space's numbers and « Gérer mes dépôts Bird » under the page
+                if project_space.attach(result, request, kw.get("lang")):
+                    notice += _t(kw.get("lang"), " Libérez de la place dans « Gérer mes dépôts Bird » pour "
+                                                 "enregistrer vos prochains projets.",
+                                 " Free up space in “Manage Bird repositories” to save your next projects.")
                 result.answer += "\n\n" + notice
             return result
     finally:
@@ -1801,8 +1808,16 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
         ref = getattr(request, "repo", None) if p.mode == "create" else canvas_work.project_of(request)
         unscoped_web = atelier_sources.unscoped_lookup(ref.get("id") if isinstance(ref, dict) else None, words)
     if p.mode == "create" and p.kind == "code":
+        loop = canvas_work.new_wanted(agent, p, request)
+        if loop:
+            from . import project_space
+
+            # a signed-in account whose project space is full: said by the harness before any model call, no
+            # project made (birds/web/project_space.py); unknown or room left: the turn goes on as before
+            if (full := project_space.precheck(request, lang, words)) is not None:
+                return full
         p.kit = pick_kit(agent, words, lang, ctx)  # Bird chooses the template, components and APIs it is shown
-        if canvas_work.new_wanted(agent, p, request):
+        if loop:
             # a model that works in a loop builds every new code request in the loop (canvas_work « Every new code
             # request »): written file by file, opened in a browser with the model's own acceptance checks, fixed,
             # gated. Pictures and a real subject are prepared first by the harness and handed to it (loop_brief)
