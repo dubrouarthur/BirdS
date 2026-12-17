@@ -1517,7 +1517,8 @@ def test_static_payload_budget():
     # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
     # Sandbox settings: one dialog for every entry, its loading and retry lines, the account's private VM inside it,
     # the plan hint of the public sandbox, and their bilingual labels (+2.3 kB). Measured 4484436.
-    assert total < 4485036, f"static payload is {total} bytes"
+    # Its review round: the switch dimmed while it saves, the focus kept on it (app.css +0.1 kB). Measured 4484541.
+    assert total < 4485141, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -3,8 +3,9 @@
 // canvas or a sheet on a phone (asserted for every entry), while the snapshot is still on its way, on a slow or failed
 // answer (« Réessayer » with the keyboard keeps the focus in the dialog and opens what the VM has now, read again
 // first), from the Git menu's « Environnement » and from Réglages › Sandbox. Another tab going on with the open chat (a
-// newer copy of it) leaves the dialog working: saving, the npm + PyPI switch, the repositories, a dialog still
-// opening, a project changed meanwhile. A person without a private VM is told what they can do.
+// newer copy of it) leaves the dialog working: saving, the npm + PyPI switch (the focus stays on it), the
+// repositories, a dialog still opening, a project changed meanwhile. A person without a private VM is told what they
+// can do.
 // The real page (index.html), a synthetic signed-in Premium account, no traffic to any other origin.
 //   node tests/e2e/sandbox_settings.spec.js            (SHOTS=dir keeps the screenshots)
 const { chromium } = require("playwright");
@@ -52,8 +53,8 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push("console " + m.text()));
   const env = { revision: "v1", ports: [3000], variables: ["REGION"], secrets: [], secret_storage: true, setup: "", instructions: "",
     public_web: { mode: "ask", hosts: [], max_hosts: 8 }, package_access: true };
-  // shared: the plan changed meanwhile, no private VM behind the project any more
-  const net = { stateDelay: 0, envDelay: 0, envFail: 0, shared: false };
+  // shared: the plan changed meanwhile, no private VM behind the project any more; cloudDelay: the switch's save
+  const net = { stateDelay: 0, envDelay: 0, envFail: 0, shared: false, cloudDelay: 0 };
   await page.addInitScript(([lang, theme, convs]) => {
     if (window.top !== window) return;
     localStorage.setItem("bird.prefs", JSON.stringify({ lang, theme, welcomed: true }));
@@ -88,7 +89,11 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     // plan « public »: the account lost its private VM (another plan) while the chat still showed the machine
     if (p === "/api/session/cloud") {
       const body = req.postDataJSON() || {};
-      if ("packages" in body) return writes.push({ cloud: body }), ok({ private_chat: true, projects: true, packages: body.packages });
+      if ("packages" in body) {
+        writes.push({ cloud: body });
+        await wait(net.cloudDelay);
+        return ok({ private_chat: true, projects: true, packages: body.packages });
+      }
       return ok(plan === "private" && !net.shared ? { private_chat: true, projects: true, packages: true } : { private_chat: false, projects: false });
     }
     if (p === "/api/session/environment") {
@@ -227,18 +232,27 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await closes("chat-nested", "env-settings");
   }
   if (tabs) {
-    // 1c. The account's dialog open while another tab goes on with this chat: the npm + PyPI switch still saves and
-    // « Gérer mes dépôts Bird » still opens.
+    // 1c. The account's dialog open while another tab goes on with this chat: the npm + PyPI switch still saves (the
+    // focus stays on it while it saves) and « Gérer mes dépôts Bird » still opens.
     await openPanel();
     await press(page.locator('#session-panel [data-key="env-settings"]'));
     await settled(vm);
     await elsewhere("c-chat", 2);
     const toggle = dialog.locator('[role="switch"]');
     assert.equal(await toggle.getAttribute("aria-checked"), "true");
-    await press(toggle);
+    net.cloudDelay = 800;
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    for (let i = 0; i < 40 && !writes.length; i++) await page.waitForTimeout(100);
+    assert.equal(writes.length, 1, "the switch saves once another tab went on with the chat");
+    await page.waitForTimeout(300); // the answer is held: a disabled control would have dropped the focus by now
+    assert.ok(await toggle.evaluate((b) => b === document.activeElement), `${tag("tab-account")}: focus on the switch while it saves`);
     await until(() => document.querySelector('dialog[open] [role="switch"]')?.getAttribute("aria-checked") === "false", null,
-      "the switch saves once another tab went on with the chat");
+      "the switch's save is confirmed");
+    net.cloudDelay = 0;
     assert.deepEqual(writes.splice(0), [{ cloud: { packages: false, previous: true } }], "the switch saved");
+    assert.ok(await toggle.evaluate((b) => b === document.activeElement && !b.hasAttribute("aria-disabled")),
+      `${tag("tab-account")}: focus still on the switch once saved, the switch usable again`);
     await shot("tab-account");
     await press(dialog.getByRole("button", { name: /Gérer mes dépôts Bird|Manage Bird repositories/ }));
     await page.locator("#repo-manager[open]").waitFor({ timeout: 6000 });

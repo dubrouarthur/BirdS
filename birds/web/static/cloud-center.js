@@ -80,9 +80,10 @@ export async function mount(root, options) {
       "aria-labelledby":"cl-packages","aria-describedby":"cl-effect"},
       h("span",{class:"switch-track","aria-hidden":"true"}, h("span",{class:"switch-thumb"})));
     const notify = h("p",{role:"status",class:"cl-live"});
+    // aria-disabled while it saves, not disabled: that would drop the focus to <body> and lose the person's place
     toggle.onclick = async () => {
-      if (toggle.disabled || !visible()) return;
-      toggle.disabled = true;
+      if (toggle.getAttribute("aria-disabled") || !visible()) return;
+      toggle.setAttribute("aria-disabled","true");
       notify.textContent = T("web.saving");
       try {
         const updated = await post(path,{packages:!account.packages,previous:account.packages});
@@ -97,7 +98,7 @@ export async function mount(root, options) {
         if (!visible()) return;
         notify.textContent = l("Enregistrement non confirmé. Rechargez les réglages.","Save not confirmed. Reload the settings.");
         notify.after(retry);
-      } finally { toggle.disabled = false; }
+      } finally { toggle.removeAttribute("aria-disabled"); }
     };
     root.append(info(l("Chat et documents utilisent une VM à la demande. L’accès Web de Bird se règle par projet, séparément du terminal.",
       "Chat and documents use an on-demand VM. Configure Bird’s web access per project, separately from the terminal.")),
