@@ -155,3 +155,36 @@ def test_agent_write_releases_only_a_new_reservation_after_explicit_refusal(tmp_
     assert store.usage(OWNER)["projects"] == int(case != "quota")
     assert len(db.objects) == int(case == "lost_ack")
     assert db.calls.count("delete") == int(case == "quota")
+
+
+PAGE = ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Tondeuse</title>'
+        "<style>body{margin:0;font:16px system-ui}</style></head><body><h1>Tondeuse</h1>"
+        "<p id=\"etat\">Pelouse à tondre</p></body></html>\n")
+
+
+@pytest.mark.parametrize("first", ["...", "<!doctype html>"])
+def test_a_first_page_refused_as_incomplete_keeps_the_project_for_the_next_write(tmp_path, monkeypatch, first):
+    """Live 17/12/2026 (« un jeu 3d de tondeuse à gazon »): the first project_write was refused as incomplete and the
+    turn ended at once with « Ce projet n'est plus sur le serveur » (the refusal had wiped the private reservation,
+    tests/test_codegit_store.py). The model is told why and its next write is saved and sent."""
+    from tests.test_work_new_project import checked, script_checks
+
+    db = FakeSupabase()
+    store = instance(db, tmp_path)
+    monkeypatch.setattr(codegit_web, "STORE", store)
+    monkeypatch.setattr(canvas_work, "_page_prompt", lambda *a: "")
+    seen = script_checks(monkeypatch, [checked()])
+    req, _ = patch_request()
+    ctx = Ctx()
+    agent = scripted(tmp_path, [call("project_write", path="index.html", content=first, message="Début"),
+                                call("project_write", path="index.html", content=PAGE, message="Crée la page"),
+                                *["</think>La page de la tondeuse est prête."] * 6])
+    run = canvas_work.run_new(agent, plan(), req, ctx, user_sent="Une page tondeuse", words="Une page tondeuse",
+                              system="Bird", history=[], lang="fr")
+    assert "plus sur le serveur" not in run.answer and "project_error" not in run.report
+    assert "incomplete_html" in agent.llm.prompts[1]  # the refusal reached the model, with its reason
+    row = next(iter(db.rows.values()))
+    assert row["version"] >= 1 and len(db.rows) == 1
+    token = run.canvas["project"]["id"]
+    assert instance(db, tmp_path, "other").open(token).files_at()["index.html"] == PAGE.encode()
+    assert len(seen) <= 1

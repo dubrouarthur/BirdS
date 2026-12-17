@@ -290,6 +290,76 @@ def test_a_write_that_fails_sends_nothing(tmp_path):
     assert files_of(a, token) == {"index.html": b"<h1>Bonjour</h1>\n"}  # downloaded again, clean
 
 
+def test_a_refused_first_write_keeps_the_new_project_and_the_next_write_is_sent(tmp_path):
+    """Live 17/12/2026 (a 3D lawnmower game): the first page was refused as incomplete inside the lock, the lock
+    forgot the version-zero reservation, which exists only in this instance, and the next read ended the turn with
+    « Ce projet n'est plus sur le serveur »."""
+    fake = FakeSupabase()
+    a = instance(fake, tmp_path)
+    token, repo = a.new("Tondeuse", {"kind": "bird"}, owner=OWNER)
+    original = a.meta(token)
+    with pytest.raises(GitError, match="incomplete_html"), a.lock(token):
+        raise GitError("incomplete_html", "index.html stops before </html>")
+    assert not a.open(token).ref() and a.meta(token) == original
+    # a half-done write (a commit on two branches, its settings) is undone too: nothing of it is kept or sent
+    with pytest.raises(GitError, match="bad_edit"), a.lock(token):
+        sha, _ = repo.commit({"index.html": b"<p>moitie</p>"}, "Moitie")
+        repo.create_branch("essai", sha)
+        a.write_meta(token, {**a.meta(token), "sources": {sha: "model"}})
+        raise GitError("bad_edit")
+    assert not a.open(token).ref() and not a.open(token).branches() and a.meta(token) == original
+    assert not fake.objects and "commit" not in fake.calls and next(iter(fake.rows.values()))["version"] == 0
+    with a.lock(token):
+        repo.commit({"index.html": b"<h1>Tondeuse</h1>\n"}, "Premiere version")
+    assert files_of(instance(fake, tmp_path, "b"), token) == {"index.html": b"<h1>Tondeuse</h1>\n"}
+    assert instance(fake, tmp_path, "c").meta(token)["name"] == "Tondeuse"
+
+
+def test_a_refused_first_write_still_lets_an_unused_reservation_be_released(tmp_path):
+    fake = FakeSupabase()
+    a = instance(fake, tmp_path)
+    token, _ = a.new("Vide", {"kind": "bird"}, owner=OWNER)
+    original = a.meta(token)
+    with pytest.raises(GitError, match="placeholder"), a.lock(token):
+        raise GitError("placeholder")
+    assert a.discard_empty(token, original) and not fake.rows and not fake.objects
+
+
+@pytest.mark.parametrize("case", ["upload", "rpc", "lost_ack"])
+def test_a_first_send_that_fails_keeps_the_reservation_for_a_retry(tmp_path, monkeypatch, case):
+    """The first send of a new project fails: the write is undone, the project stays open here (the turn goes on);
+    when the send went through after all, the next read gets the database's version."""
+    fake = FakeSupabase()
+    a = instance(fake, tmp_path)
+    token, repo = a.new("Jeu", {"kind": "bird"}, owner=OWNER)
+    original = a.meta(token)
+    put, rpc = a.remote.put, a.remote.call
+
+    def upload(path, data):
+        raise cs.RemoteError("timeout")
+
+    def call(op, args):
+        if op == "commit" and case == "lost_ack":
+            rpc(op, args)
+        if op == "commit":
+            raise cs.RemoteError("timeout")
+        return rpc(op, args)
+
+    monkeypatch.setattr(a.remote, "put", upload if case == "upload" else put)
+    monkeypatch.setattr(a.remote, "call", call if case != "upload" else rpc)
+    with pytest.raises(GitError, match="store_error"), a.lock(token):
+        repo.commit({"index.html": b"<h1>Jeu</h1>\n"}, "Premiere version")
+    monkeypatch.setattr(a.remote, "put", put)
+    monkeypatch.setattr(a.remote, "call", rpc)
+    if case == "lost_ack":
+        assert files_of(a, token) == {"index.html": b"<h1>Jeu</h1>\n"}  # it went through: read back, never lost
+        return
+    assert not a.open(token).ref() and a.meta(token) == original
+    with a.lock(token):
+        repo.commit({"index.html": b"<h1>Jeu</h1>\n"}, "Premiere version")
+    assert files_of(instance(fake, tmp_path, "b"), token) == {"index.html": b"<h1>Jeu</h1>\n"}
+
+
 def test_archives_are_sealed_with_the_data_key_and_bound_to_their_project_and_version(tmp_path):
     fake = FakeSupabase()
     a = instance(fake, tmp_path)

@@ -201,6 +201,32 @@ def changed(d: Path, base: Snap) -> bool:
     return (now.refs, now.head, now.meta, now.shallow) != (base.refs, base.head, base.meta, base.shallow)
 
 
+_STATE = ("HEAD", "packed-refs", "shallow", "bird.json")
+
+
+def _state_of(d: Path) -> dict[str, bytes]:
+    """A repository apart from its objects: HEAD, branches, shallow marks, settings (a few small files)."""
+    out = {name: (d / name).read_bytes() for name in _STATE if (d / name).is_file()}
+    for p in sorted((d / "refs").rglob("*")):
+        if p.is_file() and not p.name.endswith(".lock"):
+            out[p.relative_to(d).as_posix()] = p.read_bytes()
+    return out
+
+
+def _restore_state(d: Path, state: dict[str, bytes]) -> None:
+    """Put ``_state_of``'s files back: those the failed write added go (a branch, a lock left behind), the others
+    get their content back."""
+    for name in _STATE:
+        if name not in state:
+            (d / name).unlink(missing_ok=True)
+    for p in sorted((d / "refs").rglob("*"), reverse=True):
+        if p.is_file() and p.relative_to(d).as_posix() not in state:
+            p.unlink()
+    for rel, data in state.items():
+        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+        (d / rel).write_bytes(data)
+
+
 def _copy_objects(src: Path, dst: Path) -> None:
     root = src / "objects"
     for f in root.glob("[0-9a-f][0-9a-f]/*"):
@@ -475,7 +501,10 @@ class RemoteStore(Store):
     @contextmanager
     def lock(self, token: str, *, replay: bool = True):
         """One write at a time per project in this instance (a second one is ``conflict``, as on disk); across
-        instances, the compare-and-swap at the end of the write."""
+        instances, the compare-and-swap at the end of the write. A write that fails is undone: the next use reads
+        the database's version again, except for a reservation not sent yet (version 0), which exists only in this
+        instance: its state from before the write is put back. Forgetting it lost the project for the rest of the
+        turn (« Ce projet n'est plus sur le serveur » after a first page refused as incomplete, 17/12/2026)."""
         d = self._dir(token)
         pid = d.name
         with self._guard:
@@ -483,27 +512,47 @@ class RemoteStore(Store):
         if not lk.acquire(blocking=False):
             raise GitError("conflict", "busy")
         try:
-            self._sync(token)
+            before = None
+            if self._sync(token).version == 0:
+                try:
+                    before = _state_of(d)
+                except OSError:
+                    before = None  # not readable: undone like any other write (forgotten)
             self._held.add(pid)
             try:
                 yield
             except BaseException:
-                snap = self._snaps.get(pid)
-                try:
-                    dirty = snap is None or snap.version == 0 or changed(d, snap)
-                except GitError:
-                    dirty = True
-                if dirty:
-                    self._forget(pid, d)  # a write left half-done is never sent: the next use downloads again
+                if not self._put_back(pid, d, before):
+                    snap = self._snaps.get(pid)
+                    try:
+                        dirty = snap is None or snap.version == 0 or changed(d, snap)
+                    except GitError:
+                        dirty = True
+                    if dirty:
+                        self._forget(pid, d)  # a write left half-done is never sent: the next use downloads again
                 raise
             try:
                 self._push(token, replay=replay)
             except GitError:
-                self._snaps.pop(pid, None)  # the cache is ahead of the database: read it again next time
+                if not self._put_back(pid, d, before):
+                    self._snaps.pop(pid, None)  # the cache is ahead of the database: read it again next time
                 raise
         finally:
             self._held.discard(pid)
             lk.release()
+
+    def _put_back(self, pid: str, d: Path, before: dict | None) -> bool:
+        """Undo a failed write on a reservation still at version 0 here: its branches, HEAD, shallow marks and
+        settings as they were before the write (the objects it added stay, unreferenced). If the send went through
+        after all, the database's newer version is downloaded at the next use, like any version that moved."""
+        snap = self._snaps.get(pid)
+        if before is None or snap is None or snap.version != 0:
+            return False
+        try:
+            _restore_state(d, before)
+        except OSError:
+            return False
+        return True
 
     def new(self, name: str, source: dict, owner: str = "") -> tuple[str, gitrepo.Repo]:
         self.sweep()
