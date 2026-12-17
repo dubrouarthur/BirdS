@@ -914,14 +914,14 @@ def _own_file(why: str) -> str:
 
 
 def _write(agent, args: dict, run, ctx) -> str:
-    from birds.canvas.coderepair import incomplete_html, wrong_kind
+    from birds.canvas.coderepair import decode_entities, incomplete_html, wrong_kind
     from birds.harness import guard
     from birds.harness.tools.files import OUT_DIR
 
     name = _clean_name(args["name"])
     if not name or not name.lower().endswith(TEXT_EXT) or name.startswith("."):
         raise guard.ToolError(f"a text file name with one of these extensions: {', '.join(TEXT_EXT)}")
-    text = str(args.get("content") or "")
+    text, _ = decode_entities(name, str(args.get("content") or ""))
     why = (incomplete_html(name, text) or _own_file(wrong_kind(name, text)[1])
            or empty_file(text, getattr(ctx, "request", "") or ""))
     if why:

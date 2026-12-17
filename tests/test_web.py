@@ -898,6 +898,14 @@ def test_static_payload_budget():
     )}
     assert sum(p.stat().st_size for p in office_ui) < 11_500
     revisions |= office_ui
+    # « Publier » (docs/PUBLISH.md): the canvas chip's dialog, its texts, Réglages' block and the landing page of the
+    # tab that connected. Fetched on a click (or when the server says the feature is on), never for the first screen.
+    publish = {STATIC_DIR / n for n in ("canvas-publish.js", "canvas-publish-data.js", "canvas-publish-chip.js",
+                                        "canvas-publish.css", "publish-settings.js", "publish-done.js", "publish-done.css",
+                                        "canvas-publish-manage.js")}  # « Gérer »: versions, rollback, take offline
+    assert sum(p.stat().st_size for p in publish) < 86_000
+    assert not {p.name for p in publish} & set(assets.ENGINE)  # none is in the first screen's graph
+    revisions |= publish
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}
     assert sum(p.stat().st_size for p in install) < 10_000  # on demand, including Office account linking
     revisions |= install
@@ -1495,7 +1503,9 @@ def test_static_payload_budget():
     # reply lost, network refused without a gate, and their bilingual labels (+0.8 kB). Merged: 4474048.
     # « Traduire » among a document's actions: its entry, icon, labels and the box it fills (+1.7 kB).
     # Measured 4475765.
-    assert total < 4476365, f"static payload is {total} bytes"
+    # « Publier »: the Session panel's « En ligne sur … » row with its bilingual labels and the catalogue's hook for
+    # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
+    assert total < 4477601, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

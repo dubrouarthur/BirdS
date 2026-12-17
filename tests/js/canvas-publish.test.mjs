@@ -1,0 +1,112 @@
+// « Publier » (canvas-publish-data.js): the chip, the checklist, the name, the steps fed by the server's stream,
+// when the button may be pressed, French/English parity, and the price sentences. Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import * as P from "../../birds/web/static/canvas-publish-data.js";
+
+test("the chip says what is online, from the server's status only", () => {
+  assert.equal(P.chipOf(null).kind, "publish");
+  assert.equal(P.chipOf({ publication: { state: "offline" } }).kind, "publish");
+  assert.equal(P.chipOf({ publication: { state: "unverified" } }).kind, "unverified");
+  assert.equal(P.chipOf({ publication: { state: "live" }, behind: 0 }).kind, "live");
+  assert.deepEqual(P.chipOf({ publication: { state: "live" }, behind: 1 }), { kind: "behind", key: "pub.chip.behind.one", n: 1 });
+  assert.equal(P.chipOf({ publication: { state: "live" }, behind: 3 }).key, "pub.chip.behind");
+});
+
+test("up to three lines; GitHub only when offered or connected, a data plan adds the middle one", () => {
+  const one = P.linesOf({ vercel: { connected: false }, github: { offered: false } });
+  assert.deepEqual(one.map((l) => l.id), ["vercel"]);
+  assert.equal(P.ready(one), false);
+  const two = P.linesOf({ vercel: { connected: true, team: "ines" }, github: { offered: true } });
+  assert.deepEqual(two.map((l) => [l.id, l.n, !!l.optional, l.done]), [["vercel", 1, false, true], ["github", 2, true, false]]);
+  assert.equal(P.ready(two), true); // the optional line never blocks
+  const three = P.linesOf({ vercel: { connected: false }, github: { connected: true, login: "ines" }, dataPlan: true });
+  assert.deepEqual(three.map((l) => l.id), ["vercel", "supabase", "github"]);
+  assert.equal(three[1].locked, true);
+  assert.equal(P.linesOf({ vercel: {}, github: {}, waiting: "vercel" })[0].waiting, true);
+});
+
+test("the name is tidied as typed and checked as the server checks it", () => {
+  assert.equal(P.tidyName("Invités de la Fête !"), "invites-de-la-fete-");
+  assert.equal(P.tidyName("  --Été  2026"), "ete-2026");
+  assert.ok(P.validName("invites-ines"));
+  for (const bad of ["", "-a", "a-", "a--b", "A", "a.b", "x".repeat(53)]) assert.equal(P.validName(bad), false, bad);
+});
+
+test("sizes in the person's language", () => {
+  assert.equal(P.sizeText(1600, "fr"), "1,6 Ko");
+  assert.equal(P.sizeText(1600, "en"), "1.6 KB");
+  assert.equal(P.sizeText(12, "fr"), "12 o");
+  assert.equal(P.sizeText(2_500_000, "en"), "2.5 MB");
+});
+
+test("the steps follow the server's events, never a timer", () => {
+  let steps = P.stepsFor(false);
+  assert.deepEqual(steps.map((s) => s.id), ["project", "upload", "deploy", "verify"]);
+  assert.equal(P.stepsFor(true).at(-1).id, "github");
+  steps = P.applyEvent(steps, { step: "upload", state: "run", done: 1, total: 3 });
+  assert.deepEqual(steps.map((s) => s.state), ["ok", "run", "wait", "wait"]);
+  assert.deepEqual([steps[1].done, steps[1].total], [1, 3]);
+  steps = P.applyEvent(steps, { step: "deploy", state: "failed" });
+  assert.deepEqual(steps.map((s) => s.state), ["ok", "run", "failed", "wait"]); // a failure does not turn earlier steps green
+  assert.equal(P.applyEvent(steps, { step: "nope", state: "run" }), steps);
+  assert.equal(P.applyEvent(steps, { step: "verify", state: "what" }), steps);
+  assert.equal(P.applyEvent(steps, null), steps);
+});
+
+test("the stream is read line by line, across chunks; a broken line is dropped", () => {
+  const read = P.lineReader();
+  assert.deepEqual(read('{"step":"project","state":"run"}\n{"step":"pro'), [{ step: "project", state: "run" }]);
+  assert.deepEqual(read('ject","state":"done"}\nnot json\n\n'), [{ step: "project", state: "done" }]);
+});
+
+test("« Publier » needs a signed card, no found key, and every acknowledgement ticked", () => {
+  assert.equal(P.canPublish(null, []), false);
+  assert.equal(P.canPublish({ confirm: "" }, []), false);
+  assert.equal(P.canPublish({ confirm: "tok", blocked: [{ path: "config.js" }] }, []), false);
+  assert.equal(P.canPublish({ confirm: "tok", ack: ["exec"] }, []), false);
+  assert.equal(P.canPublish({ confirm: "tok", ack: ["exec"] }, ["exec"]), true);
+  assert.equal(P.canPublish({ confirm: "tok" }, []), true);
+});
+
+test("line 3 reuses the repository the project already goes to, else a new private one", () => {
+  assert.deepEqual(P.githubTarget({ github: { full_name: "ines/fete", branch: "dev" } }, "ines", "fete"),
+    { mode: "existing", repo: "ines/fete", branch: "dev", base: "dev", pr: false, private: true, existing: true });
+  const fresh = P.githubTarget({}, "ines", "invites");
+  assert.equal(fresh.mode, "new");
+  assert.equal(fresh.private, true);
+  assert.equal(fresh.full, "ines/invites");
+});
+
+test("French first, English parity: the same keys, none empty", () => {
+  const fr = Object.keys(P.PUB_STRINGS.fr).sort(), en = Object.keys(P.PUB_STRINGS.en).sort();
+  assert.deepEqual(fr, en);
+  for (const lang of ["fr", "en"]) for (const [k, v] of Object.entries(P.PUB_STRINGS[lang])) assert.ok(typeof v === "string" && v.trim(), `${lang} ${k}`);
+});
+
+test("no figure about Vercel's plan is stated: no price, no quota, only their terms and a link", () => {
+  assert.equal(P.TERMS, "https://vercel.com/pricing");
+  for (const lang of ["fr", "en"])
+    for (const [k, v] of Object.entries(P.PUB_STRINGS[lang])) {
+      assert.ok(!/[€$]|\b\d+\s?(Go|GB|Mo|MB|%)/.test(v), `${lang} ${k}: ${v}`);
+      assert.ok(!/\b(GPU|carte graphique|graphics card)\b/i.test(v), `${lang} ${k}`);
+    }
+  assert.match(P.PUB_STRINGS.fr["pub.l1.what"], /selon leurs conditions/);
+  assert.match(P.PUB_STRINGS.en["pub.l1.what"], /under their terms/);
+});
+
+test("the dialog and Réglages only use strings that exist", () => {
+  for (const file of ["canvas-publish.js", "publish-settings.js", "canvas-publish-chip.js", "canvas-publish-manage.js"]) {
+    const src = readFileSync(new URL(`../../birds/web/static/${file}`, import.meta.url), "utf8");
+    for (const [, key] of src.matchAll(/\b(?:t|say)\("(pub\.[a-z0-9_.]+)"/g)) assert.ok(key in P.PUB_STRINGS.fr, `${file}: ${key}`);
+  }
+});
+
+test("« il y a 2 min »", () => {
+  assert.equal(P.ago(100, 130, "fr"), "à l'instant");
+  assert.equal(P.ago(0, 150, "fr"), "il y a 2 min");
+  assert.equal(P.ago(0, 7300, "en"), "2 h ago");
+  assert.equal(P.ago(0, 200000, "fr"), "il y a 2 j");
+});

@@ -198,6 +198,40 @@ def _text(content: str | bytes) -> str:
     return content.decode("utf-8", "replace") if isinstance(content, bytes) else str(content or "")
 
 
+_MARKUP_EXT = (".html", ".htm", ".svg", ".xml")
+_CODE_EXT = (".js", ".mjs", ".cjs", ".css", ".ts", ".jsx", ".tsx", ".json")
+_RAW_TAG = re.compile(r"<[a-zA-Z!/?]")
+_ESCAPED_TAG = re.compile(r"&lt;[a-zA-Z!/?][^<>]{0,400}?&gt;", re.S)
+_ENTITY = re.compile(r"&(?:lt|gt|amp|quot|apos|#39|#x27|#34|#x22);")
+
+
+def decode_entities(path: str, text: str) -> tuple[str, bool]:
+    """A source file that arrives wholly entity-escaped (« &lt;!doctype html&gt; », « =&gt; », « &amp;&amp; »)
+    is decoded once, so the page is saved as a page instead of being shown as text or refused in a loop.
+
+    Only the unambiguous case: a markup file with escaped tags and not one raw tag, or a code file with several
+    entities and no raw « < », « > » or bare « & ». A real page that shows escaped code inside its markup has raw
+    tags and is left exactly as written.
+    """
+    low = path.lower()
+    if not text or "&" not in text:
+        return text, False
+    if low.endswith(_MARKUP_EXT):
+        if _RAW_TAG.search(text) or not (_ESCAPED_TAG.search(text) or "&amp;lt;" in text):
+            return text, False
+    elif low.endswith(_CODE_EXT):
+        rest = _ENTITY.sub("", text)
+        if len(_ENTITY.findall(text)) < 3 or "<" in rest or ">" in rest or "&" in rest:
+            return text, False
+    else:
+        return text, False
+    out = _html.unescape(text)
+    # written through two layers (« &amp;lt;html&amp;gt; »): one more pass, never more
+    if low.endswith(_MARKUP_EXT) and not _RAW_TAG.search(out) and _ESCAPED_TAG.search(out):
+        out = _html.unescape(out)
+    return out, out != text
+
+
 def _lang_attr(tag: str) -> bool:
     return bool(re.search(r"\blang\s*=", tag, re.I))
 

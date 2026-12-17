@@ -28,7 +28,7 @@ import zipfile
 from birds.canvas import code as codemod
 from birds.canvas import commitmsg, gitrepo
 from birds.canvas import work as workmod
-from birds.canvas.coderepair import bad_append, incomplete_html, wrong_kind
+from birds.canvas.coderepair import bad_append, decode_entities, incomplete_html, wrong_kind
 from birds.harness.extras import ExtraTool
 
 READ_LINES = 300
@@ -919,6 +919,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     def run_write(args: dict) -> str:
         path = gitrepo.clean_path(args.get("path"))
         content = str(args.get("content") if args.get("content") is not None else "")
+        # a file sent wholly entity-escaped is decoded once instead of being saved as text or refused in a loop
+        content, decoded = decode_entities(path, content)
         if len(content) > WRITE_MAX:
             raise gitrepo.GitError("too_large", f"at most {WRITE_MAX} characters")
         append = args.get("append") is True
@@ -958,7 +960,10 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             return f"{path}: " + ("nothing to append." if append else "already has exactly this content.") + note
         card(sha, changes, "write")
         how = " (new file)." if made["new"] else " (appended at its end)." if append else "."
-        return saved(sha, changes, note) + f" {path}: {made['lines']} lines" + how
+        fixed = (" The content arrived with HTML entities (&lt; &gt; &amp;) in place of the characters: it was "
+                 "decoded and saved as real source. Send raw characters next time; do not rewrite this file for "
+                 "that reason.") if decoded else ""  # fmt: skip
+        return saved(sha, changes, note) + f" {path}: {made['lines']} lines" + how + fixed
 
     def run_delete(args: dict) -> str:
         paths = [gitrepo.clean_path(p) for p in (args.get("paths") or [])][:DELETE_MAX]

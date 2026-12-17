@@ -74,7 +74,7 @@ def test_project_write_refuses_a_script_as_a_page_and_keeps_the_last_version(pro
     for content, code in ((JS, "not_html"), ("import * as THREE from 'three';\nconst s = 1;\n", "not_html"),
                           ("'use strict';\nclass Game { constructor(){ } }\n", "not_html"),
                           ("class Game{}", "not_html"), ("(function(){ start(); })();", "not_html"),
-                          ("// Secret santa\nconst a = 1;", "not_html"), (ESCAPED, "entity_escaped")):
+                          ("// Secret santa\nconst a = 1;", "not_html")):
         with pytest.raises(guard.ToolError, match=code):
             save(dict(path="index.html", content=content))
     with pytest.raises(guard.ToolError, match="not_html"):
@@ -157,8 +157,6 @@ def test_chat_file_tools_refuse_the_same_and_name_their_own_tool(tmp_path):
     with pytest.raises(guard.ToolError, match="write_file") as e:
         agentfirst._write(None, {"name": "index.html", "content": JS}, None, ctx)
     assert "project_write" not in str(e.value) and "not HTML" in str(e.value)
-    with pytest.raises(guard.ToolError, match="entity-escaped"):
-        agentfirst._write(None, {"name": "index.html", "content": ESCAPED}, None, ctx)
     agentfirst._write(None, {"name": "index.html", "content": PAGE}, None, ctx)
     path, = ctx.files
     with pytest.raises(guard.ToolError, match="not HTML"):

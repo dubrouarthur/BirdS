@@ -10,6 +10,7 @@ arrive here with the run store and runner v11 (WP-E4, WP-E6).
 from __future__ import annotations
 
 import hashlib
+import re
 import threading
 import time
 from datetime import UTC, datetime
@@ -187,6 +188,12 @@ def changes_block(meta: dict, repo) -> tuple[dict | None, int | None]:
         units.append({"kind": "project", "versions": len(log), "more": more,
                       **_totals(repo.changes(log[-1].sha, head))})  # fmt: skip
     block = {"units": units, "published": published, "head": head[:7], "versions": len(log), "more": more}
+    pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else None
+    host = str((pub or {}).get("host") or "")
+    # an app put online from the canvas (« Publier », docs/PUBLISH.md): its address, and whether Bird is ahead of it
+    if pub and pub.get("state") in ("live", "unverified") and re.fullmatch(r"[a-z0-9-]{1,63}\.vercel\.app", host):
+        block["online"] = {"host": host, "url": "https://" + host, "in_sync": str(pub.get("head") or "") == head,
+                           "at": _iso(pub.get("at"))}  # fmt: skip
     block["etag"] = etag(block)
     return block, ahead
 

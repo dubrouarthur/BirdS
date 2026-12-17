@@ -437,8 +437,14 @@ function changesBlock(changes, page) {
         title: tr(L, "ch.published"), url: /^https:\/\/github\.com\//.test(String(pub.url || "")) ? String(pub.url) : "", link: tr(L, "ch.github"),
         ago: fmtAgo(Date.parse(pub.at), page.now, L) } // prettier-ignore
     : null;
+  // an app put online with « Publier » (the server only sends an address on vercel.app)
+  const on = changes.online;
+  const online = on && /^https:\/\/[a-z0-9-]{1,63}\.vercel\.app$/.test(String(on.url || ""))
+    ? { host: str(on.host, 80), url: String(on.url), in_sync: !!on.in_sync,
+        title: tr(L, on.in_sync ? "ch.online" : "ch.online.behind", { host: str(on.host, 80) }), link: tr(L, "ch.online.open") } // prettier-ignore
+    : null;
   return { id: "changes", title: tr(L, "b.changes"), summary: headline ? headline.text : tr(L, "ch.versions", { n: int(changes.versions) }),
-    stat: headline, rows, published, local: published ? "" : tr(L, "ch.local") }; // prettier-ignore
+    stat: headline, rows, published, online, local: published || online ? "" : tr(L, "ch.local") }; // prettier-ignore
 }
 
 function tasksBlock(page) {
