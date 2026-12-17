@@ -164,6 +164,22 @@ def test_chat_file_tools_refuse_the_same_and_name_their_own_tool(tmp_path):
     assert (tmp_path / path).read_text() == PAGE
 
 
+@pytest.mark.parametrize("name, content", [("script.js", "// TODO"), ("index.html", "# placeholder\n"),
+                                           ("page.html", "#!/usr/bin/env html")])
+def test_a_chat_refusal_never_offers_an_append_write_file_does_not_have(tmp_path, name, content):
+    # review 17/12/2026: « extend it afterwards with write_file and "append": true », then write_file{append} refused
+    # by its own schema (additionalProperties: false): a step lost
+    ctx = SimpleNamespace(workspace=tmp_path, files=[], request="Crée un mini jeu 3D")
+    with pytest.raises(guard.ToolError) as e:
+        agentfirst._write(None, {"name": name, "content": content}, None, ctx)
+    said = str(e.value)
+    assert said.startswith("No change saved.") and "append" not in said and "project_" not in said
+    assert "edit_file" in said
+    props = next(t for t in agentfirst.schemas([], False) if t["function"]["name"] == "write_file")["function"]
+    props = props["parameters"]
+    assert "append" not in props["properties"] and props.get("additionalProperties") is False
+
+
 def test_messages_are_plain_instructions():
     for text in (coderepair.NOT_HTML, coderepair.ENTITY_ESCAPED, coderepair.IS_HTML, coderepair.PAGE_CLOSED,
                  coderepair.APPEND_CODE):

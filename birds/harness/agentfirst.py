@@ -908,9 +908,15 @@ def empty_file(content: str, request: str) -> str:
     return ""
 
 
+# « project_write and "append": true » / « project_write with append », offered beside project_edit: write_file has no
+# ``append`` (its schema refuses any other property), so the chat's version keeps edit_file alone (review 17/12/2026)
+_APPEND_WAY = re.compile(r'project_write (?:and "append": true|with append),? or (?:with )?(?=project_edit)'
+                         r'|,? or (?:with )?project_write (?:and "append": true|with append)')
+
+
 def _own_file(why: str) -> str:
     """The project tools' refusal, in the words of the chat's file tools (write_file / edit_file)."""
-    return why.replace("project_write", "write_file").replace("project_edit", "edit_file")
+    return _APPEND_WAY.sub("", why).replace("project_write", "write_file").replace("project_edit", "edit_file")
 
 
 def _write(agent, args: dict, run, ctx) -> str:
