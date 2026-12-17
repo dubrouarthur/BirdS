@@ -180,6 +180,17 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
 
     ms365_pair.register(app, settings, accounts, check_request, authenticate, issue, _access, error)
 
+    def _screen(body, member, cancel):
+        from . import policy_turn
+
+        prior = [m.content for m in getattr(body, "history", None) or [] if m.role == "user"]
+        _, block = policy_turn.check(getattr(selector.current(), "llm", None), body.instruction, prior,
+                                     surface="ms365", mode="server", local=bool(selector.local),
+                                     who=policy_turn.Who(user_id=member.id),
+                                     recorder=getattr(state, "policy_recorder", None), lang=body.lang,
+                                     cancel=cancel)  # fmt: skip
+        return block
+
     def invoke(body, member, admin, cancel):
         from . import ms365_turn
 
@@ -232,6 +243,12 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
         accepted = False
         try:
             meter = cloud_usage.ChatMeter(member.id, None) if usage_rpc else None
+            # the usage policy before anything runs (birds/web/policy_turn.py): the person's instruction and their
+            # earlier messages, never the selection (a document's text is data); refused like an invalid proposal,
+            # the message given back by the finally below
+            block = _screen(body, member, cancel)
+            if block is not None:
+                raise error(422, "usage_policy", block.sentence(body.lang), headers=headers, policy=block.payload())
             try:
                 run = {Selection: ms365_turn.propose, Chat: ms365_turn.chat, Instruction: ms365_turn.plan}[type(body)]
                 result = run(settings=settings, state=state, owner="user:" + member.id,

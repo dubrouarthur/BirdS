@@ -406,6 +406,9 @@ class ChatRequest:
     # canvas_work.run_new); None outside the web app
     code_owner: object = None
     atelier_turn: object = field(default=None, repr=False)
+    # the usage-policy verdict of this turn (birds/harness/policy.Verdict), set by the server's guard
+    # (birds/web/policy_turn.py), never read from the client; None: unscreened, the harness's own net applies
+    policy: object = field(default=None, repr=False)
     # the files Bird delivered earlier in the conversation ([{"name", "content": base64, "turn"}], birds/web/made.py)
     # and the open deliverable's pictures ({media id: base64}), both sent back by the app, both untrusted
     made: list[dict] = field(default_factory=list)
@@ -4323,6 +4326,13 @@ class HarnessBackend:
         from birds.harness.meter import energy_options, estimate_power_time, estimate_tokens
         from birds.web import canvas_web, crew_web
 
+        if getattr(request, "policy", None) is None and request.resume is None:
+            from . import policy_turn
+
+            # a path that reached the harness without the server's usage-policy guard (a route added later): the
+            # child-case net, before anything runs (no model call, nothing recorded: there is no app here)
+            if policy_turn.net_block(request, ctx):
+                return
         lang = "en" if request.lang == "en" else "fr"  # the interface's language: only the fallback below
         # the language of what Bird says in this turn (cards, harness sentences, widgets): the run's, set below once
         # it is known (the person's, not the interface's: owner's report, 02/12/2026)
@@ -4970,6 +4980,9 @@ class HarnessBackend:
             side_usage = [{"seconds": source.pick.get("seconds"), **source.pick["usage"]} for source in (studio, conn)
                           if source is not None and isinstance(getattr(source, "pick", None), dict)
                           and isinstance(source.pick.get("usage"), dict)]
+            from . import policy_turn
+
+            side_usage += policy_turn.side_usage(request)  # the usage-policy screen of this turn, when it called
             auxiliary = _auxiliary_totals(carry.get("auxiliary"), image_usage, side_usage + compact_usage)
             saved_aux = {"auxiliary": auxiliary} if auxiliary else {}
             if run.stop_reason == "continue":

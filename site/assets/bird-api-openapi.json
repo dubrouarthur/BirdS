@@ -101,7 +101,8 @@
         "finish_reason": {
          "enum": [
           "stop",
-          "length"
+          "length",
+          "content_filter"
          ]
         },
         "index": {
@@ -111,6 +112,12 @@
          "properties": {
           "content": {
            "type": "string"
+          },
+          "refusal": {
+           "type": [
+            "string",
+            "null"
+           ]
           },
           "role": {
            "const": "assistant"

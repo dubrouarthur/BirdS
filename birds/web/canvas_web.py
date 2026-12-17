@@ -3764,6 +3764,12 @@ def make_router(settings, guard_request, check_access, resolve_mode, fetch_clien
         """One picture for a query typed in the canvas (or « une autre image »): Commons with a checked licence in
         server mode, a drawn illustration in demo mode. Never a URL the client gives."""
         guard_request(request)
+        from birds.harness import imagegen, policy
+
+        # a typed picture query, no model here: the usage policy's child-case net (birds/harness/policy.py) and the
+        # image rule that already guards generated pictures (a minor with a sexual or nudity word): no search at all
+        if policy.net(body.query) or imagegen.refusal(body.query) == "minor":
+            return {"ok": False, "reason": "policy"}
         mode = resolve_mode(request)
         mid = body.mid or "w1"
         if mode == "demo":

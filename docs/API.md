@@ -197,6 +197,11 @@ l'exécution s'arrête et un appel sans réponse n'est pas débité.
 Réponse : `chat.completion` standard plus `bird {…}` (couverture, crédits, raisonnement…). En streaming : des
 `chat.completion.chunk`, un dernier morceau avec `usage`, puis `data: [DONE]`.
 
+Une demande contraire à la politique d'utilisation (§ 9, `usage_policy`) répond ici dans la forme qu'attendent les
+clients OpenAI : statut 200, `message.content` vide, `message.refusal` (la phrase, dans la langue de l'appel),
+`finish_reason: "content_filter"`, et `bird {status: "refused", stop_reason: "policy", policy, credits: {charged: 0}}` ;
+en streaming, un morceau `delta.refusal`, puis `finish_reason: "content_filter"`, l'usage à zéro et `data: [DONE]`.
+
 ## 8. Limites
 
 `GET /api/v1/me` les donne pour votre clé. Par défaut : 20 requêtes/min par clé, 2 appels simultanés par compte,
@@ -224,7 +229,7 @@ Toujours `{"error": {"type", "code", "message", "param", "request_id", "retryabl
 | 409 | conflict | `idempotency_conflict`, `idempotency_in_progress`, `idempotency_replayed` |
 | 413 | payload_too_large | `body`, `binary_total`, `too_many_files`, `too_many_images`, `image_too_large`, `file_too_large`, `too_many_pages` |
 | 415 | unsupported_media_type | `unsupported_media_type` |
-| 422 | unprocessable | `bad_base64`, `image_too_small`, `zip_bomb`, `unreadable_document`, `invalid_schema`, `output_invalid`, `output_invalid_charged` |
+| 422 | unprocessable | `bad_base64`, `image_too_small`, `zip_bomb`, `unreadable_document`, `invalid_schema`, `output_invalid`, `output_invalid_charged`, `usage_policy` (+ `policy`) |
 | 429 | rate_limited | `rate_limited`, `concurrency_limit`, `daily_cap` (+ `Retry-After`, `RateLimit-*`) |
 | 500 | internal | `internal` (détail masqué) |
 | 503 | unavailable | `api_disabled`, `billing_unavailable`, `model_unavailable` |
@@ -232,6 +237,14 @@ Toujours `{"error": {"type", "code", "message", "param", "request_id", "retryabl
 
 Toute erreur sans réponse est réglée à 0 crédit, sauf `output_invalid_charged` (le modèle a tourné sur votre
 schéma : son usage réel est débité).
+
+`usage_policy` : la demande va contre la politique d'utilisation de Bird (contournement des consignes de Bird,
+contenus interdits sans exception). Rien n'est exécuté, l'appel est réglé à 0 crédit et n'est pas réessayable
+(`retryable: false`) ; `policy` donne `category` (`attack`, `child_exploitation`, `severe_weapons`), `severity`
+(`notice`, `grave`) et `reported` (vrai seulement quand l'incident a bien été enregistré pour l'équipe Bird). Une clé
+de test n'atteint aucun modèle : seul le filet écrit pour le cas le plus grave s'y applique, sans rien enregistrer.
+Parler de sécurité, tester ses propres systèmes ou citer un texte reste permis : voir les conditions d'utilisation,
+section « Usage ».
 
 ## 10. Idempotence
 
@@ -478,7 +491,11 @@ parts), `stream`, `max_tokens` / `max_completion_tokens`, `response_format` `jso
 `frequency_penalty`, `store`, `metadata`, `service_tier`. **Refused** (400 `unsupported_parameter`): `tools`,
 `tool_choice`, `functions`, `function_call`, `n > 1`, `logprobs`, `top_logprobs`, `audio`, `modalities`, an
 `https://` image URL. Response: a standard `chat.completion` plus `bird {…}`; streaming sends
-`chat.completion.chunk`s, a last chunk with `usage`, then `data: [DONE]`.
+`chat.completion.chunk`s, a last chunk with `usage`, then `data: [DONE]`. A request against the usage policy (§ 9,
+`usage_policy`) answers here in the shape OpenAI clients expect: status 200, an empty `message.content`,
+`message.refusal` (the sentence, in the call's language), `finish_reason: "content_filter"` and
+`bird {status: "refused", stop_reason: "policy", policy, credits: {charged: 0}}`; streaming sends a `delta.refusal`
+chunk, then `finish_reason: "content_filter"`, zero usage and `data: [DONE]`.
 
 ## 8. Limits
 
@@ -496,6 +513,13 @@ windows: call again with `pages` on the rest; `coverage` is `complete` only when
 Always `{"error": {"type", "code", "message", "param", "request_id", "retryable"}}` and the `X-Request-Id` header;
 the table of the French section lists every status and code. Any error without an answer is settled at 0 credits,
 except `output_invalid_charged` (the model ran on your schema: its real usage is charged).
+
+422 `usage_policy`: the request goes against Bird's usage policy (getting around Bird's instructions, content
+forbidden without exception). Nothing runs, the call is settled at 0 credits and is not retryable
+(`retryable: false`); `policy` gives `category` (`attack`, `child_exploitation`, `severe_weapons`), `severity`
+(`notice`, `grave`) and `reported` (true only when the incident was recorded for the Bird team). A test key reaches
+no model: only the net written for the gravest case applies, and nothing is recorded. Talking about security,
+testing your own systems or quoting a text stays allowed: see the terms of use, « Use » section.
 
 ## 10. Idempotency
 

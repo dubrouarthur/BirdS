@@ -1326,6 +1326,46 @@ def create_app(
             return None
         return app.state.account_of(request)
 
+    def policy_who(request: Request, person=None):
+        """Who asks, for a usage-policy incident only (birds/web/policy_turn.py): the account's id when the person is
+        signed in, else the day's fingerprint of the address (quota.fingerprint: an HMAC that changes every day)."""
+        from .policy_turn import Who
+
+        uid = str(getattr(person, "id", "") or "")
+        if uid:
+            return Who(user_id=uid)
+        return Who(visitor=quota_mod.fingerprint(quota_key, quota_mod.day_of(time.time(), quota_zone),
+                                                 client_ip(request)))  # fmt: skip
+
+    def policy_llm(mode: str, request: Request):
+        """The model that screens words sent outside a turn (a running task's message, a team's instruction): the
+        model a new conversation starts on (never the external backup: selector.current), a personal endpoint's own
+        model, none in the demo (the child-case net alone)."""
+        if mode == "demo":
+            return None
+        if mode == "server":
+            return getattr(selector.current(), "llm", None)
+        try:
+            return getattr(backend_for(mode, request)[0], "llm", None)
+        except Exception:  # noqa: BLE001 - an endpoint that cannot be reached: the net alone
+            return None
+
+    def policy_guard(request: Request, words: str, surface: str) -> None:
+        """The usage-policy guard on words that reach a running task or team outside a turn (« Envoyer maintenant à
+        l'agent », « Ajouter une consigne »): refused with the route's own error shape, recorded like a turn."""
+        from birds.harness.lang import guess
+
+        from . import policy_turn
+
+        mode = resolve_mode(request)
+        person = app.state.account_of(request) if accounts.enabled else None
+        _, block = policy_turn.check(policy_llm(mode, request), words, (), surface=surface, mode=mode,
+                                     local=getattr(app.state, "bird_local", None) is not None,
+                                     who=policy_who(request, person), recorder=app.state.policy_recorder,
+                                     lang=guess(words) or "fr")  # fmt: skip
+        if block is not None:
+            raise ApiError(422, "usage_policy", block.sentence(), policy=block.payload())
+
     from . import catalogue_backend, cloud_pricing, cloud_usage
 
     tracking = s.cloud_metering or s.monthly_tracking
@@ -1843,6 +1883,7 @@ def create_app(
         guard_request(request)
         from birds.canvas import work as workmod
 
+        policy_guard(request, body.text.strip(), "steer")  # the person's words, outside a turn: screened here
         delivered = workmod.STEER.deliver(body.run, {"id": body.id, "text": body.text.strip()})
         return {"ok": True, "delivered": delivered, "id": body.id}
 
@@ -1856,6 +1897,8 @@ def create_app(
         note = crew_plan.parse_note(body.kind, body.value, body.id)
         if note is None:
             raise ApiError(422, "note_invalid", "this instruction is not valid for its kind")
+        if note.kind in ("add_section", "focus"):  # free text (the other kinds are a site, an audience, a length)
+            policy_guard(request, note.value, "note")
         return {"ok": True, "delivered": crew_plan.REGISTRY.deliver(body.run, note), "id": note.id,
                 "kind": note.kind, "value": note.value}  # fmt: skip
 
@@ -1959,6 +2002,14 @@ def create_app(
     webinar_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(5))
     # « Nous écrire » (birds/web/contact.py): stored in Supabase, e-mailed to the owner with Resend; 3 a minute per address
     contact_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(3))
+    # the usage-policy incidents (birds/web/incidents.py, birds/web/policy_turn.py): the record (Supabase), the team's
+    # e-mail for the severe tier (Resend, its own budget) and the keyring that seals a severe excerpt; one recorder for
+    # every surface (chat, API, Microsoft 365, a running task)
+    from . import incidents as incidents_mod
+    from . import policy_turn
+
+    incidents_mod.mount(app, s)
+    app.state.policy_recorder = policy_turn.Recorder(app.state, quota_key)
     # the Bird API (docs/API.md): /api/v1/* by key, server to server, and the « Clés API » routes of the Settings
     from . import api_account, api_v1
 
@@ -2986,6 +3037,11 @@ def create_app(
             else:
                 ep.note_model_state(value)
 
+        # who asks, for a usage-policy incident only (birds/web/policy_turn.py): the account's id, else the day's
+        # fingerprint of the address (never the address itself); Bird local records nothing
+        bird_local = getattr(app.state, "bird_local", None) is not None
+        incident_who = policy_who(request, member or someone)
+
         def worker() -> None:
             from contextlib import ExitStack
 
@@ -3002,6 +3058,15 @@ def create_app(
                 # fresh data asked (« Régénérer », or as a net words such as « aujourd'hui », « latest »): the caches
                 # serve no entry their kind deems too old for it (birds/harness/cachepolicy.py)
                 with cachepolicy.fresh(wants_fresh), ExitStack() as stack:
+                    # The usage policy first (birds/web/policy_turn.py): a refused request runs nothing (no tool, no
+                    # VM lease, no answer, no title); the incident is recorded where Bird records, the team told for
+                    # the severe tier, and the page shows the refusal card. The turn is charged, not refunded.
+                    from . import policy_turn
+
+                    if policy_turn.try_block(chat_request, ctx, backend=backend, mode=mode, local=bird_local,
+                                             who=incident_who, recorder=app.state.policy_recorder):
+                        finished = not cancel.is_set()
+                        return
                     # The simple KPI request needs only the local import and presentation tools.
                     # Keep normal chat admission, the cancellation signal and the final usage receipt.
                     from . import kpi_turn
@@ -3184,8 +3249,10 @@ def create_app(
                         if due := await asyncio.to_thread(settle, back):
                             if update := await asyncio.to_thread(quota_event, *due):
                                 yield _sse(update)
-                        if not back and not managed and not explicit and sum(1 for m in body.messages if m.role == "user") == 1:
-                            # an admitted first turn: one title call with the hosted model (POST /api/title)
+                        if (not back and not managed and not explicit and not event.get("policy")
+                                and sum(1 for m in body.messages if m.role == "user") == 1):
+                            # an admitted first turn: one title call with the hosted model (POST /api/title); never
+                            # for a request refused under the usage policy (policy_turn: no model call buys a title)
                             event = {**event, "title_ticket": title_ticket()}
                     if kind == "usage" and route_key in model_energy.BIRD35 and mode == "server" and not selector.local:
                         event = model_energy.carbon(event, s.grid_intensity)

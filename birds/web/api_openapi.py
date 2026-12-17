@@ -93,8 +93,9 @@ def responses() -> dict:
             "id": {"type": "string", "pattern": "^chatcmpl-"}, "object": {"const": "chat.completion"},
             "created": _INT, "model": _STR, "choices": {"type": "array", "items": _obj(["index", "message",
                                                                                          "finish_reason"], {
-                "index": _INT, "message": _obj(["role", "content"], {"role": {"const": "assistant"}, "content": _STR}),
-                "finish_reason": {"enum": ["stop", "length"]}})},
+                "index": _INT, "message": _obj(["role", "content"], {"role": {"const": "assistant"}, "content": _STR,
+                                                                     "refusal": {"type": ["string", "null"]}}),
+                "finish_reason": {"enum": ["stop", "length", "content_filter"]}})},
             "usage": _obj(["prompt_tokens", "completion_tokens", "total_tokens"], {
                 "prompt_tokens": _INT, "completion_tokens": _INT, "total_tokens": _INT}), "bird": {"type": "object"}}),
         "Models": _obj(["object", "data"], {"object": {"const": "list"}, "data": {"type": "array", "items": _obj(
