@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -354,6 +355,19 @@ def test_a_change_makes_version_two_of_the_same_element_from_the_file_the_app_se
     with pytest.raises(IG.ImageError) as err:
         T.generate_image({"prompt": "a lighthouse at dusk", "edit": "change"}, c5)
     assert err.value.code == "bad_reference" and not c5.files and len(p.seen) == 4
+
+
+def test_a_minor_refusal_never_invites_another_picture(tmp_path, monkeypatch):
+    """The rule itself is the image net's (tested above); the note the model reads must not invite a rewording."""
+    p = Provider(fal_answer())
+    monkeypatch.setattr(IG, "refusal", lambda *texts: "minor")
+    for lang in ("fr", "en"):
+        c = ctx(tmp_path, p, lang)
+        note = T.generate_image({"prompt": "a lighthouse at dusk"}, c)
+        assert c.step_info["refused"] == "minor" and c.files == []
+        assert not re.search(r"propose une autre image|offer a close|acceptable", note), note
+        assert re.search(r"politique d'utilisation|usage policy", note), note
+    assert p.seen == []
 
 
 def test_refusals_are_a_card_and_never_reach_the_provider(tmp_path):

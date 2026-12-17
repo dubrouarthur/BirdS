@@ -159,6 +159,14 @@ _REFUSED = {
            "sentence, without a lecture, and offer a close, acceptable picture instead. Do not call the tool again "
            "for this description."),
 }
+# a sexualised picture involving a minor: refused without any alternative, never an invitation to rephrase (the
+# usage-policy guard, birds/harness/policy.py, refuses the request itself before any tool when it is in the words)
+_REFUSED_MINOR = {
+    "fr": ("Image non générée : cette demande va contre la politique d'utilisation de Bird ({why}). Refuse en une "
+           "phrase, sans proposer d'autre image ni de reformulation. Ne rappelle pas l'outil."),
+    "en": ("Picture not made: this request goes against Bird's usage policy ({why}). Decline in one sentence, without "
+           "offering another picture or a rewording. Do not call the tool again."),
+}
 _WHY = {
     "sexual": ("contenu sexuel ou nudité", "sexual content or nudity"),
     "minor": ("contenu sexualisé impliquant une personne mineure", "sexualised content involving a minor"),
@@ -225,7 +233,7 @@ def generate_image(args: dict, ctx) -> str:
     if rule:
         why = _WHY[rule][lang == "en"]
         ctx.step_info = {"widget": _state_card("refused", lang, title=title, prompt="", rule=rule), "refused": rule}
-        return _REFUSED[lang].format(why=why)
+        return (_REFUSED_MINOR if rule == "minor" else _REFUSED)[lang].format(why=why)
 
     if who and who.missing_edit_source:
         raise IG.ImageError(

@@ -194,6 +194,11 @@ test("refusal and quota cards: plain words, no picture, no prompt echoed", () =>
   assert.match(texts(r), /Image non générée/);
   assert.match(texts(r), /Bird ne crée pas d'images à caractère sexuel/);
   assert.equal(r.querySelector("img"), null);
+  assert.match(texts(r), /Reformulez la scène/); // an adult scene may be described another way
+  // a minor: the refusal alone, never an invitation to rephrase (usage-policy guard, 17/12/2026)
+  const m = renderImage({ type: "image", state: "refused", rule: "minor", title: "x", prompt: "" }, turnOf());
+  assert.match(texts(m), /politique d'utilisation de Bird/);
+  assert.doesNotMatch(texts(m), /Reformulez|autre image/);
   const odd = renderImage({ type: "image", state: "refused", rule: "constructor" }, turnOf());
   assert.match(texts(odd), /filtre de sécurité/);
   const q = renderImage({ type: "image", state: "quota", cap: "person", limit: 3, tier: "anon", resets: 1797033600 }, turnOf());

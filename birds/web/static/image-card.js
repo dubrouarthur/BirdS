@@ -63,6 +63,7 @@ export const IMAGE_STRINGS = {
       provider: "Le filtre de sécurité du service d'image a retenu cette description.",
     },
     "refused.tip": "Reformulez la scène, ou demandez une autre image.",
+    "refused.policy": "Cette demande va contre la politique d'utilisation de Bird.",
     "quota.title": "Images du jour utilisées",
     "quota.person": "Vous avez créé vos {limit} images d'aujourd'hui. Le compteur repart à {time}.",
     "quota.deployment": "Bird a atteint son nombre d'images pour aujourd'hui. Cela repart à {time}.",
@@ -125,6 +126,7 @@ export const IMAGE_STRINGS = {
       provider: "The image service's safety filter withheld this description.",
     },
     "refused.tip": "Describe the scene another way, or ask for another picture.",
+    "refused.policy": "This request goes against Bird's usage policy.",
     "quota.title": "Today's pictures are used up",
     "quota.person": "You have made your {limit} pictures for today. The count starts again at {time}.",
     "quota.deployment": "Bird has reached its number of pictures for today. It starts again at {time}.",
@@ -376,7 +378,9 @@ export function renderImage(w, turn) {
   useSheet();
   const uid = `image-${++seq}`;
   if (w.state === "refused") {
-    return notice("refused", uid, it("refused.title"), [it(`refused.${ruleOf(w)}`), it("refused.tip")]);
+    // a minor: the refusal alone, never an invitation to rephrase the scene
+    const rule = ruleOf(w);
+    return notice("refused", uid, it("refused.title"), [it(`refused.${rule}`), it(rule === "minor" ? "refused.policy" : "refused.tip")]);
   }
   if (w.state === "quota" && w.cap === "closed") {
     const anon = w.tier === "anon";
