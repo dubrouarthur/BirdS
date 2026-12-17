@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -263,6 +264,10 @@ class Vercel:
             return got
         err = got.get("error") if isinstance(got.get("error"), dict) else {}
         code = str(err.get("code") or "")[:60]
+        # what Vercel answered, for the operator: status, its error code and sentence; never a token, name or id
+        logging.getLogger("birds.publish").warning(
+            "publish: Vercel refused %s %s: %s %s %s", method, path.split("?")[0][:60], status, code,
+            re.sub(r"[A-Za-z0-9_-]{20,}", "…", str(err.get("message") or ""))[:200])
         if status == 401 or (status == 403 and code in ("forbidden", "invalid_token", "not_authorized")):
             raise VercelError("lost" if status == 401 else "scope", status)
         if status == 403:
@@ -301,8 +306,15 @@ class Vercel:
         """Doc: POST /v11/projects (« Create a new project »): ``framework: null`` = the « Other » preset, the
         files are served as they are. ``ssoProtection: null`` asks for a public address (docs/PUBLISH.md § non
         vérifié: the verification below is what tells whether visitors really reach the page)."""
-        got = self._call("POST", "/v11/projects", body={"name": name, "framework": None, "ssoProtection": None},
-                         ok=(200, 201))  # fmt: skip
+        try:
+            got = self._call("POST", "/v11/projects", body={"name": name, "framework": None, "ssoProtection": None},
+                             ok=(200, 201))  # fmt: skip
+        except VercelError as e:
+            if e.code != "scope":
+                raise
+            # some accounts may not set the protection through an integration: create it plain, the verification
+            # of the public page then says whether visitors reach it
+            got = self._call("POST", "/v11/projects", body={"name": name, "framework": None}, ok=(200, 201))
         pid = got.get("id")
         if not isinstance(pid, str) or not _ID.match(pid):
             raise VercelError("refused")
