@@ -2,6 +2,7 @@
 // alone (tests/js/canvas-publish.test.mjs). Everything shown comes from the server's answers; nothing is guessed.
 
 export const TERMS = "https://vercel.com/pricing"; // opened in a new tab by a click, never fetched by the page
+export const TERMS_DATA = "https://supabase.com/pricing"; // the same: a link the person may open
 
 export const PUB_STRINGS = {
   fr: {
@@ -58,6 +59,47 @@ export const PUB_STRINGS = {
     "pub.l1.what": "avec Vercel, un hébergeur. Gratuit sur l'offre gratuite de Vercel, selon leurs conditions.",
     "pub.l1.connect": "Connecter Vercel",
     "pub.l1.wait": "Terminez dans l'onglet qui vient de s'ouvrir. Cette page se met à jour toute seule.",
+    "pub.l2": "Garder les données",
+    "pub.l2.what": "avec Supabase, une base de données. Les tables sont créées dans votre compte, selon leurs conditions.",
+    "pub.l2.connect": "Connecter Supabase",
+    "pub.l2.org": "organisation {org}",
+    "pub.l2.tables": "{n} tables : {list}",
+    "pub.l2.tables.one": "1 table : {list}",
+    "pub.l2.project": "Projet Supabase",
+    "pub.l2.pick": "Choisir un projet…",
+    "pub.l2.new": "Nouveau projet, créé par Bird",
+    "pub.l2.unusable": "{name} (en pause)",
+    "pub.l2.in": "{name} · {region}",
+    "pub.l2.orgsel": "Organisation",
+    "pub.l2.region": "Région",
+    "pub.l2.new.what": "Bird crée le projet dans votre compte Supabase. Il compte dans votre offre, selon leurs conditions.",
+    "pub.l2.unlinked": "La connexion à Supabase n'a pas abouti. Rien n'a été modifié.",
+    "pub.l2.loadfail": "Bird n'a pas pu lire vos projets Supabase.",
+    "pub.terms.data": "Voir les conditions de Supabase",
+    "pub.card.data": "Données",
+    "pub.data.existing": "Votre projet Supabase « {name} »",
+    "pub.data.new": "Nouveau projet Supabase « {name} » · {org} · région {region}",
+    "pub.data.new.pass": "Bird génère le mot de passe de la base et ne le garde nulle part : vous pouvez en définir un dans Supabase.",
+    "pub.data.new.cost": "Un projet de plus sur votre compte Supabase, selon leurs conditions.",
+    "pub.data.rls": "Sécurité au niveau des lignes activée sur chaque table. Rien de ce qui existe n'est supprimé ni modifié.",
+    "pub.data.file": "Ajouté à l'app : {file} (adresse et clé publique du projet, jamais la clé secrète).",
+    "pub.data.act.create": "à créer",
+    "pub.data.act.extend": "colonnes ajoutées : {list}",
+    "pub.data.act.keep": "déjà prête",
+    "pub.data.act.conflict": "existe déjà, non créée par Bird",
+    "pub.data.access.public-read": "lecture par tous, écriture par son auteur connecté",
+    "pub.data.access.owner-only": "lecture et écriture par son auteur connecté seulement",
+    "pub.data.cols": "Colonnes : {list}",
+    "pub.data.other": "Choisir un autre projet",
+    "pub.data.done": "Données : {n} tables prêtes dans votre projet Supabase « {name} ».",
+    "pub.data.done.one": "Données : 1 table prête dans votre projet Supabase « {name} ».",
+    "pub.m.data": "Données",
+    "pub.m.data.v": "Supabase · {name}",
+    "pub.m.off.data": "Vos données restent dans votre projet Supabase.",
+    "pub.set.sb.for": "Supabase garde les données des apps qui en ont besoin, dans votre compte. Bird y crée les tables quand vous publiez, jamais autrement.",
+    "pub.set.sb.disconnect.ask": "Vos projets, vos tables et vos apps en ligne ne changent pas. Bird ne pourra plus préparer les données d'une nouvelle version.",
+    "pub.set.sb.disconnected": "Supabase est déconnecté.",
+    "pub.step.data": "Préparation des données",
     "pub.l3": "Garder le code",
     "pub.optional": "Facultatif",
     "pub.l3.what": "avec GitHub, pour l'historique et pour le reprendre ailleurs.",
@@ -219,6 +261,47 @@ export const PUB_STRINGS = {
     "pub.l1.what": "with Vercel, a hosting service. Free on Vercel's free plan, under their terms.",
     "pub.l1.connect": "Connect Vercel",
     "pub.l1.wait": "Finish in the tab that just opened. This page updates by itself.",
+    "pub.l2": "Keep the data",
+    "pub.l2.what": "with Supabase, a database. The tables are created in your account, under their terms.",
+    "pub.l2.connect": "Connect Supabase",
+    "pub.l2.org": "organization {org}",
+    "pub.l2.tables": "{n} tables: {list}",
+    "pub.l2.tables.one": "1 table: {list}",
+    "pub.l2.project": "Supabase project",
+    "pub.l2.pick": "Choose a project…",
+    "pub.l2.new": "New project, created by Bird",
+    "pub.l2.unusable": "{name} (paused)",
+    "pub.l2.in": "{name} · {region}",
+    "pub.l2.orgsel": "Organization",
+    "pub.l2.region": "Region",
+    "pub.l2.new.what": "Bird creates the project in your Supabase account. It counts in your plan, under their terms.",
+    "pub.l2.unlinked": "The connection to Supabase did not finish. Nothing was changed.",
+    "pub.l2.loadfail": "Bird could not read your Supabase projects.",
+    "pub.terms.data": "See Supabase's terms",
+    "pub.card.data": "Data",
+    "pub.data.existing": "Your Supabase project “{name}”",
+    "pub.data.new": "New Supabase project “{name}” · {org} · region {region}",
+    "pub.data.new.pass": "Bird generates the database password and keeps it nowhere: you can set one in Supabase.",
+    "pub.data.new.cost": "One more project on your Supabase account, under their terms.",
+    "pub.data.rls": "Row level security enabled on every table. Nothing that exists is deleted or changed.",
+    "pub.data.file": "Added to the app: {file} (the project's address and public key, never the secret key).",
+    "pub.data.act.create": "to create",
+    "pub.data.act.extend": "columns added: {list}",
+    "pub.data.act.keep": "already there",
+    "pub.data.act.conflict": "already exists, not created by Bird",
+    "pub.data.access.public-read": "read by anyone, written by its signed-in author",
+    "pub.data.access.owner-only": "read and written by its signed-in author only",
+    "pub.data.cols": "Columns: {list}",
+    "pub.data.other": "Choose another project",
+    "pub.data.done": "Data: {n} tables ready in your Supabase project “{name}”.",
+    "pub.data.done.one": "Data: 1 table ready in your Supabase project “{name}”.",
+    "pub.m.data": "Data",
+    "pub.m.data.v": "Supabase · {name}",
+    "pub.m.off.data": "Your data stays in your Supabase project.",
+    "pub.set.sb.for": "Supabase keeps the data of the apps that need it, in your account. Bird creates the tables there when you publish, never otherwise.",
+    "pub.set.sb.disconnect.ask": "Your projects, your tables and your live apps do not change. Bird will no longer be able to prepare the data of a new version.",
+    "pub.set.sb.disconnected": "Supabase is disconnected.",
+    "pub.step.data": "Preparing the data",
     "pub.l3": "Keep the code",
     "pub.optional": "Optional",
     "pub.l3.what": "with GitHub, for the history and to pick it up elsewhere.",
@@ -366,10 +449,41 @@ export function sizeText(bytes, lang) {
   return `${nf(n / 1e6, 1)} ${units[2]}`;
 }
 
-/** The lines of the checklist. ``github``: {offered, connected, login, repo, existing}; a data plan adds line 2 (lot 3). */
-export function linesOf({ vercel, github, dataPlan = false, waiting = "" }) {
+/** A Supabase project ref, as the server checks it (publish_data.valid_ref). */
+export const validRef = (ref) => /^[a-z]{20}$/.test(ref || "");
+
+/**
+ * Where the data goes, from what the person chose on line 2 (``choice``: {ref, org, region}; ``ref`` "new" = a
+ * project Bird creates): the ``data`` of the prepare request, or null while the choice is not complete.
+ */
+export function dataTarget(choice) {
+  if (validRef(choice?.ref)) return { ref: choice.ref };
+  if (choice?.ref === "new" && choice.org && choice.region) return { org: choice.org, region: choice.region };
+  return null;
+}
+
+/** The choice line 2 opens with: the project this app already uses, else the only thing possible, else nothing. */
+export function firstChoice(projects, linkedRef) {
+  const usable = (projects || []).filter((p) => p.usable);
+  if (linkedRef && usable.some((p) => p.ref === linkedRef)) return { ref: linkedRef };
+  return usable.length ? { ref: "" } : { ref: "new" };
+}
+
+/** The choice is the project this app's data already lives in (the dialog may then go straight to the card). */
+export const sameProject = (choice, publication) => validRef(choice?.ref) && choice.ref === publication?.data?.ref;
+
+/** « 2 tables : guests, notes », from the server's validated plan. */
+export const tablesText = (tables) => ({ key: tables.length === 1 ? "pub.l2.tables.one" : "pub.l2.tables", vars: { n: tables.length, list: tables.map((x) => x.name).join(", ") } });
+
+/**
+ * The lines of the checklist. ``github``: {offered, connected, login, repo, existing}. ``data`` (the app's validated
+ * data plan, from the server) with ``supabase.offered`` adds line 2: done once connected **and** a project chosen.
+ */
+export function linesOf({ vercel, github, data = null, supabase = null, choice = null, waiting = "" }) {
   const lines = [{ id: "vercel", n: 1, done: !!vercel?.connected, team: vercel?.team || "", waiting: waiting === "vercel" }];
-  if (dataPlan) lines.push({ id: "supabase", n: 2, done: false, locked: !vercel?.connected });
+  if (Array.isArray(data?.tables) && data.tables.length && supabase?.offered)
+    lines.push({ id: "supabase", n: 2, connected: !!supabase.connected, done: !!supabase.connected && !!dataTarget(choice),
+      org: supabase.org || "", tables: data.tables, waiting: waiting === "supabase" });
   if (github?.offered || github?.connected)
     lines.push({ id: "github", n: lines.length + 1, optional: true, done: !!github.connected, login: github.login || "",
       repo: github.repo || "", existing: !!github.existing, waiting: waiting === "github" });
@@ -379,7 +493,8 @@ export function linesOf({ vercel, github, dataPlan = false, waiting = "" }) {
 /** Every visible required line is green: the dialog may go on to the card. */
 export const ready = (lines) => lines.every((l) => l.done || l.optional);
 
-const STEPS = ["github", "project", "upload", "deploy", "verify"];
+const STEPS = ["data", "github", "project", "upload", "deploy", "verify"];
+const DIRECT = ["project", "upload", "deploy", "verify"];
 
 /**
  * The steps shown while publishing, in order: the ones the card gave for its route (``card.steps``: the repository
@@ -387,7 +502,7 @@ const STEPS = ["github", "project", "upload", "deploy", "verify"];
  * ``after`` adds the last one: the code saved to a new repository once the app is online.
  */
 export function stepsFor(after, list) {
-  const ids = Array.isArray(list) && list.length && list.every((id) => STEPS.includes(id)) ? list : STEPS.slice(1);
+  const ids = Array.isArray(list) && list.length && list.every((id) => STEPS.includes(id)) ? list : DIRECT;
   return [...ids, ...(after ? ["code"] : [])].map((id) => ({ id, state: "wait" }));
 }
 
@@ -440,9 +555,17 @@ export function lineReader() {
   };
 }
 
-/** « Publier » stays greyed until every warning is ticked; a blocking file leaves it greyed whatever is ticked. */
+/** One table of the card's « Données » row: what will be done to it and who may read it, as message keys. */
+export function tableLine(table) {
+  const act = ["create", "extend", "keep", "conflict"].includes(table?.action) ? table.action : "create";
+  const access = table?.access === "public-read" ? "public-read" : "owner-only";
+  return { name: String(table?.name || ""), act: `pub.data.act.${act}`, vars: { list: (table?.add || []).join(", ") }, bad: act === "conflict",
+    access: `pub.data.access.${access}`, columns: (table?.columns || []).map((c) => c.name) };
+}
+
+/** « Publier » stays greyed until every warning is ticked; a blocking file or table leaves it greyed whatever is ticked. */
 export function canPublish(card, ticked) {
-  if (!card?.confirm || card.blocked?.length) return false;
+  if (!card?.confirm || card.blocked?.length || card.data?.blocked?.length) return false;
   return (card.ack || []).every((k) => ticked.includes(k));
 }
 

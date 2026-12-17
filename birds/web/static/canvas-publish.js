@@ -1,6 +1,7 @@
 // « Publier » (docs/PUBLISH.md): the one dialog behind the canvas button. A checklist whose lines are connected at
-// the moment they are needed (1 « Mettre en ligne » with Vercel, 3 « Garder le code » with GitHub, optional, on the
-// GitHub connection Bird already has), then the signed card « Ce qui sera publié », the real steps of the
+// the moment they are needed (1 « Mettre en ligne » with Vercel; 2 « Garder les données » with Supabase, only when
+// the app has a data plan the server validated; 3 « Garder le code » with GitHub, optional, on the GitHub
+// connection Bird already has), then the signed card « Ce qui sera publié », the real steps of the
 // publication and Bird's own check before « Votre app est en ligne ».
 // Loaded on first use. Every third-party page opens in a tab the person asked for; this page only talks to Bird.
 // Nothing here comes from the model: every value shown is a server answer, set as text.
@@ -17,6 +18,7 @@ sheet("canvas-publish.css");
 
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
 const VERCEL_KEY = "bird.publish.vercel"; // written by the landing page of the tab that connected (publish-done.js)
+const SUPABASE_KEY = "bird.publish.supabase"; // the same, for the tab that connected Supabase
 const listeners = new Set(); // (project, status) after anything changed online
 let origin = null; // the chip or the chat card the dialog was opened from
 
@@ -81,7 +83,8 @@ export const openManage = async (ctx, opts) =>
 export async function openPublish(ctx, { head = "", card = false } = {}) {
   const ui = shell(t("pub.title"));
   const { dialog, body } = ui;
-  const flow = { waiting: "", note: null, keep: null, name: "", st: null, status: null, github: null, fromHere: false };
+  const flow = { waiting: "", note: null, keep: null, name: "", st: null, status: null, github: null, fromHere: false,
+    choice: null, projects: null, orgs: [], regions: {} }; // line 2: the Supabase project chosen, what the person has
 
   function storage(e) {
     if (!dialog.open) return;
@@ -90,6 +93,14 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       try { got = JSON.parse(e.newValue); } catch { /* ignore */ }
       flow.waiting = "";
       flow.note = got.error ? { line: "vercel", kind: pd.noteOf(got.error) } : null;
+      refresh();
+    }
+    if (e.key === SUPABASE_KEY && e.newValue) {
+      let got = {};
+      try { got = JSON.parse(e.newValue); } catch { /* ignore */ }
+      flow.waiting = "";
+      flow.note = got.error ? { line: "supabase", kind: pd.noteOf(got.error) } : null;
+      flow.projects = null;
       refresh();
     }
     if (e.key === "bird.github.connected" && e.newValue) {
@@ -125,14 +136,75 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
         try { flow.st = await api(ctx, "/api/code/project/state", { project: ctx.project }); } catch { flow.st = null; }
       }
       if (!status.signed) return account();
+      await supabase();
+      if (!dialog.open) return;
       const live = status.publication && status.publication.state !== "offline";
-      if (status.vercel?.connected && (card || head || live) && !flow.note) return prepare();
+      // straight to the card only when nothing is left to choose: for the data, the project this app already uses
+      if (status.vercel?.connected && (card || head || live) && !flow.note && (!needsData() || pd.sameProject(flow.choice, status.publication))) return prepare();
       lines();
     } catch (e) {
       if (!dialog.open) return;
       failure(e.detail?.message || t("pub.err"), refresh);
     }
   }
+
+  /** The app keeps data (a plan the server validated) and this Bird offers Supabase: line 2 exists. */
+  const needsData = () => !!(flow.status?.data?.tables?.length && flow.status.supabase?.offered);
+
+  /** What line 2 needs once Supabase is connected: the person's projects, then a first choice. */
+  async function supabase() {
+    if (!needsData() || !flow.status.supabase.connected) return;
+    if (!flow.projects) {
+      try {
+        const got = await api(ctx, "/api/publish/supabase/projects", {});
+        flow.projects = Array.isArray(got.projects) ? got.projects : [];
+        flow.orgs = Array.isArray(got.orgs) ? got.orgs : [];
+      } catch (e) {
+        if (e.code === "supabase_lost") flow.status = { ...flow.status, supabase: { offered: true, connected: false } };
+        flow.note = { line: "supabase", kind: e.code === "supabase_lost" ? "lost" : "failed", text: e.detail?.message || t("pub.l2.loadfail") };
+        return;
+      }
+    }
+    flow.choice ||= pd.firstChoice(flow.projects, flow.status.publication?.data?.ref);
+    await regions();
+  }
+
+  /** A new project: its organization (the first by default) and the regions Supabase offers for it. */
+  async function regions() {
+    const c = flow.choice;
+    if (c?.ref !== "new") return;
+    c.org ||= flow.orgs[0]?.slug || "";
+    if (!c.org) return;
+    if (!flow.regions[c.org]) {
+      try { flow.regions[c.org] = await api(ctx, "/api/publish/supabase/regions", { org: c.org }); } catch { flow.regions[c.org] = { regions: [], suggested: "" }; }
+    }
+    const known = flow.regions[c.org].regions || [];
+    if (!known.some((r) => r.code === c.region)) c.region = flow.regions[c.org].suggested || known[0]?.code || "";
+  }
+
+  function connectSupabase() {
+    flow.waiting = "supabase";
+    flow.note = null;
+    try { localStorage.removeItem(SUPABASE_KEY); } catch { /* storage off: « Réessayer » re-reads the server */ }
+    window.open("/api/publish/supabase/oauth/start", "_blank", "noopener");
+    lines();
+  }
+
+  async function choose(change, k) {
+    flow.choice = { ...flow.choice, ...change };
+    if (flow.note?.line === "supabase") flow.note = null;
+    await regions();
+    if (!dialog.open) return;
+    lines();
+    body.querySelector(`[data-k="${k}"]`)?.focus();
+  }
+
+  const field = (k, label, options, value, onchange) => {
+    const el = h("select", { class: "pb-select", "data-k": k, onchange: (e) => onchange(e.target.value) },
+      options.map((o) => h("option", { value: o.value, text: o.text, disabled: !!o.disabled })));
+    el.value = value;
+    return h("label", { class: "pb-field" }, h("span", { text: label }), el);
+  };
 
   function failure(text, again) {
     const retry = h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-retry", text: t("pub.retry"), onclick: again });
@@ -176,12 +248,13 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     const { status, github: gh } = flow;
     const tg = gh?.connected ? target() : null;
     if (flow.keep === null) flow.keep = !!(gh?.connected && (flow.st?.github?.full_name || flow.fromHere));
-    const list = pd.linesOf({ vercel: status.vercel, waiting: flow.waiting,
+    const list = pd.linesOf({ vercel: status.vercel, waiting: flow.waiting, data: status.data, supabase: status.supabase, choice: flow.choice,
       github: { ...gh, repo: tg ? tg.full || tg.repo : "", existing: !!tg?.existing } });
+    const vnote = flow.note?.line === "vercel" ? flow.note : null;
     let first = null;
     const rows = list.map((l) => {
       const step = h("span", { class: "pb-step", "aria-hidden": "true" }, l.done ? icon("check") : String(l.n));
-      const name = h("span", { class: "pb-name" }, t(l.id === "vercel" ? "pub.l1" : "pub.l3"), l.optional && !l.done && h("span", { class: "pb-tag", text: t("pub.optional") }));
+      const name = h("span", { class: "pb-name" }, t({ vercel: "pub.l1", supabase: "pub.l2" }[l.id] || "pub.l3"), l.optional && !l.done && h("span", { class: "pb-tag", text: t("pub.optional") }));
       const text = h("div", { class: "pb-text" }, name);
       const li = h("li", { class: `pb-line${l.done ? " is-done" : ""}`, "data-line": l.id }, step, text);
       if (l.id === "vercel") {
@@ -190,12 +263,39 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
             l.team ? ` · ${t("pub.team", { team: l.team })}` : "", " · ", link(t("pub.change"), connectVercel, "pub-vercel-change")));
         } else {
           text.append(h("span", { class: "pb-what" }, t("pub.l1.what"), " ", ext(t("pub.terms"), pd.TERMS)));
-          const btn = h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-vercel", text: t(flow.note?.kind === "lost" ? "pub.reconnect" : flow.note ? "pub.retry" : "pub.l1.connect"), onclick: connectVercel });
+          const btn = h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-vercel", text: t(vnote?.kind === "lost" ? "pub.reconnect" : vnote ? "pub.retry" : "pub.l1.connect"), onclick: connectVercel });
           li.append(btn);
           first ||= btn;
         }
         if (l.waiting) li.append(h("p", { class: "pb-wait", role: "status", text: t("pub.l1.wait") }));
-        if (flow.note?.line === "vercel" && !l.waiting) li.append(h("p", { class: "pb-wait is-bad", role: "alert", text: t({ declined: "pub.declined", lost: "pub.lost" }[flow.note.kind] || "pub.unlinked") }));
+        if (vnote && !l.waiting) li.append(h("p", { class: "pb-wait is-bad", role: "alert", text: t({ declined: "pub.declined", lost: "pub.lost" }[vnote.kind] || "pub.unlinked") }));
+      } else if (l.id === "supabase") {
+        const note = flow.note?.line === "supabase" ? flow.note : null;
+        const tt = pd.tablesText(l.tables);
+        if (l.connected) {
+          const c = flow.choice || { ref: "" };
+          text.append(h("span", { class: "pb-state" }, h("span", { class: "pb-ok", text: t("pub.connected") }),
+            l.org ? ` · ${t("pub.l2.org", { org: l.org })}` : "", " · ", link(t("pub.change"), connectSupabase, "pub-supabase-change")),
+            h("span", { class: "pb-what", text: t(tt.key, tt.vars) }));
+          const options = [...(c.ref ? [] : [{ value: "", text: t("pub.l2.pick"), disabled: true }]),
+            ...(flow.projects || []).map((p) => ({ value: p.ref, disabled: !p.usable, text: p.usable ? t("pub.l2.in", { name: p.name, region: p.region }) : t("pub.l2.unusable", { name: p.name }) })),
+            { value: "new", text: t("pub.l2.new") }];
+          const fields = [field("pub-data-project", t("pub.l2.project"), options, c.ref, (v) => choose({ ref: v }, "pub-data-project"))];
+          if (c.ref === "new") {
+            if (flow.orgs.length > 1) fields.push(field("pub-data-org", t("pub.l2.orgsel"), flow.orgs.map((o) => ({ value: o.slug, text: o.name })), c.org, (v) => choose({ org: v, region: "" }, "pub-data-org")));
+            const rs = flow.regions[c.org]?.regions || [];
+            if (rs.length) fields.push(field("pub-data-region", t("pub.l2.region"), rs.map((r) => ({ value: r.code, text: r.name })), c.region, (v) => choose({ region: v }, "pub-data-region")));
+          }
+          li.append(h("div", { class: "pb-fields" }, fields,
+            c.ref === "new" && h("p", { class: "pb-what" }, t("pub.l2.new.what"), " ", ext(t("pub.terms.data"), pd.TERMS_DATA))));
+        } else {
+          text.append(h("span", { class: "pb-what" }, t("pub.l2.what"), " ", ext(t("pub.terms.data"), pd.TERMS_DATA)), h("span", { class: "pb-what", text: t(tt.key, tt.vars) }));
+          const btn = h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-supabase", text: t(note?.kind === "lost" ? "pub.reconnect" : note ? "pub.retry" : "pub.l2.connect"), onclick: connectSupabase });
+          li.append(btn);
+          first ||= btn;
+        }
+        if (l.waiting) li.append(h("p", { class: "pb-wait", role: "status", text: t("pub.l1.wait") }));
+        if (note && !l.waiting) li.append(h("p", { class: "pb-wait is-bad", role: "alert", "data-k": "pub-data-note", text: note.text || t({ declined: "pub.declined", lost: "pub.lost" }[note.kind] || "pub.l2.unlinked") }));
       } else if (l.done) {
         const box = h("input", { type: "checkbox", checked: flow.keep, "data-k": "pub-github-keep", onchange: (e) => (flow.keep = e.target.checked) });
         text.append(h("span", { class: "pb-state" }, h("span", { class: "pb-ok", text: t("pub.connected") }), l.login ? ` · ${l.login}` : ""),
@@ -224,13 +324,14 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       facts,
       pd.ready(list) && h("div", { class: "pb-acts" }, cancel, go),
     );
-    (pd.ready(list) ? go : first || more).focus();
+    (pd.ready(list) ? go : first || body.querySelector(".pb-select") || more).focus();
   }
 
   async function prepare() {
     busy();
     // « code: false » only when the person unticked the box: a linked repository gets each published version
-    const want = { project: ctx.project, ...(flow.name ? { name: flow.name } : {}), ...(head ? { head } : {}), ...(flow.keep === false ? { code: false } : {}) };
+    const target = needsData() ? pd.dataTarget(flow.choice) : null; // where the app's data goes (line 2)
+    const want = { project: ctx.project, ...(flow.name ? { name: flow.name } : {}), ...(head ? { head } : {}), ...(flow.keep === false ? { code: false } : {}), ...(target ? { data: target } : {}) };
     try {
       const got = await api(ctx, "/api/publish/prepare", want);
       if (!dialog.open) return;
@@ -256,8 +357,18 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
         flow.status = { ...flow.status, vercel: { connected: false } };
         return lines();
       }
+      if (String(e.code).startsWith("supabase_")) return dataTrouble(e);
       failure(e.detail?.message || t("pub.err"), prepare);
     }
+  }
+
+  /** The data step cannot go on (connection lost, project gone or paused, nothing chosen): back to line 2, said there. */
+  function dataTrouble(e) {
+    if (e.code === "supabase_lost") flow.status = { ...flow.status, supabase: { offered: true, connected: false } };
+    if (e.code !== "supabase_required" || flow.status?.supabase?.connected) flow.note = { line: "supabase", kind: e.code === "supabase_lost" ? "lost" : "failed", text: e.detail?.message || "" };
+    if (e.code === "supabase_gone" || e.code === "supabase_paused") { flow.choice = { ref: "" }; flow.projects = null; return refresh(); }
+    if (!flow.status?.supabase) return refresh(); // the server knows a plan this page did not: read it again
+    lines();
   }
 
   function cardStep(want, card, code) {
@@ -304,6 +415,19 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     } else if (code?.error) {
       rows.push(row("pub.card.code", h("span", { class: "pb-bad", text: code.error })));
     }
+    if (card.data) {
+      const d = card.data;
+      const p = d.project || {};
+      rows.push(h("div", { class: "pb-row", "data-k": "pub-card-data" }, h("dt", { text: t("pub.card.data") }), h("dd", null,
+        h("span", { text: d.mode === "new" ? t("pub.data.new", { name: p.name, org: p.org || "", region: p.region }) : t("pub.data.existing", { name: p.name }) },
+          " · ", link(t("pub.change"), otherProject, "pub-data-change")),
+        h("ul", { class: "pb-tables" }, (d.tables || []).map(pd.tableLine).map((x) => h("li", { class: x.bad ? "pb-bad" : "" },
+          h("code", { text: x.name }), ` · ${t(x.act, x.vars)} · ${t(x.access)}`, h("small", { text: t("pub.data.cols", { list: x.columns.join(", ") }) })))),
+        h("small", { text: t("pub.data.rls") }),
+        h("small", { text: t("pub.data.file", { file: d.file }) }),
+        d.mode === "new" && h("small", { text: t("pub.data.new.pass") }),
+        h("small", null, d.mode === "new" ? `${t("pub.data.new.cost")} ` : "", ext(t("pub.terms.data"), pd.TERMS_DATA)))));
+    }
     const route = pd.routeOf(card);
     rows.push(row("pub.card.route", h("span", { "data-k": "pub-route", "data-route": route.kind, text: t(route.title, route.names) }),
       h("small", { text: route.sub ? t(route.sub, route.names) : route.message }),
@@ -326,6 +450,10 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       const supa = card.blocked.some((b) => b.why === "supabase_secret");
       warns.push(h("div", { class: "pb-warn is-block", role: "alert" }, h("p", { class: "pb-warn-title" }, icon("alert"), h("span", { text: t(supa ? "pub.blocked.supabase" : card.blocked.length > 1 ? "pub.blocked.n" : "pub.blocked") })), fileList(card.blocked)));
     }
+    if (card.data?.blocked?.length)
+      warns.push(h("div", { class: "pb-warn is-block", role: "alert", "data-k": "pub-data-blocked" }, h("p", { class: "pb-warn-title" }, icon("alert"), h("span", { text: card.data.message || "" })),
+        h("ul", { class: "pb-warn-list" }, card.data.blocked.map((n) => h("li", null, h("code", { text: n })))),
+        h("div", { class: "pb-acts pb-lead" }, h("button", { type: "button", class: "btn btn-outline btn-small", "data-k": "pub-data-other", text: t("pub.data.other"), onclick: otherProject }))));
     const execs = t(card.report?.executables?.length === 1 ? "pub.execs.one" : "pub.execs");
     if (card.report?.executables?.length)
       warns.push(h("div", { class: "pb-warn", role: "group", "aria-label": execs }, h("p", { class: "pb-warn-title" }, icon("alert"), h("span", { text: execs })), fileList(card.report.executables), tick("executables", t("pub.execs.ack"))));
@@ -342,6 +470,16 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       h("div", { class: "pb-acts" }, cancel, publish),
     );
     (ticks[0] || (publish.disabled ? cancel : publish)).focus();
+  }
+
+  /** Back to line 2 with nothing chosen (a table blocks in this project, or the data step failed there). */
+  function otherProject() {
+    flow.choice = { ref: "" };
+    flow.projects = null;
+    flow.note = null;
+    card = false; // (the checklist is shown even for an app already online)
+    head = "";
+    refresh();
   }
 
   async function run(want, card, code, ack) {
@@ -435,6 +573,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     else if (error.code === "vercel_name_taken")
       acts.push(h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-name-next", text: t("pub.retry"), onclick: () => { flow.name = error.hint || ""; prepare(); } }));
     else acts.push(h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-retry", text: t("pub.retry"), onclick: prepare }));
+    if (error.step === "data") acts.push(h("button", { type: "button", class: "btn btn-outline", "data-k": "pub-data-other", text: t("pub.data.other"), onclick: otherProject }));
     put(body, list, noteList(notes), h("p", { class: "pb-note is-bad", role: "alert", text: error.message }), h("div", { class: "pb-acts" }, ...acts));
     announce(error.message);
     acts[0].focus();
@@ -448,6 +587,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       h("p", { class: "pb-done", role: "status" }, h("span", { class: "pb-step", "aria-hidden": "true" }, icon("check")), h("span", null, h("a", { class: "pb-url", href: pub.url, target: "_blank", rel: "noopener noreferrer", text: pub.host }), h("small", { text: t("pub.done.sub") }))),
       list,
       saved?.repo && h("p", { class: "pb-note", "data-k": "pub-done-code", text: t(saved.git ? "pub.done.git" : "pub.done.code", { repo: saved.repo }) }),
+      pub.data?.tables?.length > 0 && h("p", { class: "pb-note", "data-k": "pub-done-data", text: t(pub.data.tables.length === 1 ? "pub.data.done.one" : "pub.data.done", { n: pub.data.tables.length, name: pub.data.name }) }),
       noteList(notes),
       saved?.error && h("p", { class: "pb-note is-bad", role: "alert", text: t("pub.code.failed", { why: saved.error }) }),
       h("div", { class: "pb-acts pb-lead" }, open, copy,

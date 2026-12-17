@@ -909,7 +909,11 @@ def test_static_payload_budget():
     # 17/12/2026 (+5.4 kB): the route through the person's GitHub repository (the « Trajet » line of the card, its
     # sentences in two languages, the repository step first, the upload that comes back on a fallback, the notes
     # of the last screen). Measured 95567.
-    assert sum(p.stat().st_size for p in publish) < 96_167
+    # 17/12/2026 (+22.4 kB): « Garder les données » (line 2 with the person's Supabase: its connection in another tab,
+    # the project chooser with a new project's organization and region, the card's « Données » row and its blocking
+    # table, the data step and what its failure says, Réglages' Supabase block with « Déconnecter », the landing page
+    # for either account, the sentences in two languages). Measured 117988.
+    assert sum(p.stat().st_size for p in publish) < 118_588
     assert not {p.name for p in publish} & set(assets.ENGINE)  # none is in the first screen's graph
     revisions |= publish
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}

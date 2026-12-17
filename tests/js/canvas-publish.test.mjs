@@ -22,10 +22,95 @@ test("up to three lines; GitHub only when offered or connected, a data plan adds
   const two = P.linesOf({ vercel: { connected: true, team: "ines" }, github: { offered: true } });
   assert.deepEqual(two.map((l) => [l.id, l.n, !!l.optional, l.done]), [["vercel", 1, false, true], ["github", 2, true, false]]);
   assert.equal(P.ready(two), true); // the optional line never blocks
-  const three = P.linesOf({ vercel: { connected: false }, github: { connected: true, login: "ines" }, dataPlan: true });
-  assert.deepEqual(three.map((l) => l.id), ["vercel", "supabase", "github"]);
-  assert.equal(three[1].locked, true);
+  const plan = { tables: [{ name: "guests", access: "public-read", columns: [{ name: "name", type: "text" }] }] };
+  const three = P.linesOf({ vercel: { connected: false }, github: { connected: true, login: "ines" }, data: plan, supabase: { offered: true, connected: false } });
+  assert.deepEqual(three.map((l) => [l.id, l.n]), [["vercel", 1], ["supabase", 2], ["github", 3]]);
+  assert.equal(three[1].done, false);
   assert.equal(P.linesOf({ vercel: {}, github: {}, waiting: "vercel" })[0].waiting, true);
+});
+
+test("line 2 exists only for a validated plan on a Bird that offers Supabase, and is done once a project is chosen", () => {
+  const plan = { tables: [{ name: "guests", access: "public-read", columns: [] }, { name: "notes", access: "owner-only", columns: [] }] };
+  const ids = (o) => P.linesOf({ vercel: { connected: true }, github: {}, ...o }).map((l) => l.id);
+  assert.deepEqual(ids({ data: plan }), ["vercel"]); // the Supabase OAuth app is not set: no data line at all
+  assert.deepEqual(ids({ data: null, supabase: { offered: true } }), ["vercel"]); // no plan (absent or invalid): none
+  assert.deepEqual(ids({ data: { tables: [] }, supabase: { offered: true } }), ["vercel"]);
+  assert.deepEqual(ids({ data: plan, supabase: { offered: true } }), ["vercel", "supabase"]);
+  const line = (supabase, choice) => P.linesOf({ vercel: { connected: true }, github: {}, data: plan, supabase, choice })[1];
+  assert.equal(line({ offered: true, connected: false }, { ref: "abcdefghijklmnopqrst" }).done, false); // chosen, not connected
+  assert.equal(line({ offered: true, connected: true }, { ref: "" }).done, false); // connected, nothing chosen
+  assert.equal(line({ offered: true, connected: true }, { ref: "new", org: "ines" }).done, false); // a new project needs a region
+  assert.equal(line({ offered: true, connected: true }, { ref: "abcdefghijklmnopqrst" }).done, true);
+  assert.equal(line({ offered: true, connected: true, org: "Ines" }, { ref: "new", org: "ines", region: "emea" }).org, "Ines");
+  assert.equal(P.ready(P.linesOf({ vercel: { connected: true }, github: {}, data: plan, supabase: { offered: true, connected: true }, choice: { ref: "" } })), false);
+  assert.equal(line({ offered: true }, null).waiting, false);
+  assert.equal(P.linesOf({ vercel: {}, github: {}, data: plan, supabase: { offered: true }, waiting: "supabase" })[1].waiting, true);
+  assert.deepEqual(P.tablesText(plan.tables), { key: "pub.l2.tables", vars: { n: 2, list: "guests, notes" } });
+  assert.equal(P.tablesText(plan.tables.slice(0, 1)).key, "pub.l2.tables.one");
+});
+
+test("where the data goes: a project ref as the server checks it, or an organization and a region", () => {
+  assert.deepEqual(P.dataTarget({ ref: "abcdefghijklmnopqrst" }), { ref: "abcdefghijklmnopqrst" });
+  assert.deepEqual(P.dataTarget({ ref: "new", org: "ines", region: "emea" }), { org: "ines", region: "emea" });
+  for (const bad of [null, {}, { ref: "" }, { ref: "new" }, { ref: "new", org: "ines" }, { ref: "ABCDEFGHIJKLMNOPQRST" }, { ref: "abc" }, { ref: "abcdefghijklmnopqrst'" }])
+    assert.equal(P.dataTarget(bad), null, JSON.stringify(bad));
+  // the first choice: the project this app already uses, else « choose », else a new one when nothing is usable
+  const projects = [{ ref: "aaaaaaaaaaaaaaaaaaaa", usable: true }, { ref: "bbbbbbbbbbbbbbbbbbbb", usable: false }];
+  assert.deepEqual(P.firstChoice(projects, "aaaaaaaaaaaaaaaaaaaa"), { ref: "aaaaaaaaaaaaaaaaaaaa" });
+  assert.deepEqual(P.firstChoice(projects, "bbbbbbbbbbbbbbbbbbbb"), { ref: "" }); // paused: never chosen for the person
+  assert.deepEqual(P.firstChoice(projects, ""), { ref: "" });
+  assert.deepEqual(P.firstChoice([], ""), { ref: "new" });
+  assert.deepEqual(P.firstChoice(null, ""), { ref: "new" });
+  // straight to the card only with the project this app already uses
+  const pub = { data: { ref: "aaaaaaaaaaaaaaaaaaaa" } };
+  assert.equal(P.sameProject({ ref: "aaaaaaaaaaaaaaaaaaaa" }, pub), true);
+  assert.equal(P.sameProject({ ref: "new", org: "ines", region: "emea" }, pub), false);
+  assert.equal(P.sameProject({ ref: "aaaaaaaaaaaaaaaaaaaa" }, { data: null }), false);
+  assert.equal(P.sameProject(null, pub), false);
+});
+
+test("the card's « Données » row: what is done to each table, who reads it; a conflict blocks « Publier »", () => {
+  const x = P.tableLine({ name: "guests", access: "public-read", action: "extend", add: ["plus_one"], columns: [{ name: "name" }, { name: "plus_one" }] });
+  assert.deepEqual(x, { name: "guests", act: "pub.data.act.extend", vars: { list: "plus_one" }, bad: false, access: "pub.data.access.public-read", columns: ["name", "plus_one"] });
+  assert.equal(P.tableLine({ name: "n", access: "anything", action: "drop" }).act, "pub.data.act.create"); // unknown: never a made-up action
+  assert.equal(P.tableLine({ name: "n", access: "anything" }).access, "pub.data.access.owner-only"); // the stricter reading
+  assert.equal(P.tableLine({ name: "n", action: "conflict" }).bad, true);
+  for (const lang of ["fr", "en"])
+    for (const k of ["create", "extend", "keep", "conflict"]) assert.ok(P.PUB_STRINGS[lang][`pub.data.act.${k}`], k);
+  assert.equal(P.canPublish({ confirm: "tok", data: { blocked: [] } }, []), true);
+  assert.equal(P.canPublish({ confirm: "tok", data: { blocked: ["guests"] } }, []), false);
+  // the data step comes first, with its own label
+  assert.deepEqual(P.stepsFor(false, ["data", "project", "upload", "deploy", "verify"]).map((s) => s.id), ["data", "project", "upload", "deploy", "verify"]);
+  let steps = P.stepsFor(false, ["data", "project", "upload", "deploy", "verify"]);
+  steps = P.applyEvent(steps, { step: "data", state: "run", done: 1, total: 2 });
+  assert.deepEqual([steps[0].state, steps[0].done, steps[0].total], ["run", 1, 2]);
+  steps = P.applyEvent(steps, { step: "data", state: "failed" });
+  assert.deepEqual(steps.map((s) => s.state), ["failed", "wait", "wait", "wait", "wait"]); // nothing after it ran
+  for (const lang of ["fr", "en"]) assert.ok(P.PUB_STRINGS[lang]["pub.step.data"]);
+});
+
+test("the data sentences: their terms and a link, no figure; never the secret key or the password shown", () => {
+  assert.equal(P.TERMS_DATA, "https://supabase.com/pricing");
+  const { fr, en } = P.PUB_STRINGS;
+  assert.match(fr["pub.l2.what"], /selon leurs conditions/);
+  assert.match(en["pub.l2.what"], /under their terms/);
+  assert.match(fr["pub.data.file"], /jamais la clé secrète/);
+  assert.match(en["pub.data.file"], /never the secret key/);
+  assert.match(fr["pub.data.new.pass"], /ne le garde nulle part/);
+  assert.match(fr["pub.data.rls"], /Rien de ce qui existe n'est supprimé/);
+  assert.match(en["pub.data.rls"], /Nothing that exists is deleted/);
+});
+
+test("the tab that connected Supabase tells the Bird tab that asked, under its own key", () => {
+  const page = readFileSync(new URL("../../birds/web/static/publish-done.js", import.meta.url), "utf8");
+  assert.match(page, /bird\.publish\.supabase/);
+  assert.match(page, /meta\?\.content === "supabase"/);
+  for (const file of ["canvas-publish.js", "publish-settings.js"]) {
+    const src = readFileSync(new URL(`../../birds/web/static/${file}`, import.meta.url), "utf8");
+    assert.match(src, /"bird\.publish\.supabase"/, file);
+    assert.match(src, /\/api\/publish\/supabase\/oauth\/start/, file); // a tab the person opens, never a fetch from this page
+    assert.ok(!/supabase\.co\b/.test(src), file); // Bird's pages never call a person's project
+  }
 });
 
 test("the name is tidied as typed and checked as the server checks it", () => {
