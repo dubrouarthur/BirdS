@@ -202,29 +202,59 @@ def changed(d: Path, base: Snap) -> bool:
 
 
 _STATE = ("HEAD", "packed-refs", "shallow", "bird.json")
+_TREES = ("objects", "refs")
 
 
-def _state_of(d: Path) -> dict[str, bytes]:
-    """A repository apart from its objects: HEAD, branches, shallow marks, settings (a few small files)."""
-    out = {name: (d / name).read_bytes() for name in _STATE if (d / name).is_file()}
-    for p in sorted((d / "refs").rglob("*")):
-        if p.is_file() and not p.name.endswith(".lock"):
-            out[p.relative_to(d).as_posix()] = p.read_bytes()
-    return out
+@dataclass
+class _Before:
+    """A version-zero repository as a write found it: its small files (HEAD, branches, shallow marks, settings) and
+    every path under objects/ and refs/ (a fresh reservation has almost none)."""
+
+    files: dict[str, bytes]
+    paths: set[str]
 
 
-def _restore_state(d: Path, state: dict[str, bytes]) -> None:
-    """Put ``_state_of``'s files back: those the failed write added go (a branch, a lock left behind), the others
-    get their content back."""
+def _state_of(d: Path) -> _Before:
+    files = {name: (d / name).read_bytes() for name in _STATE if (d / name).is_file()}
+    paths = set()
+    for top in _TREES:
+        for p in (d / top).rglob("*"):
+            rel = p.relative_to(d).as_posix()
+            paths.add(rel)
+            if top == "refs" and p.is_file() and not p.name.endswith(".lock"):
+                files[rel] = p.read_bytes()
+    return _Before(files, paths)
+
+
+def _restore_state(d: Path, before: _Before) -> None:
+    """Undo a write on ``d``: what it added goes (objects, branches, their folders, a lock left behind), so nothing of
+    it is kept or packed into a later archive; HEAD, branches, shallow marks and settings get their content back,
+    each replaced at once (a reader never sees a file half written)."""
+    for top in _TREES:
+        for p in sorted((d / top).rglob("*"), key=lambda q: len(q.parts), reverse=True):
+            if p.relative_to(d).as_posix() in before.paths:
+                continue
+            if p.is_dir() and not p.is_symlink():
+                try:
+                    p.rmdir()  # only an empty folder: its new files went first (deepest paths first)
+                except OSError:
+                    pass
+            else:
+                p.unlink(missing_ok=True)
     for name in _STATE:
-        if name not in state:
+        if name not in before.files:
             (d / name).unlink(missing_ok=True)
-    for p in sorted((d / "refs").rglob("*"), reverse=True):
-        if p.is_file() and p.relative_to(d).as_posix() not in state:
-            p.unlink()
-    for rel, data in state.items():
-        (d / rel).parent.mkdir(parents=True, exist_ok=True)
-        (d / rel).write_bytes(data)
+    for rel, data in before.files.items():
+        f = d / rel
+        try:
+            if f.read_bytes() == data:
+                continue
+        except OSError:
+            pass
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f".tmp-{secrets.token_hex(6)}")
+        tmp.write_bytes(data)
+        os.replace(tmp, f)
 
 
 def _copy_objects(src: Path, dst: Path) -> None:
@@ -461,6 +491,9 @@ class RemoteStore(Store):
                 except RemoteError as e:
                     _LOG.warning("code store: upload failed (%s)", e.code)
                     raise GitError("store_error") from None
+                except Exception as e:  # noqa: BLE001 - the network (a timeout, a reset): « try again », the write undone
+                    _LOG.warning("code store: upload failed (%s)", type(e).__name__)
+                    raise GitError("store_error") from None
                 got = self._call("account_commit" if "card" in args else "commit", args)
                 if got.get("ok"):
                     self._snaps[pid] = read_snap(d, int(got["version"]), base.owner, path, key_id)
@@ -513,12 +546,15 @@ class RemoteStore(Store):
             raise GitError("conflict", "busy")
         try:
             before = None
-            if self._sync(token).version == 0:
-                try:
-                    before = _state_of(d)
-                except OSError:
-                    before = None  # not readable: undone like any other write (forgotten)
-            self._held.add(pid)
+            # the read, the state kept for an undo and the mark « being written » at once: a concurrent read either
+            # comes first (this write then starts from its version) or finds the mark and keeps out of the folder
+            with self._sync_lock(pid):
+                if self._sync(token).version == 0:
+                    try:
+                        before = _state_of(d)
+                    except OSError:
+                        before = None  # not readable: undone like any other write (forgotten)
+                self._held.add(pid)
             try:
                 yield
             except BaseException:
@@ -533,7 +569,7 @@ class RemoteStore(Store):
                 raise
             try:
                 self._push(token, replay=replay)
-            except GitError:
+            except BaseException:
                 if not self._put_back(pid, d, before):
                     self._snaps.pop(pid, None)  # the cache is ahead of the database: read it again next time
                 raise
@@ -541,18 +577,19 @@ class RemoteStore(Store):
             self._held.discard(pid)
             lk.release()
 
-    def _put_back(self, pid: str, d: Path, before: dict | None) -> bool:
-        """Undo a failed write on a reservation still at version 0 here: its branches, HEAD, shallow marks and
-        settings as they were before the write (the objects it added stay, unreferenced). If the send went through
-        after all, the database's newer version is downloaded at the next use, like any version that moved."""
-        snap = self._snaps.get(pid)
-        if before is None or snap is None or snap.version != 0:
-            return False
-        try:
-            _restore_state(d, before)
-        except OSError:
-            return False
-        return True
+    def _put_back(self, pid: str, d: Path, before: _Before | None) -> bool:
+        """Undo a failed write on a reservation still at version 0 here, as it was before the write (``_Before``).
+        If the send went through after all, the database's newer version is downloaded at the next use, like any
+        version that moved."""
+        with self._sync_lock(pid):
+            snap = self._snaps.get(pid)
+            if before is None or snap is None or snap.version != 0:
+                return False
+            try:
+                _restore_state(d, before)
+            except OSError:
+                return False
+            return True
 
     def new(self, name: str, source: dict, owner: str = "") -> tuple[str, gitrepo.Repo]:
         self.sweep()

@@ -304,14 +304,18 @@ def test_a_refused_first_write_keeps_the_new_project_and_the_next_write_is_sent(
     # a half-done write (a commit on two branches, its settings) is undone too: nothing of it is kept or sent
     with pytest.raises(GitError, match="bad_edit"), a.lock(token):
         sha, _ = repo.commit({"index.html": b"<p>moitie</p>"}, "Moitie")
-        repo.create_branch("essai", sha)
+        repo.create_branch("essai/un", sha)
         a.write_meta(token, {**a.meta(token), "sources": {sha: "model"}})
         raise GitError("bad_edit")
     assert not a.open(token).ref() and not a.open(token).branches() and a.meta(token) == original
     assert not fake.objects and "commit" not in fake.calls and next(iter(fake.rows.values()))["version"] == 0
+    d = a._dir(token)
+    assert not any(p.is_file() for p in (d / "objects").rglob("*")) and not (d / "refs" / "heads" / "essai").exists()
     with a.lock(token):
         repo.commit({"index.html": b"<h1>Tondeuse</h1>\n"}, "Premiere version")
-    assert files_of(instance(fake, tmp_path, "b"), token) == {"index.html": b"<h1>Tondeuse</h1>\n"}
+    other = instance(fake, tmp_path, "b")
+    assert files_of(other, token) == {"index.html": b"<h1>Tondeuse</h1>\n"}
+    assert not other.open(token).has(sha)  # the undone commit was never packed into the published archive
     assert instance(fake, tmp_path, "c").meta(token)["name"] == "Tondeuse"
 
 
@@ -323,6 +327,80 @@ def test_a_refused_first_write_still_lets_an_unused_reservation_be_released(tmp_
     with pytest.raises(GitError, match="placeholder"), a.lock(token):
         raise GitError("placeholder")
     assert a.discard_empty(token, original) and not fake.rows and not fake.objects
+
+
+@pytest.mark.parametrize("limit", ["max_project_bytes", "max_owner_bytes"])
+def test_a_first_send_refused_for_its_size_leaves_nothing_behind_for_a_smaller_retry(tmp_path, limit):
+    fake = FakeSupabase()
+    a = instance(fake, tmp_path, **{limit: 20_000})
+    token, repo = a.new("Gros", {"kind": "bird"}, owner=OWNER)
+    with pytest.raises(GitError, match="too_large" if limit == "max_project_bytes" else "quota"), a.lock(token):
+        repo.commit({"photo.bin": os.urandom(40_000)}, "Trop gros")
+    with a.lock(token):
+        repo.commit({"index.html": b"<h1>Petit</h1>\n"}, "Petit")
+    assert files_of(instance(fake, tmp_path, "b"), token) == {"index.html": b"<h1>Petit</h1>\n"}
+
+
+@pytest.mark.parametrize("version", [0, 1])
+@pytest.mark.parametrize("error", [httpx.WriteTimeout("upload timed out"), httpx.ConnectError("reset")])
+def test_an_upload_cut_by_the_network_is_a_store_error_and_the_write_is_undone(tmp_path, monkeypatch, version, error):
+    fake = FakeSupabase()
+    a = instance(fake, tmp_path)
+    if version:
+        token = make(a)
+        repo = a.open(token)
+    else:
+        token, repo = a.new("Jeu", {"kind": "bird"}, owner=OWNER)
+    put = a.remote.put
+
+    def cut(path, data):
+        raise error
+
+    monkeypatch.setattr(a.remote, "put", cut)
+    with pytest.raises(GitError, match="store_error"), a.lock(token):
+        repo.commit({"index.html": b"<h1>Jamais envoye</h1>\n"}, "Perdu")
+    monkeypatch.setattr(a.remote, "put", put)
+    # this instance shows what the database has, never the unsent write
+    assert files_of(a, token) == {"index.html": b"<h1>Bonjour</h1>\n"} if version else not a.open(token).ref()
+    assert next(iter(fake.rows.values()))["version"] == version
+    with a.lock(token):
+        a.open(token).commit({"index.html": b"<h1>Envoye</h1>\n"}, "Envoye")
+    assert files_of(instance(fake, tmp_path, "b"), token) == {"index.html": b"<h1>Envoye</h1>\n"}
+
+
+def test_a_concurrent_read_never_swaps_the_folder_of_a_write_being_undone(tmp_path, monkeypatch):
+    """Inside one instance: while a write enters on a version-zero reservation, another instance publishes version 1
+    (the Atelier recovery) and a thread of this instance opens the project. The read waits for the write's entry,
+    keeps out of its folder, and the version-1 commit is still there for the next write."""
+    import threading
+
+    fake = FakeSupabase()
+    a, b = instance(fake, tmp_path, "a"), instance(fake, tmp_path, "b")
+    owner = "user:" + ALICE
+    token, _ = a.new("Jeu", {"kind": "bird"}, owner=owner)
+    state_of, done = cs._state_of, threading.Event()
+
+    def entered(d):
+        before = state_of(d)
+        if d.parent == a.root:
+            cold = b.open_reserved(token, owner)
+            with b.recovery_lock(token):
+                cold.commit({"main.py": b"vm"}, "recovery")
+            threading.Thread(target=lambda: (a.open(token), done.set())).start()
+            assert not done.wait(0.3)  # the read waits for this write's entry
+        return before
+
+    monkeypatch.setattr(cs, "_state_of", entered)
+    with pytest.raises(GitError, match="incomplete_html"), a.lock(token):
+        raise GitError("incomplete_html")
+    assert done.wait(5)
+    monkeypatch.setattr(cs, "_state_of", state_of)
+    local = a.open(token)
+    with a.lock(token):
+        local.commit({**local.files_at(local.ref()), "index.html": b"<h1>Jeu</h1>\n"}, "Page")
+    published = instance(fake, tmp_path, "c").open(token)
+    assert [c.subject for c in published.log()] == ["Page", "recovery"]
+    assert set(published.files_at()) == {"index.html", "main.py"}
 
 
 @pytest.mark.parametrize("case", ["upload", "rpc", "lost_ack"])
