@@ -325,6 +325,9 @@ _CHART_CLAIM = re.compile(
 )
 
 
+# BirdImage pictures one turn may make for a presentation or a document it illustrates (owner, 17/12/2026)
+ILLUSTRATED_MAX = 4
+
 class _ClaimLine:
     """A sentence that presents a chart (« Voici le graphique de l'évolution : »), on its own words."""
 
@@ -3163,6 +3166,14 @@ class Agent:
             who = image_service.caller()
             editing = bool(who and who.edit_requested and "generate_image" in self._allowed() - routed)
             picture_task = agentfirst.illustration_route(req) if (docs_native or deck_native) and not editing else ""
+            asked_files = agentfirst.file_asked(req) if (docs_native or deck_native) and not editing else set()
+            if picture_task == "" and deck_native and "slides" in asked_files:
+                picture_task = "illustrated"  # a new presentation is illustrated (owner, 17/12/2026)
+            if (asked_files or picture_task in ("new", "pictures", "illustrated")) and not agentfirst.DRAWING.search(req):
+                # never Bird's drawing tool in place of a picture in a file (owner, 17/12/2026: « ça dit
+                # generate_image mais ça utilise l'outil dessin ») — only when the person asks for a drawing
+                routed.add("draw_scene")
+                deferred = [t for t in deferred if t["function"]["name"] != "draw_scene"]
             if picture_task == "new" and not agentfirst.office_made(req):
                 # pictures asked for a file of the person's (« trois photos pour ma présentation »): BirdImage is shown
                 # and nothing forces an Office file or a single picture; the model decides how many it makes
@@ -3173,8 +3184,18 @@ class Agent:
                 routed.add("generate_image")
             elif picture_task == "reuse":
                 routed.add("generate_image")
-            if editing or picture_task in ("new", "pictures"):
+            can_generate = "generate_image" in self._allowed() - routed and not (who and who.closed)
+            if editing or picture_task in ("new", "pictures") or (picture_task == "illustrated" and can_generate):
                 deferred = [t for t in deferred if t["function"]["name"] != "generate_image"]
+            if picture_task == "illustrated":
+                messages[-1]["content"] += (
+                    "\n(Pictures for this file: the person's own pictures first; a credited free photo (lookup_entity "
+                    "article=true, or images) for a real place, person, landmark or artwork; "
+                    + (f"{image_service.IMAGE_BRAND} (generate_image, one call per picture, {ILLUSTRATED_MAX} at most) "
+                       "for anything else; " if can_generate else
+                       f"{image_service.IMAGE_BRAND} is not available for this account: free credited photos only; ")
+                    + "never draw_scene for a picture. Place each picture by its exact filename. "
+                    "Deliver the file in this turn.)")
             if picture_task == "unavailable":
                 messages[-1]["content"] += (
                     "\n(BirdImage is unavailable for this request. Explain the missing illustration. "
@@ -3193,7 +3214,7 @@ class Agent:
             ctx.todos = []
             # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
             ctx.office = agentfirst.office_on(ctx, cfg)
-            if not editing and not picture_task and not self.extras:
+            if not editing and picture_task in ("", "illustrated") and not self.extras:
                 review_focus = agentfirst.review_focus(ctx)
             edit_focus = (editing and not ctx.active_draft and not ctx.knowledge
                           and not ctx.connectors and not ctx.office and not self.extras)
@@ -3215,7 +3236,9 @@ class Agent:
                 messages[-1]["content"] += hint_line
             # Only a fresh Office request can reuse the public article's credited photograph.
             # Attachments, prior versions and explicit image requests keep their chosen sources.
-            if not (picture_task or editing or review_focus or run.privacy or attached or ctx.office):
+            # (an illustrated file keeps this path: its free pictures come from the public article first)
+            if not (picture_task not in ("", "illustrated") or editing or review_focus or run.privacy or attached
+                    or ctx.office):
                 ctx.office_subject = next((name for name in af_hinted if name in ("make_deck", "make_word")), "")
                 if (ctx.office_subject and ctx.search is not None
                         and {"web_search", "lookup_entity"} <= self._allowed()
@@ -3970,7 +3993,7 @@ class Agent:
                                 if review_focus and not af_rounds and (run.steps or not gen):
                                     offered = agentfirst.review_tools(offered, review_focus, run.steps, ctx)
                                 elif (attached and resume is None and not history and not af_rounds
-                                      and not editing and not picture_task and (run.steps or not gen)
+                                      and not editing and picture_task in ("", "illustrated") and (run.steps or not gen)
                                       and sum(m.get("role") == "user" for m in messages) == 1):
                                     offered = agentfirst.reading_tools(offered, self._job_names, run.steps, ctx)
                                 # Keep the same short prefix for the result. A search, a failed edit,
@@ -5123,6 +5146,11 @@ class Agent:
                 if picture_task in ("new", "reuse", "unavailable") and step.tool == "generate_image" and step.decision != "rejected":
                     ctx.await_illustration = False
                     routed.add("generate_image")
+                    withdrawn.add("generate_image")
+                elif (picture_task == "illustrated" and step.tool == "generate_image" and step.decision != "rejected"
+                      and 1 + sum(s.tool == "generate_image" and s.decision != "rejected" for s in run.steps)
+                      >= ILLUSTRATED_MAX):  # this step joins run.steps below
+                    routed.add("generate_image")  # a file's pictures: a few, never a gallery billed by accident
                     withdrawn.add("generate_image")
                 queue.pop(0)
                 if af and step.tool == "create_in_canvas" and not step.error:

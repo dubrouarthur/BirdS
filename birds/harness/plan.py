@@ -60,7 +60,7 @@ _BREAK = re.compile(r"[.!?\n]")
 KINDS = {  # kind -> (noun pattern, tools that make it, FR label, EN label)
     "mail": (r"e-?mails?|mails?|courriels?|messages?(?=\s+(?:à|a|au|aux|pour|to|for)\b)|r[ée]ponses?(?=\s+(?:à|au)\b)",
              ("draft_email",), "mail", "email"),
-    "slides": (r"pr[ée]sentations?|diaporamas?|diapo\w*|(?:\d+-)?slides?|decks?|powerpoints?|pptx",
+    "slides": (r"pr[ée]sentations?|prez|diaporamas?|diapo\w*|(?:\d+-)?slides?|decks?|powerpoints?|pptx",
                ("make_slides",), "présentation", "slides"),
     "document": (r"documents?(?:\s+word)?|docx|compte[- ]rendus?|comptes[- ]rendus|rapports?|reports?|"
                  r"notes?\s+de\s+(?:synth[èe]se|cadrage|service|frais)|proc[ée]dures?|m[ée]mos?|minutes|"

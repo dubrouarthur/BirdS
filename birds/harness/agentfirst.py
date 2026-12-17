@@ -465,8 +465,10 @@ DOCS_TOOL = {"make_document": "make_word", "make_sheet": "make_excel"}
 
 
 OFFICE_TARGET = re.compile(
-    r"\b(?:word|docx?|powerpoint|pptx?|slides?|diapos?(?:itives?)?|diaporamas?|pr[ée]sentations?|"
+    r"\b(?:word|docx?|powerpoint|pptx?|slides?|diapos?(?:itives?)?|diaporamas?|pr[ée]sentations?|prez|"
     r"decks?|documents?|rapports?|reports?|brochures?|pdf)\b", re.I)
+# a drawing asked in the person's words: only then may Bird's drawing tool (draw_scene) serve inside a file's turn
+DRAWING = re.compile(r"\b(?:dessin\w*|dessine[rz]?|croquis|sketch\w*|draw\w*|svg|pictogrammes?)\b", re.I)
 _PICTURE = r"(?:illustration|image|photo|visuel|picture|visual)s?\b"
 # « Génère trois photos réalistes… », « Fais-moi 2 images… », « Generate three realistic photos… »: how many pictures,
 # and one adjective of a closed list in front of the noun (English puts it there), between the verb and the picture
@@ -494,7 +496,8 @@ def illustration_route(request: str) -> str:
     text = unicodedata.normalize("NFKD", request.casefold().replace("’", "'"))
     text = " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
     text = re.sub(r'`[^`]*`|"[^"]*"|«[^»]*»|“[^”]*”', " ", text)
-    if not re.search(r"\b" + _PICTURE, text):
+    illustrated = re.search(r"\billustr(?:e|ee|ees|es|ated)\b", text)
+    if not re.search(r"\b" + _PICTURE, text) and not illustrated:
         return ""
     if re.search(r"\b(?:sans (?:en )?(?:generer|creer|utiliser bird ?image)|already (?:made|generated|created)|"
                  r"deja (?:creee?s?|generee?s?)|(?:image|illustration|picture) (?:precedente|existante|jointe|fournie)|"
@@ -519,7 +522,23 @@ def illustration_route(request: str) -> str:
                  r"(?:par|avec|by|with) (?:bird ?image|l'ia|ia|ai)|(?:ai[- ]generated|bird ?image[- ]generated) "
                  + _PICTURE + r")", text):
         return "new"
+    # pictures asked IN the file: « une présentation sur Monaco avec des images », « un rapport illustré », « mets des
+    # photos »: the person's own pictures, credited free photos and/or BirdImage, as many as the file needs (owner,
+    # 17/12/2026: « normalement c'est des images libres et/ou BirdImage », never the drawing tool)
+    if illustrated or re.search(r"\b(?:avec|with|ajoute[rz]?|mets|mettre|insere[rz]?|include|add|insert)\b"
+                                r"(?: [\w'-]+){0,3}? " + _PICTURE, text):
+        return "illustrated"
     return ""
+
+
+def file_asked(request: str) -> set[str]:
+    """The new files the task plan reads in the person's own words (plan.py): « slides », « document », « sheet »."""
+    try:
+        from birds.harness import plan as taskplan
+
+        return {item.kind for item in taskplan.extract(request or "", "fr", False, False)} & {"slides", "document", "sheet"}
+    except Exception:  # noqa: BLE001 - a hint, never a reason to fail a turn
+        return set()
 
 
 def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = False,

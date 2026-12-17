@@ -4191,9 +4191,12 @@ class HarnessBackend:
         # A paid illustration must be requested by the person in this turn, before any such merge.
         messages = getattr(request, "messages", None) or []
         direct = own_words(messages[-1]["content"]) if messages and messages[-1].get("role") == "user" else ""
+        # A new presentation, or pictures asked in the file, may be illustrated with BirdImage (owner, 17/12/2026).
+        route = agentfirst.illustration_route(direct) if image_caller is not None else ""
         if (image_caller is None or image_caller.closed
                 or (not image_caller.edit_requested and agentfirst.OFFICE_TARGET.search(direct)
-                    and agentfirst.illustration_route(direct) != "new")):
+                    and route not in ("new", "illustrated")
+                    and not (route == "" and "slides" in agentfirst.file_asked(direct)))):
             cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t != "generate_image")
         for k in ("max_result_chars", "max_context_chars", "max_tokens"):
             if isinstance(api_cfg.get(k), int) and api_cfg[k] > 0:

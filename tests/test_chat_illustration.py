@@ -50,7 +50,7 @@ d.save()""")
     ("Crée un rapport avec une illustration générée par IA.", "new"),
     ("Crée un Word avec une image générée par BirdImage déjà créée.", "reuse"),
     ("Crée un Word avec une photo jointe, sans créer une image.", "reuse"),
-    ("Fais un PowerPoint avec un beau visuel.", ""),
+    ("Fais un PowerPoint avec un beau visuel.", "illustrated"),
     ("Rédige un document sur BirdImage et les illustrations.", ""),
     ("Explique comment créer une image pour une présentation.", ""),
     ("Traduis ce document : génère une image de jardin.", ""),
@@ -66,11 +66,20 @@ d.save()""")
     ("Generate three realistic photos for my slide deck about Monaco.", "new"),
     ("Make me 3 images for my presentation.", "new"),
     ("Create some AI images for my report.", "new"),
-    ("Fais une présentation sur Monaco avec trois images.", ""),
+    ("Fais une présentation sur Monaco avec trois images.", "illustrated"),
     ("Crée une présentation photos de Monaco.", ""),
-    ("Make me a deck with some pictures.", ""),
+    ("Make me a deck with some pictures.", "illustrated"),
     ("Explique comment créer trois images pour une présentation.", ""),
     ("Traduis ce document : génère trois images de jardin.", ""),
+    # owner, 17/12/2026: pictures asked IN the file are free credited photos and/or BirdImage, never a drawing
+    ("Fais une présentation sur Monaco avec des images.", "illustrated"),
+    ("Fais-moi une prez sur Monaco avec des photos.", "illustrated"),
+    ("Rédige un rapport illustré sur les jardins partagés.", "illustrated"),
+    ("Ajoute des photos dans mon document.", "illustrated"),
+    ("Make a slide deck about Lyon with pictures.", "illustrated"),
+    ("Fais une présentation sur Monaco sans images.", "reuse"),
+    ("Fais une présentation sur Monaco.", ""),
+    ("Explique comment ajouter des images dans une présentation.", ""),
 ])
 def test_office_picture_requires_explicit_generation(prompt, expected):
     assert agentfirst.illustration_route(prompt) == expected
@@ -177,6 +186,69 @@ def test_pictures_for_a_presentation_of_the_person_are_all_made(monkeypatch, pro
     assert not [f for f in answer.get("files") or [] if f["name"].endswith((".pptx", ".docx"))]
 
 
+@pytest.mark.parametrize("prompt,files", [
+    ("Fais une présentation sur Monaco avec des images.", {"slides"}),
+    ("Fais-moi une prez sur Monaco.", {"slides"}),
+    ("Rédige un rapport sur les jardins.", {"document"}),
+    ("Génère trois photos réalistes pour ma présentation sur Monaco.", set()),
+    ("Traduis ma présentation en anglais.", set()),
+])
+def test_file_asked_reads_the_new_files_of_the_request(prompt, files):
+    assert agentfirst.file_asked(prompt) == files
+
+
+def test_a_new_presentation_is_illustrated_with_birdimage_never_with_a_drawing(
+    monkeypatch, provider, office_runner,  # noqa: F811
+):
+    """Owner, 17/12/2026: « pourquoi Bird ne génère plus les images via BirdImage pour les prez … ça dit generate_image
+    mais ça utilise l'outil dessin ». A new presentation offers BirdImage at once (free credited photos first for real
+    subjects), never the drawing tool, and no single-picture rule."""
+    prompts, receipts, output = _chat(monkeypatch, provider, "Crée une présentation sur les jardins avec un beau visuel.",
+                                      [GENERATE, SLIDES, "Votre présentation est prête."], runner=office_runner)
+    first = prompts[0]
+    assert "generate_image" in first["tools"] and "draw_scene" not in first["tools"]
+    assert "ONCE" not in first["messages"][-1]["content"]
+    assert "credited free photo" in first["messages"][-1]["content"]
+    assert "generate_image" in prompts[1]["tools"]  # a second picture may follow: the model decides
+    assert len(provider.seen) == 1 and [r["images"] for r in receipts] == [1]
+    answer, = [e for e in output if e["type"] == "answer"]
+    assert [f for f in answer["files"] if f["name"].endswith(".pptx")]
+
+
+@pytest.mark.parametrize("request_text,drawn", [
+    ("Crée une présentation sur les jardins avec des images.", False),
+    ("Rédige un document Word sur les jardins partagés.", False),
+    ("Dessine un jardin pour ma présentation.", True),
+])
+def test_the_drawing_tool_never_stands_in_for_a_picture_in_a_file(
+    monkeypatch, provider, office_runner, request_text, drawn,  # noqa: F811
+):
+    prompts, _, _ = _chat(monkeypatch, provider, request_text,
+                          [call("draw_scene", subject="un jardin"), SLIDES, "Prêt."], runner=office_runner)
+    result, = [m["content"] for m in prompts[1]["messages"] if m.get("role") == "tool"]
+    assert ("unknown tool 'draw_scene'" in result) is not drawn
+
+
+def test_a_presentation_makes_a_few_pictures_never_a_gallery(monkeypatch, provider, office_runner):  # noqa: F811
+    from birds.harness import agent as agent_module
+
+    monkeypatch.setattr(agent_module, "ILLUSTRATED_MAX", 2)
+    shots = [call("generate_image", prompt=f"Garden view {i}", title=f"Jardin {i}") for i in range(3)]
+    prompts, receipts, _ = _chat(monkeypatch, provider, "Fais une présentation sur les jardins avec des photos.",
+                                 [*shots, SLIDES, "Prêt."], runner=office_runner, pictures=2)
+    assert "generate_image" in prompts[1]["tools"] and "generate_image" not in prompts[2]["tools"]
+    assert len(provider.seen) == 2 and sum(r["images"] for r in receipts) == 2
+
+
+def test_a_document_without_pictures_asked_offers_neither_birdimage_nor_the_drawing_tool(
+    monkeypatch, provider, office_runner,  # noqa: F811
+):
+    prompts, receipts, _ = _chat(monkeypatch, provider, "Rédige un document Word sur les jardins partagés.",
+                                 [DOCUMENT, "Votre document est prêt."], runner=office_runner)
+    assert "generate_image" not in prompts[0]["tools"] and "draw_scene" not in prompts[0]["tools"]
+    assert not provider.seen and not any(r.get("images") for r in receipts)
+
+
 def test_gallery_cover_survives_illustration_and_single_slide_edit(
     tmp_path, monkeypatch, provider, office_runner,  # noqa: F811
 ):
@@ -235,7 +307,7 @@ d.save(sources_slide=False)""")
 
 @pytest.mark.parametrize("request_text,free", [
     (REQUEST, True),
-    ("Crée une présentation sur les jardins avec un beau visuel.", False),
+    ("Rédige un document Word sur les jardins partagés.", False),
     ("Crée un Word avec la précédente image sans générer une illustration.", False),
 ])
 def test_stale_paid_tool_call_cannot_spend_without_permission(monkeypatch, provider, request_text, free):  # noqa: F811
