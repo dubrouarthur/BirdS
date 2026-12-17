@@ -44,7 +44,8 @@ async function api(ctx, path, body, { raw = false, method = "POST" } = {}) {
   return raw ? r : r.json();
 }
 
-export const statusOf = (ctx) => api(ctx, "/api/publish/status", { project: ctx.project });
+/** ``head``: the version the dialog is about (« Revenir à cette version »): its data plan decides line 2, as on the card. */
+export const statusOf = (ctx, head = "") => api(ctx, "/api/publish/status", { project: ctx.project, ...(head ? { head } : {}) });
 
 const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter(Boolean)); // (a null child would be written as text)
 const link = (text, onclick, k) => h("button", { type: "button", class: "pb-link", "data-k": k, text, onclick });
@@ -83,7 +84,7 @@ export const openManage = async (ctx, opts) =>
 export async function openPublish(ctx, { head = "", card = false } = {}) {
   const ui = shell(t("pub.title"));
   const { dialog, body } = ui;
-  const flow = { waiting: "", note: null, keep: null, name: "", st: null, status: null, github: null, fromHere: false,
+  const flow = { waiting: "", note: null, keep: null, touched: false, reread: false, refocus: "", name: "", st: null, status: null, github: null, fromHere: false,
     choice: null, projects: null, orgs: [], regions: {} }; // line 2: the Supabase project chosen, what the person has
 
   function storage(e) {
@@ -101,6 +102,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       flow.waiting = "";
       flow.note = got.error ? { line: "supabase", kind: pd.noteOf(got.error) } : null;
       flow.projects = null;
+      flow.regions = {};
       refresh();
     }
     if (e.key === "bird.github.connected" && e.newValue) {
@@ -128,7 +130,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
   async function refresh() {
     busy();
     try {
-      const [status, gh] = await Promise.all([statusOf(ctx), github()]);
+      const [status, gh] = await Promise.all([statusOf(ctx, head), github()]);
       if (!dialog.open) return;
       flow.status = status;
       flow.github = gh;
@@ -169,15 +171,22 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     await regions();
   }
 
-  /** A new project: its organization (the first by default) and the regions Supabase offers for it. */
+  /** A new project: its organization (the first by default) and the regions Supabase offers for it. A failure is
+   * said on line 2 with « Réessayer », never kept: the next try asks Supabase again. */
   async function regions() {
     const c = flow.choice;
     if (c?.ref !== "new") return;
     c.org ||= flow.orgs[0]?.slug || "";
     if (!c.org) return;
     if (!flow.regions[c.org]) {
-      try { flow.regions[c.org] = await api(ctx, "/api/publish/supabase/regions", { org: c.org }); } catch { flow.regions[c.org] = { regions: [], suggested: "" }; }
+      try {
+        flow.regions[c.org] = await api(ctx, "/api/publish/supabase/regions", { org: c.org });
+      } catch (e) {
+        flow.note = { line: "supabase", kind: "regions", text: e.detail?.message || t("pub.l2.regionfail") };
+        return;
+      }
     }
+    if (flow.note?.kind === "regions") flow.note = null;
     const known = flow.regions[c.org].regions || [];
     if (!known.some((r) => r.code === c.region)) c.region = flow.regions[c.org].suggested || known[0]?.code || "";
   }
@@ -247,7 +256,8 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     ui.title(t("pub.title"));
     const { status, github: gh } = flow;
     const tg = gh?.connected ? target() : null;
-    if (flow.keep === null) flow.keep = !!(gh?.connected && (flow.st?.github?.full_name || flow.fromHere));
+    // ticked for a linked repository unless the person unticked it last time for this project (publication.code)
+    if (flow.keep === null) flow.keep = !!(gh?.connected && (flow.st?.github?.full_name || flow.fromHere) && status.publication?.code !== false);
     const list = pd.linesOf({ vercel: status.vercel, waiting: flow.waiting, data: status.data, supabase: status.supabase, choice: flow.choice,
       github: { ...gh, repo: tg ? tg.full || tg.repo : "", existing: !!tg?.existing } });
     const vnote = flow.note?.line === "vercel" ? flow.note : null;
@@ -295,9 +305,14 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
           first ||= btn;
         }
         if (l.waiting) li.append(h("p", { class: "pb-wait", role: "status", text: t("pub.l1.wait") }));
-        if (note && !l.waiting) li.append(h("p", { class: "pb-wait is-bad", role: "alert", "data-k": "pub-data-note", text: note.text || t({ declined: "pub.declined", lost: "pub.lost" }[note.kind] || "pub.l2.unlinked") }));
+        if (note && !l.waiting) li.append(h("p", { class: "pb-wait is-bad", role: "alert", "data-k": "pub-data-note" },
+          note.text || t({ declined: "pub.declined", lost: "pub.lost" }[note.kind] || "pub.l2.unlinked"),
+          note.kind === "regions" && l.connected && [" ", link(t("pub.retry"), async () => {
+            await choose({}, "pub-data-region");
+            if (!body.querySelector('[data-k="pub-data-region"]')) body.querySelector('[data-k="pub-data-region-retry"]')?.focus();
+          }, "pub-data-region-retry")]));
       } else if (l.done) {
-        const box = h("input", { type: "checkbox", checked: flow.keep, "data-k": "pub-github-keep", onchange: (e) => (flow.keep = e.target.checked) });
+        const box = h("input", { type: "checkbox", checked: flow.keep, "data-k": "pub-github-keep", onchange: (e) => { flow.keep = e.target.checked; flow.touched = true; } });
         text.append(h("span", { class: "pb-state" }, h("span", { class: "pb-ok", text: t("pub.connected") }), l.login ? ` · ${l.login}` : ""),
           h("label", { class: "pb-check" }, box, h("span", { text: t("pub.l3.keep", { repo: l.existing ? l.repo : t("pub.l3.new", { repo: l.repo }) }) })));
       } else {
@@ -329,9 +344,9 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
 
   async function prepare() {
     busy();
-    // « code: false » only when the person unticked the box: a linked repository gets each published version
+    // « code »: the box once the person changed it (line 3 or the card); unsaid, the server keeps their last choice
     const target = needsData() ? pd.dataTarget(flow.choice) : null; // where the app's data goes (line 2)
-    const want = { project: ctx.project, ...(flow.name ? { name: flow.name } : {}), ...(head ? { head } : {}), ...(flow.keep === false ? { code: false } : {}), ...(target ? { data: target } : {}) };
+    const want = { project: ctx.project, ...(flow.name ? { name: flow.name } : {}), ...(head ? { head } : {}), ...(flow.touched ? { code: !!flow.keep } : {}), ...(target ? { data: target } : {}) };
     try {
       const got = await api(ctx, "/api/publish/prepare", want);
       if (!dialog.open) return;
@@ -367,12 +382,18 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     if (e.code === "supabase_lost") flow.status = { ...flow.status, supabase: { offered: true, connected: false } };
     if (e.code !== "supabase_required" || flow.status?.supabase?.connected) flow.note = { line: "supabase", kind: e.code === "supabase_lost" ? "lost" : "failed", text: e.detail?.message || "" };
     if (e.code === "supabase_gone" || e.code === "supabase_paused") { flow.choice = { ref: "" }; flow.projects = null; return refresh(); }
-    if (!flow.status?.supabase) return refresh(); // the server knows a plan this page did not: read it again
+    if (!flow.status?.supabase) {
+      // the server knows a plan this page did not: read it again, once (a second time is said, with « Réessayer »)
+      if (flow.reread) return failure(e.detail?.message || t("pub.err"), () => { flow.reread = false; refresh(); });
+      flow.reread = true;
+      return refresh();
+    }
     lines();
   }
 
   function cardStep(want, card, code) {
     ui.title(t("pub.card"));
+    flow.reread = false;
     const ticks = [];
     const acks = () => ticks.filter((b) => b.checked).map((b) => b.value);
     const publish = h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-go" }, icon("upload"),
@@ -400,6 +421,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       input.focus();
       input.select();
     }
+    const more = (n) => (n > 0 ? t(n === 1 ? "pub.more.one" : "pub.more", { n }) : "");
     const n = card.count;
     const rows = [
       addrRow,
@@ -422,16 +444,21 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
         h("span", { text: d.mode === "new" ? t("pub.data.new", { name: p.name, org: p.org || "", region: p.region }) : t("pub.data.existing", { name: p.name }) },
           " · ", link(t("pub.change"), otherProject, "pub-data-change")),
         h("ul", { class: "pb-tables" }, (d.tables || []).map(pd.tableLine).map((x) => h("li", { class: x.bad ? "pb-bad" : "" },
-          h("code", { text: x.name }), ` · ${t(x.act, x.vars)} · ${t(x.access)}`, h("small", { text: t("pub.data.cols", { list: x.columns.join(", ") }) })))),
-        h("small", { text: t("pub.data.rls") }),
+          h("code", { text: x.name }), ` · ${t(x.act, x.vars)}${x.also ? ` · ${t(x.also)}` : ""} · ${t(x.access)}`, h("small", { text: t("pub.data.cols", { list: x.columns.join(", ") }) })))),
+        h("small", { text: t(pd.rlsKey(d.tables)) }),
         h("small", { text: t("pub.data.file", { file: d.file }) }),
         d.mode === "new" && h("small", { text: t("pub.data.new.pass") }),
         h("small", null, d.mode === "new" ? `${t("pub.data.new.cost")} ` : "", ext(t("pub.terms.data"), pd.TERMS_DATA)))));
     }
     const route = pd.routeOf(card);
-    rows.push(row("pub.card.route", h("span", { "data-k": "pub-route", "data-route": route.kind, text: t(route.title, route.names) }),
+    const hiddenTo = pd.cut(route.hidden, 8);
+    const keep = route.keep && h("input", { type: "checkbox", checked: route.keep.on, "data-k": "pub-route-keep",
+      onchange: (e) => { flow.keep = e.target.checked; flow.touched = true; flow.refocus = "pub-route-keep"; prepare(); } }); // a new card, for the new route
+    if (route.shown) rows.push(row("pub.card.route", h("span", { "data-k": "pub-route", "data-route": route.kind, text: t(route.title, route.names) }),
       h("small", { text: route.sub ? t(route.sub, route.names) : route.message }),
-      route.also.length > 0 && h("small", { text: t("pub.route.also", { list: route.also.join(", ") }) })));
+      route.also.length > 0 && h("small", { text: t("pub.route.also", { list: route.also.join(", ") }) }),
+      hiddenTo.shown.length > 0 && h("small", { "data-k": "pub-route-hidden", text: t("pub.route.hidden", { list: [...hiddenTo.shown, more(hiddenTo.rest + route.more)].filter(Boolean).join(", ") }) }),
+      keep && h("label", { class: "pb-check" }, keep, h("span", { text: t("pub.route.keep", route.names) }))));
     rows.push(row("pub.m.where", card.team ? t("pub.card.where.v", { team: card.team }) : t("pub.card.where.plain"), card.other && h("small", { class: "pb-bad", text: t("pub.card.other") })));
     rows.push(row("pub.card.cost", t("pub.card.cost.v"), " ", ext(t("pub.terms"), pd.TERMS), h("small", { text: t("pub.card.cost.sub") })));
     const tick = (value, label) => {
@@ -439,7 +466,6 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       ticks.push(box);
       return h("label", { class: "pb-check" }, box, h("span", { text: label }));
     };
-    const more = (n) => (n > 0 ? t(n === 1 ? "pub.more.one" : "pub.more", { n }) : "");
     const fileList = (items) => {
       const { shown, rest } = pd.cut(items, 8);
       return h("ul", { class: "pb-warn-list" }, shown.map((x) => h("li", null, h("code", { text: x.path }))), rest > 0 && h("li", { text: more(rest) }));
@@ -469,7 +495,10 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       status,
       h("div", { class: "pb-acts" }, cancel, publish),
     );
-    (ticks[0] || (publish.disabled ? cancel : publish)).focus();
+    // the box the person just changed keeps the focus on the new card; otherwise the first tick, else « Publier »
+    const again = flow.refocus && body.querySelector(`[data-k="${flow.refocus}"]`);
+    flow.refocus = "";
+    (again || ticks[0] || (publish.disabled ? cancel : publish)).focus();
   }
 
   /** Back to line 2 with nothing chosen (a table blocks in this project, or the data step failed there). */
@@ -477,8 +506,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     flow.choice = { ref: "" };
     flow.projects = null;
     flow.note = null;
-    card = false; // (the checklist is shown even for an app already online)
-    head = "";
+    card = false; // (the checklist is shown even for an app already online; ``head``, the version, is kept)
     refresh();
   }
 
@@ -587,7 +615,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       h("p", { class: "pb-done", role: "status" }, h("span", { class: "pb-step", "aria-hidden": "true" }, icon("check")), h("span", null, h("a", { class: "pb-url", href: pub.url, target: "_blank", rel: "noopener noreferrer", text: pub.host }), h("small", { text: t("pub.done.sub") }))),
       list,
       saved?.repo && h("p", { class: "pb-note", "data-k": "pub-done-code", text: t(saved.git ? "pub.done.git" : "pub.done.code", { repo: saved.repo }) }),
-      pub.data?.tables?.length > 0 && h("p", { class: "pb-note", "data-k": "pub-done-data", text: t(pub.data.tables.length === 1 ? "pub.data.done.one" : "pub.data.done", { n: pub.data.tables.length, name: pub.data.name }) }),
+      pub.data?.used && pub.data.tables?.length > 0 && h("p", { class: "pb-note", "data-k": "pub-done-data", text: t(pub.data.tables.length === 1 ? "pub.data.done.one" : "pub.data.done", { n: pub.data.tables.length, name: pub.data.name }) }),
       noteList(notes),
       saved?.error && h("p", { class: "pb-note is-bad", role: "alert", text: t("pub.code.failed", { why: saved.error }) }),
       h("div", { class: "pb-acts pb-lead" }, open, copy,

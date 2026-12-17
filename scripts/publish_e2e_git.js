@@ -81,6 +81,7 @@ async function walk(browser, w, scheme) {
   await p.locator(".pb-card").waitFor();
   const route = p.locator('[data-k="pub-route"]');
   check((await route.getAttribute("data-route")) === "git", "the card's route is the repository");
+  check(await p.locator('[data-k="pub-route-keep"]').isChecked(), "the card offers « Enregistrer cette version dans … », ticked");
   check(/Via votre dépôt ines\/invites, branche main|Through your repository ines\/invites, branch main/.test(await route.innerText()), "« Via votre dépôt ines/invites, branche main »");
   check((await p.locator(".pb-card").innerText()).includes("invites-de-la-fete.vercel.app"), "the address is still on the card");
   await shot(p, "g2-carte-depot", w, scheme);
@@ -103,6 +104,39 @@ async function walk(browser, w, scheme) {
   await p.locator('[data-k="pub-close"]').click();
   await p.locator('[data-k="publish"].is-live').waitFor({ timeout: 8000 });
 
+  // --- straight to the card (the chip of a new version): the box is there too; unticked, nothing goes to the repository
+  await get(`/__fake/commit?project=${seed.project}&text=${encodeURIComponent("<p>Fromages</p>")}`);
+  await reopen();
+  await p.locator('[data-k="publish"].is-behind').click();
+  await p.locator('[data-k="pub-route-keep"]').waitFor({ timeout: 8000 });
+  check(await p.locator('[data-k="pub-route-keep"]').isChecked(), "straight to the card: the box is ticked");
+  await p.locator('[data-k="pub-route-keep"]').uncheck();
+  await p.locator('[data-k="pub-route"][data-route="direct"]').waitFor({ timeout: 8000 });
+  check(!(await p.locator('[data-k="pub-route-keep"]').isChecked()), "unticked: a new card, a direct upload, the box still there to tick again");
+  check(await p.evaluate(() => document.activeElement?.dataset.k === "pub-route-keep"), "the focus stays on the box on the new card");
+  await p.locator(".pb-card").evaluate((el) => el.querySelector('[data-k="pub-route"]').scrollIntoView({ block: "center" }));
+  await shot(p, "g3b-carte-decochee", w, scheme);
+  await p.locator('[data-k="pub-go"]').click();
+  await p.locator('[data-k="pub-open"]').waitFor({ timeout: 30000 });
+  st = await get("/__fake/github");
+  check(st.pushes === 1 && st.uploads > 0, "unticked on the card: nothing pushed, the files uploaded");
+  await p.locator('[data-k="pub-close"]').click();
+  // the next dialog keeps that choice; ticked again, the version goes through the repository
+  await get(`/__fake/commit?project=${seed.project}&text=${encodeURIComponent("<p>Pain</p>")}`);
+  await reopen();
+  await p.locator('[data-k="publish"].is-behind').click();
+  await p.locator('[data-k="pub-route-keep"]').waitFor({ timeout: 8000 });
+  check(!(await p.locator('[data-k="pub-route-keep"]').isChecked()), "the person's choice is remembered for this project");
+  check((await p.locator('[data-k="pub-route"]').getAttribute("data-route")) === "direct", "remembered: a direct upload");
+  await p.locator('[data-k="pub-route-keep"]').check();
+  await p.locator('[data-k="pub-route"][data-route="git"]').waitFor({ timeout: 8000 });
+  await p.locator('[data-k="pub-go"]').click();
+  await p.locator('[data-k="pub-open"]').waitFor({ timeout: 30000 });
+  st = await get("/__fake/github");
+  check(st.pushes === 2 && st.git_deploys.length === 2, "ticked again: pushed and put online from the repository");
+  await p.locator('[data-k="pub-close"]').click();
+  await p.locator('[data-k="publish"].is-live').waitFor({ timeout: 8000 });
+
   // --- Vercel cannot read the repository: still pushed, the files are uploaded, the sentence says how to link
   await get(`/__fake/commit?project=${seed.project}&text=${encodeURIComponent("<p>Dessert</p>")}`);
   await get("/__fake/github?vercel=0");
@@ -116,7 +150,7 @@ async function walk(browser, w, scheme) {
   check((await note.count()) === 1 && /application GitHub de Vercel|Vercel's GitHub app/.test(await note.innerText()), "the fallback says how to link Vercel and the repository");
   check((await p.locator('.pb-steps li.is-ok[data-step="upload"]').count()) === 1, "the upload step came back");
   st = await get("/__fake/github");
-  check(st.pushes === 2 && st.uploads > 0, "still pushed to the repository, then the files uploaded");
+  check(st.pushes === 3 && st.uploads > 0, "still pushed to the repository, then the files uploaded");
   await shot(p, "g4-repli-envoi-direct", w, scheme);
   await p.locator('[data-k="pub-close"]').click();
 
@@ -134,7 +168,7 @@ async function walk(browser, w, scheme) {
   await p.locator('[data-k="pub-go"]').click();
   await p.locator('[data-k="pub-open"]').waitFor({ timeout: 30000 });
   st = await get("/__fake/github");
-  check(st.pushes === 2 && st.tip === outside.tip, "nothing was pushed over the commit made outside Bird");
+  check(st.pushes === 3 && st.tip === outside.tip, "nothing was pushed over the commit made outside Bird");
   await shot(p, "g5-en-ligne-direct", w, scheme);
   await p.locator('[data-k="pub-close"]').click();
   check(errs.length === 0, "no page error: " + errs.join(" | "));

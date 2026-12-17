@@ -71,12 +71,12 @@ test("where the data goes: a project ref as the server checks it, or an organiza
 
 test("the card's « Données » row: what is done to each table, who reads it; a conflict blocks « Publier »", () => {
   const x = P.tableLine({ name: "guests", access: "public-read", action: "extend", add: ["plus_one"], columns: [{ name: "name" }, { name: "plus_one" }] });
-  assert.deepEqual(x, { name: "guests", act: "pub.data.act.extend", vars: { list: "plus_one" }, bad: false, access: "pub.data.access.public-read", columns: ["name", "plus_one"] });
+  assert.deepEqual(x, { name: "guests", act: "pub.data.act.extend", vars: { list: "plus_one" }, bad: false, also: "", access: "pub.data.access.public-read", columns: ["name", "plus_one"] });
   assert.equal(P.tableLine({ name: "n", access: "anything", action: "drop" }).act, "pub.data.act.create"); // unknown: never a made-up action
   assert.equal(P.tableLine({ name: "n", access: "anything" }).access, "pub.data.access.owner-only"); // the stricter reading
   assert.equal(P.tableLine({ name: "n", action: "conflict" }).bad, true);
   for (const lang of ["fr", "en"])
-    for (const k of ["create", "extend", "keep", "conflict"]) assert.ok(P.PUB_STRINGS[lang][`pub.data.act.${k}`], k);
+    for (const k of ["create", "extend", "access", "keep", "conflict"]) assert.ok(P.PUB_STRINGS[lang][`pub.data.act.${k}`], k);
   assert.equal(P.canPublish({ confirm: "tok", data: { blocked: [] } }, []), true);
   assert.equal(P.canPublish({ confirm: "tok", data: { blocked: ["guests"] } }, []), false);
   // the data step comes first, with its own label
@@ -261,4 +261,56 @@ test("the last event names the route taken without touching the steps", () => {
   let steps = P.stepsFor(false, ["github", "project", "deploy", "verify"]);
   steps = P.applyEvent(steps, { step: "verify", state: "done" });
   assert.equal(P.applyEvent(steps, { done: true, route: "direct" }), steps);
+});
+
+test("review: the « Trajet » row only when a repository is concerned, its box, the hidden files the repository receives", () => {
+  // no repository: no row (the card is as it was before the route existed)
+  for (const card of [{}, { route: { kind: "direct", push: false } }]) assert.deepEqual([P.routeOf(card).shown, P.routeOf(card).keep], [false, null]);
+  const git = P.routeOf({ route: { kind: "git", repo: "ines/invites", branch: "main", push: true, also: [".github/x.yml"] } });
+  assert.deepEqual([git.shown, git.keep, git.hidden, git.also], [true, { on: true }, [], [".github/x.yml"]]);
+  // « push »: the hidden files go to the repository, named there with how many more
+  const push = P.routeOf({ route: { kind: "push", repo: "a/b", branch: "main", push: true, why: "git_inexact", message: "…", hidden: [".env.example", ".notes/a.md", 3], hidden_more: 4 } });
+  assert.deepEqual([push.kind, push.shown, push.keep, push.hidden, push.more], ["direct", true, { on: true }, [".env.example", ".notes/a.md"], 4]);
+  // the person unticked the box: a direct upload, the box offered again, unticked
+  const off = P.routeOf({ route: { kind: "direct", repo: "a/b", branch: "main", off: true, push: false } });
+  assert.deepEqual([off.shown, off.keep, off.sub], [true, { on: false }, "pub.route.direct.sub"]);
+  // nothing goes to the repository for a reason of its own (it moved, a key…): no box to tick
+  assert.equal(P.routeOf({ route: { kind: "direct", repo: "a/b", branch: "main", why: "git_diverged", message: "…", push: false } }).keep, null);
+  assert.equal(P.routeOf({ route: { kind: "direct", repo: "a/b", hidden: ["x"] } }).hidden.length, 0); // only on « push »
+  for (const lang of ["fr", "en"]) {
+    assert.match(P.PUB_STRINGS[lang]["pub.route.keep"], /\{repo\}/);
+    assert.match(P.PUB_STRINGS[lang]["pub.route.hidden"], /\{list\}/);
+    assert.ok(P.PUB_STRINGS[lang]["pub.l2.regionfail"]);
+  }
+  assert.equal(P.PUB_STRINGS.fr["pub.route.hidden"], "Aussi dans votre dépôt, non publiés : {list}");
+  assert.equal(P.PUB_STRINGS.en["pub.route.keep"], "Save this version to {repo}");
+});
+
+test("review: a table whose readers change says so on the card", () => {
+  assert.equal(P.tableLine({ name: "notes", access: "owner-only", action: "access" }).act, "pub.data.act.access");
+  const x = P.tableLine({ name: "notes", access: "owner-only", action: "extend", add: ["seen"], reaccess: true });
+  assert.deepEqual([x.act, x.also, x.vars.list], ["pub.data.act.extend", "pub.data.act.access", "seen"]);
+  assert.equal(P.tableLine({ name: "n", action: "keep", reaccess: true }).also, ""); // only with new columns
+  // the sentence under the tables never says « nothing is changed » when a read rule is
+  assert.equal(P.rlsKey([{ action: "keep" }, { action: "create" }]), "pub.data.rls");
+  assert.equal(P.rlsKey([{ action: "keep" }, { action: "access" }]), "pub.data.rls.access");
+  assert.equal(P.rlsKey([{ action: "extend", reaccess: true }]), "pub.data.rls.access");
+  assert.doesNotMatch(P.PUB_STRINGS.fr["pub.data.rls.access"], /ni modifié/);
+  assert.doesNotMatch(P.PUB_STRINGS.en["pub.data.rls.access"], /or changed/);
+  assert.equal(P.PUB_STRINGS.fr["pub.data.act.access"], "règle de lecture mise à jour");
+  assert.equal(P.PUB_STRINGS.en["pub.data.act.access"], "read rule updated");
+});
+
+test("review: the dialog keeps the version it is about, reads its status, never loops, and says data only when used", () => {
+  const src = readFileSync(new URL("../../birds/web/static/canvas-publish.js", import.meta.url), "utf8");
+  const other = src.slice(src.indexOf("function otherProject()"), src.indexOf("async function run("));
+  assert.ok(other.length > 0 && !/head\s*=/.test(other), "« Changer » keeps the version (« Revenir à cette version »)");
+  assert.match(src, /statusOf\(ctx, head\)/);
+  assert.match(src, /if \(flow\.reread\) return failure\(/); // a second unknown plan is said, not read again forever
+  assert.match(src, /pub\.data\?\.used && pub\.data\.tables/);
+  assert.doesNotMatch(src, /flow\.regions\[c\.org\] = \{ regions: \[\]/); // a failure is never kept as « no region »
+  const manage = readFileSync(new URL("../../birds/web/static/canvas-publish-manage.js", import.meta.url), "utf8");
+  assert.doesNotMatch(manage, /pub\.data &&/);
+  const settings = readFileSync(new URL("../../birds/web/static/publish-settings.js", import.meta.url), "utf8");
+  assert.doesNotMatch(settings, /draw(?:Data)?\(\{ \.\.\.cfg|draw(?:Data)?\(cfg, err\.message/); // both blocks redraw from the last state
 });

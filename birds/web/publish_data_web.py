@@ -435,7 +435,8 @@ def register(app: FastAPI, k: SimpleNamespace) -> SimpleNamespace:
         out = {"mode": "existing" if ref else "new", "file": pdata.CONFIG_FILE, "terms": TERMS,
                "project": {"name": project["name"], "ref": ref, "region": project["region"],
                            **({"org": project["org_name"]} if not ref else {})},
-               "tables": [{**t, "action": by[t["name"]]["action"], "add": by[t["name"]]["add"]} for t in tables],
+               "tables": [{**t, "action": by[t["name"]]["action"], "add": by[t["name"]]["add"],
+                           **({"reaccess": True} if by[t["name"]].get("reaccess") else {})} for t in tables],
                "blocked": blocked,
                **({"message": k.msg("supabase_conflict", lang)} if blocked else {})}  # fmt: skip
         signed = None if blocked else {"m": out["mode"], "ref": ref, "org": org, "region": region,

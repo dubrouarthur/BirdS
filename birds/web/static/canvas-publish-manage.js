@@ -108,7 +108,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
         on && pub.url && h("button", { type: "button", class: "pb-link", "data-k": "pub-m-copy", text: t("pub.copy"), onclick: (e) => copyText(pub.url, t("pub.copied"), { button: e.currentTarget }) })),
       row("pub.m.where", `Vercel${pub.team ? ` · ${t("pub.team", { team: pub.team })}` : ""}`),
       pub.github?.repo && row("pub.m.code", `GitHub · ${pub.github.repo}`, pub.github.commit && h("small", null, h("code", { text: pub.github.commit }))),
-      pub.data && row("pub.m.data", t("pub.m.data.v", { name: pub.data.name }), pub.data.tables?.length > 0 && h("small", null, h("code", { text: pub.data.tables.join(", ") }))),
+      pub.data?.used && row("pub.m.data", t("pub.m.data.v", { name: pub.data.name }), pub.data.tables?.length > 0 && h("small", null, h("code", { text: pub.data.tables.join(", ") }))),
       row("pub.card.cost", t("pub.card.cost.v"), " ", h("a", { class: "pb-link", href: pd.TERMS, target: "_blank", rel: "noopener noreferrer", text: t("pub.terms") })));
     const linked = !!status.vercel?.connected;
     const off = on && linked && danger({
@@ -137,7 +137,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
     const back = !linked && h("button", { type: "button", class: "btn btn-outline btn-small", "data-k": "pub-m-reconnect", text: t("pub.m.reconnect"),
       onclick: () => { dialog.close(); kit.openPublish(ctx); } });
     return [rows,
-      off && h("section", { class: "pb-m-zone" }, h("h3", { class: "pb-m-h", text: t("pub.m.off") }), h("p", { class: "pb-note", text: [t("pub.m.off.what"), pub.data && t("pub.m.off.data")].filter(Boolean).join(" ") }), off),
+      off && h("section", { class: "pb-m-zone" }, h("h3", { class: "pb-m-h", text: t("pub.m.off") }), h("p", { class: "pb-note", text: [t("pub.m.off.what"), pub.data?.used && t("pub.m.off.data")].filter(Boolean).join(" ") }), off),
       h("section", { class: "pb-m-zone" }, h("h3", { class: "pb-m-h", text: t("pub.m.account") }),
         h("p", { class: "pb-note", text: linked ? t("pub.m.dis.what") : t("pub.m.dis.gone") }), dis, back)];
   }

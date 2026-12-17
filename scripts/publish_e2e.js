@@ -92,6 +92,7 @@ async function walk(browser, w, scheme) {
   check(cardText.includes("invites-de-la-fete.vercel.app"), "the card shows the address");
   check(/3 (fichiers|files)/.test(cardText), "the card counts the files");
   check(cardText.includes("ines-martin"), "the card names the Vercel team it publishes to");
+  check((await p.locator('[data-k="pub-route"]').count()) === 0, "no repository linked: no « Trajet » row on the card");
   await shot(p, "f4-carte", w, scheme);
   await p.locator('[data-k="pub-name-edit"]').click();
   await p.locator('[data-k="pub-name"]').fill("Invités Inès");

@@ -426,6 +426,8 @@ class FakeSupabase:
             return self._j(200, self.orgs)
         if path == "/v1/projects/available-regions" and method == "GET":
             assert q.get("organization_slug") and any(o["slug"] == q["organization_slug"][0] for o in self.orgs)
+            if "regions" in self.fail:  # the endpoint is beta: it may well answer an error
+                return self._j(503, {"message": "Service Unavailable"})
             groups = [{"name": "Europe", "code": "emea", "type": "smartGroup"}, {"name": "Americas", "code": "americas", "type": "smartGroup"},
                       {"name": "Asia-Pacific", "code": "apac", "type": "smartGroup"}]
             return self._j(200, {"recommendations": {"smartGroup": groups[0], "specific": []}, "all": {"smartGroup": groups, "specific": []}})

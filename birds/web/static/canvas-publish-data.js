@@ -75,6 +75,7 @@ export const PUB_STRINGS = {
     "pub.l2.new.what": "Bird crée le projet dans votre compte Supabase. Il compte dans votre offre, selon leurs conditions.",
     "pub.l2.unlinked": "La connexion à Supabase n'a pas abouti. Rien n'a été modifié.",
     "pub.l2.loadfail": "Bird n'a pas pu lire vos projets Supabase.",
+    "pub.l2.regionfail": "Bird n'a pas pu lire les régions que Supabase propose.",
     "pub.terms.data": "Voir les conditions de Supabase",
     "pub.card.data": "Données",
     "pub.data.existing": "Votre projet Supabase « {name} »",
@@ -82,10 +83,12 @@ export const PUB_STRINGS = {
     "pub.data.new.pass": "Bird génère le mot de passe de la base et ne le garde nulle part : vous pouvez en définir un dans Supabase.",
     "pub.data.new.cost": "Un projet de plus sur votre compte Supabase, selon leurs conditions.",
     "pub.data.rls": "Sécurité au niveau des lignes activée sur chaque table. Rien de ce qui existe n'est supprimé ni modifié.",
+    "pub.data.rls.access": "Sécurité au niveau des lignes activée sur chaque table. Rien n'est supprimé ; seule la règle de lecture posée par Bird change, là où c'est indiqué.",
     "pub.data.file": "Ajouté à l'app : {file} (adresse et clé publique du projet, jamais la clé secrète).",
     "pub.data.act.create": "à créer",
     "pub.data.act.extend": "colonnes ajoutées : {list}",
     "pub.data.act.keep": "déjà prête",
+    "pub.data.act.access": "règle de lecture mise à jour",
     "pub.data.act.conflict": "existe déjà, non créée par Bird",
     "pub.data.access.public-read": "lecture par tous, écriture par son auteur connecté",
     "pub.data.access.owner-only": "lecture et écriture par son auteur connecté seulement",
@@ -155,6 +158,8 @@ export const PUB_STRINGS = {
     "pub.route.direct.sub": "Bird envoie les fichiers à Vercel.",
     "pub.route.push.sub": "Cette version est aussi enregistrée dans {repo}, branche {branch}.",
     "pub.route.also": "Aussi dans le dépôt, donc en ligne : {list}",
+    "pub.route.hidden": "Aussi dans votre dépôt, non publiés : {list}",
+    "pub.route.keep": "Enregistrer cette version dans {repo}",
     "pub.card.where.v": "Votre compte Vercel · espace {team}",
     "pub.card.where.plain": "Votre compte Vercel",
     "pub.card.other": "Cette app a été publiée avec une autre connexion Vercel. Elle sera publiée ici comme une nouvelle app ; l'ancienne adresse reste en ligne sur l'autre compte.",
@@ -277,6 +282,7 @@ export const PUB_STRINGS = {
     "pub.l2.new.what": "Bird creates the project in your Supabase account. It counts in your plan, under their terms.",
     "pub.l2.unlinked": "The connection to Supabase did not finish. Nothing was changed.",
     "pub.l2.loadfail": "Bird could not read your Supabase projects.",
+    "pub.l2.regionfail": "Bird could not read the regions Supabase offers.",
     "pub.terms.data": "See Supabase's terms",
     "pub.card.data": "Data",
     "pub.data.existing": "Your Supabase project “{name}”",
@@ -284,10 +290,12 @@ export const PUB_STRINGS = {
     "pub.data.new.pass": "Bird generates the database password and keeps it nowhere: you can set one in Supabase.",
     "pub.data.new.cost": "One more project on your Supabase account, under their terms.",
     "pub.data.rls": "Row level security enabled on every table. Nothing that exists is deleted or changed.",
+    "pub.data.rls.access": "Row level security enabled on every table. Nothing is deleted; only the read rule Bird set changes, where shown.",
     "pub.data.file": "Added to the app: {file} (the project's address and public key, never the secret key).",
     "pub.data.act.create": "to create",
     "pub.data.act.extend": "columns added: {list}",
     "pub.data.act.keep": "already there",
+    "pub.data.act.access": "read rule updated",
     "pub.data.act.conflict": "already exists, not created by Bird",
     "pub.data.access.public-read": "read by anyone, written by its signed-in author",
     "pub.data.access.owner-only": "read and written by its signed-in author only",
@@ -357,6 +365,8 @@ export const PUB_STRINGS = {
     "pub.route.direct.sub": "Bird sends the files to Vercel.",
     "pub.route.push.sub": "This version is also saved to {repo}, branch {branch}.",
     "pub.route.also": "Also in the repository, so online: {list}",
+    "pub.route.hidden": "Also in your repository, not published: {list}",
+    "pub.route.keep": "Save this version to {repo}",
     "pub.card.where.v": "Your Vercel account · team {team}",
     "pub.card.where.plain": "Your Vercel account",
     "pub.card.other": "This app was published with another Vercel connection. It will be published here as a new app; the previous address stays online on the other account.",
@@ -506,12 +516,21 @@ export function stepsFor(after, list) {
   return [...ids, ...(after ? ["code"] : [])].map((id) => ({ id, state: "wait" }));
 }
 
-/** What the card says of the route: through the repository, or a direct upload (and whether the code is saved too). */
+/**
+ * What the card says of the route: through the repository, or a direct upload (and whether the code is saved too).
+ * ``shown``: a repository is concerned (without one, the card has no « Trajet » row). ``keep``: the box « Enregistrer
+ * cette version dans … » ({on}), offered whenever the version goes to the repository or the person unticked it.
+ * ``hidden`` (+ ``more``): the hidden files that go to the repository without being published (« push » route).
+ */
 export function routeOf(card) {
   const r = card?.route || {};
   const names = { repo: r.repo || "", branch: r.branch || "" };
-  if (r.kind === "git" && r.repo) return { kind: "git", title: "pub.route.git", sub: "pub.route.git.sub", names, also: Array.isArray(r.also) ? r.also : [] };
-  return { kind: "direct", title: "pub.route.direct", names, also: [],
+  const list = (x) => (Array.isArray(x) ? x.filter((p) => typeof p === "string") : []);
+  const push = r.kind === "push";
+  const base = { names, shown: !!r.repo, keep: r.repo && (r.push || r.off) ? { on: !!r.push } : null,
+    hidden: push ? list(r.hidden) : [], more: push ? Math.max(0, Number(r.hidden_more) || 0) : 0 };
+  if (r.kind === "git" && r.repo) return { ...base, kind: "git", title: "pub.route.git", sub: "pub.route.git.sub", also: list(r.also) };
+  return { ...base, kind: "direct", title: "pub.route.direct", also: [],
     sub: typeof r.message === "string" && r.message ? null : r.push && r.repo ? "pub.route.push.sub" : "pub.route.direct.sub",
     message: typeof r.message === "string" ? r.message : "" };
 }
@@ -555,13 +574,20 @@ export function lineReader() {
   };
 }
 
-/** One table of the card's « Données » row: what will be done to it and who may read it, as message keys. */
+/**
+ * One table of the card's « Données » row: what will be done to it and who may read it, as message keys. ``also``:
+ * the read rule set back to the plan's as well, for a table that gets new columns.
+ */
 export function tableLine(table) {
-  const act = ["create", "extend", "keep", "conflict"].includes(table?.action) ? table.action : "create";
+  const act = ["create", "extend", "access", "keep", "conflict"].includes(table?.action) ? table.action : "create";
   const access = table?.access === "public-read" ? "public-read" : "owner-only";
   return { name: String(table?.name || ""), act: `pub.data.act.${act}`, vars: { list: (table?.add || []).join(", ") }, bad: act === "conflict",
+    also: act === "extend" && table?.reaccess === true ? "pub.data.act.access" : "",
     access: `pub.data.access.${access}`, columns: (table?.columns || []).map((c) => c.name) };
 }
+
+/** The sentence under the card's tables: nothing that exists changes, or only Bird's own read rule where a table says so. */
+export const rlsKey = (tables) => ((tables || []).some((x) => x?.action === "access" || x?.reaccess === true) ? "pub.data.rls.access" : "pub.data.rls");
 
 /** « Publier » stays greyed until every warning is ticked; a blocking file or table leaves it greyed whatever is ticked. */
 export function canPublish(card, ticked) {

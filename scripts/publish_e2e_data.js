@@ -138,8 +138,16 @@ async function walk(browser, w, scheme) {
   // --- « Choisir un autre projet » → a new project, created by Bird in a region Supabase offers
   await p.locator('[data-k="pub-data-blocked"] [data-k="pub-data-other"]').click();
   await p.locator('[data-k="pub-data-project"]').waitFor();
+  // Supabase does not answer the regions: said on line 2 with « Réessayer », and the next try asks again
+  await get("/__fake/supabase?fail=regions");
   await p.locator('[data-k="pub-data-project"]').selectOption("new");
+  await p.locator('[data-k="pub-data-region-retry"]').waitFor({ timeout: 8000 });
+  check((await p.locator('[data-k="pub-data-note"]').innerText()).length > 0, "the regions that could not be read are said");
+  await shot(p, "d6-regions-echec", w, scheme);
+  await get("/__fake/supabase?fail=");
+  await p.locator('[data-k="pub-data-region-retry"]').click();
   await p.locator('[data-k="pub-data-region"]').waitFor();
+  check((await p.locator('[data-k="pub-data-note"]').count()) === 0, "once read, the note is gone");
   check((await p.locator('[data-k="pub-data-region"]').inputValue()) === "emea", "the region Supabase suggests is chosen first");
   await shot(p, "d6-nouveau-projet", w, scheme);
   await p.locator('[data-k="pub-continue"]').click();
@@ -187,6 +195,11 @@ async function walk(browser, w, scheme) {
   await p.locator('[data-k="pub-set-sb-connect"]').waitFor();
   check(await p.locator('[data-k="pub-set-off"]').count() === 1, "Vercel stays connected");
   await shot(p, "d8-deconnecte", w, scheme);
+  // then Vercel: the Supabase block keeps saying « non connecté » (never a stale « Connecté »)
+  await p.locator('[data-k="pub-set-off"]').click();
+  await p.locator('[data-k="pub-set-off-yes"]').click();
+  await p.locator('[data-k="pub-set-connect"]').waitFor({ timeout: 8000 });
+  check(await p.locator('[data-k="pub-set-sb-connect"]').count() === 1 && await p.locator('[data-k="pub-set-sb-off"]').count() === 0, "Supabase still disconnected after Vercel's « Déconnecter »");
   await p.locator(".cn-catalog").evaluate((d) => d.close());
   check(errs.length === 0, "no page error: " + errs.join(" | "));
   check(third.length === 0, "the page contacted no third party: " + third.join(" "));

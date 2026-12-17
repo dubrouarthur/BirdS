@@ -683,7 +683,12 @@ def test_a_table_that_becomes_owner_only_is_no_longer_readable_by_anyone(dsite):
     dsite.supabase.fail.add("noalter")
     r, events = base.run(dsite, {"project": pid, "confirm": card["confirm"]})
     assert events[-1]["error"]["code"] == "supabase_verify"
-    # with new columns too: « extend », and the change of readers is marked
+    # with new columns too: « extend », and the change of readers is marked, on the card as well
+    dsite.supabase.fail.discard("noalter")
+    plan2["tables"][1]["columns"].append({"name": "seen", "type": "boolean"})
+    new_version(dsite, pid, {"bird.data.json": json.dumps(plan2)})
+    card = prepare(dsite, pid).json()
+    assert [(t["action"], t["add"], t.get("reaccess")) for t in card["data"]["tables"]] == [("keep", [], None), ("extend", ["seen"], True)]
     have = {"guests": {"ours": True, "rls": True, "columns": ["id"], "reader": "public-read"}}
     one = {"version": 1, "tables": [{"name": "guests", "access": "owner-only", "columns": [{"name": "x", "type": "text", "required": False}]}]}
     assert pdata.actions(one, have) == [{"name": "guests", "action": "extend", "add": ["x"], "reaccess": True}]

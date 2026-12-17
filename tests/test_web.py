@@ -913,7 +913,12 @@ def test_static_payload_budget():
     # the project chooser with a new project's organization and region, the card's « Données » row and its blocking
     # table, the data step and what its failure says, Réglages' Supabase block with « Déconnecter », the landing page
     # for either account, the sentences in two languages). Measured 117997.
-    assert sum(p.stat().st_size for p in publish) < 118_597
+    # review of 17/12/2026 (+4.4 kB): the « Trajet » row only with a repository, its box « Enregistrer cette version
+    # dans … » on the card (remembered, the focus kept on it), the hidden files the repository receives, a read rule
+    # that changes (and the sentence under the tables that says so), the regions that could not be read
+    # (« Réessayer »), the version kept by « Changer », Réglages that never shows a stale Supabase state.
+    # Measured 122388.
+    assert sum(p.stat().st_size for p in publish) < 122_988
     assert not {p.name for p in publish} & set(assets.ENGINE)  # none is in the first screen's graph
     revisions |= publish
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}

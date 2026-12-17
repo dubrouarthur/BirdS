@@ -38,6 +38,7 @@ export function publishSettings(headers) {
       [h("dt", { text: t(k) }), h("dd", { text: t(v) })]),
     h("dt", { class: "sr-only", text: t("pub.terms") }),
     h("dd", { class: "pb-facts-link" }, h("a", { class: "pb-link", href: pd.TERMS, target: "_blank", rel: "noopener noreferrer", text: t("pub.terms") })));
+  let current = {}; // the last configuration drawn: both blocks redraw from it, so neither brings back a stale state
   const head = (stateEl, action, name = "Vercel") => h("div", { class: "pb-set-head" },
     h("div", { class: "pb-set-id" }, h("p", { class: "pb-set-name", text: name }), stateEl), action);
 
@@ -70,10 +71,11 @@ export function publishSettings(headers) {
             try {
               await call("/api/publish/supabase/disconnect", { confirm: true });
               say(t("pub.set.sb.disconnected"));
-              drawData({ ...cfg, supabase: { offered: true, connected: false } });
+              current = { ...current, supabase: { offered: true, connected: false } };
+              drawData(current);
               box.querySelector('[data-k="pub-set-sb-connect"]')?.focus();
             } catch (err) {
-              drawData(cfg, err.message);
+              drawData(current, err.message);
               box.querySelector('[data-k="pub-set-sb-off"]')?.focus();
             }
           } });
@@ -88,6 +90,7 @@ export function publishSettings(headers) {
   }
 
   function draw(cfg, error = "") {
+    current = cfg;
     drawData(cfg);
     const v = cfg.vercel || {};
     const note = error && h("p", { class: "pb-set-err pb-bad", role: "alert" }, icon("alert"), h("span", { text: error }));
@@ -127,10 +130,10 @@ export function publishSettings(headers) {
           try {
             await call("/api/publish/vercel/disconnect", { confirm: true });
             say(t("pub.set.disconnected"));
-            draw({ ...cfg, vercel: { connected: false } });
+            draw({ ...current, vercel: { connected: false } });
             box.querySelector('[data-k="pub-set-connect"]')?.focus();
           } catch (err) {
-            draw(cfg, err.message);
+            draw(current, err.message);
             box.querySelector('[data-k="pub-set-off"]')?.focus();
           }
         } });
