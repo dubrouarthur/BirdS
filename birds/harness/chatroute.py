@@ -51,6 +51,29 @@ def call_text(name: str, arguments) -> str:
 _CUT_PATH = re.compile(r'"(?:path|file_path)"\s*:\s*("(?:[^"\\]|\\.)*")')
 
 
+def unclosed_json(text: str) -> bool:
+    """A JSON text that stops before its end: inside a string, or with an object or an array still open. What the
+    output limit leaves of a call's arguments; a closed but broken text (a bad escape, a stray bracket) is not."""
+    depth, in_str, esc = 0, False, False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+            if depth < 0:
+                return False
+    return in_str or depth > 0
+
+
 class ChatDeltas:
     """Turns the chunks of a chat completion (streamed deltas, or one whole ``message``) into raw text pieces.
 
@@ -69,6 +92,7 @@ class ChatDeltas:
         self.incomplete_calls = False
         self.cut: dict | None = None  # {name, path} of the call the output limit cut (never executed)
         self.finish: str | None = None
+        self.at_limit = False  # the provider's usage says the output used all of max_tokens (llm.py sets it)
 
     def _reasoning(self, text: str) -> str:
         if not text:
@@ -134,6 +158,18 @@ class ChatDeltas:
                 self.incomplete_calls = True
         return out
 
+    def _limit_cut(self) -> bool:
+        """The last call's arguments are a JSON text that stops before its end (``unclosed_json``), or do not parse
+        while the usage says every output token was spent: the output limit cut the call."""
+        args = self.calls[max(self.calls)].get("arguments")
+        if not isinstance(args, str) or not args.strip():
+            return False
+        try:
+            json.loads(args)
+        except ValueError:
+            return unclosed_json(args) or self.at_limit
+        return False
+
     def flush(self) -> str:
         """What is left at the end of the generation: held content, the reasoning closed when the model finished
         (never when the length limit cut it: the harness's own budget forcing handles that), then the calls."""
@@ -142,6 +178,13 @@ class ChatDeltas:
     def flush_parts(self) -> tuple[str, str]:
         """Keep provider-validated calls apart from held prose, including on the last chunk."""
         out = calls = ""
+        if self.finish != "length" and self.calls and self._limit_cut():
+            # The output limit cut the last call, whatever the provider says: on the HF router, primeintellect,
+            # deepinfra and nextbit end it with « tool_calls » and the JSON prefix of its arguments (featherless-ai
+            # says « length »; measured 17/12/2026). Read as « tool_calls », it was a malformed call: the model sent
+            # the same long file again, three times, then nothing (production, the lawnmower game, « La génération
+            # s'est interrompue sans réponse exploitable »). As a cut, the loop asks for the file in parts.
+            self.finish = "length"
         ended = self.finish not in ("length",)
         if self.held:
             out += (TEXT_CLOSE if ended else "") + self.held

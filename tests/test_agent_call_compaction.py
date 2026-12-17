@@ -102,7 +102,9 @@ def test_compaction_only_shortens_programs_of_older_complete_batches(tmp_path):
     queued = msgs[2]["tool_calls"]
     run = Run()
     agent_for(tmp_path, None, window=4096)._fit_window(msgs, [], False, 1, run)
-    assert run.shrunk == 1 and msgs[:2] == before[:2] and msgs[3:] == before[3:]
+    # the newest batch alone fills this window: the older programs go down every tier (SHRUNK_RESULT, SHRUNK_TURN,
+    # SHRUNK_TIGHT), the short results stay as they are
+    assert run.shrunk == 3 and msgs[:2] == before[:2] and msgs[3:] == before[3:]
     assert queued == before[2]["tool_calls"]  # may be shared with queue, step or checkpoint
     old = msgs[2]["tool_calls"]
     assert old[2] == queued[2]

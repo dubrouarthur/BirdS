@@ -66,6 +66,20 @@ def test_command_is_preserved_and_can_check_a_new_revision(project, tmp_path, fa
     assert final.report["work"]["runs"] == len(fake_runner.calls)
 
 
+def test_empty_steps_after_a_write_name_the_files_written(project, tmp_path):  # noqa: F811
+    # production 17/12/2026 (the lawn mower game): files written, then the model's steps came back empty and the turn
+    # ended on « La génération s'est interrompue sans réponse exploitable » alone over a project that had moved
+    projects, token, repo = project
+    policy = work.WorkPolicy(end_gates=0)
+    loop, messages, llm = loop_for(projects, token, [STYLE, "", "", "Ne doit jamais sortir."], tmp_path, policy=policy)
+    loop.project["todos"] = [{"text": "Créer le script", "status": "in_progress"}]
+    final = loop.run(messages)
+    assert "style.css" in repo.files_at()
+    assert final.stop_reason == "empty_output" and final.answer == work.EMPTY_AFTER_WRITES["fr"].format(files="style.css")
+    assert "interrompue" not in final.answer and "jamais" not in final.answer
+    assert len(llm.prompts) == 3 and final.report["work"]["writes"] == 1
+
+
 @pytest.mark.parametrize("twice", [False, True])
 def test_silent_step_with_work_left_gets_one_next_step(project, tmp_path, twice):  # noqa: F811
     projects, token, repo = project

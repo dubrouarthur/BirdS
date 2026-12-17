@@ -627,9 +627,13 @@ class CompletionsClient:
                                        conv.feed if conv is not None else None, deadline=deadline, cancel=cancel)
                 if conv is not None and not cutter.done:
                     conv.finish = conv.finish or meta.get("finish_reason")
+                    cap = body.get("max_tokens")
+                    conv.at_limit = type(tout) is int and type(cap) is int and 0 < cap <= tout
                     # The prose detector mistakes data rows or repeated HTML elements for a loop.
                     # Only a complete native batch, decoded separately from prose, gets this exemption.
                     tail, calls = conv.flush_parts()
+                    if conv.finish == "length":
+                        meta["finish_reason"] = "length"  # a call the limit cut, whatever the provider said
                     if tail:
                         on_piece(tail)
                     if calls and not cutter.done:

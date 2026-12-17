@@ -41,6 +41,7 @@ _DID = {
     "read_page": (("1 page lue", "{n} pages lues"), ("1 page read", "{n} pages read")),
     "read_file": (("1 fichier lu", "{n} fichiers lus"), ("1 file read", "{n} files read")),
     "run_python": (("1 calcul exécuté", "{n} calculs exécutés"), ("1 calculation run", "{n} calculations run")),
+    "run_command": (("1 commande exécutée", "{n} commandes exécutées"), ("1 command run", "{n} commands run")),
 }
 _OTHER = (("1 outil consulté", "{n} outils consultés"), ("1 tool consulted", "{n} tools consulted"))
 

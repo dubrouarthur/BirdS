@@ -222,3 +222,23 @@ def test_project_does_not_spend_another_generation_when_its_step_allowance_is_go
     run = loop.run(msgs)
     assert run.stop_reason == "empty_output" and "génération" in run.answer
     assert run.report["generations"] == len(llm.seen) == 1
+
+
+@pytest.mark.parametrize("last", ["Le résultat est 1 800.", None])
+def test_empty_outputs_after_steps_still_answer_from_their_results(tmp_path, last):
+    # production 17/12/2026: 26 sandbox commands, then the model's outputs came back empty and the turn ended on
+    # « La génération s'est interrompue sans réponse exploitable » alone. After steps that ran, the last answer writes
+    # from their results; when it comes back empty too, the give-up line names what was done (and the page its chips)
+    action = {"index": 0, "type": "function", "id": "calc",
+              "function": {"name": "calculate", "arguments": json.dumps({"question": "120*15"})}}
+    final = ({"content": last}, "stop") if last else ({}, "length")
+    run, calls = _factory(tmp_path, [({"tool_calls": [action]}, "tool_calls"), ({}, "length"), ({}, "length"), final],
+                          canvas=False, level="colibri")
+    assert [s.tool for s in run.steps] == ["calculate"] and not run.steps[0].error
+    assert len(calls) == 4 and len(run.usage) == 4
+    assert "génération" not in run.answer and "NEVER_SHOW" not in run.answer
+    if last:
+        assert run.stop_reason == "answer" and run.salvaged and "1 800" in run.answer
+    else:
+        assert run.stop_reason == "empty_output" and not run.salvaged
+        assert run.answer.startswith("J'ai déjà avancé : 1 outil consulté.") and "Choisissez" in run.answer

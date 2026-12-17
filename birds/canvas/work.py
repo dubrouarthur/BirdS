@@ -1056,6 +1056,15 @@ MODEL_UNCERTAIN = {
     "en": "The connection to the model was interrupted. Bird did not resend the request to avoid "
           "a duplicate charge. The work is incomplete.",
 }
+# the model's last step came back empty again after this turn wrote files: the loop's own record of them is said,
+# never « La génération s'est interrompue » alone over a project that moved (production 17/12/2026, the lawn mower
+# game: 2 files written, then « interrompue sans réponse exploitable »); the page offers « Continuer » (STOPPED)
+EMPTY_AFTER_WRITES = {
+    "fr": "Le projet a avancé (fichiers écrits : {files}), mais la dernière étape du modèle est revenue vide. "
+          "« Continuer » reprend là où le travail s’est arrêté.",
+    "en": "The project moved forward (files written: {files}), but the model's last step came back empty. "
+          "“Continue” picks up where the work stopped.",
+}
 SEGMENT_TOO_SHORT = {
     "fr": "Même après la reprise, il restait trop peu de temps pour interroger le modèle. Le travail reste inachevé.",
     "en": "Even after resuming, there was too little time left to call the model. The work is incomplete.",
@@ -1917,7 +1926,10 @@ class Loop:
                         # A hosted provider may ignore the thinking switch. Give it a distinct
                         # next step, keeping the tool results and this one retry across segments.
                         if resuming_empty or budget_left():
-                            return finish("empty_output", reflexion.EMPTY_RESULT[lang])
+                            written = [p for p, did in mem["files"].items() if did != "delete"]
+                            shown = ", ".join(written[-4:]) + (" …" if len(written) > 4 else "")
+                            return finish("empty_output", EMPTY_AFTER_WRITES[lang].format(files=shown) if written
+                                          else reflexion.EMPTY_RESULT[lang])
                         mem["plain"] = mem["resuming_empty"] = True
                         prepare_recovery()
                         continue

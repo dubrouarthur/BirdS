@@ -1593,6 +1593,10 @@ class AnswerStream:
 READ_TOOLS = ("web_search", "read_page", "read_file")
 SHRUNK_RESULT = 1500  # characters kept of an old tool result when the context overflows
 SHRUNK_TURN = 400  # and of an earlier turn of the conversation
+# the last tier of Agent._fit_window: what an older step's program and result keep when a long run of steps (30 sandbox
+# commands) still leaves no room for the next step's output (production 17/12/2026); at least 200, so both ends stay
+# (guard.truncate_both keeps only the head below that)
+SHRUNK_TIGHT = 240
 _SHRUNK_MARK = "\n[truncated: context full]"
 MAX_CONTEXT_RETRIES = 3  # consecutive refusals of one step, never a budget across successful steps
 
@@ -1660,16 +1664,19 @@ def _result_groups(messages, turn_at):
             yield i, calls, results
 
 
+# run_command: the sandbox's shell, where the model writes its Python as a heredoc (production 17/12/2026: 26 commands of
+# 1-2.5k characters each, never shortened, filled the window)
 _PROGRAM_FIELDS = {"run_python": "code", "make_deck": "code", "make_word": "code", "make_excel": "code",
-                   "run_office_script": "code", "write_file": "content"}
+                   "run_office_script": "code", "write_file": "content", "run_command": "command"}
 
 
-def _compact_programs(messages, turn_at, gap):
+def _compact_programs(messages, turn_at, gap, keep=SHRUNK_RESULT):
     """Elide old tool inputs in the conversation, never in the executed steps or a queued action.
 
     A long write can add 20k characters to every prompt while its result is just a path.
     Protect the newest complete batch for repairs and leave all tool results, paths, IDs,
     user messages, plans and calls still awaiting a result intact. Return characters freed.
+    ``keep``: the characters an elided program keeps (both ends).
     """
     freed = 0
     for i, calls, _ in list(_result_groups(messages, turn_at))[:-1]:
@@ -1678,9 +1685,9 @@ def _compact_programs(messages, turn_at, gap):
             field = _PROGRAM_FIELDS.get(fn.get("name"))
             args = fn.get("arguments")
             program = args.get(field) if field and isinstance(args, dict) else None
-            if not isinstance(program, str) or len(program) <= SHRUNK_RESULT:
+            if not isinstance(program, str) or len(program) <= keep:
                 continue
-            shorter = guard.truncate_both(program, SHRUNK_RESULT)
+            shorter = guard.truncate_both(program, keep)
             # Original arguments are shared with Step, its receipt and the duplicate guard.
             rendered = list(messages[i]["tool_calls"])
             rendered[pos] = {**call, "function": {**fn, "arguments": {**args, field: shorter}}}
@@ -1717,9 +1724,10 @@ def _excerpt(text, limit):
     return guard.truncate_both(text, limit)
 
 
-def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) -> bool:
+def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool, floor: int = SHRUNK_TURN) -> bool:
     """Recover the measured deficit in one pass. Keep indexes, call/result pairing, the latest
-    parallel batch, all user instructions (including steers) and the most recent reply."""
+    parallel batch, all user instructions (including steers) and the most recent reply. ``floor``: the characters
+    an older result keeps at least (both ends)."""
     from birds.harness.history import reply_excerpt
 
     steps = [(i, m) for i, m in enumerate(messages) if i > turn_at and m.get("role") == "assistant"]
@@ -1739,8 +1747,8 @@ def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) ->
     for _, _, results in list(_result_groups(messages, turn_at))[:-1]:
         for result in results:
             text = result.get("content")
-            if isinstance(text, str) and len(text) > SHRUNK_TURN:
-                result["content"] = _excerpt(text, max(SHRUNK_TURN, len(text) - left))
+            if isinstance(text, str) and len(text) > floor:
+                result["content"] = _excerpt(text, max(floor, len(text) - left))
                 left -= len(text) - len(result["content"])
                 if left <= 0:
                     return True
@@ -2199,19 +2207,25 @@ class Agent:
                    for path in webfiles.local_assets(f["text"]))
 
     def _last_answer(
-        self, messages: list[dict], lang: str, deadline: float, notes: list[str] | None = None
-    ) -> tuple[str, dict | None]:
+        self, messages: list[dict], lang: str, deadline: float, notes: list[str] | None = None, *,
+        turn_at: int | None = None, run: Run | None = None,
+    ) -> tuple[str, dict | None]:  # fmt: skip
         """One generation with no tools and no reasoning, asked to answer from what is already in the conversation.
         The instruction is a temporary last message: it is never kept in the history. ``notes`` (the run's result
-        memory) is repeated in it, so a result pushed out of view by later errors is not lost."""
+        memory) is repeated in it, so a result pushed out of view by later errors is not lost. With ``turn_at`` and
+        ``run``, the prompt is fitted to the window like a step's (``_fit_window``): a loop that ended because the
+        window was full must not ask its last answer in that same full window."""
         # The existing tool-free, non-thinking final attempt must still produce the promised files.
         prompt = CODE_LAST_CHANCE if self._new_code_page() else LAST_CHANCE
         text = prompt[lang if lang in prompt else "en"]
         if notes:
             text += ("\nRésultats obtenus : " if lang == "fr" else "\nResults so far: ") + " | ".join(notes[-6:])
         note = {"role": "user", "content": text}
+        asked = [*messages, note]
         try:
-            out, stream = self._generate(render_prompt(self.tok, [*messages, note], [], False), False, deadline)
+            rendered = (self._fit_window(asked, [], False, turn_at, run) if turn_at is not None and run is not None
+                        else render_prompt(self.tok, asked, [], False))
+            out, stream = self._generate(rendered, False, deadline)
         except EndpointError:
             return "", None
         parsed = parse_output(out.get("text") or "")
@@ -2794,7 +2808,12 @@ class Agent:
         until one came back, the client's own figure). When the prompt passes FULL_AT of the window, or leaves less
         than this step's output budget, the older steps' reasoning gives way (``trim_reasoning``) until it is under
         LOW_AT and the budget fits again. Large programs of earlier completed steps come next, even without
-        thinking. Tool results and the person's words are never touched here."""
+        thinking. When the step's output budget still does not fit, the older steps' results give way too, then
+        their programs and results down to a short excerpt (SHRUNK_TIGHT), always both ends: an engine that serves
+        exactly the window never refuses such a prompt, the client lowers ``max_tokens`` to the room left (llm.py)
+        and the output stops at its edge, a call cut or nothing at all (production 17/12/2026: 26 sandbox commands,
+        then three empty generations and « La génération s'est interrompue sans réponse exploitable »). The newest
+        batch, the person's words and the request are never touched here."""
         prompt = render_prompt(self.tok, messages, offered, thinking)
         window = self._window()
         if not window:
@@ -2821,6 +2840,21 @@ class Agent:
                 mark()
                 run.shrunk += 1
                 prompt = render_prompt(self.tok, messages, offered, thinking)
+            # an older program first (the model can write it again), then an older result, at each tier
+            tiers = ((_compact_programs, SHRUNK_TURN), (_shrink_gap, SHRUNK_TURN),
+                     (_compact_programs, SHRUNK_TIGHT), (_shrink_gap, SHRUNK_TIGHT))
+            for shrink, keep in tiers:
+                if len(prompt) / cpt + need + 64 <= window:
+                    break
+                gap = len(prompt) - int(target * cpt)
+                if shrink is _shrink_gap:
+                    freed = _shrink_gap(messages, turn_at, gap, thinking, floor=keep)
+                else:
+                    freed = _compact_programs(messages, turn_at, gap, keep=keep) > 0
+                if freed:
+                    mark()
+                    run.shrunk += 1
+                    prompt = render_prompt(self.tok, messages, offered, thinking)
         return prompt
 
     def _agent_reasoning(self) -> bool:
@@ -4143,7 +4177,11 @@ class Agent:
                         gen += 1
                         continue
                     run.stop_reason = "empty_output"
-                    content = reflex.EMPTY_RESULT["fr" if run.lang == "fr" else "en"]
+                    # after steps that ran, the last answer below writes from their results (as after the step
+                    # budget), then the give-up line naming them: never « La génération s'est interrompue » alone
+                    # after 26 sandbox commands (production 17/12/2026). With nothing gathered, a last generation
+                    # would only repeat the empty one
+                    content = "" if run.steps else reflex.EMPTY_RESULT["fr" if run.lang == "fr" else "en"]
                     break
                 retry_empty = False
                 if step_thinking and "</think>" not in text:
@@ -5110,7 +5148,14 @@ class Agent:
                     # agent vs Qwen Code: a program's output keeps its head AND its tail (the error is at the end)
                     cut = guard.truncate_both if (step.tool in _CODE_TOOLS and getattr(ctx, "agent_first", False)) \
                         else guard.truncate  # fmt: skip
-                    result = cut(result, min(cfg.max_result_chars, budget))
+                    limit = min(cfg.max_result_chars, budget)
+                    if af and step.tool in _CODE_TOOLS and step.decision != "rejected":
+                        # the window fitting makes room by shortening the older steps (_fit_window): the newest
+                        # command's output always keeps its two ends. Before, once the run's results had used
+                        # max_context_chars, every command answered « [truncated] » alone and the model, blind, ran
+                        # more commands until the turn ended with nothing (test_agent_window_overflow.py)
+                        limit = max(limit, min(cfg.max_result_chars, 2 * SHRUNK_RESULT))
+                    result = cut(result, limit)
                 if (af and step.tool == "lookup_entity" and not step.error and getattr(ctx, "office_subject", "")
                         and (step.info.get("widget") or {}).get("type") == "entity"):
                     # Append trusted directions after the wrapped external article. No article text enters this note.
@@ -5334,7 +5379,7 @@ class Agent:
             # The loop ended without a usable answer (tool calls that kept failing, the step budget, an empty or
             # broken output). Before giving up, one last generation with no tools and no reasoning: answer with what
             # was gathered. Cheap, and far better than a generic "could not answer".
-            last, used = self._last_answer(messages, run.lang, deadline, run.notes)
+            last, used = self._last_answer(messages, run.lang, deadline, run.notes, turn_at=turn_at, run=run)
             if used:  # the last generation counts in the receipt like any other
                 run.usage.append(
                     {
