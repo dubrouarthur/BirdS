@@ -59,7 +59,7 @@ async function journey(browser, width) {
       else details++;
       const owner = wrongOwner ? "different@example.test" : account.email;
       const images = url.searchParams.get("summary") === "true" ? {} :
-        { images: { label:"birdimage", enabled:true, count:1, percent:0.5, incomplete:false } };
+        { images: { label:"BirdImage v1", enabled:true, count:1, percent:0.5, incomplete:false } };
       return route.fulfill({ json: { ok: true, account: { email: owner }, usage, ...images } });
     }
     if (url.pathname === "/api/session/state") return route.fulfill({ json: {

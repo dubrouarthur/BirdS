@@ -23,7 +23,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
     messages: { used: 36, limit: 1000 }, agent: { used: 3, limit: 100 } };
   if (mobile && !free) Object.assign(quota.plan, { id: "essential", name: "Essentiel", price_cents: lang === "en" ? 199 : 100 });
   const usage = { month: "2026-12", percent: 0.14, simulation: true, version: 3 };
-  const images = { label: "birdimage", count: 3, enabled: true, percent: 0.08, incomplete: false,
+  const images = { label: "BirdImage v1", count: 3, enabled: true, percent: 0.08, incomplete: false,
     credit_cents: 50001, tokens: 90002 };
   const errors = [];
   let mode = "ok", requests = 0, history = 0;

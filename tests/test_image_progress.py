@@ -50,7 +50,7 @@ def test_my_own_image_usage_excludes_private_rates_and_detects_changes(patch, co
         assert "no-store" in res.headers["cache-control"]
         assert res.json()["usage"]["percent"] == 50
         assert res.json()["images"] == {"count": count, "percent": percent, "incomplete": percent is None,
-                                       "enabled": True, "label": "birdimage"}
+                                       "enabled": True, "label": "BirdImage v1"}
         assert not any(word in res.text for word in ("micros", "internal-upstream", "credit", "cost_"))
         db.plan = "free"
         assert "images" not in c.get(USE).json()
