@@ -38,13 +38,13 @@ def test_one_public_name_on_each_side():
     assert f'pricing.image_model === "{NAME}"' in (ROOT / "site" / "assets" / "cloud.js").read_text(encoding="utf-8")
 
 
-# A screen never spells the name by hand: it goes through the constant. The console maps the built-in endpoint's
-# stored label (the internal id) to the public name, the one place the id is written in browser code.
+# A screen never spells the name by hand: it goes through the constant. The console reads an endpoint's stored label
+# through one mapping (cloud-margin.js imageEndpointLabel), the one place the internal id is written in browser code.
 EXPECTED = {
     ("answers-i18n.js", f'export const IMAGE_PUBLIC_NAME = "{NAME}";'),
     ("cloud-margin.js", f'export const IMAGE_PUBLIC_NAME = "{NAME}";'),
+    ("cloud-margin.js", 'const IMAGE_BRAND = "birdimage";'),
     ("cloud.js", f'const imageName = pricing.image_model === "{NAME}" ? pricing.image_model : "";'),
-    ("admin-images.js", 'const endpointLabel = ep => legacy(ep.label) || ep.label === "birdimage" ? brand : ep.label;'),
 }
 
 

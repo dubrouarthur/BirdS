@@ -3,7 +3,8 @@
 // The session is the console's cookie (HttpOnly); writes carry the X-Bird-Admin header. A key is never typed here:
 // an entry names the environment variable that holds it. Every node is built with textContent (no HTML from data).
 
-import { DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, minimumImageDebit, unitEconomics } from "/admin/assets/cloud-margin.js";
+import { DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, imageEndpointLabel, minimumImageDebit, storedImageLabel,
+  unitEconomics } from "/admin/assets/cloud-margin.js";
 
 const TEXT = {
   fr: {
@@ -179,10 +180,10 @@ function resultNode(ep) {
   );
 }
 
-// the public name people read; the built-in endpoint is labelled with the internal id « birdimage » (IMAGE_BRAND)
+// the public name people read; an endpoint's label goes through the console's one mapping (cloud-margin.js)
 const brand = IMAGE_PUBLIC_NAME;
 const legacy = value => /qwen/i.test(value || "");
-const endpointLabel = ep => legacy(ep.label) || ep.label === "birdimage" ? brand : ep.label;
+const endpointLabel = imageEndpointLabel;
 
 function endpointCard(ep) {
   const off = !ep.enabled;
@@ -407,7 +408,8 @@ async function submit(event) {
   const fd = new FormData(event.target);
   const id = String(fd.get("id") || "").trim().toLowerCase(); // prettier-ignore
   const body = {
-    label: String(fd.get("label") || "").trim(),
+    label: storedImageLabel(String(fd.get("label") || "").trim()), // the public name kept: the internal id stored
+
     kind: String(fd.get("kind") || ""),
     base_url: String(fd.get("base_url") || "").trim(),
     model: String(fd.get("model") || "").trim(),

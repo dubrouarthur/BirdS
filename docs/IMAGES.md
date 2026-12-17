@@ -126,9 +126,11 @@ v1 · version 2 », « Image non générée ») et n'affiche ni le texte que l'o
 l'identifiant interne, le nom du fichier) ni le service qui l'a dessinée. Les textes lus par le modèle (résultat de
 l'outil, notes de l'agent) et les données (`source.model`, libellé de l'endpoint par défaut, métadonnées du fichier)
 gardent l'identifiant interne `IMAGE_BRAND` (« birdimage ») : les changer serait un changement de prompt, à mesurer
-avant / après. « Générée par IA » reste là où il informe : le texte alternatif, la copie de la fiche, les crédits des
-documents (« Illustration générée par IA · BirdImage v1 », « Illustration créée avec BirdImage v1 ») et les
-métadonnées du fichier téléchargé (marque IPTC « trainedAlgorithmicMedia », `ai_generated` dans la description EXIF).
+avant / après. La console lit ce libellé, comme celui d'une liste enregistrée avant le changement de nom, en « BirdImage
+v1 » (`imageEndpointLabel`) et le réenregistre en identifiant interne quand on le garde. « Générée par IA » reste là
+où il informe : le texte alternatif, la copie de la fiche, les crédits des documents (« Illustration générée par IA ·
+BirdImage v1 », « Illustration créée avec BirdImage v1 ») et les métadonnées du fichier téléchargé (marque IPTC
+« trainedAlgorithmicMedia », `ai_generated` dans la description EXIF).
 
 ## 5. Configuration
 

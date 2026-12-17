@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, suggestedAllowance, suggestedDebit, unitEconomics } from "../../birds/web/admin/cloud-margin.js";
+import { cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, imageEndpointLabel, storedImageLabel,
+  suggestedAllowance, suggestedDebit, unitEconomics } from "../../birds/web/admin/cloud-margin.js";
 
 function defaults() {
   return {
@@ -148,4 +149,19 @@ test("the plan pays for credits, then credits pay for models, VAT is applied onc
   assert.equal(suggestedAllowance(1), 0);
   for (const args of [[0],[1.2],[1,10000],[1,-1],[1,.1],[1e7+1]])
     assert.ok(Number.isNaN(suggestedAllowance(...args)));
+});
+
+test("an image endpoint reads with the public name, and keeping it stores the internal id back", () => {
+  assert.equal(IMAGE_PUBLIC_NAME, "BirdImage v1");
+  // the built-in endpoint (the internal id) and a list saved before the rename (an older engine's name)
+  for (const label of ["birdimage", "Qwen-Image (Hugging Face)", "qwen image"])
+    assert.equal(imageEndpointLabel({ id: "hf-qwen-image", label }), "BirdImage v1");
+  assert.equal(imageEndpointLabel({ id: "flux", label: "Flux (atelier)" }), "Flux (atelier)"); // an owner's own label
+  assert.equal(imageEndpointLabel({ id: "hf-image" }), "hf-image");
+  assert.equal(imageEndpointLabel({}), "");
+  assert.equal(imageEndpointLabel(undefined), "");
+  // the console's form shows the public name: kept as it is, the data keeps the server's own label
+  assert.equal(storedImageLabel("BirdImage v1"), "birdimage");
+  assert.equal(storedImageLabel("Flux (atelier)"), "Flux (atelier)");
+  assert.equal(storedImageLabel(""), "");
 });

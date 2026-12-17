@@ -49,6 +49,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         const visible = await page.locator("#main").evaluate(el => [el.innerText,
           ...Array.from(el.querySelectorAll("input:not([type=hidden])"), input => input.value)].join(" "));
         assert.doesNotMatch(visible, /qwen/i);
+        assert.doesNotMatch(visible, /birdimage/); // the internal id stays in the data
         assert.match(visible, /BirdImage v1/);
         assert.match(visible, /Apache-2.0/);
         assert.match(await page.title(), /^BirdImage v1 · /);
@@ -73,6 +74,8 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('input[name=steps]').fill("5");
       await save();
+      // the form shows the public name; kept as it is, the label is stored as the internal id, as the server wrote it
+      assert.equal(writes[0].label, "birdimage");
       assert.equal(writes[0].model, endpoint.model);
       assert.equal(writes[0].steps, 5);
       assert.equal(writes[0].license, endpoint.license);

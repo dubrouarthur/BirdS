@@ -2,6 +2,13 @@
 // The image model's public name in the console, as people read it everywhere else: the same string as
 // IMAGE_PUBLIC_NAME in birds/harness/imagegen.py and birds/web/static/answers-i18n.js (tests/test_image_public_name.py).
 export const IMAGE_PUBLIC_NAME = "BirdImage v1";
+// The built-in endpoint's stored label is the internal id (IMAGE_BRAND in birds/harness/imagegen.py) and a list saved
+// before the rename may still name the old engine: both read as the public name. A form that keeps the public name
+// stores the internal id back, so the data stays as the server wrote it (docs/IMAGES.md § 4).
+const IMAGE_BRAND = "birdimage";
+export const imageEndpointLabel = ep =>
+  /qwen/i.test(ep?.label || "") || ep?.label === IMAGE_BRAND ? IMAGE_PUBLIC_NAME : String(ep?.label || ep?.id || "");
+export const storedImageLabel = label => (label === IMAGE_PUBLIC_NAME ? IMAGE_BRAND : label);
 const valid = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
 const baseRates = ["input_micros", "output_micros", "cost_input_micros", "cost_output_micros"];
 export const cacheRates = ["cached_input_micros", "cost_cached_input_micros"];

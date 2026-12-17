@@ -1,5 +1,5 @@
 // Owner-only catalogue. Keep the numbers received from the server in memory for this view only.
-import { cacheRates, cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, includedOnPlan,
+import { cacheRates, cloudMargin, DEFAULT_MARGIN_BPS, formatMargin, IMAGE_PUBLIC_NAME, imageEndpointLabel, includedOnPlan,
   modelProblem, modelRates, suggestedAllowance, suggestedDebit, minimumImageDebit, unitEconomics } from "./cloud-margin.js";
 export { includedOnPlan };
 
@@ -833,6 +833,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const previous = Object.fromEntries(keys.map(k => [k, ep[k] ?? null]));
     const automated = msg("Automatique", "Automatic");
     const unit = msg("Image de 1 Mpx", "1 MP image");
+    // the endpoint as the console names it (cloud-margin.js), unless it is the public name the dialog's title says
+    const named = imageEndpointLabel(ep);
+    const what = [named !== IMAGE_PUBLIC_NAME && named, unit].filter(Boolean).join(" · ");
     const explanation = msg("Une image de 1 024 × 1 024 px vaut 1 Mpx. Les tarifs automatiques sont indicatifs. Le décompte suit les unités facturées.",
       "A 1,024 × 1,024 px image is 1 MP. Automatic rates are estimates. Usage follows billed units.");
     const rows = operations.map(([name, c, p, state]) => {
@@ -846,7 +849,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const edit = msg("Modifier les tarifs", "Edit rates");
     function open(back) {
       const { dlg, form, error, submit, actions, showError, reject, saving } = modal(IMAGE_PUBLIC_NAME + " · " + edit, back);
-      form.append(note([ep.label || ep.id, unit].join(" · ")), note(referenceNote));
+      form.append(note(what), note(referenceNote));
       const inputs = {};
       function input(key) {
         const decimal = v => v == null ? "" : String(v / 1e6).replace(".", msg(",", "."));
@@ -903,7 +906,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         }
         if (!summary.length) return dlg.close();
         if (!await askConfirm({ primary:true, title:msg(`Appliquer ces tarifs à ${IMAGE_PUBLIC_NAME} ?`, `Apply these rates to ${IMAGE_PUBLIC_NAME}?`),
-          body:[ep.label || ep.id, unit, ...summary].join(" · "), ok:save })) return;
+          body:[what, ...summary].join(" · "), ok:save })) return;
         if (!current() || !dlg.open) return dlg.close();
         saving(true);
         const r = await call("/api/admin/images/" + encodeURIComponent(ep.id) + "/rates", {
