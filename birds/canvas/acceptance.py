@@ -41,6 +41,7 @@ SCHEMA = {
         "properties": {
             "name": {"type": "string", "minLength": 1, "maxLength": 80},
             "page": {"type": "string", "maxLength": 80},
+            "at": {"type": "string", "enum": ["phone"]},
             "steps": {"type": "array", "maxItems": STEPS, "items": {
                 "type": "object", "additionalProperties": False, "required": ["do"],
                 "properties": {
@@ -73,7 +74,10 @@ HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, st
        "filter), check the way back too (paused: at rest; resumed: moving again). A site of several pages: a check "
        "plays on the entry page unless it names another one, {\"page\":\"order.html\", \"name\":…, \"steps\":…, "
        "\"expect\":…}; links between pages are not followed during a check, so state one check per page that has "
-       "something to do. A check must fail when the feature is broken: end on a result only that feature produces "
+       "something to do. A check plays on a wide screen (1280 px) unless it says {\"at\":\"phone\", …}: then it "
+       "plays on a phone (360 px, touch). State \"at\":\"phone\" for whatever only a phone shows (a burger menu "
+       "that opens and closes, touch buttons, a layout that changes below a breakpoint): on a wide screen those "
+       "controls are hidden and the check would fail for no defect. A check must fail when the feature is broken: end on a result only that feature produces "
        "({\"text\"} / {\"gone\"}); {\"changed\":true} passes as soon as anything reacts, so keep it for a "
        "<canvas>, and name each check for what its steps really do. A check describes what the person asked "
        "for, as they would want it: never something no player or user wants. A game: the first check proves it "
@@ -155,7 +159,8 @@ def clean(raw) -> list[dict]:
         page = str(c.get("page") or "").strip().removeprefix("./")
         page = page if _PAGE.fullmatch(page) and ".." not in page else ""
         out.append({"name": " ".join(str(c.get("name") or "").split())[:80] or f"check {len(out) + 1}",
-                    "steps": steps[:STEPS], "expect": expect, **({"page": page} if page else {})})
+                    "steps": steps[:STEPS], "expect": expect, **({"page": page} if page else {}),
+                    **({"at": "phone"} if c.get("at") == "phone" else {})})
         if len(out) > MAX:
             break
     return out
@@ -175,6 +180,12 @@ class Outcome:
 
 _MISSING = "no receipt returned"
 _NOT_STARTED = "not run: the check's time was spent"  # check_page.cjs runCheck, before opening the page
+# A check stated for a phone, a browser that only plays at 1280 px (a runner whose /healthz lists no
+# ``check.accept.at``), and a failure there: a burger menu is hidden on a wide screen, so that failure says nothing
+# of the page. Owner's report, 17/12/2026 (a mini-site): « le menu mobile s'ouvre et se ferme » failed at desktop
+# width and the model « fixed » a menu that worked.
+_NO_PHONE = "stated for a phone, played at 1280 px only"
+PHONE_W = 360
 
 
 @dataclass(frozen=True)
@@ -221,7 +232,7 @@ class Result:
             if o.vacuous:
                 out.append(f"acceptance check « {o.name} » proves nothing: {o.why}")
                 continue
-            line = f"acceptance check « {o.name} » failed: {o.why or 'not run'}"
+            line = f"acceptance check « {o.name} » failed{_where(o)}: {o.why or 'not run'}"
             seen = o.facts.get("controls")
             if seen:
                 line += f" (controls on the page: {', '.join(str(x) for x in seen[:8])})"
@@ -240,13 +251,15 @@ class Result:
             return f"Acceptance checks not run ({self.reason})."
         rows = [f"Acceptance checks: {self.passed}/{len(self.played)} passed." if self.played
                 else "Acceptance checks unverified: no completed result."]
-        rows += [f"- ok: {o.name}" for o in self.played if o.passed]
+        rows += [f"- ok{_where(o)}: {o.name}" for o in self.played if o.passed]
         rows += [f"- {x}" for x in self.failures()]
         if self.skipped:
             rows.append("- Incomplete checks are NOT a defect to fix. Do not replay actions that may have started.")
             for o in self.outcomes:
                 if o.timed:
-                    why = ("no result returned" if o.why == _MISSING else
+                    why = ("not checked on a phone (this browser played it at 1280 px, where a control only a "
+                           "phone shows is hidden: say in your answer that it was not checked)"
+                           if o.why == _NO_PHONE else "no result returned" if o.why == _MISSING else
                            "timed out before starting" if o.not_started else "timed out, action state uncertain")
                     rows.append(f"- {why}: « {o.name} »")
         start = next((o.facts["text_before"] for o in self.played if o.facts.get("text_before")), "")
@@ -257,6 +270,17 @@ class Result:
     def as_dict(self) -> dict:
         return {"status": self.status, "reason": self.reason, "passed": self.passed, "total": len(self.played),
                 "failed": [o.name for o in self.played if not o.passed][:6], "skipped": self.skipped}  # fmt: skip
+
+
+def _where(o: Outcome) -> str:
+    """« on a phone (360 px, touch) » for a check the browser played there, so a result is read where it was seen."""
+    return f" on a phone ({PHONE_W} px, touch)" if o.facts.get("width") == PHONE_W else ""
+
+
+def phone(cfg, client=None) -> bool:
+    """The runner plays a check at phone width when asked (``check.accept.at`` in /healthz)."""
+    accept = ((pagecheck.health(cfg, client) or {}).get("check") or {}).get("accept")
+    return isinstance(accept, dict) and "phone" in (accept.get("at") or ())
 
 
 def unavailable(reason: str) -> Result:
@@ -291,8 +315,9 @@ def parse(got: dict, seconds: float = 0.0, checks: list[dict] | None = None) -> 
                                       "text_at_start", "last_step") if isinstance(facts.get(k), bool)}  # fmt: skip
         if isinstance(facts.get("text_before"), str) and facts["text_before"].strip():
             keep["text_before"] = pagecheck._quote(facts["text_before"], 240)
-        if isinstance(facts.get("handlers"), int):
-            keep["handlers"] = facts["handlers"]
+        for k in ("handlers", "width"):
+            if isinstance(facts.get(k), int) and not isinstance(facts[k], bool):
+                keep[k] = facts[k]
         if isinstance(facts.get("text_after"), str):
             keep["text_after"] = pagecheck._quote(facts["text_after"], 240)
         if isinstance(facts.get("controls"), list):
@@ -437,7 +462,7 @@ def _preview_pair(batch: list[dict]) -> list[dict]:
     # The runner groups two loads at a time (an ordinary two-item batch is serial).
     # Never add a scheduling group, replace an action or trigger its separate touch replay.
     launch = launch_with_waits(first)
-    if (len(batch) not in (1, 2, 3, 5) or first.get("page") or (not launch and len(first["steps"]) != 1)
+    if (len(batch) not in (1, 2, 3, 5) or first.get("page") or first.get("at") or (not launch and len(first["steps"]) != 1)
             or any(c["name"] in ("before", "after") for c in batch[1:])):
         return []
     step = dict(first["steps"][0])
@@ -472,6 +497,13 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         return unavailable(why)
     if not pagecheck.previewable(doc):
         return unavailable("not_page")
+    # « at »: sent only to a runner that says it plays there. Otherwise the check is played at 1280 px like the
+    # others and a failure is not a verdict (``_NO_PHONE``): never a defect invented by the width.
+    narrow = {i for i, c in enumerate(checks) if c.get("at")}
+    if narrow and not phone(cfg, client):
+        checks = [{k: v for k, v in c.items() if k != "at"} for c in checks]
+    else:
+        narrow = set()
     t0 = time.monotonic()
     done: dict[int, Outcome] = {}
     todo = list(range(len(checks)))
@@ -559,6 +591,9 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
                 and not middle.passed and _norm(checks[index]["expect"]["text"]) in _norm(middle.facts.get("text_after"))):
             judged[index] = dataclasses.replace(outcome, passed=False, vacuous=True, why=PREMATURE)
     _verified_returns(checks, judged, probe)
+    for i in narrow & set(judged):
+        if judged[i].ran and not judged[i].timed and not judged[i].passed:
+            judged[i] = dataclasses.replace(judged[i], why=_NO_PHONE, timed=True, vacuous=False)
     first = judged[0]
     out = Result(status="ran", reason=reason, outcomes=tuple(judged.values()), seconds=time.monotonic() - t0,
                  after=after if first.ran and first.passed and not first.timed and not first.vacuous else None)
