@@ -96,6 +96,13 @@ Le contrat est celui de GitHub (`birds/web/codegit_web.py`) : **préparer** rend
 - **Déconnexion pendant une publication** : la fin de la publication relit l'enregistrement et ne réécrit jamais le
   secret scellé ; une déconnexion ou une reconnexion faite entre-temps reste. La liste « Créé par Bird » est tenue
   sous 3000 octets (lignes compactes, les apps retirées les plus anciennes sortent d'abord).
+- **Refus 403** : Bird lit `projectSelection` de l'installation (`GET /v1/integrations/configuration/{id}`).
+  « Autorisez Tous les projets » (`vercel_scope`) n'est dit que si elle vaut `selected` ; sinon `vercel_forbidden` :
+  un refus dont Bird ne connaît pas la raison, dit tel quel. Ce que Vercel répond (statut, code, phrase sans
+  identifiant) et tout refus du point de jeton (type de demande, mot d'erreur) vont au journal `birds.publish`.
+  D'après la documentation, le jeton rendu par `/v2/oauth/access_token` (échange du code ou `client_credentials`)
+  s'utilise tel quel en `Authorization: Bearer`, et `teamId` en paramètre cible l'espace ; elle ne dit pas ce qui
+  cause un 403 à la création d'un projet.
 - **Jeton** : un refus du jeton de courte durée (`invalid_grant`…) lit « connexion expirée » ; une panne passagère
   du point de jeton lit « Vercel ne répond pas » ; le jeton d'installation n'est réessayé que si Vercel dit ne pas
   connaître ce type de demande.
@@ -150,7 +157,10 @@ lien « Voir les conditions de Vercel » (https://vercel.com/pricing, nouvel ong
 (`tests/publish_fakes.py`) : routes, refus, scellement, hôtes de sortie, et le parcours complet dans un vrai
 navigateur (`tests/test_publish_e2e.py`, `scripts/publish_e2e.js`).
 
-**Non vérifié sur le vrai service** (aucune intégration enregistrée, aucun compte de test) ; la sonde les tranche :
+**Vu en production par le propriétaire** (17/12/2026, rapporté, non rejoué ici) : l'adresse d'installation, le renvoi
+de `state`, l'échange du code et l'enregistrement de la connexion fonctionnent.
+
+**Non vérifié sur le vrai service** ; la sonde les tranche :
 
 - (a) une intégration non revue peut être installée par un compte hors de l'équipe de Bird ;
 - (b) la forme de l'adresse d'installation `https://vercel.com/integrations/<slug>/new?state=…` et le renvoi de `state` ;
@@ -170,7 +180,9 @@ navigateur (`tests/test_publish_e2e.py`, `scripts/publish_e2e.js`).
   remet à sa propre lecture de la page) ;
 - le paramètre `next` du retour (Bird finit sur sa page et ne le suit pas) ; l'adresse de retour enregistrée doit
   être exactement `BIRD_PUBLIC_URL` + `/api/publish/vercel/oauth/callback` (même hôte que la page : `www` compris) ;
-- les codes d'erreur du point de jeton (`unsupported_grant_type`, `invalid_grant`).
+- les codes d'erreur du point de jeton (seul `invalid_grant` est lu comme « connexion expirée ») ;
+- la cause du 403 vu en production à la création d'un projet (installation « tous les projets », droits projets et
+  déploiements en lecture-écriture) : inconnue à ce jour, le journal la donnera au prochain essai.
 
 ## Essayer en local
 

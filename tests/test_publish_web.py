@@ -819,9 +819,17 @@ def test_a_403_asks_for_all_projects_only_when_the_installation_is_limited_to_so
     err = events[-1]["error"]  # the person allowed every project: Bird does not tell them to do it again
     assert err["code"] == "vercel_forbidden" and err["step"] == "project" and "Tous les projets" not in err["message"]
     assert site.fake.projects == {} and "publish" not in site.store.meta(pid)
-    site.fake.selection = "selected"
+    site.fake.fail.clear()
+    site.fake.no_sso = True  # refused only for the protection setting: created plain, Bird's own check then decides
     card = site.client.post(API + "prepare", json={"project": pid, "lang": "fr"}).json()
     _, events = run(site, {"project": pid, "confirm": card["confirm"], "lang": "fr"})
+    assert events[-1]["done"] is True and len(site.fake.projects) == 1
+    other = project(site)
+    site.fake.fail.add("scope")
+    pid = other
+    site.fake.selection = "selected"
+    card = site.client.post(API + "prepare", json={"project": pid, "name": "autre", "lang": "fr"}).json()
+    _, events = run(site, {"project": pid, "name": "autre", "confirm": card["confirm"], "lang": "fr"})
     assert events[-1]["error"]["code"] == "vercel_scope" and "Tous les projets" in events[-1]["error"]["message"]
     assert not any(fk.TOKEN in json.dumps(e) or "secret detail" in json.dumps(e) for e in events)
 
