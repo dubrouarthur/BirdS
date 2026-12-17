@@ -204,3 +204,23 @@ def test_a_marker_alone_is_never_saved_as_a_page_a_style_sheet_or_a_script(tmp_p
     for path, text in (("js/app.js", "// TODO: sons\nconst score = 0;\n"), ("notes.md", marker),
                        ("histoire.html", "<h1>Histoire</h1>\n<p>placeholder</p>\n"), ("a.css", "a{color:red}")):
         assert placeholder_only(path, text) == ""
+
+
+def test_the_write_in_parts_advice_never_leads_a_page_into_a_closed_append():
+    # review 17/12/2026: « a first real part (working as it is…) », then « project_write and "append": true » first:
+    # a working page ends with </body></html>, and every append after it is refused (PAGE_CLOSED). The advice names
+    # project_edit first (it inserts before </body>), append second, and never asks a part to work on its own.
+    from birds.canvas import work
+
+    texts = {"PROTOCOL fr": work.PROTOCOL["fr"], "PROTOCOL en": work.PROTOCOL["en"], "CUT_WRITE": work.CUT_WRITE,
+             "CUT_NOTE fr": work.CUT_NOTE["fr"], "CUT_NOTE en": work.CUT_NOTE["en"],
+             "RETRY_HINTS": work.RETRY_HINTS["project_write"], "PLACEHOLDER": coderepair.PLACEHOLDER}
+    for name, text in texts.items():
+        at = text.index("partie réelle" if name.endswith("fr") else "real part")
+        rest = text[at:]
+        assert rest.index("project_edit") < rest.index("append"), name
+        for said in ("working as it is", "real, working", "qui fonctionne", "working content"):
+            assert said not in text, (name, said)
+    # the route it names first works on a page closed at once; the second is refused with the first named
+    closed = "<!doctype html><html><body><h1>Jeu</h1></body></html>\n"
+    assert bad_append("index.html", closed, "<p>Suite</p>")[0] == "page_closed" and "project_edit" in coderepair.PAGE_CLOSED

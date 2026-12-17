@@ -132,8 +132,8 @@ def _script_lead(text: str) -> bool:
 
 
 PLACEHOLDER = ("No change saved. This is a placeholder, not the content of {path}. Do not create a file to fill "
-               "later: send its real, working content now in content. A first real part of under 120 lines is fine: "
-               "extend it afterwards with project_write and \"append\": true, or with project_edit.")  # fmt: skip
+               "later: send its real content now in content. A first real part of under 120 lines is fine: extend "
+               "it afterwards with project_edit, or with project_write and \"append\": true.")  # fmt: skip
 _HOLDER = re.compile(r"(?i)(?:placeholder|todo|tbd|tbc|stub|\.\.\.|…|[àa]\s+compl[ée]ter)\s*\d*\s*(?:removed|here|ici)?")
 _COMMENT_MARKS = re.compile(r"[#/*<>!\-\s]+")
 
