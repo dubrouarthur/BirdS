@@ -6562,6 +6562,8 @@ function bind() {
     $(`${id}-close`)?.addEventListener("click", () => $(id).close());
   }
   $("welcome").addEventListener("close", () => {
+    // a first visit goes on with « Démarrer » only (it accepts the terms of use): closed otherwise, the card comes back
+    if ($("welcome").dataset.accept === "due") return $("welcome").showModal();
     state.prefs.welcomed = true;
     savePrefs();
     pauseUI?.refreshPause();

@@ -38,10 +38,15 @@ test("the welcome and the tour never speak of hardware, of a number of messages,
   for (const lang of ["fr", "en"])
     for (const text of [...welcome(lang), ...Object.values(TOUR_STRINGS[lang])])
       assert.doesNotMatch(text, /GPU|carte graphique|graphics card|\d+ (messages?|GPU)|data ?cent|centre de données|kWh/i, text);
-  assert.match(STRINGS.fr["welcome.title"], /Rapprocher les besoins de l’énergie disponible/);
-  assert.match(STRINGS.en["welcome.title"], /Bringing needs closer to available energy/);
-  assert.match(STRINGS.fr["welcome.credo"], /^C'est ça Bird : .*la liberté d'installer nos modèles où vous voulez/);
-  assert.match(STRINGS.en["welcome.credo"], /^That's Bird: .*the freedom to install our models wherever you want/);
+  // about the chat (owner, 16/12/2026): a welcome, « Démarrer », the terms it accepts; no philosophy here
+  assert.equal(STRINGS.fr["welcome.title"], "Bienvenue sur Bird");
+  assert.equal(STRINGS.en["welcome.title"], "Welcome to Bird");
+  assert.equal(STRINGS.fr["welcome.start"], "Démarrer");
+  assert.equal(STRINGS.fr["welcome.terms"], "En cliquant sur Démarrer, vous acceptez les {terms}.");
+  assert.equal(STRINGS.en["welcome.terms"], "By clicking Get started, you accept the {terms}.");
+  const keys = (lang) => Object.keys(STRINGS[lang]).filter((k) => k.startsWith("welcome.")).sort();
+  assert.deepEqual(keys("fr"), keys("en"));
+  for (const lang of ["fr", "en"]) assert.doesNotMatch(welcome(lang).join(" "), /énergie|energy|France/i);
 });
 
 test("the card goes under the target, else above, beside, or over the bottom of the screen: always on screen", () => {

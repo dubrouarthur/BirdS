@@ -1489,7 +1489,9 @@ def test_static_payload_budget():
     # original stays beside Bird's versions, an idle tab follows the other one, Enter before the script has loaded
     # is kept (+7.2 kB): measured 4471469, ceiling 4472500 on its own branch; merged with the credits and the upload lots:
     # measured 4482923.
-    assert total < 4483523, f"static payload is {total} bytes"
+    # The welcome as a small card about the chat (no drawing, no examples; 16/12/2026) and the tour's ring and
+    # card: -9692 bytes over the didactic version (4474868). Measured 4465176 on its own branch, 4473313 merged.
+    assert total < 4473913, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

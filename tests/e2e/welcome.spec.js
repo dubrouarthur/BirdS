@@ -1,7 +1,8 @@
-// The first visit's welcome and its guided tour (views.js openWelcome, welcome-tour.js): what Bird is, four examples
-// that write a request in the message box, three plain facts, then (optional) coach marks on the real interface.
-// Shown once, closed by « Commencer », Escape or a click beside it; replayed from Réglages › Aide.
-// An account sees it too, once per browser, after its sync question and with its own privacy line.
+// The first visit's welcome and its guided tour (views.js openWelcome, welcome-tour.js): a small card about the chat
+// (a title, one sentence, three things to do), « Démarrer », which accepts the terms of use linked under it, and an
+// optional tour of coach marks on the real interface. On a first visit « Démarrer » is the one way on (no close
+// button; Escape and a click beside the card change nothing); replayed from Réglages › Aide it closes like any dialog.
+// An account sees it too, once per browser, after its sync question.
 // On the demo server (no model); the account part runs on tests/fixtures/account_server.py --workspace, started
 // here on a free port unless BIRD_ACCOUNT_URL names one:
 //   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9476 &
@@ -61,6 +62,9 @@ async function open(browser, { width = 1280, height = 800, scheme = "light", lan
 const settled = (p, sel) =>
   p.locator(sel).evaluate((d) => Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => null))));
 const welcomed = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("bird.prefs") || "{}").welcomed === true);
+// closed, and its « close » handler has run (the acceptance is kept, the focus given back)
+const closed = (p) =>
+  p.waitForFunction(() => !document.querySelector("#welcome").open && JSON.parse(localStorage.getItem("bird.prefs") || "{}").welcomed === true && document.activeElement !== document.querySelector("#welcome"));
 const isOpen = (p, sel) => p.evaluate((s) => !!document.querySelector(s)?.open, sel);
 const focused = (p) =>
   p.evaluate(() => {
@@ -80,126 +84,145 @@ async function welcome(browser, opts) {
   const w = await p.evaluate(() => {
     const d = document.querySelector("#welcome");
     const r = d.getBoundingClientRect();
-    const shown = (el) => !!el.getClientRects().length;
     const cta = d.querySelector("#welcome-start").getBoundingClientRect();
+    const link = d.querySelector("#welcome-terms a");
     return {
       tag: d.tagName,
       modal: d.matches(":modal"),
       labelled: document.getElementById(d.getAttribute("aria-labelledby"))?.textContent,
       described: document.getElementById(d.getAttribute("aria-describedby"))?.textContent,
       text: d.innerText,
-      examples: [...d.querySelectorAll(".w-ex")].filter(shown).map((b) => ({
-        key: b.dataset.try,
-        name: b.querySelector(".w-ex-name").textContent,
-        say: b.querySelector(".w-ex-say").textContent,
-        h: b.getBoundingClientRect().height,
-        hint: !!document.getElementById(b.getAttribute("aria-describedby")),
-      })),
-      notes: [...d.querySelectorAll(".w-note")].filter(shown).length,
+      dos: [...d.querySelectorAll(".w-do")].map((li) => li.innerText.trim()),
+      start: d.querySelector("#welcome-start").textContent,
+      terms: d.querySelector("#welcome-terms").textContent,
+      link: link && { href: link.getAttribute("href"), target: link.target, rel: link.rel, text: link.textContent },
+      close: !!d.querySelector("#welcome-close"),
+      tour: d.querySelector("#welcome-tour").textContent,
+      width: r.width,
       scroll: d.scrollHeight - d.clientHeight,
       fits: r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1,
+      centred: Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2,
       bottom: r.bottom,
       cta: cta.top >= 0 && cta.bottom <= innerHeight,
       overflow: document.documentElement.scrollWidth - innerWidth,
       focus: document.activeElement === d,
-      images: d.querySelectorAll("img, picture, video").length,
+      drawings: d.querySelectorAll("img, picture, video, .w-energy").length,
     };
   });
   check(w.tag === "DIALOG" && w.modal, `${tag}: a modal dialog (focus kept inside, the page behind inert)`);
+  check(w.labelled === (fr ? "Bienvenue sur Bird" : "Welcome to Bird"), `${tag}: « ${w.labelled} »`);
   check(
-    (fr ? /Rapprocher les besoins de l’énergie disponible/ : /Bringing needs closer to available energy/).test(w.labelled),
-    `${tag}: named by the brand line`,
+    (fr ? /^Votre assistant de travail\s: documents, diapositives, graphiques et code/ : /^Your work assistant: documents, slides, charts and code/).test(w.described),
+    `${tag}: one sentence on what is done here`,
   );
   check(
-    (fr ? /^C'est ça Bird\s: un assistant de travail léger.*liberté d'installer nos modèles où vous voulez/ : /^That's Bird: a light work assistant.*freedom to install our models wherever you want/).test(w.described),
-    `${tag}: described by what Bird is`,
+    w.dos.join(" | ") === (fr ? "Écrivez votre demande | Joignez un fichier | Retrouvez vos conversations" : "Write your request | Attach a file | Find your conversations"),
+    `${tag}: three things to do (${w.dos.join(", ")})`,
   );
-  check(/Conçu en France|Designed in France/.test(w.text), `${tag}: designed in France`);
-  check(w.focus, `${tag}: the sheet takes the focus (no ring before a key is pressed)`);
-  check(w.examples.length === (phone ? 3 : 4), `${tag}: ${w.examples.length} examples`);
+  check(w.start === (fr ? "Démarrer" : "Get started") && !w.close, `${tag}: « ${w.start} », the one way on (no close button on a first visit)`);
   check(
-    w.examples.every((e) => e.name && e.say.length > 8 && e.h >= 44 && e.hint),
-    `${tag}: each example has a name, its request, a 44 px target and the hint`,
+    w.terms.replace(/\s+/g, " ") === (fr ? "En cliquant sur Démarrer, vous acceptez les conditions d'utilisation." : "By clicking Get started, you accept the terms of use."),
+    `${tag}: « ${w.terms} »`,
   );
-  check(w.notes === (phone ? 2 : 3), `${tag}: ${w.notes} facts (files${phone ? "" : ", the ways to use Bird"}, privacy)`);
   check(
-    (fr ? /Joignez un document/ : /Attach a document/).test(w.text) && (fr ? /gardées dans ce navigateur/ : /kept in this browser/).test(w.text),
-    `${tag}: files and privacy, in one line each`,
+    w.link && /\/(conditions|terms)$/.test(w.link.href) && w.link.target === "_blank" && /noopener/.test(w.link.rel),
+    `${tag}: the terms open in a new tab (${w.link?.href})`,
   );
-  check(!/GPU|\d+ messages|carte graphique|graphics card/i.test(w.text), `${tag}: no hardware, no number of messages`);
-  check(w.fits && w.scroll <= 2 && w.cta, `${tag}: the whole sheet and « Commencer » on screen, nothing to scroll`);
-  check(w.overflow <= 0 && w.images === 0, `${tag}: no horizontal scroll, drawn in SVG (no image file)`);
-  if (phone) check(Math.abs(w.bottom - height) < 2, `${tag}: a bottom sheet`);
+  check(!/énergie|energy|Conçu en France|Designed in France|GPU|\d+ messages/i.test(w.text), `${tag}: about the chat only (no philosophy, no hardware, no number of messages)`);
+  check(w.drawings === 0, `${tag}: no drawing, no image`);
+  check(w.focus, `${tag}: the card takes the focus (no ring before a key is pressed)`);
+  check(w.fits && w.scroll <= 2 && w.cta, `${tag}: the whole card on screen, nothing to scroll`);
+  check(w.overflow <= 0, `${tag}: no horizontal scroll`);
+  if (phone) check(Math.abs(w.bottom - height) < 2 && w.width === width, `${tag}: a bottom sheet`);
+  else check(w.centred && w.width <= 460, `${tag}: a small centred card (${Math.round(w.width)} px)`);
   await p.screenshot({ path: path.join(SHOTS, `welcome-${tag}.png`) });
   check(p.errors.length === 0 && p.external.length === 0, `${tag}: no script error, no third-party request`);
   return p;
 }
 
-async function examples(browser) {
-  console.log("examples and the keyboard");
+async function consent(browser) {
+  console.log("« Démarrer » and the keyboard");
   let p = await welcome(browser, {});
-  // Tab: language, close, « En savoir plus » (when the server has a site), the examples, the tour, « Commencer »
+  // Tab: the language, « Démarrer », the terms, the tour; nothing else
   const order = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 10; i++) {
     await p.keyboard.press("Tab");
     const at = await focused(p);
     if (order.includes(at)) break;
     order.push(at);
   }
-  const want = ["deck", "chart", "code", "search", "welcome-tour", "welcome-start"];
-  check(want.every((k) => order.includes(k)) && order.indexOf("deck") < order.indexOf("welcome-start"), `Tab reaches ${want.join(", ")}`);
+  check(["fr", "en", "welcome-start", "welcome-tour"].every((k) => order.includes(k)), `Tab reaches ${order.join(", ")}`);
   check(await isOpen(p, "#welcome"), "Tab never leaves the open dialog");
-  // an example, with the keyboard: its request is written, nothing is sent
-  const say = await p.locator('.w-ex[data-try="chart"] .w-ex-say').textContent();
-  await p.locator('.w-ex[data-try="chart"]').focus();
+  // nothing but « Démarrer » accepts: Escape (twice: a browser lets the second one through), a click beside the card
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(250);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(400);
+  check((await isOpen(p, "#welcome")) && !(await welcomed(p)), "Escape: the card stays, nothing is accepted");
+  await p.mouse.click(30, 400);
+  await p.waitForTimeout(400);
+  check((await isOpen(p, "#welcome")) && !(await welcomed(p)), "a click beside the card: it stays, nothing is accepted");
+  await p.evaluate(() => document.querySelector("#welcome").close());
+  await p.waitForTimeout(400);
+  check((await isOpen(p, "#welcome")) && !(await welcomed(p)) && (await p.evaluate(() => document.querySelector("#welcome").matches(":modal"))), "closed any other way: it comes back, still modal");
+  // the terms: a new tab, the card untouched
+  const [tab] = await Promise.all([p.context().waitForEvent("page"), p.click("#welcome-terms a")]);
+  check(/\/conditions\/?$/.test(tab.url().split(/[?#]/)[0]), `the terms open in a new tab (${tab.url()})`);
+  await tab.close();
+  check((await isOpen(p, "#welcome")) && !(await welcomed(p)), "reading the terms neither closes the card nor accepts them");
+  await p.reload();
+  await p.waitForSelector("#welcome[open]", { timeout: 10000 });
+  check(true, "not accepted: the card is there again after a reload");
+  // « Démarrer », with the keyboard
+  await p.locator("#welcome-start").focus();
   await p.keyboard.press("Enter");
-  await p.waitForFunction(() => !document.querySelector("#welcome").open);
-  const after = await p.evaluate(() => {
-    const el = document.querySelector("#composer-input");
-    return { value: el.value, focus: document.activeElement === el, picked: el.value.slice(el.selectionStart, el.selectionEnd), turns: document.querySelectorAll(".turn").length };
-  });
-  check(after.value === say && after.value.length > 8, `an example fills the message box (« ${after.value} »)`);
-  check(after.focus && after.picked.length > 0 && after.turns === 0, "the box has the focus, its subject selected, nothing sent");
-  check(await welcomed(p), "an example counts as the welcome seen");
+  await closed(p);
+  check((await welcomed(p)) && (await focused(p)) === "composer-input", "« Démarrer » closes it, remembers the acceptance, the message box has the focus");
+  check((await p.inputValue("#composer-input")) === "", "nothing is written or sent");
   await p.reload();
   await p.waitForTimeout(2500);
   check(!(await isOpen(p, "#welcome")), "shown once: a reload does not bring it back");
-  await p.context().close();
-
-  // Escape, then a click beside the sheet
-  p = await welcome(browser, { lang: "en" });
+  // replayed from Réglages › Aide: a close button, Escape and the backdrop work, « Visite guidée » keeps its name
+  await navTo(p, "#nav-settings");
+  await settingsSection(p, '[data-act="intro"]');
+  await p.click('[data-act="intro"]');
+  await p.waitForSelector("#welcome[open] #welcome-close");
+  check((await p.textContent("#welcome-tour")) === "Visite guidée", "replayed: a close button, « Visite guidée »");
   await p.keyboard.press("Escape");
-  await p.waitForFunction(() => !document.querySelector("#welcome").open);
-  check((await welcomed(p)) && (await focused(p)) === "composer-input", "Escape closes it, remembers it, and gives the focus to the message box");
-  check((await p.inputValue("#composer-input")) === "", "Escape writes nothing");
-  await p.context().close();
-  p = await open(browser, {});
+  await closed(p);
+  await p.click('[data-act="intro"]');
   await p.waitForSelector("#welcome[open]");
   await settled(p, "#welcome");
   await p.mouse.click(30, 400);
-  await p.waitForFunction(() => !document.querySelector("#welcome").open);
-  check(await welcomed(p), "a click beside the sheet closes it");
+  await closed(p);
+  await p.click('[data-act="intro"]');
+  await p.waitForSelector("#welcome[open]");
+  await p.click("#welcome-close");
+  await closed(p);
+  check(await welcomed(p), "replayed: Escape, a click beside it and the cross close it");
+  check(p.errors.length === 0, `no script error ${p.errors.slice(0, 1)}`);
   await p.context().close();
 
-  // the language, from the sheet
+  // the language, from the card
   p = await open(browser, {});
   await p.waitForSelector("#welcome[open]");
   await p.click('#welcome [data-lang="en"]');
-  await p.waitForFunction(() => /Bringing needs closer/.test(document.querySelector("#welcome .w-title").textContent));
+  await p.waitForFunction(() => document.querySelector("#welcome .w-title").textContent === "Welcome to Bird");
   const en = await p.evaluate(() => ({
-    say: document.querySelector('.w-ex[data-try="deck"] .w-ex-say').textContent,
     focus: document.activeElement?.dataset?.lang,
     start: document.querySelector("#welcome-start").textContent,
-    lang: document.documentElement.lang,
+    href: document.querySelector("#welcome-terms a")?.getAttribute("href"),
+    close: !!document.querySelector("#welcome-close"),
   }));
-  check(/presentation|deck|slides/i.test(en.say) && en.start === "Get started" && en.focus === "en", "EN: the sheet is redrawn in English, the focus stays on EN");
+  check(en.start === "Get started" && en.focus === "en" && !en.close, "EN: the card is redrawn in English, the focus stays on EN, still no close button");
+  check(/\/terms$/.test(en.href), `EN: the terms in English (${en.href})`);
   await p.click("#welcome-start");
-  await p.waitForFunction(() => !document.querySelector("#welcome").open);
-  check(await welcomed(p), "« Commencer » closes it");
+  await closed(p);
+  check(await welcomed(p), "« Get started » closes it");
   await p.context().close();
 
-  // a short window (a small laptop): the action stays in reach
-  for (const [width, height] of [[1024, 600], [1366, 650], [740, 360], [360, 560], [320, 480]]) {
+  // a short window (a small laptop, a phone on its side): the action stays in reach
+  for (const [width, height] of [[1024, 600], [1366, 650], [740, 360], [360, 640], [360, 560], [320, 480]]) {
     p = await open(browser, { width, height });
     await p.waitForSelector("#welcome[open]");
     await settled(p, "#welcome");
@@ -207,7 +230,7 @@ async function examples(browser) {
       const b = document.querySelector("#welcome-start").getBoundingClientRect();
       return b.top >= 0 && b.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
     });
-    check(cta, `${width}×${height}: « Commencer » on screen`);
+    check(cta, `${width}×${height}: « Démarrer » on screen`);
     await p.context().close();
   }
 }
@@ -223,7 +246,7 @@ async function tour(browser, opts) {
   await settled(p, "#welcome");
   await p.click("#welcome-tour");
   await p.waitForSelector("#tour[open]");
-  check(!(await isOpen(p, "#welcome")) && (await welcomed(p)), `${tag}: the tour replaces the welcome`);
+  check(!(await isOpen(p, "#welcome")) && (await welcomed(p)), `${tag}: « Démarrer par la visite guidée » accepts, the tour replaces the card`);
   const step = async () => {
     await settled(p, "#tour");
     return p.evaluate(() => {
@@ -352,7 +375,6 @@ async function accountServer() {
 }
 
 const dialogs = (p) => p.evaluate(() => [...document.querySelectorAll("dialog[open]")].map((d) => d.id));
-const lastNote = (p) => p.locator("#welcome .w-note").last().innerText();
 
 async function signIn(p, email, phone) {
   if (phone) await p.tap("#btn-menu");
@@ -375,7 +397,6 @@ async function account(browser, url) {
   // a visitor who saw the welcome, then signs in: the account's question comes alone, the welcome never again
   let p = await open(browser, { url });
   await p.waitForSelector("#welcome[open]");
-  check(/gardées dans ce navigateur/.test(await lastNote(p)), "visitor: conversations kept in this browser");
   await p.click("#welcome-start");
   await signIn(p, "welcome-sync@example.org");
   check((await dialogs(p)).join() === "ws-consent", "sign-in after the welcome: the sync question alone");
@@ -391,18 +412,15 @@ async function account(browser, url) {
   await p.waitForSelector("#welcome[open] .w-title", { timeout: 10000 });
   await settled(p, "#welcome");
   const first = await p.evaluate(() => ({
-    note: [...document.querySelectorAll("#welcome .w-note")].pop().innerText,
-    text: document.querySelector("#welcome").innerText,
-    signed: !!document.querySelector("#side-profile")?.innerText.includes("welcome-sync"),
+    title: document.querySelector("#welcome .w-title").textContent,
+    close: !!document.querySelector("#welcome-close"),
+    terms: !!document.querySelector("#welcome-terms a"),
     scroll: document.querySelector("#welcome").scrollHeight - document.querySelector("#welcome").clientHeight,
     cta: document.querySelector("#welcome-start").getBoundingClientRect().bottom <= innerHeight,
   }));
   check((await dialogs(p)).join() === "welcome", "account, first connection on this browser: the welcome, alone");
-  check(
-    /enregistrées dans votre compte et disponibles sur vos appareils/.test(first.note) && !/ce navigateur/.test(first.text),
-    `account with its history on: « ${first.note.trim()} »`,
-  );
-  check(first.scroll <= 2 && first.cta, "account: the whole sheet and « Commencer » on screen");
+  check(first.title === "Bienvenue sur Bird" && !first.close && first.terms, "account: the same card, « Démarrer » and the terms");
+  check(first.scroll <= 2 && first.cta, "account: the whole card and « Démarrer » on screen");
   await p.screenshot({ path: path.join(SHOTS, "welcome-account-1280x800-light-fr.png") });
   await p.click("#welcome-start");
   await p.reload();
@@ -431,21 +449,25 @@ async function account(browser, url) {
   await p.tap("#welcome-start");
   await signIn(p, "welcome-later@example.org", true);
   await firstConnection(p);
-  await p.waitForSelector("#ws-consent[open]", { timeout: 10000 });
+  // whichever is ready first comes first; the other follows it, never both at once
+  await p.waitForSelector("dialog[open]", { timeout: 10000 });
   await p.waitForTimeout(1500);
-  check((await dialogs(p)).join() === "ws-consent", "first connection with the sync question due: the question alone, no welcome under it");
-  await p.tap('#ws-consent [data-act="ws-later-both"]');
+  const order = await dialogs(p);
+  check(order.length === 1 && ["ws-consent", "welcome"].includes(order[0]), `first connection with the sync question due: one dialog (${order.join()})`);
+  if (order[0] === "welcome") {
+    await p.tap("#welcome-start");
+    await p.waitForSelector("#ws-consent[open]", { timeout: 10000 });
+    check((await dialogs(p)).join() === "ws-consent" && (await welcomed(p)), "the sync question follows the accepted welcome");
+    await p.tap('#ws-consent [data-act="ws-later-both"]');
+    await firstConnection(p);
+  } else await p.tap('#ws-consent [data-act="ws-later-both"]');
   await p.waitForSelector("#welcome[open] .w-title", { timeout: 10000 });
   await settled(p, "#welcome");
-  check((await dialogs(p)).join() === "welcome", "the welcome follows the answered question");
+  check((await dialogs(p)).join() === "welcome", "the welcome, alone, once the question is answered");
   const later = await p.evaluate(() => {
     const d = document.querySelector("#welcome");
-    return { note: [...d.querySelectorAll(".w-note")].pop().innerText, text: d.innerText, scroll: d.scrollHeight - d.clientHeight, bottom: d.getBoundingClientRect().bottom };
+    return { scroll: d.scrollHeight - d.clientHeight, bottom: d.getBoundingClientRect().bottom };
   });
-  check(
-    /aucun traceur, aucun service tiers/.test(later.note) && !/ce navigateur|dans votre compte/.test(later.text),
-    `account without saved history: « ${later.note.trim()} »`,
-  );
   check(later.scroll <= 2 && Math.abs(later.bottom - 740) < 2, "account, phone: a bottom sheet, nothing to scroll");
   await p.screenshot({ path: path.join(SHOTS, "welcome-account-360x740-light-fr.png") });
   await p.tap("#welcome-start");
@@ -462,8 +484,7 @@ async function account(browser, url) {
     for (const [width, height] of [[1280, 800], [360, 740]])
       for (const scheme of ["light", "dark"])
         for (const lang of ["fr", "en"]) await (await welcome(browser, { width, height, scheme, lang })).context().close();
-    await (await welcome(browser, { width: 360, height: 640 })).context().close();
-    await examples(browser);
+    await consent(browser);
     for (const [width, height] of [[1280, 800], [360, 740]])
       for (const scheme of ["light", "dark"])
         for (const lang of ["fr", "en"]) await tour(browser, { width, height, scheme, lang });
