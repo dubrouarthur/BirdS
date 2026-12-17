@@ -922,7 +922,7 @@ def _write(agent, args: dict, run, ctx) -> str:
     if not name or not name.lower().endswith(TEXT_EXT) or name.startswith("."):
         raise guard.ToolError(f"a text file name with one of these extensions: {', '.join(TEXT_EXT)}")
     text, _ = decode_entities(name, str(args.get("content") or ""))
-    why = (incomplete_html(name, text) or _own_file(wrong_kind(name, text)[1])
+    why = (_own_file(incomplete_html(name, text) or wrong_kind(name, text)[1])
            or empty_file(text, getattr(ctx, "request", "") or ""))
     if why:
         raise guard.ToolError(why)
@@ -971,9 +971,10 @@ def _edit(agent, args: dict, run, ctx) -> str:
     except exactedit.EditError as e:
         raise guard.ToolError(_edit_error(str(e), p.name)) from None
     n, text = max(1, len(done.changed)), done.text
-    if why := incomplete_html(p.name, text):
-        raise guard.ToolError(why)
-    if (why := wrong_kind(p.name, text)[1]) and not wrong_kind(p.name, p.read_text(encoding="utf-8", errors="replace"))[0]:
+    was = p.read_text(encoding="utf-8", errors="replace")
+    if (why := incomplete_html(p.name, text)) and not incomplete_html(p.name, was):
+        raise guard.ToolError(_own_file(why))
+    if (why := wrong_kind(p.name, text)[1]) and not wrong_kind(p.name, was)[0]:
         raise guard.ToolError(_own_file(why))
     if len(text) > FILE_CHARS:
         raise guard.ToolError("the file would be too long")

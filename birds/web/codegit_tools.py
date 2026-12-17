@@ -900,7 +900,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                         live["misplaced_edit"] = (edit_head, path, before.removesuffix("\n").split("\n"), hint)
                     raise gitrepo.GitError("edit_failed", hint) from None
                 raise gitrepo.GitError("edit_failed", str(e)) from None
-            if why := incomplete_html(path, got["res"].text):
+            # a file that already was no page can still be repaired by edits
+            if (why := incomplete_html(path, got["res"].text)) and not incomplete_html(path, before):
                 raise gitrepo.GitError("incomplete_html", why)
             # an edit never turns a page into a script (a file that already was one can still be repaired by edits)
             kind, why = wrong_kind(path, got["res"].text)
@@ -949,8 +950,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 data = old[1] + (b"" if not old[1] or old[1].endswith(b"\n") else b"\n") + data
                 if len(data) > WRITE_MAX * 4:
                     raise gitrepo.GitError("too_large", f"{path} would pass {WRITE_MAX * 4} characters")
-            if why := incomplete_html(path, content if append and content.strip() else data,
-                                      continuation=append and old is not None and bool(old[1].strip())):
+            extends = append and old is not None and bool(old[1].strip())
+            if why := incomplete_html(path, content if append and content.strip() else data, continuation=extends):
                 raise gitrepo.GitError("incomplete_html", why)
             # the name says what the preview, the page check and the download make of the file: the WHOLE result
             # has to be of that kind (a script saved as index.html shows as text; append is checked on old + part)
@@ -963,7 +964,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
 
         sha, changes, note = commit(mutate, args.get("message"), (path,))
         if sha is None:
-            return f"{path}: " + ("nothing to append." if append else "already has exactly this content.") + note
+            return f"{path}: " + ("nothing to append." if append else "already has exactly this content. Sending it "
+                                  "again changes nothing: write what is still missing instead.") + note  # fmt: skip
         card(sha, changes, "write")
         how = " (new file)." if made["new"] else " (appended at its end)." if append else "."
         fixed = (" The content arrived with HTML entities (&lt; &gt; &amp;) in place of the characters: it was "
