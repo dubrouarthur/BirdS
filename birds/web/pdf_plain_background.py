@@ -115,22 +115,29 @@ def _check_clip(api, obj, box):
     count = api.FPDFClipPath_CountPaths(clip)
     if count <= 0:
         return
-    if count != 1 or api.FPDFClipPath_CountPathSegments(clip, 0) != 5:
+    if count > 8:
         raise ValueError("complex text clip")
-    points = []
-    for i in range(5):
-        path = api.FPDFClipPath_GetPathSegment(clip, 0, i)
-        x, y = ctypes.c_float(), ctypes.c_float()
-        if (not path or not api.FPDFPathSegment_GetPoint(path, x, y)
-                or api.FPDFPathSegment_GetType(path) != (api.FPDF_SEGMENT_LINETO if i else api.FPDF_SEGMENT_MOVETO)
-                or not math.isfinite(x.value) or not math.isfinite(y.value)):
-            raise ValueError("unsupported text clip")
-        points.append((x.value, y.value))
-    xs, ys = zip(*points, strict=True)
-    if (points[0] != points[-1] or len(set(points)) != 4 or len(set(xs)) != 2 or len(set(ys)) != 2
-            or any(x != u and y != v for (x, y), (u, v) in zip(points[:-1], points[1:], strict=True))
-            or min(xs) > box[0] or min(ys) > box[1] or max(xs) < box[2] or max(ys) < box[3]):
-        raise ValueError("clipped PDF text")
+    # A slide exporter clips to the page, then to the text frame: every rectangle must hold the letter.
+    for n in range(count):
+        size = api.FPDFClipPath_CountPathSegments(clip, n)
+        if size not in (4, 5):
+            raise ValueError("complex text clip")
+        points = []
+        for i in range(size):
+            path = api.FPDFClipPath_GetPathSegment(clip, n, i)
+            x, y = ctypes.c_float(), ctypes.c_float()
+            if (not path or not api.FPDFPathSegment_GetPoint(path, x, y)
+                    or api.FPDFPathSegment_GetType(path) != (api.FPDF_SEGMENT_LINETO if i else api.FPDF_SEGMENT_MOVETO)
+                    or not math.isfinite(x.value) or not math.isfinite(y.value)):
+                raise ValueError("unsupported text clip")
+            points.append((x.value, y.value))
+        if size == 4:
+            points.append(points[0])  # « re » closes its fourth side without a segment
+        xs, ys = zip(*points, strict=True)
+        if (points[0] != points[-1] or len(set(points)) != 4 or len(set(xs)) != 2 or len(set(ys)) != 2
+                or any(x != u and y != v for (x, y), (u, v) in zip(points[:-1], points[1:], strict=True))
+                or min(xs) > box[0] or min(ys) > box[1] or max(xs) < box[2] or max(ys) < box[3]):
+            raise ValueError("clipped PDF text")
 
 
 def _objects(api, page, layer, number, links):

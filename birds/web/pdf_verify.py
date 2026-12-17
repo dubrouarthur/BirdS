@@ -245,7 +245,18 @@ def _check_lines(lines, plan, width, height):
     return used
 
 
-def _visible(api, page, lines, width, height):
+def _blank(data, index):
+    """Whether a page of the source shows nothing at all: only then may its copy be blank."""
+    import pypdfium2 as pdfium
+
+    with pdfium.PdfDocument(data) as document, closing(document[index]) as page:
+        width, height = page.get_size()
+        scale = min(1.5, 2048 / max(width, height))
+        with closing(page.render(scale=scale, may_draw_forms=False, draw_annots=False)) as bitmap:
+            return all(lo == 255 for lo, _ in bitmap.to_pil().convert("RGB").getextrema())
+
+
+def _visible(api, page, lines, width, height, blank=lambda: False):
     from PIL import ImageChops
 
     scale = min(1.5, 2048 / max(width, height))
@@ -258,7 +269,7 @@ def _visible(api, page, lines, width, height):
     # This rejects a blank or occluded line even on a textured background.
     shown = pixels()
     if not lines:
-        if all(lo == 255 for lo, _ in shown.getextrema()):
+        if all(lo == 255 for lo, _ in shown.getextrema()) and not blank():
             raise ValueError("empty PDF page")
         return
     for obj, _ in lines:
@@ -299,7 +310,7 @@ def verify(data: bytes, result: bytes, plans: list[list[tuple]]) -> None:
                     width, height = _page_size(source.pages[i], output.pages[i], page)
                     with closing(page.get_textpage()) as layer:
                         lines = _check_lines(_lines(api, page, layer, height), plan, width, height)
-                    _visible(api, page, lines, width, height)
+                    _visible(api, page, lines, width, height, lambda i=i: _blank(data, i))
     except ValueError:
         raise
     except Exception as exc:

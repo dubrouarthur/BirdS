@@ -171,8 +171,10 @@ def plan(words: str, new: list[str], old: list[str], made: list[dict] | None):
         return None, None
     ext = Path(rel).suffix.lower()
     if ext == ".pdf":
-        language = translate_turn.target(request, ext)
-        return (rel, language) if language else (None, None)
+        # « traduis cette présentation en allemand » about a deck saved as PDF: the same wordings and the
+        # same languages as a Word or PowerPoint file, and a PDF copy. translate_turn checks the tools.
+        if language := translate_turn.target(request, ext):
+            return rel, language
     found = targets(request, ext)
     if not found:
         return None, None

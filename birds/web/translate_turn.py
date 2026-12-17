@@ -68,14 +68,33 @@ def _pdf_languages(match):
     return tuple(dict.fromkeys(_PDF_LANGS[name] for name in names))
 
 
-_PDF_RETRY = re.compile(
-    r"(?:(?:bah|ben|alors|oui|ok|allez|vas[- ]y|go ahead|yes|please),? ){0,3}"
-    r"(?:(?:tradui[st]|traduisez)(?:[- ](?:le|la)| (?:ce|le) (?:pdf|document|fichier))"
-    r"|translate (?:it|(?:this|the) (?:pdf|document|file))"
-    r"|reessa(?:ie|yez?)|recommence[zr]?|retente[zr]?|try again|retry)"
-    r"(?:,? (?:quand meme|anyway|please|svp|stp|s'il te plait))? ?[.!?]*"
+_PDF_RETRY_CLAUSE = (
+    r"(?:(?:bah|ben|alors|oui|ok|allez|vas[- ]y|go ahead|yes|please|si|mais),? ){0,3}"
+    r"(?:(?:tradui[st]|traduisez)(?:[- ](?:le|la|les)| (?:ce|le|cette|la|ces|les) "
+    r"(?:pdf|document|fichier|presentation|diaporama|diapos?|diapositives|slides))?"
+    r"|translate(?: (?:it|them|(?:this|the|these) (?:pdf|document|file|deck|presentation|slides)))?"
+    r"|reessa(?:ie|yez?)|recommence[zr]?|retente[zr]?|try again|retry"
+    r"|fai(?:s|tes)[- ]l[ea]|(?:re)?fai(?:s|tes) (?:la|une|cette) traduction|refai(?:s|tes)(?:[- ]l[ea])?"
+    r"|essa(?:ie|yez) (?:encore|a nouveau|de nouveau)|encore une fois|(?:just )?do it"
+    # « oui vas-y » alone answers something else; « vas-y quand même » insists on the translation
+    r"|(?:go ahead|vas[- ]y|allez[- ]y),? (?=quand meme|tout de meme|malgre tout|anyway))"
+    r"(?:,? ?(?:quand meme|tout de meme|malgre tout|anyway|again|encore|please|svp|stp|s'il te plait)){0,2}"
 )
-_PDF_AGAIN = re.compile(r"reessa|recommence|retente|try again|retry")
+_PDF_RETRY = re.compile(_PDF_RETRY_CLAUSE + r" ?[.!?]*")
+_PDF_LEAD = re.compile(_PDF_RETRY_CLAUSE + r" ?[,.;:!]+ ")  # « fais-le quand même, je veux … »
+_PDF_AGAIN = re.compile(r"reessa|recommence|retente|try again|retry|refai|encore|again|fai(?:s|tes)[- ]l|do it")
+# After a translation of the PDF that delivered nothing: « je veux la présentation en anglais ».
+_PDF_WISH = re.compile(
+    r"(?:(?:mais )?(?:je (?:la |le |les )?(?:veux|voudrais|souhaite|souhaiterais)|j'aimerais|il me (?:la |le )?faut|"
+    r"i (?:want|need|would like)|i'd like|donne[- ]moi|give me) )"
+    r"(?:(?:juste|just|simplement|bien) )?"
+    r"(?:(?:le|la|les|ce|cet|cette|ces|mon|ma|mes|the|this|these|my|it|une|un|a) )?"
+    r"(?:(?:meme|same) )?"
+    r"(?:(?:pdf|document|fichier|presentation|diaporama|diapos?|diapositives|slides|deck|file|version|traduction|"
+    r"translation) )?(?:(?:traduite?s?|translated) )?")
+_PDF_ELSE = re.compile(
+    r"\b(?:pptx?|power ?point|word|docx|excel|xlsx|html|markdown|texte brut|plain text|modifiable|editable|"
+    r"merci|thanks?|thank you|laisse|tant pis|never ?mind|annule\w*|cancel|stop|non|no|nope)\b")
 _PDF_SUMMARY = re.compile(
     r"(?:(?:resume[rz]?(?:[- ]moi)?(?: (?:le|ce|mon) | du | de ce )|"
     r"(?:fais|faites)(?:[- ]moi)? un resume (?:du|de ce) )(?:doc(?:ument)?|pdf|fichier)"
@@ -112,6 +131,57 @@ def _pdf_previous(history, source):
     return _pdf_words(last)
 
 
+def _pdf_asked(words):
+    """The languages a request asks a PDF's translation into: the terse form (« traduis-le en allemand ») or any
+    whole-file wording the Word and PowerPoint copies accept (« traduis cette présentation en espagnol »)."""
+    from . import office_translate
+
+    pair = _PDF_PAIR.fullmatch(_pdf_words(words))
+    if pair and pair["action"]:
+        return _pdf_languages(pair)
+    if single := target(words, ".pdf"):
+        return (single,)
+    return office_translate.targets(words, ".pdf") or ()
+
+
+def _pdf_insists(text):
+    """« (fais-le quand même,) je veux la présentation en anglais »: a wish that names the target and
+    nothing else. Without the wish it is the terse « en anglais », read by _pdf_request itself."""
+    lead = _PDF_LEAD.match(text)
+    rest = text[lead.end():] if lead else text
+    wish = _PDF_WISH.match(rest)
+    if not wish or _PDF_ELSE.search(text):
+        return ()
+    pair = _PDF_PAIR.fullmatch(rest[wish.end():])
+    return _pdf_languages(pair) if pair and not pair["action"] else ()
+
+
+def rebuilt_elsewhere(words, new, old, made, history=()):
+    """Whether this turn translates the person's one PDF without asking for another format.
+
+    The copy of a PDF is a PDF. A net for the turns the plan above leaves to the model (a page only, an
+    unusual wording): there, a slide deck or a Word file rebuilt from the PDF is not what was asked.
+    """
+    files = [f for f in dict.fromkeys([*new, *old]) if Path(f).suffix.lower() in (".pdf", ".pptx", ".docx", ".xlsx")]
+    if len(files) != 1 or Path(files[0]).suffix.lower() != ".pdf":
+        return False
+    text = _pdf_words(words)
+    if re.search(r"\b(?:pptx?|power ?point|word|docx|excel|xlsx|html|markdown|keynote|google slides|modifiable|editable)\b", text):
+        return False
+    wanted = re.compile(r"\b(?:tradui\w*|traduction|translat\w*)\b")
+    if wanted.search(text):
+        return True
+    turns = list(history)
+    for _ in range(4):  # « réessaie » after « fais-le quand même » after the request itself
+        if new or not _pdf_copies(files[0], made) or not (_PDF_RETRY.fullmatch(text) or _pdf_insists(text)):
+            return False
+        text = _pdf_previous(turns, files[0])
+        if wanted.search(text):
+            return True
+        turns = turns[:-2]
+    return False
+
+
 def _pdf_started(history, source):
     """A verbless « et en espagnol » continues a translation of the same file, however many
     languages were asked for one after the other since the request that named the action."""
@@ -125,7 +195,7 @@ def _pdf_started(history, source):
 
             if office_translate.targets(last, ext):
                 return True
-        elif target(last, ".pdf") or (prior and prior["action"]):
+        elif _pdf_asked(last):
             return True
         if not prior:
             return False
@@ -133,7 +203,17 @@ def _pdf_started(history, source):
     return False
 
 
-def _pdf_request(words, new, old, made, history):
+def _pdf_copies(source, made):
+    """Whether everything made in the conversation is a translated copy of this one PDF."""
+    from .backends import sanitize_filename
+
+    stem = sanitize_filename(Path(source).stem)[:82]
+    codes = "|".join(_CODES.values())
+    return all(re.fullmatch(re.escape(stem) + rf"-(?:{codes})(?:-unsigned|-non-signe)?\.pdf", m["name"], re.I)
+               for m in made or [])
+
+
+def _pdf_request(words, new, old, made, history, depth=0):
     """Allow a terse follow-up only with one unambiguous original and intent."""
     if len(new or old) != 1:
         return None
@@ -143,7 +223,10 @@ def _pdf_request(words, new, old, made, history):
     text = _pdf_words(words)
     match = _PDF_PAIR.fullmatch(text)
     answering = False
-    if not new and not made:
+    # « Réessaie », « refais la traduction » after a copy that was delivered: the same copy again,
+    # from the person's own file. (Production, 17/12/2026: it came back as a rebuilt PowerPoint.)
+    redo = bool(made) and not new and _pdf_copies(source, made) and _PDF_AGAIN.search(text)
+    if not new and (not made or redo):
         if _PDF_RETRY.fullmatch(text):
             previous = _pdf_previous(history, source)
             if _PDF_SUMMARY.fullmatch(previous):
@@ -152,7 +235,19 @@ def _pdf_request(words, new, old, made, history):
                 return None if _PDF_AGAIN.search(text) else (source, None)
             match = _PDF_PAIR.fullmatch(previous)
             if not (match and match["action"] and not match["b"]):
-                return None
+                # « Traduis cette présentation en anglais », then « réessaie » or « fais-le quand même »:
+                # the same file, the same languages, the same PDF copy. Never a deck rebuilt from it.
+                langs = _pdf_asked(previous)
+                if not langs and depth < 3 and len(history) >= 4:
+                    # « réessaie » after « fais-le quand même »: the request those two insist on
+                    earlier = _pdf_request(previous, new, old, made, history[:-2], depth + 1)
+                    langs = (earlier[1],) if earlier and isinstance(earlier[1], str) else ()
+                return (source, langs[0]) if len(langs) == 1 else None
+        elif (not match and (langs := _pdf_insists(text)) and (
+                _pdf_asked(previous := _pdf_previous(history, source))
+                or (depth < 3 and len(history) >= 4 and _pdf_request(previous, new, old, made, history[:-2], depth + 1)))):
+            # The translation asked just before delivered nothing: « je veux la présentation en anglais ».
+            return source, (langs[0] if len(langs) == 1 else langs)
         elif (history and history[-1].get("content") in _PDF_ASK.values()
               and _PDF_RETRY.fullmatch(_pdf_previous(history, source))
               and _PDF_SUMMARY.fullmatch(_pdf_previous(history[:-2], source))):
@@ -163,15 +258,8 @@ def _pdf_request(words, new, old, made, history):
     if not match["action"] and not answering:
         if new or not _pdf_started(history, source):
             return None
-    if not new and made:
-        from .backends import sanitize_filename
-
-        # Do not translate a translation, or pick an original among unrelated documents.
-        stem = sanitize_filename(Path(source).stem)[:82]
-        codes = "|".join(_CODES.values())
-        if any(not re.fullmatch(re.escape(stem) + rf"-(?:{codes})(?:-unsigned|-non-signe)?\.pdf",
-                               m["name"], re.I) for m in made):
-            return None
+    if not new and made and not _pdf_copies(source, made):
+        return None  # Do not translate a translation, or pick an original among unrelated documents.
     langs = _pdf_languages(match)
     return source, (langs[0] if len(langs) == 1 else langs)
 
@@ -619,6 +707,11 @@ def _preserve_rates(source, value, language=None):
         else:
             valid = (item.unit, item.scale, item.value) == (other.unit, other.scale, other.value)
         raw = other.raw if valid else item.raw
+        if (not valid and language not in (None, "French", "English") and item.kind in ("amount", "number")
+                and re.search(r"[a-zà-ÿ]{3,}", item.raw)):
+            # The figures are read in French and English only. « 2,4 Millionen Euro » has the same digits
+            # at the same place: pasting « 2,4 millions d'euros » back over it would undo the translation.
+            continue
         if not valid and item.unit == "CAD":
             raw = _cad_amount(item, other, language)
         if not valid and item.kind == "points" and language:
@@ -1266,6 +1359,26 @@ def _kept_note(kept, fr):
             else f" To re-read: {len(kept)} passages were left in the original language, {where}.")
 
 
+def _copy_note(plan, fr):
+    """What a rebuilt copy did not do exactly, in one short sentence. Never a reason to withhold it."""
+    parts = []
+    if getattr(plan, "reduced", 0):
+        parts.append("quelques textes ont été réduits pour tenir dans leur cadre" if fr
+                     else "some text was made smaller to stay in its frame")
+    if getattr(plan, "pictured", 0):
+        parts.append("les textes inclinés, en filigrane ou coupés par un bord sont restés tels quels" if fr
+                     else "slanted, watermark or cropped text was left as it is")
+    if getattr(plan, "textless", 0):
+        n = plan.textless
+        parts.append((f"{n} page{'s' if n > 1 else ''} sans texte à traduire {'sont' if n > 1 else 'est'} "
+                      f"reprise{'s' if n > 1 else ''} à l’identique") if fr
+                     else f"{n} page{'s' if n > 1 else ''} without text to translate {'are' if n > 1 else 'is'} unchanged")
+    if not parts:
+        return ""
+    text = (", ".join(parts[:-1]) + (" et " if fr else " and ") + parts[-1]) if len(parts) > 1 else parts[0]
+    return (" À noter : " if fr else " Note: ") + text + "."
+
+
 def _has_signature(data):
     """A signature field, signed or not: the copy must stay separate and say so."""
     import io
@@ -1426,24 +1539,16 @@ def _pdf_plan(data, exc, ctx, limit):
         except ValueError:
             if _has_signature(data):
                 raise
-    elif reason not in _PLAIN_PDF | {"unsupported PDF form or graphical object", "oversized in-place PDF",
-                                     "unsupported rotated, hidden or clipped PDF text"}:
-        raise exc
     if reason != "oversized in-place PDF":
         try:
             plan = pdf_copy.prepare(data, plain=True)
             # A lossless background of photographs can outgrow the chat limit: re-encode it instead.
             if len(plan.layer) <= .85 * limit:
                 return plan, True
-        except ValueError as layout_error:
-            if str(layout_error) not in {
-                "unsupported PDF form or graphical object", "scan or oversized PDF image",
-                "unsupported PDF grid", "unsupported PDF table",
-                "unsupported PDF text orientation, visibility or size",
-                "oversized PDF raster", "oversized PDF artwork", "oversized PDF background",
-                "unsupported PDF page geometry",
-            }:
-                raise
+        except ValueError:
+            # Whatever stopped the page-by-page reading (a slide drawn as one group, a table grid,
+            # tags the exporter left open), the picture-and-text copy below has its own checks.
+            pass
     ctx.check()
     plan = pdf_illustrated.prepare(data, check=ctx.check)
     if len(plan.layer) > .97 * limit:
@@ -1596,6 +1701,8 @@ def _attempt_one(agent, ctx, lang, plan, run, multi):
                 "I translated the editable text in a Word copy. Images and automatic fields are preserved. "
                 "Check the page breaks, as the translated text may wrap differently."
             )
+        if recomposed:
+            run.answer += _copy_note(pdf_plan, fr)
         if review:
             run.answer += " " + _overflow_note(review, fr)
         run.answer += _kept_note(kept, fr)

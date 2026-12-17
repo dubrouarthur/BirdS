@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 
+from PIL import Image
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, EncodedStreamObject, NameObject, NumberObject
 
@@ -17,15 +18,21 @@ def _encode(image, quality):
 
 def build(images):
     # Leave room for the two embedded faces and text in a 3 MB chat file.
-    for quality in (90, 80, 72, 62, 52, 42):
-        streams = [_encode(image, quality) for _, _, image in images]
+    pictures = [image for _, _, image in images]
+    # A long deck of photographs: a coarser picture before any refusal. The text is typeset anew at
+    # full sharpness on top of it, whatever the resolution of the background.
+    for shrink, quality in ((1, 90), (1, 80), (1, 72), (1, 62), (1, 52), (1, 42), (.7, 55), (.5, 55), (.4, 45)):
+        if shrink != 1:
+            pictures = [image.resize((max(1, round(image.width * shrink)), max(1, round(image.height * shrink))),
+                                     Image.Resampling.LANCZOS) for _, _, image in images]
+        streams = [_encode(image, quality) for image in pictures]
         if sum(map(len, streams)) <= 2_250_000:
             break
     else:
         raise ValueError("oversized PDF artwork")
     writer = PdfWriter()
     writer.metadata = None
-    for (width, height, image), data in zip(images, streams, strict=True):
+    for (width, height, _), image, data in zip(images, pictures, streams, strict=True):
         page = writer.add_blank_page(width, height)
         obj = EncodedStreamObject()
         obj._data = data

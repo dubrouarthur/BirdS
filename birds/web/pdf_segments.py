@@ -112,6 +112,8 @@ def _widths(page: Page, rows: list[Block]) -> list[tuple[float, float]]:
             # Neighbouring columns can finish on different rows. Carry their
             # gutter over short holes, never across a full-width paragraph.
             for ref, edge in columns:
+                if page.illustrated and b.reach and b.size > 1.25 * ref.size:
+                    continue  # a slide's title over its columns: the picture says how far it may run
                 if (b.x1 <= edge and abs(b.x0 - ref.x0) < .5 * b.size
                         and max(b.y0 - ref.y1, ref.y0 - b.y1) <= 5 * b.size):
                     right = min(right, max(b.x1, edge - .45 * b.size))
@@ -150,9 +152,12 @@ def zones(page: Page) -> list[Box]:
         if page.illustrated:
             # Empty space on a page of artwork can contain a map or photo.
             # Stay anchored within the original column, even on sparse pages.
-            x0, x1 = max(x0, b.x0 - .35 * b.size), min(x1, b.x1 + .85 * b.size)
+            # Only where the picture itself is an even surface (a slide's background, the inside
+            # of a card) may a longer translation run on, up to the edge found there.
+            x0 = max(x0, b.back if b.back is not None else b.x0 - .35 * b.size)
+            x1 = min(x1, max(b.x1 + .85 * b.size, b.reach or 0))
             top = max(top, b.y0 - .32 * b.size)
-            bottom = min(bottom, b.y1 + .35 * b.size)
+            bottom = min(bottom, max(b.y1 + .35 * b.size, b.drop or 0))
         result.append((x0, top, x1, bottom))
     _check(page, result)
     return result

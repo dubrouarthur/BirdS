@@ -52,14 +52,12 @@ def test_plain_pdf_recomposed_once_with_original_artwork(backend_fixture, monkey
         assert render(data).getpixel((80, 387))[:3] == (255, 255, 255)
 
 
-@pytest.mark.parametrize("case", ["actual-text", "script", "hidden", "covered", "clip", "no-contrast"])
+@pytest.mark.parametrize("case", ["actual-text", "script", "hidden", "covered", "no-contrast"])
 def test_ambiguous_or_hidden_pdf_stays_local(backend_fixture, monkeypatch, case):  # noqa: F811
     if case == "script":
         source = _word_pdf(script=True)
     elif case == "actual-text":
         source = sample(_TAGGED.replace(b"/MCID 0", b"/MCID 0 /ActualText (Other text)"))
-    elif case == "clip":
-        source = sample(b"q 20 40 22 22 re W n " + _TAGGED + b" Q")
     elif case == "no-contrast":
         source = sample(b"0 0 0 rg 20 40 22 22 re f 1 1 1 rg " + _TAGGED)
     elif case == "hidden":
@@ -71,6 +69,22 @@ def test_ambiguous_or_hidden_pdf_stays_local(backend_fixture, monkeypatch, case)
         lambda _: pytest.fail("Unsafe PDF should fail preflight before sending any text to the model"),
     )
     assert not calls and not result.get("files")
+
+
+def test_text_cut_by_its_clip_stays_in_the_picture_and_never_reaches_the_model(backend_fixture, monkeypatch):  # noqa: F811
+    # Only part of the line shows through the clip: the copy keeps those pixels and reads nothing of it.
+    source = sample(b"q 20 40 22 22 re W n " + _TAGGED + b" Q")
+    seen = []
+
+    def model(batch):
+        seen.extend(batch.values())
+        return {key: _WORDS.get(text, text) for key, text in batch.items()}
+
+    result, _ = request_file(backend_fixture, monkeypatch, "Traduis en Anglais", "Bilan.pdf", source, model)
+    assert seen and "Bilan annuel" not in seen
+    file, = result["files"]
+    assert "Bilan annuel" not in PdfReader(io.BytesIO(base64.b64decode(file["data"]))).pages[0].extract_text()
+    assert "restés tels quels" in result["content"]
 
 
 def test_white_pagination_on_dark_footer_survives_as_artwork():

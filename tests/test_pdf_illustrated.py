@@ -68,12 +68,22 @@ def test_translated_italic_pdf_can_be_translated_back(backend_fixture, monkeypat
     ("", "BT /F0 12 Tf 3 Tr 20 30 Td (Hidden) Tj ET", None),
     ("", _text(24, 200, "Covered") + "1 g 0 175 180 65 re f", None),
     ("", "/Span << /ActualText (Other) >> BDC " + _text(24, 200, "Test") + " EMC", None),
-    ("q 24 110 6 22 re W n " + _text(24, 115, "Clipped") + " Q", "", None),
-    ("BT /F0 11 Tf 0.5 0.5 -0.5 0.5 32 290 Tm (Angled) Tj ET", "", None),
 ])
 def test_illustrated_preflight_refuses_untrusted_or_unverifiable_layout(extra, nested, mode):
     with pytest.raises(ValueError):
         pdf_illustrated.prepare(_spread(extra, nested, mode=mode))
+
+
+@pytest.mark.parametrize("extra", [
+    "q 24 110 6 22 re W n " + _text(24, 115, "Clipped") + " Q",
+    "BT /F0 11 Tf 0.5 0.5 -0.5 0.5 32 290 Tm (Angled) Tj ET",
+])
+def test_text_a_copy_cannot_set_again_stays_in_the_picture_and_is_never_read(extra):
+    # Cut by its clip or slanted: neither sent to the model nor typeset, the pixels stay as they were.
+    plan = pdf_illustrated.prepare(_spread(extra))
+    assert plan.pictured == 1
+    assert not {"Clipped", "Angled"} & set(plan.mapping.values())
+    assert sorted(plan.mapping.values()) == sorted(pdf_illustrated.prepare(_spread()).mapping.values())
 
 
 def test_illustrated_cancellation_never_writes_a_partial_file():

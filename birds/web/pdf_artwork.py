@@ -21,14 +21,16 @@ def _check_stream(stream):
     stack = []
     for args, op in stream.operations:
         if op in (b"BDC", b"BMC"):
-            if not args or args[0] not in pdf_plain_background._TAGS | {"/PlacedPDF"} or len(stack) >= 32:
+            # A tag name describes the structure (a paragraph, a table cell, a slide number):
+            # it changes nothing a reader sees. Only optional content can hide what it marks.
+            if not args or not isinstance(args[0], str) or args[0] == "/OC" or len(stack) >= 64:
                 raise ValueError("unsupported artwork content tag")
             props = args[1] if op == b"BDC" else {}
             if args[0] == "/PlacedPDF" and isinstance(props, str) and props.startswith("/MC"):
                 props = {}  # Placed artwork metadata. No source properties are imported.
             if isinstance(props, str) and props.startswith("/"):
                 props = {}  # A named property list is checked with every other object of the file.
-            if not isinstance(props, dict) or props.keys() - {"/Lang", "/MCID", "/BBox", "/O", "/ActualText",
+            if not isinstance(props, dict) or props.keys() - {"/Lang", "/MCID", "/BBox", "/O", "/ActualText", "/Alt", "/E",
                                                                "/Type", "/Subtype", "/Attached"}:
                 raise ValueError("ambiguous artwork properties")
             actual = props.get("/ActualText")
@@ -36,9 +38,10 @@ def _check_stream(stream):
                 raise ValueError("replacement text in artwork")
             stack.append(actual is not None)
         elif op == b"EMC":
-            if not stack:
-                raise ValueError("unbalanced artwork tags")
-            stack.pop()
+            # Impress closes its page artifact twice. A reader ignores the extra mark, and a
+            # span left open runs to the end of the stream: neither hides or replaces text.
+            if stack:
+                stack.pop()
         elif op in (b"DP", b"MP"):
             raise ValueError("unsupported marked point")
         elif any(stack) and op in (b"Tj", b"TJ", b"'", b'"', b"Do"):
@@ -47,8 +50,24 @@ def _check_stream(stream):
             if op not in (b"Tj", b"TJ") or any(not isinstance(p, (float, int))
                                                 and (not isinstance(p, str) or not p.isspace()) for p in parts):
                 raise ValueError("hidden artwork text")
-    if stack:
-        raise ValueError("unbalanced artwork tags")
+
+
+def _attributes(value):
+    """Attributes of a structure element (a table cell's span, a figure's box): one object or a
+    list of them, each named by its owner. An action always names its type with /S instead."""
+    value = value.get_object() if hasattr(value, "get_object") else value
+    items = value if isinstance(value, list) else [value]
+    if not 1 <= len(items) <= 64:
+        return False
+    for item in items:
+        item = item.get_object() if hasattr(item, "get_object") else item
+        if isinstance(item, int):
+            continue  # a revision number between two attribute objects
+        if (not isinstance(item, dict) or not isinstance(item.get("/O"), str)
+                or item.keys() & {"/S", "/JS", "/Next", "/URI", "/F", "/Win", "/D", "/Type"}
+                or pdf_verify._action(item)):
+            return False
+    return True
 
 
 def _check_dictionary(obj):
@@ -62,10 +81,7 @@ def _check_dictionary(obj):
         raise ValueError("interactive, signed or layered artwork")
     if "/A" in obj and "/A" not in fine:
         # In a tagged PDF /A may also hold layout attributes, never import an action.
-        attr = obj["/A"]
-        if (obj.get("/S") not in ("/Figure", "/Span") or not isinstance(attr, dict)
-                or attr.get("/O") != "/Layout"
-                or attr.keys() - {"/O", "/BBox", "/Placement", "/LineHeight", "/TextDecorationType", "/BaselineShift"}):
+        if not _attributes(obj["/A"]):
             raise ValueError("unsupported artwork action")
     if "/ActualText" in obj and not (obj.get("/S") == "/Span" and obj["/ActualText"] == "\n"
                                      and isinstance(obj.get("/K"), int) and "/Pg" in obj):
@@ -107,12 +123,33 @@ def validate(reader):
     raise ValueError("oversized artwork structure")
 
 
+_OPAQUE = 128  # below half opacity a text is a watermark: it stays in the picture
+
+
 def _pointer(obj):
     return ctypes.cast(obj, ctypes.c_void_p).value
 
 
-def _objects(api, page, layer, unindexed):
-    """Require the text layer and all visible objects (including nested forms) to agree."""
+def placed(api, layer, i):
+    """(quarter-turned, size in points) of one character of the text layer, or None when a copy
+    cannot typeset it there: another angle, a mirrored or oversized face."""
+    matrix = api.FS_MATRIX()
+    if not api.FPDFText_GetMatrix(layer, i, matrix):
+        return None
+    if math.hypot(matrix.a, matrix.b) * api.FPDFText_GetFontSize(layer, i) < 3:
+        raise ValueError("unreadable or hidden artwork text")  # too small to be read: not ours to reveal
+    vertical = abs(matrix.a) < .001 and matrix.b > 0 and matrix.c < 0 and abs(matrix.d) < .001
+    if not vertical and not (matrix.a > 0 and matrix.d > 0 and abs(matrix.b) < .001 and 0 <= matrix.c <= .21 * matrix.d):
+        return None
+    size = api.FPDFText_GetFontSize(layer, i) * abs(matrix.c if vertical else matrix.d)
+    return (vertical, size) if 3 <= size <= 180 else None
+
+
+def _objects(api, page, layer, unindexed, fixed):
+    """Require the text layer and all visible objects (including nested forms) to agree.
+
+    ``fixed`` receives the text a copy leaves where it is, as part of the picture: faint
+    (a watermark) or painted through its own outline. It is neither read nor typeset again."""
     pending = [(api.FPDFPage_GetObject(page, i), 0) for i in range(api.FPDFPage_CountObjects(page))]
     objects = {}
     seen = 0
@@ -134,7 +171,7 @@ def _objects(api, page, layer, unindexed):
         color = api.FPDFPageObj_GetStrokeColor if mode == 1 else api.FPDFPageObj_GetFillColor
         rgba = [ctypes.c_uint() for _ in range(4)]
         n = api.FPDFTextObj_GetText(obj, layer, None, 0)
-        if (mode not in (0, 1) or not color(obj, *rgba) or rgba[-1].value != 255
+        if (mode in (3, 7) or not 0 <= mode <= 7 or not color(obj, *rgba) or not rgba[-1].value
                 or not 2 <= n <= 8194 or n % 2):
             raise ValueError("unreadable or hidden artwork text")
         buf = (api.FPDF_WCHAR * (n // 2))()
@@ -143,6 +180,8 @@ def _objects(api, page, layer, unindexed):
         text = bytes(buf)[:-2].decode("utf-16-le").strip()
         if text:
             objects[_pointer(obj)] = (obj, text.isdecimal() or text in ("↘", "→", "•"))
+            if mode > 2 or rgba[-1].value < _OPAQUE:
+                fixed.add(_pointer(obj))
         else:
             unindexed.append(obj)
     _join_quantities(api, layer, objects)
@@ -277,23 +316,47 @@ def _without_shadows(api, page, removed, pixels, diff, render):
 
 
 def prepare_page(api, page, layer, number, zoom=1.0):
-    """Return a fresh RGB background and the character indices already painted on it."""
+    """Return a fresh RGB background, the character indices already painted on it and the number
+    of texts left in the picture because a copy could not set them again faithfully.
+
+    A page without any text to translate is a picture: its background alone, every index kept.
+    """
     width, height = page.get_size()
     if (page.get_rotation() or not 1 <= min(width, height) <= max(width, height) <= 4000
             or page.get_bbox() != (0, 0, width, height)
-            or not 1 <= layer.count_chars() <= 30_000):
+            or not 0 <= layer.count_chars() <= 30_000):
         raise ValueError("unsupported artwork page")
-    unindexed = []
-    objects = _objects(api, page, layer, unindexed)
-    copies, unknown = _duplicates(api, objects, unindexed)
-    seen, protected, boxes = set(), set(), []
+    unindexed, fixed = [], set()
+    objects = _objects(api, page, layer, unindexed, fixed)
+    letters = []
     for i in range(layer.count_chars()):
         char = chr(api.FPDFText_GetUnicode(layer, i))
         if char.isspace() or char == "\x02":
             continue
         ptr = _pointer(api.FPDFText_GetTextObject(layer, i))
-        if ptr not in objects or char in ("\x00", "\ufffd"):
+        if ptr not in objects:
             raise ValueError("unmapped artwork character")
+        letters.append((i, ptr))
+        if objects[ptr][1] or ptr in fixed:
+            continue
+        left, bottom, right, top = box = layer.get_charbox(i)
+        if right <= 0 or left >= width or top <= 0 or bottom >= height:
+            continue  # beyond the visible page, see below
+        # A text a copy cannot set again as it is shown stays in the picture, untouched:
+        # no glyph name, another angle, cut by the page edge or by a shaped clip.
+        if (placed(api, layer, i) is None or char in ("\x00", "\ufffd", "\ufffe") or not char.isprintable()
+                or not (0 <= left < right <= width and 0 <= bottom < top <= height)):
+            fixed.add(ptr)
+            continue
+        try:
+            pdf_plain_background._check_clip(api, objects[ptr][0], box)
+        except ValueError:
+            fixed.add(ptr)
+    for ptr in fixed:
+        objects[ptr] = (objects[ptr][0], True)
+    copies, unknown = _duplicates(api, objects, unindexed)
+    seen, protected, boxes = set(), set(), []
+    for i, ptr in letters:
         seen.add(ptr)
         obj, keep = objects[ptr]
         if keep:
@@ -305,11 +368,8 @@ def prepare_page(api, page, layer, number, zoom=1.0):
             # Printer's marks beyond the visible page: not shown, so neither kept nor translated.
             protected.add(i)
             continue
-        if not (0 <= left < right <= width and 0 <= bottom < top <= height):
-            raise ValueError("invalid artwork text bounds")
-        pdf_plain_background._check_clip(api, obj, box)
         boxes.append(box)
-    if seen != set(objects) or not boxes:
+    if seen != set(objects):
         raise ValueError("unverified artwork text")
     scale = min(2, 2200 / max(width, height)) * zoom
 
@@ -324,11 +384,19 @@ def prepare_page(api, page, layer, number, zoom=1.0):
             raise ValueError("cannot separate artwork from text")
     pixels = render()
     if unknown:
-        for obj in unknown:
+        # A run without readable characters. Over a text that was taken out it is its second
+        # painting (a shadow): it goes too. Elsewhere it is part of the picture and stays.
+        taken = [_bounds(api, obj) for obj in removed]
+        shadows = [obj for obj in unknown if any(
+            a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for a in (_bounds(api, obj),) for b in taken)]
+        if len(taken) * len(unknown) > 1_000_000:
+            raise ValueError("oversized PDF text overlay")
+        for obj in shadows:
             if not api.FPDFTextObj_SetTextRenderMode(obj, api.FPDF_TEXTRENDERMODE_INVISIBLE):
                 raise ValueError("cannot isolate empty PDF text")
-        if ImageChops.difference(pixels, render()).getbbox():
-            raise ValueError("unaccounted text in PDF background")
+        if shadows:
+            removed = removed + shadows
+            pixels = render()
     diff = ImageChops.difference(before, pixels)
     sx, sy = pixels.width / width, pixels.height / height
     remaining = pixels.width * pixels.height * 6
@@ -338,4 +406,4 @@ def prepare_page(api, page, layer, number, zoom=1.0):
         remaining -= (rect[2] - rect[0]) * (rect[3] - rect[1])
         if remaining < 0 or not diff.crop(rect).getbbox():
             raise ValueError(f"invisible text in artwork on page {number}")
-    return _without_shadows(api, page, {_pointer(o) for o in removed}, pixels, diff, render), protected
+    return _without_shadows(api, page, {_pointer(o) for o in removed}, pixels, diff, render), protected, len(fixed)

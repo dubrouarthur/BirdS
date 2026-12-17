@@ -630,7 +630,7 @@ def test_unchanged_wording_is_always_drawn_even_in_a_narrow_column():
     narrow = (block.x0, block.y0 - 2, block.x0 + 12, block.y1 + 40)
     with pytest.raises(ValueError, match="exceeds its available space"):
         pdf_copy._emit(page, block, narrow, block.text, False, 1)
-    text, commands = pdf_copy._emit(page, block, narrow, block.text, False, 2)
+    text, commands, _ = pdf_copy._emit(page, block, narrow, block.text, False, 2)
     assert text == block.text and commands.count(" Tj ET") >= 5
 
 

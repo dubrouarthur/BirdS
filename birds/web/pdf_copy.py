@@ -29,6 +29,9 @@ class Copy:
     layer: bytes
     mapping: dict[str, str]
     source: bytes | None = None  # the pages as a reader shows them, when a crop box was applied
+    pictured: int = 0  # texts left in the picture: slanted, faint, cut by an edge, without readable characters
+    textless: int = 0  # pages without any text to translate, kept as pictures
+    reduced: int = 0  # translations set clearly smaller than their source to stay in their frame (set by render)
 
 
 def _unsigned_page(page):
@@ -239,7 +242,7 @@ def _emit(page, block, box, value, chinese, effort=0):
         matrix = (f"0 {scale} -1 {shear} {baseline:.4f} {x:.4f}" if block.vertical else
                   f"{scale} 0 {shear} 1 {x:.4f} {page.height - baseline:.4f}")
         output.append(f"BT /{font} {size:.4f} Tf {rgb} rg {matrix} Tm <{hexdigits}> Tj ET\n")
-    return text, "".join(output)
+    return text, "".join(output), size * scale / block.size
 
 
 def fit_check(plan, language, aliases=()):
@@ -271,6 +274,7 @@ def render(data, copy, changes, language, *, check=lambda: None):
     chinese = language == "Chinese"
     writer.add_metadata({"/Title": label, "/Producer": "Bird"})
     plans, used = [], {False: set(), True: set()}
+    reduced = 0
     for i, (page, dest) in enumerate(zip(copy.pages, writer.pages, strict=True), 1):
         check()
         commands, expected = [], []
@@ -280,7 +284,9 @@ def render(data, copy, changes, language, *, check=lambda: None):
             key = f"p{i}_b{j}"
             # A translation was accepted at the relaxed fit at most. Wording that stays as it
             # was must always be drawn: one unchanged line never withholds the document.
-            text, lines = _emit(page, block, box, changes.get(key, block.text), chinese, 1 if key in changes else 2)
+            text, lines, ratio = _emit(page, block, box, changes.get(key, block.text), chinese,
+                                       1 if key in changes else 2)
+            reduced += key in changes and ratio < .85
             commands.append(lines)
             expected.append((text, box, block.vertical))
             used[block.bold and not chinese].update(text)
@@ -300,4 +306,5 @@ def render(data, copy, changes, language, *, check=lambda: None):
     result = out.getvalue()
     check()
     pdf_verify.verify(copy.source or data, result, plans)
+    copy.reduced = reduced
     return result

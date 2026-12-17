@@ -142,6 +142,18 @@ def self_contained(request: str, attached: bool = False) -> bool:
     return not _names(quoted)
 
 
+# A PDF's translation is a PDF copy made by the harness (birds/web/translate_turn.py). On a turn that asks for it and
+# names no other format, a deck or a Word file rebuilt from the PDF is not the answer (production, 17/12/2026: after
+# a refused copy, « fais-le quand même » came back as a five-slide PowerPoint rebuilt from the PDF).
+PDF_COPY_ONLY = (
+    "Error: not for this request. The person asked for a translation of their PDF: a translated PDF is delivered "
+    "as a PDF copy that keeps its pages, never rebuilt as a presentation or a Word file. Do not call this tool "
+    "again. Give the translation as text in your answer, without excuses, and add one sentence: asking "
+    "« traduis ce PDF en anglais » (with the language they want) makes the translated PDF copy itself; an "
+    "editable PowerPoint or Word version is made only if they ask for that format."
+)
+PDF_REBUILDERS = frozenset({"make_deck", "make_slides", "make_word", "make_document"})
+
 WEB_NOT_NEEDED = (
     "Error: no web search for this request: it needs none."
 )

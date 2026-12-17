@@ -1891,6 +1891,8 @@ class Agent:
         name = call.get("name")
         if name == "generate_image" and getattr(ctx, "office_illustration", False) and ctx.generated_pictures:
             return "The requested illustration is already available as image='generated'. Finish the file without another call."
+        if name in turnchecks.PDF_REBUILDERS and getattr(self, "_pdf_copy_only", False):
+            return turnchecks.PDF_COPY_ONLY  # a PDF to translate is never rebuilt as a deck or a Word file
         if getattr(ctx, "agent_first", False) and name != "read_file":
             return ""  # agent-first: the model's call runs; only « no file to read » (a fact) is answered for it
         if name == "web_search" and getattr(ctx, "web_needless", False):

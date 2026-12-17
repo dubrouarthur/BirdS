@@ -4612,6 +4612,9 @@ class HarnessBackend:
                 from . import translate_turn
 
                 translation = None
+                # the net under the plan below: a PDF to translate is never rebuilt as a deck or a Word file
+                agent._pdf_copy_only = translate_turn.rebuilt_elsewhere(
+                    words, new_names, old_names, request.made, request.messages[:-1])
                 if (not (studio or api or pure_ocr or request.images or edit_image or request.canvas)
                         and (new_names or old_names or request.made)
                         and self.model_key in ("bird-35b-fast", "bird-35b", "bird-35b-factory")

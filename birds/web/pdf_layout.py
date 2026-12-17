@@ -43,6 +43,11 @@ class Block:
     font: str
     italic: bool
     vertical: bool = False
+    # Free, evenly coloured room found around the text in the picture of an illustrated page
+    # (pdf_illustrated._room): how far a longer translation may run. None: stay in the source's frame.
+    back: float | None = None  # left edge
+    reach: float | None = None  # right edge
+    drop: float | None = None  # bottom edge
 
     @property
     def box(self) -> _Box:
