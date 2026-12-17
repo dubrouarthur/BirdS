@@ -522,6 +522,20 @@
     background: var(--ink);
   }
 }
+/* forced colours (Windows High Contrast) replace the ring's colour and drop its shadow, and paint every dot the colour
+   of the page: the current picture keeps a thicker ring and a dot of the system's highlight */
+@media (forced-colors: active) {
+  .image-set-thumb[aria-current="true"] {
+    border: 3px solid Highlight;
+  }
+  .image-set-dot {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .image-set-thumb[aria-current="true"] .image-set-dot {
+    background: Highlight;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .image-slide[data-enter="next"] .image-figure {
     animation: image-in-next 240ms var(--ease, ease) both;

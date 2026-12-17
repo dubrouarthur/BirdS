@@ -933,8 +933,9 @@ def test_static_payload_budget():
     # moving between the pictures, the carousel's rules in image-card.css (one frame as tall as the tallest picture and
     # as wide as the widest) and its FR/EN words; measured 38463 (+600)
     # Its review (17/12/2026): pinch-zoom kept on the picture; the « Description » summary named for the focus; one
-    # frame for the viewer over pictures of different shapes; measured 39788 (+600)
-    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 40_388
+    # frame for the viewer over pictures of different shapes; the current thumbnail marked in forced colours;
+    # measured 40288 (+600)
+    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 40_888
     # the carousel itself (image-set.js: grouping, slides, arrows, thumbnails, keys, swipe): measured 9483 (+600)
     # Its review: a pinch is no swipe; the focus follows a folded control to what unfolds it; measured 11218 (+600)
     assert (STATIC_DIR / "image-set.js").stat().st_size < 11_818

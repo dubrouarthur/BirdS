@@ -285,6 +285,14 @@ test("the slide shown survives a redraw of the answer, and a new picture arrivin
   assert.equal(draw(turnOf(A, B)).querySelector(".image-set-count").textContent, "1 / 2"); // another answer: its first
 });
 
+test("forced colours still mark the current picture: a thicker ring, dots that keep their own colours", () => {
+  // forced colours repaint borders, drop shadows and give the dots the page's colour: the stylesheet says it again
+  const forced = sheet().split("@media (forced-colors: active)")[1] || "";
+  assert.match(forced, /^\s*\{\s*\.image-set-thumb\[aria-current="true"\] \{\s*border: 3px solid Highlight;\s*\}/);
+  assert.match(forced, /\.image-set-dot \{\s*forced-color-adjust: none;\s*background: CanvasText;\s*\}/);
+  assert.match(forced, /\.image-set-thumb\[aria-current="true"\] \.image-set-dot \{\s*background: Highlight;\s*\}/);
+});
+
 test("the actions of a slide act on that slide's picture: « Régénérer » on slide 2 sends slide 2's file", () => {
   const turn = turnOf(A, B, C);
   const el = draw(turn);
