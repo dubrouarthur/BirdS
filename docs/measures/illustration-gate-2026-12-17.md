@@ -43,3 +43,35 @@ déclencher une génération payante, 2 refus explicites (« reuse »). Fichier 
 Tests : `tests/test_chat_illustration.py` 44 réussis (dont la conversation « trois photos pour ma présentation » de
 bout en bout avec un faux fournisseur d'images : 3 images faites, aucun fichier Office forcé) ; sur l'ancien code, les
 7 nouvelles phrases et cette conversation échouent. Suites image, Office, diapositives et documents : 1 230 réussis.
+
+## Suite : images demandées dès le premier message d'une présentation (17/12/2026, soir)
+
+Signalement : « quand je les demande au début, deux fois il a choisi de dessiner sans raison » ; demandées au tour
+suivant (« ajoute des images »), les images étaient bien faites par BirdImage.
+
+Cause : le même garde-fou du 14/12. Le premier message nomme le fichier (« présentation », « prez », « diaporama ») ;
+si la règle n'y lit pas une demande explicite de génération (« avec des images », « illustré », « une présentation sur
+Monaco »), BirdImage est retiré pour tout le tour. Le modèle trouve alors l'outil Dessin par la recherche d'outils et
+dessine. « Ajoute des images » au tour suivant ne nomme aucun fichier : le garde-fou ne s'applique pas.
+
+Correctif :
+
+- Une nouvelle présentation, ou un document où la personne demande des images, est « illustrée » : ses propres images
+  d'abord, une photo libre créditée pour un lieu, une personne, un monument ou une œuvre réels, BirdImage pour le reste
+  (4 images au plus par tour), jamais l'outil Dessin à la place d'une photo. « Des images pour chaque diapo » en fait
+  plusieurs (plus de règle « une seule image »).
+- L'outil Dessin est retiré des tours qui créent une présentation ou un document, sauf si la personne demande un dessin
+  (« dessine », « croquis », « pictogrammes »…) ; la consigne le réserve alors aux dessins demandés.
+- Inchangé : un document Word sans demande d'images ne propose pas BirdImage (une illustration payante est demandée par
+  la personne) ; « sans images » non plus ; un classeur Excel garde ses outils.
+
+Mesure : jeu fixe de 20 premiers messages (`FIRST_MESSAGES` dans `tests/test_chat_illustration.py`), chaîne complète
+de `/api/chat` au runner local, faux modèle qui tente l'outil Dessin.
+
+| | Bonnes décisions | BirdImage proposé quand une présentation ou des images sont demandées | Outil Dessin refusé dans un fichier sans dessin demandé |
+| --- | --- | --- | --- |
+| Avant (release 0a4e9606) | 4/20 | 1/14 | 0/16 |
+| Après | 20/20 | 14/14 | 16/16 |
+
+Les 4 décisions déjà bonnes avant : l'explication (« Explique comment ajouter des images… »), le classeur Excel et les
+deux dessins demandés, qui gardent l'outil Dessin.

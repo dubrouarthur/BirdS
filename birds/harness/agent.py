@@ -3198,8 +3198,9 @@ class Agent:
                     + (f"{image_service.IMAGE_BRAND} (generate_image, one call per picture, {ILLUSTRATED_MAX} at most) "
                        "for anything else; " if can_generate else
                        f"{image_service.IMAGE_BRAND} is not available for this account: free credited photos only; ")
-                    + "never draw_scene for a picture. Place each picture by its exact filename. "
-                    "Deliver the file in this turn.)")
+                    + ("draw_scene only for the drawings the person asked for. " if agentfirst.DRAWING.search(req)
+                       else "never draw_scene for a picture. ")
+                    + "Place each picture by its exact filename. Deliver the file in this turn.)")
             if picture_task == "unavailable":
                 messages[-1]["content"] += (
                     "\n(BirdImage is unavailable for this request. Explain the missing illustration. "

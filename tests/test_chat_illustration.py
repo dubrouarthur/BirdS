@@ -229,6 +229,56 @@ def test_the_drawing_tool_never_stands_in_for_a_picture_in_a_file(
     assert ("unknown tool 'draw_scene'" in result) is not drawn
 
 
+def test_drawings_asked_for_a_presentation_are_not_forbidden_by_the_picture_hint(
+    monkeypatch, provider, office_runner,  # noqa: F811
+):
+    prompts, _, _ = _chat(monkeypatch, provider, "Fais une présentation sur les fleurs avec des pictogrammes dessinés.",
+                          [call("draw_scene", subject="une fleur"), SLIDES, "Prêt."], runner=office_runner)
+    hint = prompts[0]["messages"][-1]["content"]
+    assert "draw_scene only for the drawings the person asked for" in hint and "never draw_scene" not in hint
+    result, = [m["content"] for m in prompts[1]["messages"] if m.get("role") == "tool"]
+    assert "unknown tool 'draw_scene'" not in result
+
+
+# The fixed set of docs/measures/illustration-gate-2026-12-17.md (first message only): BirdImage offered at once, and
+# the drawing tool refused; None = not part of the rule. Release 0a4e9606: 4/20, this code: 20/20.
+FIRST_MESSAGES = [
+    ("Fais une présentation sur Monaco avec des images.", True, True),
+    ("Crée une présentation sur les jardins avec des photos.", True, True),
+    ("Fais-moi une prez sur Lyon avec des images.", True, True),
+    ("Prépare un diaporama illustré sur la Loire.", True, True),
+    ("Fais une présentation sur Monaco avec trois images.", True, True),
+    ("Fais un PowerPoint sur le vélo en ville avec un beau visuel.", True, True),
+    ("Fais une présentation sur Monaco et génère des images pour chaque diapo.", True, True),
+    ("Make a slide deck about Lyon with pictures.", True, True),
+    ("Make me a deck about solar energy with some pictures.", True, True),
+    ("Crée une présentation sur le recyclage, avec des visuels.", True, True),
+    ("Fais une présentation sur Monaco.", True, True),
+    ("Prépare un diaporama de cinq diapos sur l'énergie solaire.", True, True),
+    ("Rédige un rapport illustré sur les jardins partagés.", True, True),
+    ("Fais un document Word sur Lyon avec des photos.", True, True),
+    ("Rédige un document Word sur les jardins partagés.", False, True),
+    ("Fais une présentation sur Monaco sans images.", False, True),
+    ("Explique comment ajouter des images dans une présentation.", False, None),
+    ("Crée un classeur Excel des ventes du trimestre.", False, False),
+    ("Dessine un jardin pour ma présentation.", None, False),
+    ("Fais une présentation sur les fleurs avec des pictogrammes dessinés.", None, False),
+]
+
+
+@pytest.mark.parametrize("request_text,image,refused", FIRST_MESSAGES)
+def test_first_message_offers_birdimage_and_refuses_the_drawing_tool_as_measured(
+    monkeypatch, provider, office_runner, request_text, image, refused,  # noqa: F811
+):
+    prompts, _, _ = _chat(monkeypatch, provider, request_text,
+                          [call("draw_scene", subject="un jardin"), SLIDES, "Prêt."], runner=office_runner)
+    result, = [m["content"] for m in prompts[1]["messages"] if m.get("role") == "tool"]
+    if image is not None:
+        assert ("generate_image" in prompts[0]["tools"]) is image
+    if refused is not None:
+        assert ("unknown tool 'draw_scene'" in result) is refused
+
+
 @pytest.mark.parametrize("prompt,several", [
     ("Fais une présentation sur Monaco et génère des images pour chaque diapo.", True),
     ("Crée une présentation sur Lyon avec 3 photos générées par BirdImage.", True),
