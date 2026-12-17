@@ -615,12 +615,24 @@ def test_image_card_node_unit_tests():
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]
 
 
+def test_image_set_node_unit_tests():
+    """tests/js/image-set.test.mjs: several pictures of one answer as one carousel (grouping, slides, keys, swipe)."""
+    if shutil.which("node") is None:
+        pytest.skip("Node not installed")
+    r = subprocess.run(["node", "--test", str(ROOT / "tests" / "js" / "image-set.test.mjs")], capture_output=True,
+                       text=True, timeout=60, env={**os.environ, "CI": "1"})  # fmt: skip
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]
+
+
 def test_the_page_registers_the_card_and_never_points_at_an_outside_address():
     widgets = (ROOT / "birds/web/static/widgets.js").read_text(encoding="utf-8")
     assert 'from "./image-card.js"' in widgets and "...IMAGE_RENDER" in widgets and "imageText(w)" in widgets
-    js = (ROOT / "birds/web/static/image-card.js").read_text(encoding="utf-8")
+    # two or more pictures of one answer: one carousel, grouped from the answer's own image results
+    assert 'from "./image-set.js"' in widgets and "...IMAGE_SET_RENDER" in widgets and "groupImages(" in widgets
     css = (ROOT / "birds/web/static/image-card.css").read_text(encoding="utf-8")
-    assert "innerHTML" not in js and "http://" not in js and "https://" not in js
+    for name in ("image-card.js", "image-set.js"):
+        js = (ROOT / "birds/web/static" / name).read_text(encoding="utf-8")
+        assert "innerHTML" not in js and "http://" not in js and "https://" not in js, name
     assert "url(" not in css and "@import" not in css
 
 

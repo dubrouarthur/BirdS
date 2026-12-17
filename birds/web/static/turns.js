@@ -1171,6 +1171,7 @@ export function openDeliverables(conv, tools) {
       drawAll(); // the first exchanges of long chats may not have been drawn yet
       const el = document.querySelector(`[data-turn="${CSS.escape(String(d.turn))}"]`);
       const card = el?.querySelector(f ? `.file-card[data-file-index="${d.index}"],.widget-image[data-file="${CSS.escape(f.name)}"]` : ".email-card") || el;
+      card?._reveal?.(); // a picture in a carousel (image-set.js): its slide first
       card?.scrollIntoView({ block: "center", behavior: smooth() });
       card?.querySelector("button")?.focus({ preventScroll: true });
     };

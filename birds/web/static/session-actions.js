@@ -168,6 +168,7 @@ export function openOutput(o, mode, close) {
     const edit = file?.querySelector('[data-act="open-office"],[data-act="open-workbook"]');
     if (edit) return edit.click();
     const target = file || el;
+    target._reveal?.(); // a picture in a carousel (image-set.js): its slide first
     target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     target.querySelector("button, a")?.focus({ preventScroll: true });
   } else $("btn-deliverables")?.click(); // an old exchange not drawn yet: the list that knows how to reach it

@@ -19,10 +19,10 @@ l'environnement, sans toucher au code.
 | Entrée de catalogue (routeur guidé) | `birds/harness/catalog.py` (`generate_image`, famille `image`) |
 | Fiche vérifiée avant de quitter le serveur, appelant du quota | `birds/web/images_web.py` |
 | Console « Génération d'image — endpoints » | `birds/web/admin_images.py`, `birds/web/admin_images_static/` |
-| Fiche dans le chat | `birds/web/static/image-card.js`, `image-card.css` |
+| Fiche dans le chat | `birds/web/static/image-card.js`, `image-card.css` ; plusieurs images d'une réponse : `image-set.js` (carrousel) |
 | Migration (liste partagée entre instances) | `deploy/supabase/migrations/0021_image_endpoints.sql` |
 | Jeu d'évaluation et exemples d'entraînement | `scripts/bench_image.py` |
-| Tests | `tests/test_imagegen.py`, `tests/test_admin_images.py`, `tests/js/image-card.test.mjs` |
+| Tests | `tests/test_imagegen.py`, `tests/test_admin_images.py`, `tests/js/image-card.test.mjs`, `tests/js/image-set.test.mjs`, `tests/e2e/image_carousel.spec.js` |
 
 ## 2. Contrat du fournisseur (vérifié le 11/12/2026)
 
@@ -117,6 +117,35 @@ restantes du jour quand il en reste trois ou moins. Squelette animé tant que l'
 l'image ». 360 px et bureau, clavier et lecteur d'écran. Bird n'a pas de canvas d'image : « Agrandir » ouvre l'image
 en grand dans la page.
 
+### Plusieurs images dans une réponse : un carrousel
+
+Quand une même réponse porte deux images prêtes ou plus (par exemple les visuels d'une présentation), elles forment
+**une seule fiche** au lieu d'une pile (`image-set.js`, demande du propriétaire le 17/12/2026 : trois fiches empilées
+prenaient plusieurs écrans). Le regroupement vient des résultats d'outil de la réponse (les fiches `image` vérifiées
+par le serveur), jamais de son texte ; une image seule garde sa fiche, un refus ou un quota reste sa propre fiche.
+
+Une grande image à la fois, son titre dessous, puis sa légende (IA, modèle, source, licence : toujours visible pour
+l'image affichée) et exactement les actions de la fiche simple, appliquées à cette image (Retoucher, Télécharger,
+Régénérer, Varier, Agrandir, versions, puces). Compteur « 1 / 3 », flèches précédent / suivant sur l'image (jamais de
+retour au début, pas de défilement automatique), bande de vignettes sous l'image (des points quand la fiche fait moins
+de 250 px), glissement au doigt (événements pointeur), flèches du clavier quand le focus est dans le carrousel,
+Début / Fin sur les vignettes. « Agrandir » passe d'une image à l'autre du groupe et le carrousel suit. Les diapositives
+partagent une même case de grille et un même cadre, aussi haut que l'image la plus haute et aussi large que la plus
+large : la fiche garde sa hauteur en changeant d'image, et une image en paysage n'est pas réduite à la largeur d'un
+portrait. Accessibilité : région `aria-roledescription` « carrousel », chaque diapositive un groupe « 2 sur 3 :
+titre », annonce polie du changement, cibles de 44 px. L'image affichée est gardée quand la réponse est redessinée ;
+« Livrables » amène la diapositive de l'image demandée. Une image régénérée ou retouchée arrive, comme avant, dans
+la réponse suivante avec ses versions. À l'impression, toutes les images sont listées ; l'export texte aussi.
+
+Deux doigts zooment la page comme partout ailleurs (`touch-action: pan-y pinch-zoom`) : un second doigt, ou le
+navigateur qui reprend le geste, annule le glissement, et sur une page zoomée un mouvement de côté déplace la page au
+lieu de changer d'image. Une touche flèche ne fait jamais tomber le focus sur la page : il passe au même bouton de la
+nouvelle image ou, s'il y est replié (« Description » fermée, versions masquées), à ce qui le déplie. « Agrandir »
+garde un seul cadre pour le groupe (aussi large que l'image la plus large, aussi haut que la plus haute, chacune
+ajustée à l'écran) : précédent / suivant restent en place d'une image à l'autre. En couleurs forcées, la vignette
+courante garde un anneau épais et son point la couleur de surbrillance du système. Quand la réponse est redessinée,
+la bande ramène la vignette courante dans sa vue.
+
 ## 5. Configuration
 
 | Variable | Rôle | Défaut |
@@ -197,7 +226,8 @@ direct sur Bird 35B Fast.
   console, appelant du quota autour du tour.
 - `birds/web/widgets.py` : type `image` (vérifié par `images_web.card`, plafond 16 Ko).
 - `birds/web/settings.py` : les quatre quotas.
-- `birds/web/static/widgets.js` : import, `...IMAGE_RENDER`, texte de copie.
+- `birds/web/static/widgets.js` : import, `...IMAGE_RENDER`, texte de copie ; `groupImages` et `...IMAGE_SET_RENDER` (carrousel).
+- `birds/web/static/turns.js`, `session-actions.js` : « Livrables » appelle `_reveal` d'une diapositive avant de la montrer.
 - `scripts/tools_audit.py` : le cas `generate_image` de l'audit de fiabilité.
 
 À faire par les propriétaires des fichiers non modifiés ici :

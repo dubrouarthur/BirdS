@@ -941,9 +941,20 @@ def test_static_payload_budget():
     dev_form = STATIC_DIR / "account-dev.js"
     assert dev_form.stat().st_size < 2_500
     # Image cards come with the first rich answer. The edit dialog only loads on explicit request.
-    image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css")}
+    image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css",
+                                               "image-set.js")}
     # Split the conversational image cards from the editor loaded on user action.
-    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 30_000
+    # Several pictures of one answer as one carousel (17/12/2026): the card's builder shared with each slide, the viewer
+    # moving between the pictures, the carousel's rules in image-card.css (one frame as tall as the tallest picture and
+    # as wide as the widest) and its FR/EN words; measured 38463 (+600)
+    # Its review (17/12/2026): pinch-zoom kept on the picture; the « Description » summary named for the focus; one
+    # frame for the viewer over pictures of different shapes; the current thumbnail marked in forced colours; the
+    # strip's « drawn again » signal; measured 40564 (+600)
+    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 41_164
+    # the carousel itself (image-set.js: grouping, slides, arrows, thumbnails, keys, swipe): measured 9483 (+600)
+    # Its review: a pinch is no swipe; the focus follows a folded control to what unfolds it; the current thumbnail
+    # back in the strip's view when the answer is drawn again; measured 11737 (+600)
+    assert (STATIC_DIR / "image-set.js").stat().st_size < 12_337
     assert sum(p.stat().st_size for p in image_ui if p.stem == "image-edit") < 9_500
     # Only a page check with screenshots fetches the thumbnail strip and zoom controls.
     page_preview = {STATIC_DIR / name for name in ("pagecheck-preview.js", "pagecheck.css")}
@@ -1532,7 +1543,10 @@ def test_static_payload_budget():
     # Sandbox settings: one dialog for every entry, its loading and retry lines, the account's private VM inside it,
     # the plan hint of the public sandbox, and their bilingual labels (+2.3 kB). Measured 4484436.
     # Its review round: the switch dimmed while it saves, the focus kept on it (app.css +0.1 kB). Measured 4484541.
-    assert total < 4485141, f"static payload is {total} bytes"
+    # Several pictures of one answer as one carousel: its place in the widgets, « Livrables » bringing a picture's
+    # slide forward (+414 bytes; the carousel itself is capped with the image card above). Measured 4482545.
+    # Both merged (17/12/2026): MEASURED_PLACEHOLDER
+    assert total < BUDGET_PLACEHOLDER, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
