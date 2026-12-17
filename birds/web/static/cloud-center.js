@@ -7,6 +7,7 @@ import { ownedRepos, REG_KEY, fromState } from "./repo-picker-data.js";
 import { sessionChats } from "./chat-memory.js";
 import { ownerOf } from "./sync-data.js";
 import { projectAccess } from "./sandbox-access.js";
+import { upgradeButton } from "./account.js";
 
 const recent = () => sessionChats.get("cloud-project");
 let generation = 0;
@@ -103,7 +104,9 @@ export async function mount(root, options) {
       h("div",{class:"cl-setting"}, h("div",{}, h("strong",{id:"cl-packages",text:T("web.packages")}),
         h("p",{id:"cl-effect",class:"hint",text:l("Permet d’installer des dépendances hors projet. Après un changement, les prochaines tâches utilisent une autre machine. Les tâches en cours gardent leurs accès.",
           "Allow package installs outside projects. A change moves future tasks to a different machine. Running tasks keep their permissions.")})),toggle),notify);
-  } else root.append(info(isolated));
+  } else root.append(info(isolated), // what a person without a private VM can do about it
+    hint(l("Une VM privée, réservée à votre compte, dépend de votre offre.","A private VM, reserved for your account, depends on your plan.")),
+    upgradeButton("btn btn-outline"));
   root.append(button("btn-outline","branch",l("Gérer mes dépôts Bird","Manage Bird repositories"),async()=>{
     try {
       const m=await import("./repo-picker.js");
