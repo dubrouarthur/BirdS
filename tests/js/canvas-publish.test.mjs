@@ -155,7 +155,7 @@ test("the route: through the repository or a direct upload, as the card says; a 
   steps = P.applyEvent(steps, { reroute: "direct" });
   assert.deepEqual(steps.map((s) => s.id), ["github", "project", "upload", "deploy", "verify"]);
   steps = P.applyEvent(steps, { step: "upload", state: "run", done: 0, total: 2 });
-  assert.deepEqual(steps.map((s) => s.state), ["warn", "ok", "run", "wait", "wait"]);
+  assert.deepEqual(steps.map((s) => s.state), ["skip", "ok", "run", "wait", "wait"]);
   // Vercel refuses the deployment from the repository while « Mise en ligne » runs: back to waiting, upload first
   let late = P.stepsFor(false, ["github", "project", "deploy", "verify"]);
   late = P.applyEvent(late, { step: "deploy", state: "run" });

@@ -353,9 +353,9 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     let said = "";
     const draw = () => {
       list.replaceChildren(...steps.map((s) => h("li", { class: `is-${s.state}`, "data-step": s.id },
-        h("span", { class: "pb-dot", "aria-hidden": "true" }, s.state === "ok" ? icon("check") : s.state === "failed" ? icon("cross") : s.state === "warn" ? icon("alert") : null),
+        h("span", { class: "pb-dot", "aria-hidden": "true" }, s.state === "ok" ? icon("check") : s.state === "failed" ? icon("cross") : s.state === "skip" ? icon("alert") : null),
         h("span", { text: t(`pub.step.${s.id}`) }),
-        h("small", { class: "num", text: s.state === "failed" ? t("pub.step.failed") : s.state === "warn" ? t("pub.step.skipped") : s.state !== "wait" && s.total ? t("pub.step.of", { done: s.done, total: s.total }) : "" }))));
+        h("small", { class: "num", text: s.state === "failed" ? t("pub.step.failed") : s.state === "skip" ? t("pub.step.skipped") : s.state !== "wait" && s.total ? t("pub.step.of", { done: s.done, total: s.total }) : "" }))));
       const now = steps.find((s) => s.state === "run");
       if (now && now.id !== said) live.textContent = t(`pub.step.${(said = now.id)}`);
     };
@@ -422,7 +422,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     again.focus();
   }
 
-  const noteList = (notes) => (notes || []).map((text) => h("p", { class: "pb-note is-warn", "data-k": "pub-note", text }));
+  const noteList = (notes) => (notes || []).map((text) => h("p", { class: "pb-note pb-aside", "data-k": "pub-note", text }));
 
   function failed(error, pub, list, notes) {
     ui.title(t("pub.failed"));

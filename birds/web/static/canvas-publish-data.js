@@ -411,12 +411,12 @@ export function applyEvent(steps, ev) {
     return next;
   }
   if (!ev || typeof ev.step !== "string") return steps;
-  const state = { run: "run", done: "ok", failed: "failed", skipped: "warn" }[ev.state];
+  const state = { run: "run", done: "ok", failed: "failed", skipped: "skip" }[ev.state];
   if (!state) return steps;
   const at = steps.findIndex((s) => s.id === ev.step);
   if (at < 0) return steps;
   return steps.map((s, i) => {
-    if (i < at && s.state !== "ok" && s.state !== "warn" && state !== "failed") return { ...s, state: "ok" };
+    if (i < at && s.state !== "ok" && s.state !== "skip" && state !== "failed") return { ...s, state: "ok" };
     if (i !== at) return s;
     const next = { ...s, state };
     if (Number.isFinite(ev.done) && Number.isFinite(ev.total)) Object.assign(next, { done: ev.done, total: ev.total });
