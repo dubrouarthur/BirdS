@@ -3462,7 +3462,8 @@ def create_app(
     publish_web.register(app, s, guard_request=guard_request, check_access=check_access,
                          rate_allow=lambda request: limiter.allow(client_ip(request)), store=codegit_web.STORE,
                          who=codegit_web.WHO, egress_cfg=_geo_cfg(),
-                         http_factory=lambda: getattr(app.state, "publish_http", lambda: None)())  # fmt: skip
+                         http_factory=lambda: getattr(app.state, "publish_http", lambda: None)(),
+                         github_http=lambda: getattr(app.state, "publish_github_http", lambda: None)())  # fmt: skip
     # the Session panel's snapshot (birds/web/session_web.py, docs/ENVIRONMENTS.md): 404 with BIRD_SESSION_PANEL=0
     session_web.register(app, s, guard_request=guard_request, check_access=check_access, client_ip=client_ip)
     # moteur (engine-everywhere): Bird's tools for the engine over MCP (birds/web/engine_web.py, birds/engine/):

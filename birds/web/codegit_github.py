@@ -148,6 +148,16 @@ class Github:
                 out.append(name)
         return out
 
+    def tip(self, owner: str, repo: str, branch: str) -> str | None:
+        """The last commit of ``branch`` as GitHub lists it (``list_branches``), or None when the branch is not in
+        the list or comes without a commit: what « Publier » compares with the commits Bird knows before it pushes."""
+        got = self.call("list_branches", {"owner": owner, "repo": repo, "perPage": 100})
+        for b in mcp_github._items(got):
+            if isinstance(b, dict) and b.get("name") == branch:
+                sha = (b.get("commit") or {}).get("sha") if isinstance(b.get("commit"), dict) else None
+                return sha.lower() if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha) else None
+        return None
+
     def create_repo(self, owner: str, name: str, private: bool, description: str = "") -> None:
         got = self.call("create_repository", {"name": name, "description": description[:200], "private": private,
                                               "autoInit": True})  # fmt: skip

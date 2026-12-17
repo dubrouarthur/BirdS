@@ -31,9 +31,12 @@ def site(tmp_path, monkeypatch):
     fake = fk.FakeVercel()
     state = SimpleNamespace(account=ADA, fake=fake, same_origin=True, hosts=[])
 
+    fake.github = github = fk.FakeGithub()
+    state.github = github
+
     def serve(request):
         state.hosts.append(request.url.host)
-        return fake(request)
+        return (github if request.url.host == fk.GH_HOST else fake)(request)
 
     monkeypatch.setenv("BIRD_VERCEL_CLIENT_ID", fk.CLIENT_ID)
     monkeypatch.setenv("BIRD_VERCEL_CLIENT_SECRET", fk.CLIENT_SECRET)
@@ -55,7 +58,8 @@ def site(tmp_path, monkeypatch):
 
     publish_web.register(c.app, web.Settings(), guard_request=guard_request, check_access=lambda r: None,
                          rate_allow=lambda r: True, store=store, who=codegit_web.WHO, egress_cfg=web.Cfg(),
-                         http_factory=lambda: httpx.Client(transport=httpx.MockTransport(serve)))
+                         http_factory=lambda: httpx.Client(transport=httpx.MockTransport(serve)),
+                         github_http=lambda: httpx.Client(transport=httpx.MockTransport(serve)))
     state.client, state.store, state.cfg = c, store, cfg
     return state
 

@@ -46,7 +46,7 @@ from pydantic import BaseModel, Field, field_validator
 from birds.canvas import commitmsg, gitremote, gitrepo
 from birds.canvas.gitrepo import GitError
 
-from . import codegit_account, tokens
+from . import codegit_account, publish_git, tokens
 from . import codegit_github as gh
 
 _LOG = logging.getLogger("birds.codegit")
@@ -733,7 +733,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             if source.get("kind") == "github":  # « Publier sur GitHub » then proposes the same repository and branch
                 meta["github"] = {"full_name": source["full_name"], "branch": got["branch"], "at": int(time.time()),
                                   "url": f"https://github.com/{source['full_name']}/tree/{got['branch']}",
-                                  "head": got["head"]}  # fmt: skip
+                                  "head": got["head"], "sha": got["head"]}  # fmt: skip
             store.write_meta(token, meta)
             remember(token, got["head"], "import")
             return {**state(store, token, repo), "skipped": [], "submodules": got["submodules"],
@@ -1037,8 +1037,12 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         try:
             with store.lock(body.project):
                 meta = store.meta(body.project)
+                # the commit GitHub made and what the repository then holds: « Publier » reads them before it pushes
+                # there again (birds/web/publish_git.py)
                 meta["github"] = {"full_name": got["full_name"], "branch": got["branch"], "url": got["url"],
-                                  "at": int(time.time()), "head": p["head"]}  # fmt: skip
+                                  "at": int(time.time()), "head": p["head"],
+                                  **publish_git.after_standalone_push(repo, p["head"], got["sha"], texts,
+                                                                      new=t["mode"] == "new")}  # fmt: skip
                 store.write_meta(body.project, meta)
         except GitError:
             pass  # pushed all the same: only the « published » mark of the project is missing

@@ -318,17 +318,25 @@ class Vercel:
 
     # -- projects
 
-    def create_project(self, name: str) -> dict:
+    def create_project(self, name: str, repo: str | None = None) -> dict:
         """Doc: POST /v11/projects (« Create a new project »): ``framework: null`` = the « Other » preset, the
         files are served as they are. Nothing else is sent: Vercel refuses an integration that touches the project's
         protection (« Integrations cannot modify Vercel Authentication settings », seen in production), and the
         production address of a new project is public anyway. The verification of the public page is what tells
-        whether visitors really reach it (docs/PUBLISH.md)."""
-        got = self._call("POST", "/v11/projects", body={"name": name, "framework": None}, ok=(200, 201))
+        whether visitors really reach it (docs/PUBLISH.md).
+
+        ``repo`` (« owner/name »): the project is created linked to that GitHub repository (doc, same page:
+        ``gitRepository: {type: "github", repo: "<owner>/<repo>"}``). Vercel's GitHub app must be able to read it
+        in the person's Vercel account; what Vercel answers when it cannot is not documented (a 4xx: the caller
+        falls back to a project without a repository). Not verified live."""
+        body = {"name": name, "framework": None}
+        if repo:
+            body["gitRepository"] = {"type": "github", "repo": repo}
+        got = self._call("POST", "/v11/projects", body=body, ok=(200, 201))
         pid = got.get("id")
         if not isinstance(pid, str) or not _ID.match(pid):
             raise VercelError("refused")
-        return {"id": pid, "name": str(got.get("name") or name)}
+        return {"id": pid, "name": str(got.get("name") or name), "link": _link(got)}
 
     def project(self, pid: str) -> dict | None:
         try:
@@ -337,7 +345,7 @@ class Vercel:
             if e.code == "not_found":
                 return None
             raise
-        return {"id": pid, "name": str(got.get("name") or "")}
+        return {"id": pid, "name": str(got.get("name") or ""), "link": _link(got)}
 
     def delete_project(self, pid: str) -> None:
         """Doc: « Delete project » (multi-project platforms reference): its deployments go with it."""
@@ -392,6 +400,25 @@ class Vercel:
             raise VercelError("refused")
         return _deployment(did, got)
 
+    def deploy_git(self, project: dict, repo: str, branch: str, sha: str) -> dict:
+        """A production deployment of one commit of a GitHub repository. Doc: POST /v13/deployments, ``gitSource``
+        (« cannot be used in combination with files »; the documented example for GitHub is ``{type: "github",
+        org, repo, ref}``; ``sha`` is a documented field of gitSource: Bird sends it so that the commit it pushed
+        is the one deployed). The same pinned settings as a direct upload: the repository's files are served as
+        they are. Not verified live: what Vercel answers when its GitHub app cannot read the repository, and
+        whether ``sha`` is honoured with ``org``/``repo`` (the caller falls back to a direct upload on a refusal
+        or a failed build, and Bird's own reading of the page decides « En ligne » either way)."""
+        org, name = repo.split("/", 1)
+        got = self._call("POST", "/v13/deployments", query={"skipAutoDetectionConfirmation": "1", "forceNew": "1"},
+                         body={"name": project["name"], "project": project["id"], "target": "production",
+                               "gitSource": {"type": "github", "org": org, "repo": name, "ref": branch, "sha": sha},
+                               "projectSettings": STATIC_SETTINGS},
+                         ok=(200, 201), timeout=60.0)  # fmt: skip
+        did = got.get("id")
+        if not isinstance(did, str) or not _ID.match(did):
+            raise VercelError("refused")
+        return _deployment(did, got)
+
     def deployment(self, did: str) -> dict:
         return _deployment(did, self._call("GET", f"/v13/deployments/{quote(did, safe='')}"))
 
@@ -436,6 +463,21 @@ class Vercel:
 # output (otherwise a ``public/`` folder or a package.json « build » script changes what is served). Doc: project
 # settings overrides (vercel.json buildCommand / outputDirectory); the empty-string form is not verified live.
 STATIC_SETTINGS = {"framework": None, "buildCommand": "", "installCommand": "", "outputDirectory": "."}
+
+
+# A refusal that, on the route through the repository, means « Vercel cannot use this repository » (its GitHub app
+# is not installed or does not see it, the settings are refused, the clone failed): the publication goes on by
+# direct upload. A lost connection, a rate limit, a plan limit or an unreachable service are not in this list.
+GIT_REFUSALS = ("refused", "scope", "forbidden", "not_found", "settings", "build")
+
+
+def _link(got: dict) -> str:
+    """The GitHub repository a project is linked to (« owner/name », lower case), or "". Doc: the project's
+    ``link`` object (``type``, ``org``, ``repo``)."""
+    link = got.get("link") if isinstance(got.get("link"), dict) else {}
+    if not str(link.get("type") or "").startswith("github") or not link.get("org") or not link.get("repo"):
+        return ""
+    return f"{link['org']}/{link['repo']}".lower()[:160]
 
 
 def needs_pinning(paths) -> bool:
