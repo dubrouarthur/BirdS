@@ -753,7 +753,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
             def direct(why: str):
                 yield note(why)
-                yield line(route="direct")  # the page adds the « Envoi des fichiers » step back
+                yield line(reroute="direct")  # the page adds the « Envoi des fichiers » step back
 
             try:
                 if route["k"] in ("git", "push"):

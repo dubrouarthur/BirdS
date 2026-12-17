@@ -35,6 +35,17 @@ def _has_playwright() -> bool:
 
 @pytest.mark.skipif(not _has_playwright(), reason="node with Playwright is not installed here")
 def test_publish_end_to_end_in_a_browser(tmp_path):
+    _walk(tmp_path, "publish_e2e.js")
+
+
+@pytest.mark.skipif(not _has_playwright(), reason="node with Playwright is not installed here")
+def test_publish_through_the_persons_repository_in_a_browser(tmp_path):
+    """A project linked to a GitHub repository (a fake one): the route on the card, the repository step first, the
+    fallback to the upload when Vercel cannot read it, a direct upload when the repository moved outside Bird."""
+    _walk(tmp_path, "publish_e2e_git.js")
+
+
+def _walk(tmp_path, script: str) -> None:
     port = _free_port()
     env = {**os.environ, "BIRD_DATA_DIR": str(tmp_path), "PYTHONPATH": str(ROOT)}
     env.pop("PUBLISH_DEMO_DECLINE", None)
@@ -51,7 +62,7 @@ def test_publish_end_to_end_in_a_browser(tmp_path):
                 time.sleep(0.25)
         else:
             pytest.fail("the demo server did not start")
-        walk = subprocess.run(["node", str(ROOT / "scripts" / "publish_e2e.js")], cwd=ROOT, capture_output=True, text=True,
+        walk = subprocess.run(["node", str(ROOT / "scripts" / script)], cwd=ROOT, capture_output=True, text=True,
                               timeout=240, env={**env, "BIRD_URL": f"http://127.0.0.1:{port}/", "SHOTS": ""})  # fmt: skip
         assert walk.returncode == 0, walk.stdout[-2000:] + walk.stderr[-800:]
         assert walk.stdout.strip().endswith("ok")

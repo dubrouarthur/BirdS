@@ -64,7 +64,7 @@
 
 /* the card « Ce qui sera publié » */
 .pb-card { margin: 18px 0 0; border: 1px solid var(--line); border-radius: var(--radius); }
-.pb-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 2px 14px; padding: 14px 16px; font-size: 0.88rem; line-height: 1.5; }
+.pb-row { display: grid; grid-template-columns: 6.75rem minmax(0, 1fr); gap: 2px 14px; padding: 14px 16px; font-size: 0.88rem; line-height: 1.5; }
 .pb-row + .pb-row { border-block-start: 1px solid var(--line); }
 .pb-row dt { color: var(--muted); }
 .pb-row dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
@@ -92,6 +92,8 @@
 .pb-dot .icon { inline-size: 13px; block-size: 13px; }
 .is-ok > .pb-dot { border-color: transparent; background: var(--eco-soft); color: var(--eco); }
 .is-failed > .pb-dot { border-color: transparent; background: var(--danger-bg); color: var(--danger-ink); }
+.is-warn > .pb-dot { border-color: transparent; background: var(--surface-2); color: var(--warn-ink); }
+.pb-steps .is-warn small, .pb-note.is-warn { color: var(--warn-ink); }
 .is-run > .pb-dot { border-color: var(--accent); border-inline-end-color: transparent; animation: pb-spin 0.9s linear infinite; }
 .pb-steps .is-wait { color: var(--muted); }
 .pb-steps small { font-size: var(--fs-xs); color: var(--muted); }

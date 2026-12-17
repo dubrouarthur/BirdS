@@ -107,7 +107,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
       row("pub.card.address", h("code", { text: pub.host || "" }), " ",
         on && pub.url && h("button", { type: "button", class: "pb-link", "data-k": "pub-m-copy", text: t("pub.copy"), onclick: (e) => copyText(pub.url, t("pub.copied"), { button: e.currentTarget }) })),
       row("pub.m.where", `Vercel${pub.team ? ` · ${t("pub.team", { team: pub.team })}` : ""}`),
-      pub.github?.repo && row("pub.m.code", `GitHub · ${pub.github.repo}`),
+      pub.github?.repo && row("pub.m.code", `GitHub · ${pub.github.repo}`, pub.github.commit && h("small", null, h("code", { text: pub.github.commit }))),
       row("pub.card.cost", t("pub.card.cost.v"), " ", h("a", { class: "pb-link", href: pd.TERMS, target: "_blank", rel: "noopener noreferrer", text: t("pub.terms") })));
     const linked = !!status.vercel?.connected;
     const off = on && linked && danger({

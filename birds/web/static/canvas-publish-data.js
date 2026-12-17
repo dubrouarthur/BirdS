@@ -106,6 +106,13 @@ export const PUB_STRINGS = {
     "pub.vis.private": "privé",
     "pub.vis.public": "public",
     "pub.vis.existing": "existant",
+    "pub.card.route": "Trajet",
+    "pub.route.git": "Via votre dépôt {repo}, branche {branch}",
+    "pub.route.git.sub": "Bird y enregistre cette version, puis Vercel la met en ligne depuis le dépôt.",
+    "pub.route.direct": "Envoi direct",
+    "pub.route.direct.sub": "Bird envoie les fichiers à Vercel.",
+    "pub.route.push.sub": "Cette version est aussi enregistrée dans {repo}, branche {branch}.",
+    "pub.route.also": "Aussi dans le dépôt, donc en ligne : {list}",
     "pub.card.where.v": "Votre compte Vercel · espace {team}",
     "pub.card.where.plain": "Votre compte Vercel",
     "pub.card.other": "Cette app a été publiée avec une autre connexion Vercel. Elle sera publiée ici comme une nouvelle app ; l'ancienne adresse reste en ligne sur l'autre compte.",
@@ -134,8 +141,11 @@ export const PUB_STRINGS = {
     "pub.step.deploy": "Mise en ligne",
     "pub.step.verify": "Vérification",
     "pub.step.github": "Enregistrement du code",
+    "pub.step.code": "Enregistrement du code",
     "pub.step.of": "{done} sur {total}",
     "pub.step.failed": "Interrompu",
+    "pub.step.skipped": "Non envoyé",
+    "pub.done.git": "Mise en ligne depuis votre dépôt {repo}.",
     "pub.done": "Votre app est en ligne.",
     "pub.done.sub": "Vérifiée par Bird : la page répond à son adresse.",
     "pub.done.code": "Le code est enregistré dans {repo}.",
@@ -257,6 +267,13 @@ export const PUB_STRINGS = {
     "pub.vis.private": "Private",
     "pub.vis.public": "Public",
     "pub.vis.existing": "Existing",
+    "pub.card.route": "Route",
+    "pub.route.git": "Through your repository {repo}, branch {branch}",
+    "pub.route.git.sub": "Bird saves this version there, then Vercel puts it online from the repository.",
+    "pub.route.direct": "Direct upload",
+    "pub.route.direct.sub": "Bird sends the files to Vercel.",
+    "pub.route.push.sub": "This version is also saved to {repo}, branch {branch}.",
+    "pub.route.also": "Also in the repository, so online: {list}",
     "pub.card.where.v": "Your Vercel account · team {team}",
     "pub.card.where.plain": "Your Vercel account",
     "pub.card.other": "This app was published with another Vercel connection. It will be published here as a new app; the previous address stays online on the other account.",
@@ -285,8 +302,11 @@ export const PUB_STRINGS = {
     "pub.step.deploy": "Going online",
     "pub.step.verify": "Checking",
     "pub.step.github": "Saving the code",
+    "pub.step.code": "Saving the code",
     "pub.step.of": "{done} of {total}",
     "pub.step.failed": "Stopped",
+    "pub.step.skipped": "Not sent",
+    "pub.done.git": "Put online from your repository {repo}.",
     "pub.done": "Your app is live.",
     "pub.done.sub": "Checked by Bird: the page answers at its address.",
     "pub.done.code": "The code is saved in {repo}.",
@@ -359,20 +379,44 @@ export function linesOf({ vercel, github, dataPlan = false, waiting = "" }) {
 /** Every visible required line is green: the dialog may go on to the card. */
 export const ready = (lines) => lines.every((l) => l.done || l.optional);
 
-/** The steps shown while publishing, in order; ``github`` adds the last one. */
-export function stepsFor(github) {
-  return ["project", "upload", "deploy", "verify", ...(github ? ["github"] : [])].map((id) => ({ id, state: "wait" }));
+const STEPS = ["github", "project", "upload", "deploy", "verify"];
+
+/**
+ * The steps shown while publishing, in order: the ones the card gave for its route (``card.steps``: the repository
+ * first when the version goes there, no upload when Vercel deploys from it), else the four of a direct upload.
+ * ``after`` adds the last one: the code saved to a new repository once the app is online.
+ */
+export function stepsFor(after, list) {
+  const ids = Array.isArray(list) && list.length && list.every((id) => STEPS.includes(id)) ? list : STEPS.slice(1);
+  return [...ids, ...(after ? ["code"] : [])].map((id) => ({ id, state: "wait" }));
+}
+
+/** What the card says of the route: through the repository, or a direct upload (and whether the code is saved too). */
+export function routeOf(card) {
+  const r = card?.route || {};
+  const names = { repo: r.repo || "", branch: r.branch || "" };
+  if (r.kind === "git" && r.repo) return { kind: "git", title: "pub.route.git", sub: "pub.route.git.sub", names, also: Array.isArray(r.also) ? r.also : [] };
+  return { kind: "direct", title: "pub.route.direct", names, also: [],
+    sub: typeof r.message === "string" && r.message ? null : r.push && r.repo ? "pub.route.push.sub" : "pub.route.direct.sub",
+    message: typeof r.message === "string" ? r.message : "" };
 }
 
 /** One event of the server's stream applied to the steps (a new list; unknown steps are ignored). */
 export function applyEvent(steps, ev) {
+  if (ev?.reroute === "direct") {
+    // Vercel does not deploy from the repository after all: the files are sent, so that step comes back
+    const at = steps.findIndex((s) => s.id === "deploy");
+    const next = steps.map((s) => (s.id === "deploy" ? { id: "deploy", state: "wait" } : s));
+    if (at >= 0 && !steps.some((s) => s.id === "upload")) next.splice(at, 0, { id: "upload", state: "wait" });
+    return next;
+  }
   if (!ev || typeof ev.step !== "string") return steps;
-  const state = { run: "run", done: "ok", failed: "failed" }[ev.state];
+  const state = { run: "run", done: "ok", failed: "failed", skipped: "warn" }[ev.state];
   if (!state) return steps;
   const at = steps.findIndex((s) => s.id === ev.step);
   if (at < 0) return steps;
   return steps.map((s, i) => {
-    if (i < at && s.state !== "ok" && state !== "failed") return { ...s, state: "ok" };
+    if (i < at && s.state !== "ok" && s.state !== "warn" && state !== "failed") return { ...s, state: "ok" };
     if (i !== at) return s;
     const next = { ...s, state };
     if (Number.isFinite(ev.done) && Number.isFinite(ev.total)) Object.assign(next, { done: ev.done, total: ev.total });

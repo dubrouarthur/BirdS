@@ -229,12 +229,16 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
 
   async function prepare() {
     busy();
-    const want = { project: ctx.project, ...(flow.name ? { name: flow.name } : {}), ...(head ? { head } : {}) };
+    // « code: false » only when the person unticked the box: a linked repository gets each published version
+    const want = { project: ctx.project, ...(flow.name ? { name: flow.name } : {}), ...(head ? { head } : {}), ...(flow.keep === false ? { code: false } : {}) };
     try {
       const got = await api(ctx, "/api/publish/prepare", want);
       if (!dialog.open) return;
       let code = null;
-      if (flow.keep && flow.github?.connected && !head) {
+      // a repository the server took in charge (``route.repo``: the project is linked and the account's GitHub
+      // connection answers) is pushed by the server, which knows the commits it may build on; from here only
+      // what it left alone, as before: a new repository, once the app is online
+      if (flow.keep && flow.github?.connected && !head && !got.route?.repo) {
         const tg = pd.githubTarget(flow.st, flow.github.login, got.name);
         const ask = { project: ctx.project, sealed: flow.github.sealed, mode: tg.mode, repo: tg.repo, private: true, branch: tg.branch, base: tg.base, pr: false };
         try {
@@ -300,6 +304,10 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     } else if (code?.error) {
       rows.push(row("pub.card.code", h("span", { class: "pb-bad", text: code.error })));
     }
+    const route = pd.routeOf(card);
+    rows.push(row("pub.card.route", h("span", { "data-k": "pub-route", "data-route": route.kind, text: t(route.title, route.names) }),
+      h("small", { text: route.sub ? t(route.sub, route.names) : route.message }),
+      route.also.length > 0 && h("small", { text: t("pub.route.also", { list: route.also.join(", ") }) })));
     rows.push(row("pub.m.where", card.team ? t("pub.card.where.v", { team: card.team }) : t("pub.card.where.plain"), card.other && h("small", { class: "pb-bad", text: t("pub.card.other") })));
     rows.push(row("pub.card.cost", t("pub.card.cost.v"), " ", ext(t("pub.terms"), pd.TERMS), h("small", { text: t("pub.card.cost.sub") })));
     const tick = (value, label) => {
@@ -338,15 +346,16 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
 
   async function run(want, card, code, ack) {
     ui.title(t("pub.working"));
-    let steps = pd.stepsFor(!!code);
+    let steps = pd.stepsFor(!!code, card.steps);
+    const notes = []; // what did not go as the card said, in the server's own sentences
     const list = h("ol", { class: "pb-steps", "aria-label": t("pub.working") });
     const live = h("p", { class: "sr-only", role: "status", "aria-live": "polite" });
     let said = "";
     const draw = () => {
       list.replaceChildren(...steps.map((s) => h("li", { class: `is-${s.state}`, "data-step": s.id },
-        h("span", { class: "pb-dot", "aria-hidden": "true" }, s.state === "ok" ? icon("check") : s.state === "failed" ? icon("cross") : null),
+        h("span", { class: "pb-dot", "aria-hidden": "true" }, s.state === "ok" ? icon("check") : s.state === "failed" ? icon("cross") : s.state === "warn" ? icon("alert") : null),
         h("span", { text: t(`pub.step.${s.id}`) }),
-        h("small", { class: "num", text: s.state === "failed" ? t("pub.step.failed") : s.state !== "wait" && s.total ? t("pub.step.of", { done: s.done, total: s.total }) : "" }))));
+        h("small", { class: "num", text: s.state === "failed" ? t("pub.step.failed") : s.state === "warn" ? t("pub.step.skipped") : s.state !== "wait" && s.total ? t("pub.step.of", { done: s.done, total: s.total }) : "" }))));
       const now = steps.find((s) => s.state === "run");
       if (now && now.id !== said) live.textContent = t(`pub.step.${(said = now.id)}`);
     };
@@ -362,6 +371,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
         const { value, done } = await reader.read();
         for (const ev of read(done ? "\n" : dec.decode(value, { stream: true }))) {
           if (ev.done || ev.error) end = ev;
+          if (typeof ev.note?.message === "string") notes.push(ev.note.message);
           steps = pd.applyEvent(steps, ev);
         }
         draw();
@@ -380,26 +390,29 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     if (end?.publication) tell(ctx.project, { publication: end.publication, behind: 0 });
     if (!end?.done) {
       const error = typeof end?.error?.message === "string" ? end.error : { message: t("pub.err") };
-      return dialog.open ? failed(error, end?.publication, list) : toast(error.message, "error");
+      return dialog.open ? failed(error, end?.publication, list, notes) : toast(error.message, "error");
     }
     let saved = null;
     if (code) {
-      steps = pd.applyEvent(steps, { step: "github", state: "run" });
+      steps = pd.applyEvent(steps, { step: "code", state: "run" });
       draw();
       try {
         const got = await api(ctx, "/api/code/github/publish", { ...code.ask, confirm: code.card.confirm, ack: code.card.ack });
         saved = { repo: got.full_name, url: got.url };
-        steps = pd.applyEvent(steps, { step: "github", state: "done" });
+        steps = pd.applyEvent(steps, { step: "code", state: "done" });
       } catch (e) {
         saved = { error: e.detail?.message || t("pub.err") };
-        steps = pd.applyEvent(steps, { step: "github", state: "failed" });
+        steps = pd.applyEvent(steps, { step: "code", state: "failed" });
       }
       draw();
     }
-    if (dialog.open) return done(end.publication, saved, list);
+    const pushed = end.publication.github;
+    if (!saved && pushed?.repo) saved = { repo: pushed.repo, git: end.route === "git" };
+    if (dialog.open) return done(end.publication, saved, list, notes);
     // the dialog was closed while publishing: the outcome is said on the page, with the address
     toast(t("pub.toast.done", { host: end.publication.host }), "info", { action: { label: t("pub.manage"), run: () => openManage(ctx) } });
     if (saved?.error) toast(t("pub.code.failed", { why: saved.error }), "error");
+    notes.forEach((text) => toast(text, "info"));
   }
 
   function stale(text) {
@@ -409,7 +422,9 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     again.focus();
   }
 
-  function failed(error, pub, list) {
+  const noteList = (notes) => (notes || []).map((text) => h("p", { class: "pb-note is-warn", "data-k": "pub-note", text }));
+
+  function failed(error, pub, list, notes) {
     ui.title(t("pub.failed"));
     const acts = [];
     const prev = pub?.versions?.find((v) => v.verified && v.n !== pub.current);
@@ -420,19 +435,20 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     else if (error.code === "vercel_name_taken")
       acts.push(h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-name-next", text: t("pub.retry"), onclick: () => { flow.name = error.hint || ""; prepare(); } }));
     else acts.push(h("button", { type: "button", class: "btn btn-primary", "data-k": "pub-retry", text: t("pub.retry"), onclick: prepare }));
-    put(body, list, h("p", { class: "pb-note is-bad", role: "alert", text: error.message }), h("div", { class: "pb-acts" }, ...acts));
+    put(body, list, noteList(notes), h("p", { class: "pb-note is-bad", role: "alert", text: error.message }), h("div", { class: "pb-acts" }, ...acts));
     announce(error.message);
     acts[0].focus();
   }
 
-  function done(pub, saved, list) {
+  function done(pub, saved, list, notes) {
     ui.title(t("pub.done"));
     const open = h("a", { class: "btn btn-primary", href: pub.url, target: "_blank", rel: "noopener noreferrer", "data-k": "pub-open" }, h("span", { text: t("pub.open") }));
     const copy = h("button", { type: "button", class: "btn btn-outline", "data-k": "pub-copy", onclick: (e) => copyText(pub.url, t("pub.copied"), { button: e.currentTarget }) }, icon("copy"), h("span", { text: t("pub.copy") }));
     put(body, 
       h("p", { class: "pb-done", role: "status" }, h("span", { class: "pb-step", "aria-hidden": "true" }, icon("check")), h("span", null, h("a", { class: "pb-url", href: pub.url, target: "_blank", rel: "noopener noreferrer", text: pub.host }), h("small", { text: t("pub.done.sub") }))),
       list,
-      saved?.repo && h("p", { class: "pb-note", text: t("pub.done.code", { repo: saved.repo }) }),
+      saved?.repo && h("p", { class: "pb-note", "data-k": "pub-done-code", text: t(saved.git ? "pub.done.git" : "pub.done.code", { repo: saved.repo }) }),
+      noteList(notes),
       saved?.error && h("p", { class: "pb-note is-bad", role: "alert", text: t("pub.code.failed", { why: saved.error }) }),
       h("div", { class: "pb-acts pb-lead" }, open, copy,
         h("button", { type: "button", class: "btn btn-outline", "data-k": "pub-manage", text: t("pub.manage"), onclick: () => { dialog.close(); openManage(ctx); } })),

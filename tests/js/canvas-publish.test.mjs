@@ -45,7 +45,7 @@ test("sizes in the person's language", () => {
 test("the steps follow the server's events, never a timer", () => {
   let steps = P.stepsFor(false);
   assert.deepEqual(steps.map((s) => s.id), ["project", "upload", "deploy", "verify"]);
-  assert.equal(P.stepsFor(true).at(-1).id, "github");
+  assert.equal(P.stepsFor(true).at(-1).id, "code"); // a new repository is filled once the app is online
   steps = P.applyEvent(steps, { step: "upload", state: "run", done: 1, total: 3 });
   assert.deepEqual(steps.map((s) => s.state), ["ok", "run", "wait", "wait"]);
   assert.deepEqual([steps[1].done, steps[1].total], [1, 3]);
@@ -135,4 +135,45 @@ test("review: the tab's answer is cancelled, expired, or simply not finished; cu
   const page = readFileSync(new URL("../../birds/web/static/publish-done.js", import.meta.url), "utf8");
   for (const word of ["declined", "state", "account", "origin", "rate", "failed"]) assert.match(page, new RegExp(`\\b${word}: fr \\?`));
   assert.match(page, /bird\.prefs/);
+});
+
+test("the route: through the repository or a direct upload, as the card says; a fallback brings the upload back", () => {
+  const git = P.routeOf({ route: { kind: "git", repo: "ines/invites", branch: "main", push: true, also: ["README.md"] } });
+  assert.deepEqual([git.kind, git.title, git.sub, git.also], ["git", "pub.route.git", "pub.route.git.sub", ["README.md"]]);
+  assert.deepEqual(git.names, { repo: "ines/invites", branch: "main" });
+  assert.deepEqual([P.routeOf({}).kind, P.routeOf({}).sub], ["direct", "pub.route.direct.sub"]); // a card made before the route existed
+  assert.equal(P.routeOf({ route: { kind: "direct", push: false } }).sub, "pub.route.direct.sub");
+  const why = P.routeOf({ route: { kind: "direct", repo: "a/b", branch: "main", push: false, why: "git_diverged", message: "Le dépôt a/b…" } });
+  assert.deepEqual([why.kind, why.sub, why.message], ["direct", null, "Le dépôt a/b…"]); // the server's sentence, nothing beside it
+  assert.equal(P.routeOf({ route: { kind: "push", repo: "a/b", branch: "main", push: true } }).sub, "pub.route.push.sub");
+  // the steps are the card's; an unknown list falls back to the four of an upload
+  assert.deepEqual(P.stepsFor(false, ["github", "project", "deploy", "verify"]).map((s) => s.id), ["github", "project", "deploy", "verify"]);
+  assert.deepEqual(P.stepsFor(false, ["x"]).map((s) => s.id), ["project", "upload", "deploy", "verify"]);
+  // the push is skipped: said on its line, and it stays said while the rest goes on
+  let steps = P.stepsFor(false, ["github", "project", "deploy", "verify"]);
+  steps = P.applyEvent(steps, { step: "github", state: "skipped" });
+  steps = P.applyEvent(steps, { reroute: "direct" });
+  assert.deepEqual(steps.map((s) => s.id), ["github", "project", "upload", "deploy", "verify"]);
+  steps = P.applyEvent(steps, { step: "upload", state: "run", done: 0, total: 2 });
+  assert.deepEqual(steps.map((s) => s.state), ["warn", "ok", "run", "wait", "wait"]);
+  // Vercel refuses the deployment from the repository while « Mise en ligne » runs: back to waiting, upload first
+  let late = P.stepsFor(false, ["github", "project", "deploy", "verify"]);
+  late = P.applyEvent(late, { step: "deploy", state: "run" });
+  late = P.applyEvent(late, { reroute: "direct" });
+  assert.deepEqual(late.map((s) => [s.id, s.state]), [["github", "ok"], ["project", "ok"], ["upload", "wait"], ["deploy", "wait"], ["verify", "wait"]]);
+  assert.equal(P.applyEvent(late, { reroute: "direct" }).filter((s) => s.id === "upload").length, 1);
+  for (const lang of ["fr", "en"]) {
+    const s = P.PUB_STRINGS[lang];
+    for (const id of ["github", "code", "project", "upload", "deploy", "verify"]) assert.ok(s[`pub.step.${id}`], id);
+    for (const k of ["pub.card.route", git.title, git.sub, why.title, "pub.route.direct.sub", "pub.route.push.sub", "pub.route.also", "pub.done.git", "pub.step.skipped"]) assert.ok(s[k], k);
+    assert.match(s["pub.route.git"], /\{repo\}.*\{branch\}/);
+  }
+  assert.equal(P.PUB_STRINGS.fr["pub.route.direct"], "Envoi direct");
+  assert.equal(P.PUB_STRINGS.fr["pub.route.git"], "Via votre dépôt {repo}, branche {branch}");
+});
+
+test("the last event names the route taken without touching the steps", () => {
+  let steps = P.stepsFor(false, ["github", "project", "deploy", "verify"]);
+  steps = P.applyEvent(steps, { step: "verify", state: "done" });
+  assert.equal(P.applyEvent(steps, { done: true, route: "direct" }), steps);
 });

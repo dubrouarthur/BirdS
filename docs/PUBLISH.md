@@ -139,7 +139,80 @@ Pas encore livré : le module de catalogue `publish_app` (le modèle n'ouvre don
 passe par les boutons) et les données (Supabase).
 
 Fichiers : `birds/web/publish_vercel.py` (client Vercel), `birds/web/publish_web.py` (routes),
+`birds/web/publish_git.py` (le trajet par le dépôt GitHub),
 `birds/web/static/canvas-publish*.js|css` (dont `canvas-publish-manage.js`), `publish-settings.js`, `publish-done.js|css`.
+
+## Par le dépôt GitHub de la personne
+
+Demande du propriétaire : « il faudrait que le push se fasse via le github repo de l'utilisateur s'il est bien
+configuré ». Quand le projet de code est relié à un dépôt (`meta["github"]` : « Connecter un dépôt », ou un
+« Publier sur GitHub » précédent) et que la connexion GitHub du compte Bird répond, « Publier » :
+
+1. **pousse la version publiée** sur la branche reliée, avec le push existant (`push_files` du MCP GitHub,
+   `codegit_github.py`) : un commit **de plus**, jamais forcé ;
+2. **met en ligne depuis le dépôt** : projet Vercel créé avec `gitRepository: {type: "github", repo: "owner/name"}`,
+   déploiement `gitSource: {type: "github", org, repo, ref, sha}` au commit que Bird vient de pousser, mêmes réglages
+   « fichiers servis tels quels ». Aucun fichier n'est alors envoyé à Vercel par Bird.
+
+La carte signée porte le trajet (ligne **Trajet** : « Via votre dépôt owner/name, branche main » ou « Envoi direct »,
+avec la raison quand un dépôt est relié mais ne sert pas) ; `run` suit le trajet de la carte et refuse (409
+`confirm_stale`) si le projet est relié à un autre dépôt entre-temps. La publication garde le commit poussé
+(`versions[].commit`, `versions[].route`, `publish.github` : dépôt, branche, commit, « relié »), et « Gérer » l'affiche.
+Le nombre de « versions à publier » ne change pas de logique : il compare les versions de Bird à celle en ligne ; un
+push ne crée aucune version dans Bird.
+
+Règles tenues (`birds/web/publish_git.py`) :
+
+- **Jamais par-dessus un commit que Bird ne connaît pas.** Avant d'écrire, Bird lit le dernier commit de la branche
+  (`list_branches`). Il doit être le commit que Bird a copié, ou celui de son propre dernier push
+  (`meta["github"]["sha"]`, gardé désormais aussi par « Publier sur GitHub »). Sinon (`git_diverged`) : rien n'est
+  envoyé, la carte dit « Envoi direct » et pourquoi. Un commit fait sur GitHub entre la carte et le clic a le même
+  effet à l'exécution. Fenêtre restante : entre cette lecture et le push (quelques instants) ; `push_files` ajoute
+  alors son commit au-dessus, sans rien effacer de l'historique.
+- **Vercel ne déploie depuis le dépôt que s'il contient la version à l'identique.** `push_files` n'envoie que du
+  texte et ne supprime rien : `exact` (tous les fichiers de la version y sont, tels quels) et `extra` (ce que le
+  dépôt contient en plus : un fichier supprimé dans Bird, le README créé par GitHub) sont tenus à chaque push. La
+  carte nomme ce qui sera en ligne en plus (« Aussi dans le dépôt, donc en ligne : … », fichiers cachés compris). Un
+  binaire nouveau ou modifié, un dépôt existant sur lequel Bird a poussé sans l'avoir lu, plus de 20 fichiers en
+  plus, ou un `package.json` / `vercel.json` / `public/` en plus : la version est poussée, la mise en ligne se fait
+  par envoi direct (`git_inexact`).
+- **Un fichier caché qui ressemble à une clé** : ni poussé d'ici, ni déployé depuis le dépôt (`git_secret`).
+- **Repli, toujours dit en une phrase, jamais un échec de publication** : Vercel refuse le dépôt à la création du
+  projet ou au déploiement, ou la construction depuis le dépôt échoue (`git_vercel` : « … Pour relier les deux,
+  autorisez l'application GitHub de Vercel à accéder à ce dépôt, puis publiez à nouveau. ») ; GitHub refuse le push
+  ou ne confirme pas le commit (`git_push`) ; connexion GitHub à refaire (`git_lost`) ; GitHub injoignable
+  (`git_unreachable`) ; branche introuvable (`git_branch`) ; trop gros pour un push (`git_large`). Une connexion
+  Vercel perdue, une limite de débit ou d'offre ne sont jamais prises pour « dépôt illisible ».
+- **Inchangé** : sans dépôt relié (la fenêtre propose toujours « Garder le code », facultatif, qui crée un dépôt
+  privé une fois l'app en ligne ; les publications suivantes passent alors par lui) ; sans connexion GitHub sur le
+  compte ; case « Enregistrer chaque version publiée dans … » décochée (`code: false`) ; « Revenir à cette version »
+  (rien n'est écrit dans le dépôt).
+- **Sorties** : `api.githubcopilot.com` (MCP GitHub, par sa politique d'egress existante) s'ajoute à
+  `api.vercel.com` et à l'adresse publiée. Le jeton GitHub reste scellé côté serveur.
+
+**Confirmé par la documentation de Vercel** (recherche du 17/12/2026 dans la documentation publiée) :
+`POST /v11/projects` accepte `gitRepository: {repo: "<owner>/<repo>", type: "github"}` et rend un objet `link`
+(`type`, `org`, `repo`, `productionBranch`…) ; ses erreurs documentées sont 400 (valeur invalide), 401, 402, 403,
+409 (nom déjà pris) ; `POST /v13/deployments` accepte `gitSource` (« cannot be used in combination with files »),
+l'exemple GitHub étant `{type: "github", org, repo, ref}`, avec `sha` et `repoId` cités parmi ses champs ; la
+documentation demande que l'application GitHub de Vercel soit installée sur le compte GitHub visé.
+
+**À vérifier sur un vrai compte** (rien de ceci n'a été joué ailleurs que contre les faux) :
+
+- ce que Vercel répond quand son application GitHub ne voit pas le dépôt (Bird traite tout refus 400/403/404 et
+  toute construction en échec comme « dépôt illisible » ; le faux répond 400) ;
+- qu'un jeton d'**intégration** peut créer un projet relié à un dépôt et déployer avec `gitSource` ;
+- que `sha` est honoré avec `org`/`repo` (sinon Vercel déploierait la tête de la branche : la lecture de la page par
+  Bird, octet pour octet, le montrerait) ;
+- qu'un projet déjà publié par envoi direct accepte un déploiement `gitSource` sans être relié (Bird essaie et se
+  replie ; la route documentée pour relier un projet existant n'a pas été trouvée, Bird ne l'appelle pas) ;
+- qu'un projet relié ne lance pas, en plus, son propre déploiement automatique au push de Bird (deux déploiements
+  du même commit seraient sans effet visible, à constater) ;
+- si Vercel sert les fichiers cachés d'un dépôt (la carte les nomme dans tous les cas) ;
+- la forme de `list_branches` du vrai MCP GitHub (`commit.sha`) : sans elle, Bird dit `git_branch` et envoie en direct.
+
+Tests : `tests/test_publish_git.py` (24), `tests/js/canvas-publish.test.mjs`, et le parcours dans un vrai navigateur
+`scripts/publish_e2e_git.js` (`tests/test_publish_e2e.py`).
 
 ## Phrases sur le prix
 
@@ -189,4 +262,5 @@ de `state`, l'échange du code et l'enregistrement de la connexion fonctionnent.
 ```
 .venv/bin/python scripts/publish_demo.py --port 9591 --github      # la vraie app + un faux Vercel, rien ne sort
 BIRD_URL=http://127.0.0.1:9591/ SHOTS=/tmp/shots SIZES=1280,360 SCHEMES=light,dark node scripts/publish_e2e.js
+BIRD_URL=http://127.0.0.1:9591/ SHOTS=/tmp/shots SIZES=1280,360 SCHEMES=light,dark node scripts/publish_e2e_git.js   # par le dépôt (faux GitHub)
 ```

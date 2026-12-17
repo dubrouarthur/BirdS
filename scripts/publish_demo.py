@@ -81,6 +81,20 @@ def build(args):
     fake.polls_before_ready = 2
     app.state.publish_fake = fake
     app.state.publish_http = lambda: httpx.Client(transport=httpx.MockTransport(fake))
+    # a fake GitHub (its MCP server) too: the route through the person's repository (/__fake/link)
+    from birds.web import codegit_account
+    from birds.web import codegit_github as gh
+    from birds.web.studio import mcp
+
+    github = fk.FakeGithub()
+    fake.github = github
+    codegit_web._policy = lambda: mcp.Policy(pin_dns=False)
+    real_init = gh.Github.__init__
+
+    def fake_init(self, token, *, policy=None, http=None, lang="fr"):
+        real_init(self, token, policy=policy, http=http or httpx.Client(transport=httpx.MockTransport(github)), lang=lang)
+
+    gh.Github.__init__ = fake_init
     app.state.connectors.store = chat_store.MemoryStore()
     signed = {"on": not args.signed_out}
     app.state.account_of = lambda request: PERSON if signed["on"] else None
@@ -104,6 +118,8 @@ def build(args):
             app.state.connectors.store.data.clear()
         fake.__init__()
         fake.polls_before_ready = 2
+        github.__init__()
+        fake.github = github
         signed["on"] = not args.signed_out
         return JSONResponse({"ok": True})
 
@@ -116,6 +132,35 @@ def build(args):
             files["index.html"] = files["index.html"] + text.encode()
             head, _ = repo.commit(files, "Ajoute le plat préféré", author=("Bird", "bird@askbird.io"))
         return JSONResponse({"head": head})
+
+    @app.get("/__fake/link")
+    def link(request: Request, project: str, repo: str = "ines/invites", vercel: int = 1):
+        """As « Connecter un dépôt » leaves things: a GitHub connection on the account, the project linked to
+        ``repo`` whose branch is at the project's head. ``vercel=0``: Vercel's GitHub app cannot read it."""
+        me, cfg = codegit_account.current(request)
+        codegit_account.save(me, cfg, gh.seal_token(fk.GH_TOKEN, me.owner, cfg.key))
+        store = codegit_web.STORE
+        r = store.open(project)
+        head = r.ref()
+        github.seed(repo, "main", r.files_at(head), sha=head)
+        with store.lock(project):
+            meta = store.meta(project)
+            meta["github"] = {"full_name": repo, "branch": "main", "head": head, "sha": head, "at": 1,
+                              "url": f"https://github.com/{repo}/tree/main"}
+            store.write_meta(project, meta)
+        fake.git_access = {repo.lower()} if vercel else set()
+        return JSONResponse({"repo": repo, "head": head})
+
+    @app.get("/__fake/github")
+    def github_state(repo: str = "ines/invites", outside: int = 0, vercel: int = -1):
+        """``outside=1``: someone commits on the branch outside Bird. ``vercel=0|1``: whether Vercel reads the
+        repository. Answers what the fakes hold (pushes, deployments from the repository)."""
+        if outside:
+            github.seed(repo, "main", {"index.html": b"<p>changed on GitHub</p>"})
+        if vercel >= 0:
+            fake.git_access = {repo.lower()} if vercel else set()
+        return JSONResponse({"tip": github.branches.get((repo, "main")), "pushes": len(github.pushes()),
+                             "git_deploys": fake.git_deploys, "uploads": sum(1 for c in fake.calls if c[1].endswith("/v2/files"))})
 
     @app.get("/__fake/sign")
     def sign(on: int = 1):

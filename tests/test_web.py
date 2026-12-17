@@ -906,7 +906,10 @@ def test_static_payload_budget():
     # review of 17/12/2026 (+7.2 kB): the access really granted and the Vercel team on the card, a way back after
     # « Déconnecter », the compact chip (glyph + count), the landing page in Bird's language and theme with its six
     # outcomes, « et N autres », the toast of a publication whose dialog was closed. Measured 90185.
-    assert sum(p.stat().st_size for p in publish) < 91_700
+    # 17/12/2026 (+5.4 kB): the route through the person's GitHub repository (the « Trajet » line of the card, its
+    # sentences in two languages, the repository step first, the upload that comes back on a fallback, the notes
+    # of the last screen). Measured 95573.
+    assert sum(p.stat().st_size for p in publish) < 96_173
     assert not {p.name for p in publish} & set(assets.ENGINE)  # none is in the first screen's graph
     revisions |= publish
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}

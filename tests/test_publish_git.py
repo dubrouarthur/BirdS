@@ -155,7 +155,7 @@ def test_when_vercel_cannot_read_the_repository_the_files_are_uploaded_and_the_p
     assert card["route"]["kind"] == "git"  # Bird cannot know before asking Vercel
     r, events = run(site, {"project": pid, "confirm": card["confirm"]})
     assert events[-1]["done"] is True and events[-1]["route"] == "direct", events
-    assert notes(events) == ["git_vercel"] and {"route": "direct"} in events
+    assert notes(events) == ["git_vercel"] and {"reroute": "direct"} in events
     said = next(e["note"]["message"] for e in events if "note" in e)
     assert REPO in said and "envoi direct" in said and "application GitHub de Vercel" in said and "relier" in said
     assert steps(events) == [("github", "done"), ("project", "done"), ("upload", "done"), ("deploy", "done"), ("verify", "done")]
@@ -221,7 +221,7 @@ def test_a_commit_made_on_github_after_the_card_stops_the_push_and_the_publicati
     r, events = run(site, {"project": pid, "confirm": card["confirm"]})
     assert events[-1]["done"] is True and events[-1]["route"] == "direct", events
     assert steps(events) == [("github", "skipped"), ("project", "done"), ("upload", "done"), ("deploy", "done"), ("verify", "done")]
-    assert notes(events) == ["git_diverged"] and {"route": "direct"} in events
+    assert notes(events) == ["git_diverged"] and {"reroute": "direct"} in events
     assert "rien n'y est envoyé" in next(e["note"]["message"] for e in events if "note" in e)
     assert site.github.pushes() == [] and site.github.branches[(REPO, "main")] == theirs  # nothing overwritten
     assert site.fake.git_deploys == [] and len(uploads(site)) == 2
