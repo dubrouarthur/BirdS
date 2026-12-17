@@ -27,6 +27,7 @@ import secrets as pysecrets
 import time
 from urllib.parse import quote, urlencode
 
+from . import publish_data as pdata
 from . import publish_vercel as pv
 
 API_HOST = "api.supabase.com"
@@ -277,11 +278,18 @@ class Supabase:
 
     # -- the project's keys and its database
 
-    def keys(self, ref: str) -> list:
-        """Doc: GET /v1/projects/{ref}/api-keys?reveal=true (scope ``secrets:read``) → [{type, name, api_key}].
-        The caller keeps the publishable one only (``publish_data.public_key``)."""
-        got = self._call("GET", f"/v1/projects/{quote(ref, safe='')}/api-keys", query={"reveal": "true"})
+    def keys(self, ref: str, *, reveal: bool = False) -> list:
+        """Doc: GET /v1/projects/{ref}/api-keys (scope ``secrets:read``) → [{type, name, api_key}]. Asked first
+        without ``reveal``: the documentation says ``reveal=true`` is what shows the secret keys' values, so a
+        publishable key read that way means Bird never even receives a secret one. Whether the publishable value
+        comes without ``reveal`` is not stated: only then is ``reveal=true`` asked (``public_key``). The caller keeps
+        the publishable one only (``publish_data.public_key``)."""
+        got = self._call("GET", f"/v1/projects/{quote(ref, safe='')}/api-keys", query={"reveal": "true"} if reveal else None)
         return got if isinstance(got, list) else []
+
+    def public_key(self, ref: str) -> str | None:
+        """The key the published app may hold: read without ``reveal`` when Supabase gives it so, else with it."""
+        return pdata.public_key(self.keys(ref)) or pdata.public_key(self.keys(ref, reveal=True))
 
     def query(self, ref: str, sql: str, *, read_only: bool = False) -> list:
         """Doc: POST /v1/projects/{ref}/database/query (beta, scope ``database:write``), body ``{query,

@@ -454,7 +454,19 @@ def test_the_card_lists_exactly_the_tables_and_publishing_makes_them_first(dsite
     assert set(dsite.hosts) == {fk.SB_HOST, "api.vercel.com", "ma-page.vercel.app"}
     no_secret(dsite, json.dumps(card), json.dumps(events), dsite.client.post(API + "status", json={"project": pid}).text,
               *(b.decode() for b in site_files.values()))
-    assert dsite.supabase.bodies and any(fk.SB_SECRET_KEY.encode() in b for b in dsite.supabase.bodies)  # it was there to leak
+    # the keys were read without ``reveal``: the secret key's value never even reached Bird
+    assert dsite.supabase.key_reads == [False] and not any(fk.SB_SECRET_KEY.encode() in b for b in dsite.supabase.bodies)
+
+
+def test_reveal_is_asked_only_when_the_publishable_value_is_hidden_and_the_secret_key_is_still_never_kept(dsite):
+    dsite.supabase.mask_all = True  # the stricter reading of the documentation: no value at all without reveal=true
+    pid = both(dsite)
+    card, events = publish(dsite, pid, data={"ref": REF})
+    assert events[-1]["done"] is True and dsite.supabase.key_reads == [False, True]
+    conf = json.loads(dsite.fake.sites["ma-page.vercel.app"]["bird.supabase.json"])
+    assert conf["publishableKey"] == "sb_publishable_abcdefghij0123456789"
+    assert any(fk.SB_SECRET_KEY.encode() in b for b in dsite.supabase.bodies)  # it was there to leak
+    no_secret(dsite, json.dumps(card), json.dumps(events), *(b.decode() for b in dsite.fake.sites["ma-page.vercel.app"].values()))
 
 
 def test_the_next_version_reuses_the_project_and_only_adds_what_is_new(dsite):

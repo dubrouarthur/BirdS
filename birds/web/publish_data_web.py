@@ -499,7 +499,7 @@ def register(app: FastAPI, k: SimpleNamespace) -> SimpleNamespace:
                 have = after.get(t["name"])
                 if have is None or not have["ours"] or not have["rls"] or any(c["name"] not in have["columns"] for c in t["columns"]):
                     raise Stop("supabase_verify")
-            key = pdata.public_key(api.keys(ref))
+            key = api.public_key(ref)
             if not key:
                 raise Stop("supabase_key")
             file = pdata.config_file(ref, key, plan)

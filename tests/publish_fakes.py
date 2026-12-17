@@ -334,6 +334,8 @@ class FakeSupabase:
         self.fail: set[str] = set()
         self.ready_after = 1  # polls before a new project is ACTIVE_HEALTHY
         self.legacy_keys = False  # a project that only has the legacy anon / service_role keys
+        self.mask_all = False  # without ``reveal=true``, no key value at all (else only the secret ones are hidden)
+        self.key_reads: list[bool] = []  # each read of a project's keys: was ``reveal=true`` asked
         self.revoked: list[str] = []
         self.bodies: list[bytes] = []  # every response body (asserted free of secrets by the tests)
         self.add_project("Fête", ref="abcdefghijklmnopqrst")
@@ -426,15 +428,23 @@ class FakeSupabase:
                 p["status"] = "INIT_FAILED"
             return self._j(200, self._project(ref))
         if rest == "/api-keys" and method == "GET":
-            assert q.get("reveal") == ["true"]
+            reveal = q.get("reveal") == ["true"]
+            assert q.get("reveal") in (None, ["true"]), q
+            self.key_reads.append(reveal)
             if "keys" in self.fail:
-                return self._j(200, [{"name": "secret", "type": "secret", "api_key": SB_SECRET_KEY}])
+                return self._j(200, [{"name": "secret", "type": "secret", "api_key": SB_SECRET_KEY if reveal else None}])
             anon = _jwt({"role": "anon", "ref": ref})
             legacy = [{"name": "anon", "type": "legacy", "api_key": anon},
                       {"name": "service_role", "type": "legacy", "api_key": _jwt({"role": "service_role", "ref": ref})}]
             new = [{"name": "default", "type": "publishable", "api_key": "sb_publishable_" + ref[:10] + "0123456789"},
                    {"name": "default", "type": "secret", "api_key": SB_SECRET_KEY}]
-            return self._j(200, legacy if self.legacy_keys else legacy + new)
+            keys = legacy if self.legacy_keys else legacy + new
+            if not reveal:
+                # the documentation: ``reveal=true`` is what shows the secret values. Whether a publishable value
+                # comes without it is not stated: ``mask_all`` plays the stricter reading (every value hidden)
+                keys = [{**k, "api_key": None} if self.mask_all or k["type"] == "secret" or k["name"] == "service_role" else k
+                        for k in keys]  # fmt: skip
+            return self._j(200, keys)
         if rest == "/database/query" and method == "POST":
             body = json.loads(request.content)
             assert set(body) == {"query", "read_only"} and isinstance(body["read_only"], bool), body
