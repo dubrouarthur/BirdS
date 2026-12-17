@@ -355,11 +355,20 @@ export function zoom(list, at = 0, moved, done) {
     button(`btn-ghost btn-icon image-zoom-${d}`, "chevron", it(`set.${d}`), () => step(d === "next" ? 1 : -1), { "data-act": `zoom-${d}` }));
   const dlg = h(
     "dialog",
-    { class: "image-zoom" },
+    { class: n > 1 ? "image-zoom image-zoom-set" : "image-zoom" },
     img,
     h("form", { method: "dialog", class: "image-zoom-bar" }, name, nav,
       h("button", { class: "btn btn-outline btn-small", type: "submit", autofocus: true, text: it("close") })),
   );
+  if (n > 1) {
+    // one frame for the group, as wide as its widest picture and as tall as its tallest, each fitted to the screen
+    // as it would be alone: previous / next stay in place from one picture to the next (a click left in place never
+    // lands outside the viewer, which would close it). CSSOM (CSP: no style attribute)
+    const fit = (a, b) => `max(${list.map(({ w }) =>
+      `min(${Math.round(w[a])}px, var(--zoom-max-${a[0]}), var(--zoom-max-${b[0]}) * ${(w[a] / w[b]).toFixed(4)})`).join(", ")})`;
+    dlg.style.setProperty("--zoom-w", fit("width", "height"));
+    dlg.style.setProperty("--zoom-h", fit("height", "width"));
+  }
   function show() {
     const { made, w } = list[i];
     img.src = made.url;

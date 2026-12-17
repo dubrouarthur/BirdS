@@ -320,6 +320,21 @@ test("« Agrandir » opens the viewer on that picture; previous / next and the k
   assert.equal(name.textContent, "1 / 3 · Rocher de Monaco");
 });
 
+test("the viewer over pictures of different shapes keeps one frame: previous / next never move", () => {
+  const el = draw(turnOf(A, { ...B, width: 768, height: 1344 }, C)); // a portrait between two landscapes
+  acts(el.querySelectorAll(".image-slide")[0], "image-zoom")[0].click();
+  const dlg = document.body.querySelectorAll(".image-zoom").at(-1);
+  assert.ok(dlg.classList.contains("image-zoom-set"));
+  // as wide as the widest picture and as tall as the tallest, each fitted to the screen as it would be alone
+  const land = (a, b, r) => `min(${a}px, var(--zoom-max-${b}), var(--zoom-max-${b === "w" ? "h" : "w"}) * ${r})`;
+  assert.equal(dlg.style.props["--zoom-w"], `max(${land(1344, "w", "1.7500")}, ${land(768, "w", "0.5714")}, ${land(1344, "w", "1.7500")})`);
+  assert.equal(dlg.style.props["--zoom-h"], `max(${land(768, "h", "0.5714")}, ${land(1344, "h", "1.7500")}, ${land(768, "h", "0.5714")})`);
+  const frame = [dlg.style.props["--zoom-w"], dlg.style.props["--zoom-h"]];
+  dlg.dispatch("keydown", { key: "ArrowRight" });
+  assert.equal(dlg.querySelector(".image-zoom-name").textContent, "2 / 3 · Port Hercule");
+  assert.deepEqual([dlg.style.props["--zoom-w"], dlg.style.props["--zoom-h"]], frame); // the same frame at every step
+});
+
 test("a picture alone keeps its own card, with a viewer without arrows", async () => {
   const { renderImage } = await import("../../birds/web/static/image-card.js");
   const turn = turnOf(A);
@@ -332,6 +347,8 @@ test("a picture alone keeps its own card, with a viewer without arrows", async (
   const dlg = document.body.querySelectorAll(".image-zoom").at(-1);
   assert.equal(dlg.querySelector(".image-zoom-name"), null);
   assert.equal(acts(dlg, "zoom-next").length, 0);
+  assert.ok(!dlg.classList.contains("image-zoom-set")); // its own size, as before
+  assert.equal(dlg.style.props["--zoom-w"], undefined);
 });
 
 test("renderWidgets draws one carousel; the text export still lists every picture", async () => {

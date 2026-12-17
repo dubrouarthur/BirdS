@@ -261,11 +261,13 @@
   border-inline-start: 3px solid var(--line-strong, var(--muted));
 }
 .image-zoom {
+  --zoom-max-w: min(96vw, 1400px); /* the largest picture the viewer shows, its bar (56 px) under it */
+  --zoom-max-h: calc(94vh - 56px);
   padding: 0;
   border: 0;
   border-radius: var(--radius, 12px);
   background: var(--surface);
-  max-inline-size: min(96vw, 1400px);
+  max-inline-size: var(--zoom-max-w);
   max-block-size: 94vh;
   overflow: auto;
 }
@@ -275,10 +277,16 @@
 .image-zoom img {
   display: block;
   max-inline-size: 100%;
-  max-block-size: calc(94vh - 56px);
+  max-block-size: var(--zoom-max-h);
   inline-size: auto;
   block-size: auto;
   margin: 0 auto;
+}
+/* several pictures (a carousel's): one frame for all of them (image-card.js zoom), each fitted in it, never enlarged */
+.image-zoom-set img {
+  inline-size: var(--zoom-w);
+  block-size: var(--zoom-h);
+  object-fit: scale-down;
 }
 .image-zoom-bar {
   display: flex;
