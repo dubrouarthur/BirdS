@@ -242,7 +242,8 @@ async function scenario(browser, width, scheme, kind = "") {
   const live = set.locator("[aria-live=polite]");
   const next = set.locator('[data-act="image-next"]'), prev = set.locator('[data-act="image-prev"]');
   assert.equal(await count_.innerText(), "1 / 3");
-  assert.match(await current.innerText(), /Rocher de Monaco[\s\S]*Image générée par IA · modèle birdimage · via Hugging Face Inference Providers · licence Apache-2.0/);
+  assert.match(await current.innerText(), /Rocher de Monaco[\s\S]*BirdImage v1 · licence Apache-2.0/);
+  assert.doesNotMatch(await current.innerText(), /Hugging Face|modèle birdimage/); // the short credit only
   assert.equal(await prev.getAttribute("aria-disabled"), "true");
   assert.equal(await set.locator(".image-slide:not(.is-current) .image-name").evaluateAll(n => n.every(e => getComputedStyle(e).visibility === "hidden")), true);
   // 44 px to touch: the arrows and the thumbnails
