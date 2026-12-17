@@ -110,6 +110,13 @@ export function renderImageSet(set, turn) {
   watchZoom();
   markZoom(section);
 
+  /** The current thumbnail in the strip's view (the strip scrolls when the pictures outnumber its width). */
+  function thumbInView() {
+    const t = thumbs[at];
+    if (t.offsetLeft < strip.scrollLeft || t.offsetLeft + t.offsetWidth > strip.scrollLeft + strip.clientWidth)
+      strip.scrollLeft = t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2;
+  }
+
   function paint() {
     slides.forEach((s, k) => {
       s.classList.toggle("is-current", k === at);
@@ -129,9 +136,7 @@ export function renderImageSet(set, turn) {
     at = i;
     if (turn) shownOf.set(turn, keyOf(items[i]));
     paint();
-    const t = thumbs[at];
-    if (t.offsetLeft < strip.scrollLeft || t.offsetLeft + t.offsetWidth > strip.scrollLeft + strip.clientWidth)
-      strip.scrollLeft = t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2;
+    thumbInView();
     if (!how) return;
     live.textContent = it("set.live", { i: at + 1, n, title: items[at].title || it("title") });
     const slide = slides[at];
@@ -142,7 +147,7 @@ export function renderImageSet(set, turn) {
     }
     // the focus never stays in a slide that hides, nor drops to the page: the same control of the new slide, or what
     // unfolds it there (a closed « Description », hidden versions), else the arrow
-    if (thumbs.includes(focus) && how === "key") t.focus();
+    if (thumbs.includes(focus) && how === "key") thumbs[at].focus();
     else if (focus && slides[from].contains(focus)) {
       const to = twin(slide, focus.getAttribute?.("data-act"));
       to?.focus();
@@ -206,6 +211,13 @@ export function renderImageSet(set, turn) {
   });
   view.addEventListener("pointercancel", drop);
   track.addEventListener("animationend", (e) => e.target?.closest?.(".image-slide")?.removeAttribute("data-enter"));
+  // drawn again (an answer redrawn re-attaches the carousel or builds it on the picture on show: a scroller does not
+  // keep its position): the stylesheet gives the strip a no-op animation, whose start says so
+  strip.addEventListener("animationstart", (e) => {
+    if (e.target !== strip) return;
+    thumbInView();
+    markZoom(section);
+  });
 
   paint();
   return section;

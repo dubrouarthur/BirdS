@@ -461,6 +461,12 @@
   block-size: 44px;
   overflow-x: auto;
   scrollbar-width: none;
+  /* no visible effect: its start tells image-set.js the strip was just drawn (again), to bring the current thumbnail
+     back in view (a scroller drawn again starts at its beginning) */
+  animation: image-set-drawn 1ms;
+}
+@keyframes image-set-drawn {
+  from { opacity: 1; }
 }
 .image-set-thumb {
   position: relative;

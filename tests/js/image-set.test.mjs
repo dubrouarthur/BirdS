@@ -285,6 +285,25 @@ test("the slide shown survives a redraw of the answer, and a new picture arrivin
   assert.equal(draw(turnOf(A, B)).querySelector(".image-set-count").textContent, "1 / 2"); // another answer: its first
 });
 
+test("drawn again, the strip brings the current thumbnail back into its view", () => {
+  const el = draw(turnOf(A, B, C));
+  const strip = el.querySelector(".image-set-thumbs");
+  // the tiny DOM has no layout: a strip 60 px wide over thumbnails of 44 px every 50 px
+  el.querySelectorAll(".image-set-thumb").forEach((t, k) => Object.assign(t, { offsetLeft: k * 50, offsetWidth: 44 }));
+  Object.assign(strip, { clientWidth: 60, scrollLeft: 0 });
+  acts(el, "image-next")[0].click();
+  assert.equal(strip.scrollLeft, 42); // centred: 50 - (60 - 44) / 2
+  strip.scrollLeft = 0; // a scroller re-attached (the answer drawn again) starts at its beginning
+  strip.dispatch("animationstart", { target: el.querySelector(".image-figure") }); // another animation: not the strip's
+  assert.equal(strip.scrollLeft, 0);
+  strip.dispatch("animationstart", { target: strip }); // the strip's own: it was just drawn
+  assert.equal(strip.scrollLeft, 42);
+  // the stylesheet gives the strip that animation (no visible effect)
+  const css = sheet();
+  assert.match(css, /\.image-set-thumbs \{[^}]*animation: image-set-drawn 1ms;/);
+  assert.match(css, /@keyframes image-set-drawn \{\s*from \{ opacity: 1; \}\s*\}/);
+});
+
 test("forced colours still mark the current picture: a thicker ring, dots that keep their own colours", () => {
   // forced colours repaint borders, drop shadows and give the dots the page's colour: the stylesheet says it again
   const forced = sheet().split("@media (forced-colors: active)")[1] || "";
