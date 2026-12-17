@@ -278,7 +278,7 @@ pour une app qui garde des données et l'absence du fichier pour une page statiq
 | --- | --- |
 | `GET /api/publish/supabase/oauth/start` | ouvre l'accord chez Supabase (nouvel onglet ; `state` signé, nonce et vérificateur PKCE en cookies HttpOnly sur le chemin du retour) |
 | `GET /api/publish/supabase/oauth/callback` | vérifie compte, `state`, PKCE ; échange le code ; scelle accès + renouvellement ; page d'atterrissage sans jeton |
-| `POST /api/publish/supabase/projects` | organisations et projets de la personne (nom, région, utilisable ou en pause) ; aucune clé |
+| `POST /api/publish/supabase/projects` | organisations et projets de la personne (nom, région, utilisable maintenant ou non) ; aucune clé |
 | `POST /api/publish/supabase/regions` | `{org}` : les régions que Supabase propose pour un nouveau projet, lues à chaque fois |
 | `POST /api/publish/supabase/disconnect` | `{confirm: true}` : révoque l'accès chez Supabase (au mieux) et supprime l'enregistrement |
 | `POST /api/publish/status` | ajoute `data: {tables}` quand le plan est valide, et `supabase: {offered, connected, org}` |
@@ -286,7 +286,7 @@ pour une app qui garde des données et l'absence du fichier pour une page statiq
 | `POST /api/publish/run` | l'étape `data` d'abord (`done/total` = tables), puis le trajet habituel |
 
 - **La personne choisit**, jamais le modèle : un de ses projets actifs, ou « Nouveau projet, créé par Bird »
-  (organisation, région proposée par Supabase). Un projet en pause est listé, grisé. Pour une app déjà en ligne, la
+  (organisation, région proposée par Supabase). Un projet qui n'est pas actif (en pause, en démarrage…) est listé, grisé, « indisponible ». Pour une app déjà en ligne, la
   fenêtre va droit à la carte seulement si le projet est celui que l'app utilise déjà ; « Changer » sur la carte
   revient au choix.
 - **La carte liste exactement les tables** : pour chacune `à créer`, `colonnes ajoutées : …`, `déjà prête` ou
