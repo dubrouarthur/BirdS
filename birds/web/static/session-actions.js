@@ -36,13 +36,15 @@ export async function loadConnectors(ui) {
 export function openSettings(ctx, trigger) {
   const { ui, panel, chip, T } = ctx;
   if (ui.webDialog?.open) return void focusIn(ui.webDialog);
-  const conv = state.conv, key = trigger?.dataset.key;
+  // The chat by its id: the newer copy another tab or device swaps in (app.js otherTabSoon, workspace reopen) is the
+  // same chat, and its dialog keeps working. Another chat closes the dialog (session-panel.js changed()).
+  const chat = state.conv?.id, key = trigger?.dataset.key;
   const x = h("button", { class: "btn btn-quiet btn-icon", type: "button", "aria-label": T("web.close"),
     onclick: () => dialog.close() }, icon("cross"));
   const head = h("div", { class: "modal-head" }, h("h2", { id: "sbx-title", text: T("web.manage") }), x);
   const box = h("div", { class: "modal-body sbx-body" }, head);
   const dialog = h("dialog", { class: "modal sbx-dialog", "aria-labelledby": "sbx-title" }, box);
-  const alive = () => ui.webDialog === dialog && dialog.open && conv === state.conv;
+  const alive = () => ui.webDialog === dialog && dialog.open && state.conv?.id === chat;
   // below the title only: the focused × stays where it is
   const fill = (...nodes) => { while (head.nextSibling) head.nextSibling.remove(); box.append(...nodes); };
   const status = (text, retry) => {
@@ -65,8 +67,10 @@ export function openSettings(ctx, trigger) {
   dialog.showModal();
   x.focus();
 
-  async function run() {
+  async function run(loading) {
     status(T("web.opening"));
+    await loading;
+    if (!alive()) return;
     let target = ctx.target();
     for (let i = 0; target.kind === "wait" && i < 3; i++) {
       await ctx.load();
@@ -81,13 +85,17 @@ export function openSettings(ctx, trigger) {
   async function projectSettings(row) {
     const selected = ctx.project();
     const snap = ctx.snapshotKey(state.conv, selected);
-    const same = () => conv === state.conv && ui.snapFor === snap && snap === ctx.snapshotKey(state.conv, ctx.project());
+    // The key holds the chat's id, its project and the model route: a newer copy of the same chat is still the same.
+    const same = () => ui.snapFor === snap && snap === ctx.snapshotKey(state.conv, ctx.project());
     const current = () => alive() && same();
+    // The project or the route changed during the wait (another tab or device): read the snapshot again (the request
+    // waited for, never a loop) and open what the chat has now, instead of a dialog left on « Ouverture… ».
+    const reread = () => alive() && run(ctx.load());
     const [settings] = await Promise.all([import("./env-settings.js"), sheet("env-settings.css", 1200)]).catch(() => []);
-    if (!current()) return;
+    if (!current()) return reread();
     if (!settings) return failed();
     const extra = ui.snap?.environment?.package_access != null ? await settings.environment(selected.id, ui.headers) : null;
-    if (!current()) return;
+    if (!current()) return reread();
     if (extra?.failed) return failed();
     const policy = D.networkPolicy(extra?.data || ui.snap?.environment);
     if (!policy) return accountSettings();

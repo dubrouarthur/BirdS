@@ -1,8 +1,9 @@
 // « Paramètres de la sandbox »: every entry a person can click opens the private VM's settings, every time — Session's
 // header button and Environment row, in a chat without a project and with one, panel as a popup, a rail beside the
 // canvas or a sheet on a phone (asserted for every entry), while the snapshot is still on its way, on a slow or failed
-// answer, from the Git menu's « Environnement » and from Réglages › Sandbox. A person without a private VM is told
-// what they can do.
+// answer, from the Git menu's « Environnement » and from Réglages › Sandbox. Another tab going on with the open chat
+// (a newer copy of it) leaves the dialog working: saving, the npm + PyPI switch, the repositories, a dialog still
+// opening, a project changed meanwhile. A person without a private VM is told what they can do.
 // The real page (index.html), a synthetic signed-in Premium account, no traffic to any other origin.
 //   node tests/e2e/sandbox_settings.spec.js            (SHOTS=dir keeps the screenshots)
 const { chromium } = require("playwright");
@@ -12,17 +13,19 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "../../birds/web/static");
 const PID = "cp_" + "a".repeat(32);
+const PID2 = "cp_" + "b".repeat(32); // the project another tab attached to the same chat
 const NOW = Date.now();
 const TITLE = /^(Paramètres de la sandbox|Sandbox settings)$/;
 const PAGE = "<!doctype html><html lang=\"fr\"><title>Châteaux</title><h1>Châteaux de la Loire</h1><p>Chambord, Chenonceau.</p></html>";
 
+const run = (i) => ({ type: "step", index: i, tool: "run_python", status: "done", at: NOW - 60_000, seconds: 1,
+  arguments: { code: "print(sum(range(10)))" }, summary: "", info: { runner: true } });
+const turn = (id, text, steps, extra = {}) => ({ role: "assistant", id, status: "done", ts: NOW - 50_000, started: NOW - 70_000,
+  text: "", reasoning: "", error: null, mode: "server", model: "bird-35b", steps, bg: {}, files: [],
+  answer: { content: text, sources: [], files: [], widgets: [], ...extra } });
+
 function conversations(lang) {
   const fr = lang === "fr";
-  const run = (i) => ({ type: "step", index: i, tool: "run_python", status: "done", at: NOW - 60_000, seconds: 1,
-    arguments: { code: "print(sum(range(10)))" }, summary: "", info: { runner: true } });
-  const turn = (id, text, steps, extra = {}) => ({ role: "assistant", id, status: "done", ts: NOW - 50_000, started: NOW - 70_000,
-    text: "", reasoning: "", error: null, mode: "server", model: "bird-35b", steps, bg: {}, files: [],
-    answer: { content: text, sources: [], files: [], widgets: [], ...extra } });
   const chat = { id: "c-chat", title: fr ? "Nombres premiers" : "Prime numbers", created: NOW - 90_000, updated: NOW - 50_000,
     attachments: [], turns: [{ role: "user", id: "u1", content: fr ? "Calcule la somme de 0 à 9 en Python." : "Sum 0 to 9 in Python." },
       turn("t1", fr ? "La somme vaut **45**." : "The sum is **45**.", [run(0)])] };
@@ -36,10 +39,12 @@ function conversations(lang) {
   return [chat, project];
 }
 
-async function scenario(browser, { width, theme, lang, plan = "private", shots = "", extra = false }) {
+async function scenario(browser, { width, theme, lang, plan = "private", shots = "", extra = false, tabs = false }) {
   const phone = width < 640;
-  const page = await browser.newPage({ viewport: { width, height: phone ? 780 : 900 }, deviceScaleFactor: 1,
+  // a context of its own: the other tab of the same browser shares its storage
+  const context = await browser.newContext({ viewport: { width, height: phone ? 780 : 900 }, deviceScaleFactor: 1,
     colorScheme: theme, isMobile: phone, hasTouch: phone, locale: lang === "fr" ? "fr-FR" : "en-US" });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors = [], writes = [];
   page.on("pageerror", (e) => errors.push("pageerror " + e.message));
@@ -78,15 +83,19 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
         state: "ready", network: { level: "none", declared: "none" }, public_web: env.public_web, package_access: env.package_access } });
     }
     // plan « public »: the account lost its private VM (another plan) while the chat still showed the machine
-    if (p === "/api/session/cloud") return ok(plan === "private" ? { private_chat: true, projects: true, packages: true }
-      : { private_chat: false, projects: false });
+    if (p === "/api/session/cloud") {
+      const body = req.postDataJSON() || {};
+      if ("packages" in body) return writes.push({ cloud: body }), ok({ private_chat: true, projects: true, packages: body.packages });
+      return ok(plan === "private" ? { private_chat: true, projects: true, packages: true } : { private_chat: false, projects: false });
+    }
     if (p === "/api/session/environment") {
       if (net.envDelay) await wait(net.envDelay);
       const body = req.postDataJSON();
-      if (Object.keys(body).join() !== "project") writes.push(body);
-      assert.equal(body.project, PID);
+      assert.ok([PID, PID2].includes(body.project), "a project of the chat");
       if (net.envFail) return net.envFail--, ok({ detail: { code: "unavailable" } }, 503);
-      return ok(env);
+      if (Object.keys(body).join() === "project") return ok(env);
+      writes.push(body); // a save: the answer carries what was asked
+      return ok({ ...env, public_web: { ...env.public_web, mode: body.mode || env.public_web.mode, hosts: body.hosts || [] } });
     }
     if (p === "/api/code/project/list") return ok({ projects: [{ project: PID, name: "Châteaux de la Loire", branch: "main" }] });
     if (["/api/session/public-web", "/api/code/project/new"].includes(p)) writes.push(p);
@@ -118,6 +127,10 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     if (await page.$('[data-key="head-environment"][aria-expanded="false"]')) await press(page.locator('[data-key="head-environment"]'));
   }
   const settled = (expect) => dialog.getByText(expect).first().waitFor({ timeout: 8000 });
+  // what the dialog shows instead of the settings expected (left on « Ouverture… », closed…)
+  const stuck = (name) => async () => assert.fail(`${tag(name)}: the settings never opened, the dialog shows ` +
+    JSON.stringify(await page.evaluate(() => document.querySelector("dialog[open]")?.innerText.replace(/\s+/g, " ").slice(0, 90) ?? "nothing")));
+  const until = (fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 6000 }).catch(() => assert.fail(what));
   // A dialog's `open` goes at once, its close event (which gives the focus back) a task later: wait for the focus.
   const focusOn = (selector, what) => page.waitForFunction((s) => document.activeElement?.matches(s), selector, { timeout: 2000 })
     .catch(async () => assert.fail(`${what}: focus on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`));
@@ -151,6 +164,27 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await closes(name, key);
     return was;
   }
+  // Another tab of this browser goes on with the chat open here: a newer copy with one more exchange (app.js
+  // otherTabSoon shows it here, the same chat in a new object). ``change`` edits that copy (another project).
+  let other;
+  const attach = (id, name, head) => (c) => {
+    c.repo = { id, name, branch: "main" };
+    c.canvas.list.a1.project = { id, name, branch: "main", head };
+    return c;
+  };
+  async function elsewhere(id, n, change = (c) => c) {
+    if (!other) {
+      other = await context.newPage();
+      await other.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>Bird</title>" }));
+      await other.goto("http://bird.test/autre-onglet");
+    }
+    const c = JSON.parse(await page.evaluate((id) => localStorage.getItem("bird.conv." + id), id));
+    c.turns.push({ role: "user", id: "u" + n, content: lang === "fr" ? "Et la moyenne ?" : "And the mean?" },
+      { ...turn("t" + n, lang === "fr" ? "La moyenne vaut **4,5**." : "The mean is **4.5**.", []), ts: Date.now() });
+    c.updated = Date.now();
+    await other.evaluate(([k, v]) => localStorage.setItem(k, v), ["bird.conv." + id, JSON.stringify(change(c))]);
+    await page.waitForSelector(`[data-turn="t${n}"]`, { state: "attached", timeout: 6000 });
+  }
 
   const vm = lang === "fr" ? /Sandbox privée/ : /Private sandbox/;
   const network = lang === "fr" ? /Accès au réseau/ : /Network access/;
@@ -162,7 +196,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await entry('#session-panel [data-key="env-settings"]', lang === "fr" ? /dépend de votre offre/ : /depends on your plan/, "public",
       { mode: popup, also: /Sandbox publique[^]*Mettre à niveau|Public sandbox[^]*Upgrade/ });
     assert.deepEqual(errors, [], errors.join("\n"));
-    await page.close();
+    await context.close();
     return console.log("OK no private VM: the dialog says what to do", width, theme, lang);
   }
   modes.push(await entry('#session-panel [data-key="env-settings"]', vm, "chat-header", { mode: popup }));
@@ -181,6 +215,26 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await page.waitForFunction(() => document.querySelectorAll("dialog[open]").length === 1);
     await focusOn("dialog[open] #cl-project + button", "back on « Configurer » in the dialog");
     await closes("chat-nested", "env-settings");
+  }
+  if (tabs) {
+    // 1c. The account's dialog open while another tab goes on with this chat: the npm + PyPI switch still saves and
+    // « Gérer mes dépôts Bird » still opens.
+    await openPanel();
+    await press(page.locator('#session-panel [data-key="env-settings"]'));
+    await settled(vm);
+    await elsewhere("c-chat", 2);
+    const toggle = dialog.locator('[role="switch"]');
+    assert.equal(await toggle.getAttribute("aria-checked"), "true");
+    await press(toggle);
+    await until(() => document.querySelector('dialog[open] [role="switch"]')?.getAttribute("aria-checked") === "false", null,
+      "the switch saves once another tab went on with the chat");
+    assert.deepEqual(writes.splice(0), [{ cloud: { packages: false, previous: true } }], "the switch saved");
+    await shot("tab-account");
+    await press(dialog.getByRole("button", { name: /Gérer mes dépôts Bird|Manage Bird repositories/ }));
+    await page.locator("#repo-manager[open]").waitFor({ timeout: 6000 });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelectorAll("dialog[open]").length === 1);
+    await closes("tab-account", "env-settings");
   }
   // 2. A chat with a code project: the project's VM controls (network, scripts, previews, keys, variables).
   await openConv("c-project");
@@ -220,6 +274,39 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await settled(network);
     await closes("wait");
     net.stateDelay = 0;
+    if (tabs) {
+      // 5b. The project's dialog open while another tab goes on with this chat: « Enregistrer » still saves and closes.
+      await openPanel();
+      await press(page.locator('#session-panel [data-key="env-settings"]'));
+      await settled(network);
+      await elsewhere("c-project", 2);
+      const section = dialog.locator("#ec-network"); // folded on a phone (env-cloud.js)
+      if (!(await section.evaluate((d) => d.open))) await press(section.locator("summary"));
+      await press(dialog.getByText(lang === "fr" ? "Automatique" : "Automatic").first());
+      await press(dialog.getByRole("button", { name: /^(Enregistrer|Save)$/ }));
+      await until(() => !document.querySelector("dialog[open]"), null, "« Enregistrer » saves once another tab went on with the chat");
+      assert.deepEqual(writes.splice(0).map((w) => [w.project, w.mode]), [[PID, "auto"]], "the save went through");
+      // 5c. Still opening when the newer copy arrives: the settings open all the same (never left on « Ouverture… »).
+      net.envDelay = 2500;
+      await press(page.locator('#session-panel [data-key="env-settings"]'));
+      await dialog.locator('[role="status"]').waitFor({ timeout: 600 });
+      await elsewhere("c-project", 3);
+      await settled(network).catch(stuck("tab-loading"));
+      assert.equal(await dialog.getAttribute("aria-busy"), null);
+      await closes("tab-loading", "env-settings");
+      // 5d. Still opening when the other tab attaches another project to the chat: that project's settings open.
+      await press(page.locator('#session-panel [data-key="env-settings"]'));
+      await dialog.locator('[role="status"]').waitFor({ timeout: 600 });
+      await elsewhere("c-project", 4, attach(PID2, "Château de Chambord", "d00d"));
+      await settled(/Château de Chambord/).catch(stuck("tab-project"));
+      await settled(network);
+      assert.equal(await dialog.getAttribute("aria-busy"), null);
+      await shot("tab-project");
+      await closes("tab-project", "env-settings");
+      net.envDelay = 0;
+      // the other tab puts the first project back: the rest goes on as in the other runs
+      await elsewhere("c-project", 5, attach(PID, "Châteaux de la Loire", "c85a0fa"));
+    }
     // 6. The canvas open beside: Session becomes a rail at this width; both entries still open the settings.
     if (!phone) {
       await closePanel();
@@ -248,7 +335,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
   }
   assert.deepEqual(writes, [], "opening the settings never writes");
   assert.deepEqual(errors, [], errors.join("\n"));
-  await page.close();
+  await context.close();
   console.log("OK", width, theme, lang, "panel modes", [...new Set(modes)].join(" "));
 }
 
@@ -257,9 +344,9 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch();
   try {
-    for (const [width, theme, lang, extra] of [[1280, "light", "fr", true], [360, "dark", "fr", true],
+    for (const [width, theme, lang, extra, tabs] of [[1280, "light", "fr", true, true], [360, "dark", "fr", true, true],
       [1280, "dark", "en", true], [360, "light", "en"]])
-      await scenario(browser, { width, theme, lang, shots, extra });
+      await scenario(browser, { width, theme, lang, shots, extra, tabs });
     await scenario(browser, { width: 1280, theme: "light", lang: "fr", plan: "public", shots });
     await scenario(browser, { width: 360, theme: "dark", lang: "en", plan: "public", shots });
   } finally {
