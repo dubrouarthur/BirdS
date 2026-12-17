@@ -320,17 +320,11 @@ class Vercel:
 
     def create_project(self, name: str) -> dict:
         """Doc: POST /v11/projects (« Create a new project »): ``framework: null`` = the « Other » preset, the
-        files are served as they are. ``ssoProtection: null`` asks for a public address (docs/PUBLISH.md § non
-        vérifié: the verification below is what tells whether visitors really reach the page)."""
-        try:
-            got = self._call("POST", "/v11/projects", body={"name": name, "framework": None, "ssoProtection": None},
-                             ok=(200, 201))  # fmt: skip
-        except VercelError as e:
-            if e.code != "scope":
-                raise
-            # some accounts may not set the protection through an integration: create it plain, the verification
-            # of the public page then says whether visitors reach it
-            got = self._call("POST", "/v11/projects", body={"name": name, "framework": None}, ok=(200, 201))
+        files are served as they are. Nothing else is sent: Vercel refuses an integration that touches the project's
+        protection (« Integrations cannot modify Vercel Authentication settings », seen in production), and the
+        production address of a new project is public anyway. The verification of the public page is what tells
+        whether visitors really reach it (docs/PUBLISH.md)."""
+        got = self._call("POST", "/v11/projects", body={"name": name, "framework": None}, ok=(200, 201))
         pid = got.get("id")
         if not isinstance(pid, str) or not _ID.match(pid):
             raise VercelError("refused")

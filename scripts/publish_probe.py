@@ -146,7 +146,7 @@ def main(argv=None) -> int:
                  "rerun with a project name that is certainly taken and read the alias above")  # fmt: skip
             if host:
                 check = pv.verify(host, PAGE, http, egress)
-                note("Bird's own check: the page answers 200 without Vercel Authentication (ssoProtection null on create)",
+                note("Bird's own check: the page answers 200 without Vercel Authentication",
                      "CONFIRMED" if check["ok"] else "NOT CONFIRMED", "" if check["ok"] else str(check.get("why")))  # fmt: skip
                 if check["ok"]:
                     note("the page served is byte-for-byte the file sent", "CONFIRMED" if check.get("exact") else "NOT CONFIRMED")

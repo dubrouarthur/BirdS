@@ -820,7 +820,7 @@ def test_a_403_asks_for_all_projects_only_when_the_installation_is_limited_to_so
     assert err["code"] == "vercel_forbidden" and err["step"] == "project" and "Tous les projets" not in err["message"]
     assert site.fake.projects == {} and "publish" not in site.store.meta(pid)
     site.fake.fail.clear()
-    site.fake.no_sso = True  # refused only for the protection setting: created plain, Bird's own check then decides
+    # created plain (Vercel refuses the protection setting to an integration): Bird's own check then decides
     card = site.client.post(API + "prepare", json={"project": pid, "lang": "fr"}).json()
     _, events = run(site, {"project": pid, "confirm": card["confirm"], "lang": "fr"})
     assert events[-1]["done"] is True and len(site.fake.projects) == 1

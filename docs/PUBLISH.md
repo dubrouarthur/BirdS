@@ -169,7 +169,7 @@ de `state`, l'échange du code et l'enregistrement de la connexion fonctionnent.
 - (e) la forme des fichiers par empreinte (`{file, sha, size}`), les versions des routes de suppression de projet
   (`DELETE /v9/projects/{id}`) et de retrait d'installation (`DELETE /v1/integrations/configuration/{id}`) ;
 - (f) le domaine de production rendu quand `<nom>.vercel.app` est déjà pris (lu dans `alias` du déploiement) ;
-- `ssoProtection: null` à la création rend bien l'adresse publique (sinon la vérification échoue et Bird le dit) ;
+- vérifié en production (2026-12-17) : Vercel refuse `ssoProtection` à une intégration ; le projet est créé sans, et son adresse de production est publique (page vérifiée par Bird) ;
 - le jeton de courte durée (`grant_type=client_credentials` + `installation_id`) ; à défaut Bird utilise le jeton
   scellé de l'installation ;
 - le nom de l'espace (`GET /v2/teams/{id}`, `GET /v2/user`) : sans droit, la ligne reste « Connecté » sans nom ;
