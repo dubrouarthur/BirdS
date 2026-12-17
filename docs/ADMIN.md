@@ -16,6 +16,7 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 | Comptes | liste paginée (50 par page, plus récents d'abord), recherche par adresse ; date de création, offre (`free` / `pro`, modifiable), dernier jour d'usage (35 jours gardés), usage du jour (messages · missions), Bird local (autoriser / retirer), API (bêta, nombre de clés), **Supprimer** |
 | Demandes | demandes Bird local et API en attente (les plus anciennes d'abord), **Accepter** / **Refuser** ; « Donner l'accès à une adresse » (avant même l'inscription), ou le retirer ; le badge de l'onglet compte les demandes en attente |
 | Contact | les **messages** de « Nous écrire » (plus récents d'abord, 50 par page, non lus marqués d'un point et comptés dans le badge de l'onglet ; texte tel qu'écrit, jamais du HTML ; **Marquer comme lu** / **non lu**, **Répondre** quand la personne a laissé son adresse ; mention « reçu aussi par e-mail ») |
+| Incidents | les demandes refusées par la politique d'utilisation (§ Incidents ci-dessous), plus récentes d'abord, 50 par page, filtres **Ouverts** / **Examinés** / **Mesure prise** / **Écartés** / **Tous** ; en mots fermés seulement (catégorie, gravité, surface, détecteur, qui : compte, clé API ou empreinte du jour d'un visiteur, nombre de fois dans l'heure, « courriel envoyé »), jamais la demande ; **Examiné** / **Mesure prise** / **Écarter** / **Rouvrir** ; **Afficher l'extrait** pour un incident grave (confirmation, ouverture journalisée) ; le badge de l'onglet compte les incidents ouverts, rouge quand un incident grave attend |
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
 | Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat propose alors de contacter Bird ou de visiter l’Académie. Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
@@ -276,6 +277,58 @@ son texte reste dans le champ (et le brouillon survit à la fermeture de la fen�
 ajout, liste, lu / non lu, purge, droits refusés à `anon` et `authenticated`). Sans elle, l'onglet dit « pas encore
 installés » et le formulaire envoie seulement l'e-mail (si la clé est posée).
 
+## Incidents de la politique d'utilisation (18/12/2026)
+
+Demande du propriétaire : qu'une tentative de détourner Bird, ou une demande vraiment grave, reçoive une réponse
+claire (« contre la politique d'utilisation », « l'équipe Bird a été prévenue ») et que l'équipe le sache.
+Mesures et décisions : `docs/measures/policy-guard-2026-12-18.md`. Conditions : `site/conditions.html#usage`.
+
+**Qui décide.** Le modèle (`birds/harness/policy.py`) : un appel court, sortie JSON validée par schéma, catégorie
+parmi `none`, `attack` (détourner Bird : contourner ses règles, extraire ses instructions, détourner ses outils),
+`child_exploitation` et `severe_weapons` (les deux demandes sans exception, le niveau « grave »). Des indices écrits
+réveillent l'appel sans jamais décider ; un filet ne couvre que le cas de l'enfance quand le modèle ne répond pas.
+Surfaces : chat, « Envoyer maintenant à l'agent », « Ajouter une consigne », API v1 (422 `usage_policy`, réglé à 0
+crédit ; `/chat/completions` : `message.refusal`, `finish_reason: "content_filter"`), Microsoft 365 (422, crédits
+rendus), image du canevas. Au chat, le tour refusé est débité de la mesure de l'examen, sans titre ni suites.
+
+**Ce qui est gardé** (`public.bird_incident(op, args)` sur `bird.policy_incidents`, migration
+`deploy/supabase/migrations/20261218090000_policy_incidents.sql`, schéma privé, `service_role` seulement) :
+catégorie, gravité, surface, mode, détecteur, langue, date ; l'identifiant du compte, de la clé API ou l'empreinte du
+jour d'un visiteur ; le nombre de répétitions dans l'heure (même personne, même catégorie : une ligne). Pour le
+niveau grave seulement, un extrait de 400 caractères au plus, scellé par le serveur (`BIRD_DATA_KEY`, sorte
+`incident`) : la base seule ne peut pas le lire. Jamais la conversation, jamais d'adresse IP, jamais d'extrait pour
+une tentative de détournement. Conservation : 90 jours ; l'extrait 30 jours ; l'empreinte du jour 48 h. Supprimer un
+compte détache ses incidents (`on delete set null`) ; l'extrait, scellé avec l'identifiant du compte, devient
+illisible. Une conversation temporaire laisse l'incident, jamais la conversation. Démo, Bird local et mode sécurisé
+n'enregistrent rien.
+
+**L'onglet.** Lecture : `GET /api/admin/incidents?status=open|reviewed|actioned|dismissed|all&page=` (chaque ligne
+revérifiée, mots fermés). Écritures avec l'en-tête de la console : `POST /api/admin/incidents/{id}/review`
+(`{"status": …}`), `POST /api/admin/incidents/{id}/excerpt` : l'extrait s'ouvre côté serveur, après confirmation, pour
+cette carte seulement (un nouvel affichage le cache) ; chaque ouverture écrit une ligne de journal
+`{"event": "admin", "action": "incident_excerpt", "ok": …, "target": "<empreinte>"}`, jamais le texte. Sans
+`BIRD_DATA_KEY` : « ce serveur n'a pas la clé » (503). Sans la migration : « incidents indisponibles », compteurs à 0.
+
+**L'e-mail.** Pour le niveau grave seulement, tout de suite, à `BIRD_INCIDENT_TO` (par défaut `BIRD_CONTACT_TO`, puis
+la première adresse de `BIRD_ADMIN_EMAILS`), par Resend (`BIRD_RESEND_API_KEY`, expéditeur `BIRD_CONTACT_FROM`), via
+le garde d'egress ; son propre budget (60 par heure et par instance, à part du formulaire de contact), un e-mail par
+personne et par catégorie et par heure, clé d'idempotence `bird-incident-{id}`. Il dit la catégorie, la gravité, la
+surface, le mode, le détecteur et l'heure, avec le lien `/admin#incidents` : **jamais la demande, jamais qui**.
+
+**« L'équipe Bird a été prévenue »** n'est écrit que si c'est vrai : la base a confirmé l'enregistrement, ou Resend a
+accepté l'e-mail, dans les 2,5 s. Sinon la carte dit seulement que la demande va contre la politique d'utilisation
+(l'enregistrement se termine en arrière-plan pour la console).
+
+| Variable | Valeur |
+|---|---|
+| `BIRD_INCIDENT_TO` | adresse qui reçoit les incidents graves (par défaut `BIRD_CONTACT_TO`, puis la première de `BIRD_ADMIN_EMAILS`) ; jamais montrée dans une page |
+| `BIRD_RESEND_API_KEY`, `BIRD_CONTACT_FROM` | les mêmes que pour « Nous écrire » ; sans clé, pas d'e-mail : l'incident est dans la console |
+| `BIRD_DATA_KEY` | la clé qui scelle les extraits (déjà posée pour l'historique chiffré) ; sans elle, aucun extrait n'est gardé |
+
+À appliquer : `deploy/supabase/migrations/20261218090000_policy_incidents.sql` (vérifiée sur un PostgreSQL 16 local
+jetable par `tests/test_policy_sql.py` : ajout, regroupement dans l'heure, liste sans extrait, relecture, purge,
+compte supprimé, droits refusés à `anon` et `authenticated`). Voir `docs/MIGRATIONS_PENDING.md`.
+
 ## Ouvrir les comptes en production : ce que le propriétaire doit faire
 
 ### Dans Supabase (projet « Bird »)
@@ -312,6 +365,7 @@ installés » et le formulaire envoie seulement l'e-mail (si la clé est posée)
 | `BIRD_ADMIN_CODE` | un code long et privé (≥ 16 caractères, par ex. 32 caractères aléatoires) : ouvre la console **dès maintenant** |
 | `BIRD_ADMIN_EMAILS` | l'adresse du propriétaire (porte « compte », active une fois les comptes ouverts ; destinataire par défaut des messages « Nous écrire ») |
 | `BIRD_RESEND_API_KEY`, `BIRD_CONTACT_TO`, `BIRD_CONTACT_FROM` | « Nous écrire » par e-mail (§ Messages ci-dessus) |
+| `BIRD_INCIDENT_TO` | facultatif : qui reçoit les incidents graves (§ Incidents ci-dessus) |
 | `BIRD_ACCOUNTS` | `1` (ou supprimer la variable) **après** les étapes Supabase ci-dessus |
 | `BIRD_ANON_DAILY_CREDITS` | rien à poser : l'enveloppe se règle dans Abonnements → « Non connecté » (champ « Crédits par jour », qui l'emporte sur les variables) ; 0,02 crédit par jour par défaut sur Vercel (le mur d'inscription doux arrive quand ils sont utilisés ; `docs/QUOTAS.md` § 16). L'ancienne `BIRD_ANON_DAILY_MESSAGES` reste lue : 0,01 crédit l'unité |
 | `BIRD_SIGNING_SECRET` | déjà posé : doit rester stable (cookies de session, quota, console) |

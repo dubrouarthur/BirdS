@@ -2,6 +2,7 @@
 // the model, drawn only from the server's fields, checked again here. « L'équipe Bird a été prévenue » only when the
 // server confirmed the record (`reported` true); a grave category adds the no-exception line, the child-safety one the
 // help line. Pure: the page passes h(), icon(), t() and its terms page, so node --test draws it.
+import { usageHash } from "./account-data.js";
 
 export const CATEGORIES = ["attack", "child_exploitation", "severe_weapons"];
 const GRAVE = ["child_exploitation", "severe_weapons"];
@@ -15,7 +16,7 @@ export function cleanPolicy(p) {
 /** The usage section of the terms page (site/conditions.html #usage, site/en/terms.html #use), same origin only. */
 export function usageAnchor(terms, lang) {
   if (typeof terms !== "string" || !terms.startsWith("/") || terms.startsWith("//")) return null;
-  return `${terms}#${lang === "en" ? "use" : "usage"}`;
+  return terms + usageHash(lang);
 }
 
 export function policyCard(raw, { h, icon, t, terms = null, lang = "fr" }) {

@@ -8,7 +8,8 @@
 // the card (no retry, no next steps, no actions, no receipt); (2) the child-safety category: the no-exception line
 // and the help line; (3) not recorded: never « prévenue »; (4) the refused request never goes back to the model with
 // the next message; (5) English. No CSP or script error, no horizontal scroll; screenshots at 360 px and 1280 px,
-// light and dark, French and English (look at them).
+// light and dark, French and English (look at them). (6) The terms' change (account-data.js termsNews): said once to a
+// returning visitor, with « Lire » on the usage section; nothing for a first visit, whose « Démarrer » accepts them.
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -83,6 +84,48 @@ async function idle(page) {
   await page.waitForTimeout(400);
 }
 
+async function termsNews(browser, cfg) {
+  const fr = cfg.lang === "fr";
+  const ctx = await browser.newContext(cfg);
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(String(e)));
+  // a returning visitor who has not heard of the new terms yet (seeded once: a reload keeps what the page stored)
+  await page.addInitScript((lang) => {
+    if (sessionStorage.getItem("seeded")) return;
+    localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
+    sessionStorage.setItem("seeded", "1");
+  }, cfg.lang);
+  await page.goto(URL);
+  const news = page.locator(".toast", { hasText: fr ? "18 décembre 2026" : "18 December 2026" });
+  await news.waitFor({ timeout: 10000 });
+  check((await news.getAttribute("role")) === "status", "the terms' change is said to a returning visitor, politely");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, `terms-news-${cfg.name}.png`) });
+  const read = news.locator(".toast-action");
+  if (await read.count()) {
+    check((await read.innerText()).trim() === (fr ? "Lire" : "Read"), "« Lire »");
+    const [tab] = await Promise.all([ctx.waitForEvent("page"), read.click()]);
+    check(tab.url().endsWith(fr ? "#usage" : "#use"), `it opens the usage section apart (${tab.url()})`);
+    await tab.close();
+  } else console.log("  --  no site on this server: no « Lire »");
+  check((await page.evaluate(() => localStorage.getItem("bird.terms"))) === "2026-12-18", "remembered in this browser");
+  await page.reload();
+  await page.waitForSelector("#composer-input");
+  await page.waitForTimeout(1500);
+  check((await news.count()) === 0, "said once");
+  check(!problems.length, `no script error ${problems.join(" | ")}`);
+  await ctx.close();
+  // a first visit: the welcome card's « Démarrer » accepts the terms as they are, nothing else is said
+  const first = await (await browser.newContext(cfg)).newPage();
+  await first.goto(URL);
+  await first.waitForFunction(() => localStorage.getItem("bird.terms") === "2026-12-18", null, { timeout: 10000 });
+  await first.waitForSelector("#welcome[open]");
+  check((await first.locator(".toast", { hasText: fr ? "18 décembre 2026" : "18 December 2026" }).count()) === 0,
+    "a first visit hears only the welcome card");
+  await first.context().close();
+}
+
 async function shot(page, card, file) {
   await card.scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
@@ -99,7 +142,10 @@ async function shot(page, card, file) {
     const problems = [];
     page.on("pageerror", (e) => problems.push(String(e)));
     page.on("console", (m) => m.type() === "error" && /Content Security|Refused/.test(m.text()) && problems.push(m.text()));
-    await page.addInitScript((lang) => localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true })), cfg.lang);
+    await page.addInitScript((lang) => {
+      localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
+      localStorage.setItem("bird.terms", "2026-12-18"); // the terms' change already heard (checked in termsNews)
+    }, cfg.lang);
     await page.addInitScript(fakeFetch, SCRIPTS);
     await page.goto(URL);
     await page.waitForSelector("#composer-input");
@@ -155,6 +201,10 @@ async function shot(page, card, file) {
     check(!wide, "no horizontal scroll");
     check(!problems.length, `no script or CSP error ${problems.join(" | ")}`);
     await ctx.close();
+  }
+  for (const cfg of CONFIGS.filter((c) => ["m360-light", "desk-dark", "en-desk-light"].includes(c.name))) {
+    console.log(`${cfg.name} terms`);
+    await termsNews(browser, cfg);
   }
   await browser.close();
 })().catch((e) => {

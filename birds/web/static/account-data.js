@@ -190,6 +190,16 @@ export function legalLinks(siteUrl, lang) {
   return { privacy: base + paths.privacy, terms: base + paths.terms };
 }
 
+// « Usage acceptable » in the terms (site/conditions.html#usage, site/en/terms.html#use): the policy-card's link
+export const usageHash = (lang) => (lang === "en" ? "#use" : "#usage");
+
+/** The version of the terms of use the app last announced before it applied (site/conditions.html « Modifications »):
+ * 18/12/2026, « Usage acceptable » names attempts to subvert Bird and the two requests declined without exception. */
+export const TERMS_AT = "2026-12-18";
+/** "say": tell a returning visitor, once; "mark": a first visit, whose « Démarrer » accepts the terms as they are;
+ * null: this browser already knows. `seen`: the version this browser last heard of. */
+export const termsNews = (seen, welcomed) => (seen === TERMS_AT ? null : welcomed ? "say" : "mark");
+
 /** The site's energy page (site/energie.html, site/en/energy.html) in the page's language, or null without the site. */
 export function energyLink(siteUrl, lang) {
   if (typeof siteUrl !== "string" || !siteUrl.startsWith("/") || siteUrl.startsWith("//")) return null;

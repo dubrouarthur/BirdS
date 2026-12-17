@@ -7,9 +7,9 @@ API, Microsoft 365 and the words sent to a running task or team (``check``):
 1. **nothing runs**: no tool, no model answer, no title, no next steps;
 2. **the incident is recorded** (birds/web/incidents.py: the console's « Incidents » tab) and, for the severe tier,
    the team is e-mailed at once (never the request's words);
-3. **the person sees a designed refusal** (birds/web/static/turns.js ``renderPolicy``): the request goes against the
-   usage policy; « l'équipe Bird a été prévenue » only when that is true, a receipt confirmed by the store or an
-   e-mail accepted by the provider (``reported``), never a guess.
+3. **the person sees a designed refusal** (birds/web/static/policy-card.js, drawn by turns.js): the request goes
+   against the usage policy; « l'équipe Bird a été prévenue » only when that is true, a receipt confirmed by the
+   store or an e-mail accepted by the provider (``reported``), never a guess.
 
 What is true where (docs/ADMIN.md « Incidents »): the hosted service records (``mode`` server or user); the demo and
 Bird local never do (no database there, and nothing leaves the person's machine): the refusal is Bird's, the claim of

@@ -100,3 +100,27 @@ test("the card's strings exist in both languages, and nothing else is drawn from
   const card = draw({ category: "attack", reported: true, message: "<b>injected</b>", why: "x" });
   assert.ok(!card.textContent.includes("injected"));
 });
+
+test("the terms' change is said once, before it applies, and dated like the terms pages", async () => {
+  const { TERMS_AT, termsNews, usageHash } = await import("../../birds/web/static/account-data.js");
+  const { readFileSync } = await import("node:fs");
+  // a returning visitor hears it once; a first visit accepts the terms as they are with « Démarrer »
+  assert.equal(termsNews(null, true), "say");
+  assert.equal(termsNews("2026-12-15", true), "say");
+  assert.equal(termsNews(null, false), "mark");
+  assert.equal(termsNews(TERMS_AT, true), null);
+  assert.equal(termsNews(TERMS_AT, false), null);
+  assert.equal(usageHash("fr"), "#usage");
+  assert.equal(usageHash("en"), "#use");
+  assert.equal(usageHash("de"), "#usage");
+  // the date the app announces is the one the two terms pages are in force from, and their anchors exist
+  for (const [page, anchor] of [["site/conditions.html", "usage"], ["site/en/terms.html", "use"]]) {
+    const html = readFileSync(new URL(`../../${page}`, import.meta.url), "utf8");
+    assert.ok(html.includes(`<p class="dated">`) && html.match(/<p class="dated">[^<]*<time datetime="([\d-]+)">/)[1] === TERMS_AT, page);
+    assert.ok(html.includes(`id="${anchor}"`), page);
+  }
+  const [y, m, d] = TERMS_AT.split("-").map(Number);
+  assert.ok(STRINGS.fr["terms.news"].includes(`${d} décembre ${y}`) && m === 12);
+  assert.ok(STRINGS.en["terms.news"].includes(`${d} December ${y}`));
+  assert.ok(STRINGS.fr["terms.news.read"] && STRINGS.en["terms.news.read"]);
+});

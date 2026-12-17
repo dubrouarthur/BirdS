@@ -53,7 +53,7 @@ import {
   setQuota,
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
-import { greeting, legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
+import { greeting, legalLinks, sitePage, TERMS_AT, termsNews, usageHash } from "./account-data.js"; // the site's pages in the page's language
 import { accountEmail, initAccount, loadAccount, openPanel as openAccountPanel, profile, signOutNow, upgradeAction, upgradeButton } from "./account.js";
 // docs/WAKING.md
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
@@ -2129,6 +2129,22 @@ function syncLegal() {
     if (privacy) privacy.href = links.privacy;
     if (terms) terms.href = links.terms;
   }
+}
+
+let termsSaid = false;
+/** Once per browser, a change of the terms of use announced before it applies (account-data.js termsNews,
+ * site/conditions.html « Modifications »): a toast with « Lire » for a returning visitor; nothing for a first visit,
+ * whose « Démarrer » accepts the terms as they are. */
+function termsNotice() {
+  if (termsSaid) return;
+  termsSaid = true;
+  const news = termsNews(store.get("bird.terms"), state.prefs.welcomed);
+  if (!news) return;
+  store.set("bird.terms", TERMS_AT);
+  if (news !== "say") return;
+  const terms = legalLinks(state.health?.site_url, state.prefs.lang)?.terms;
+  const read = terms && { label: t("terms.news.read"), run: () => window.open(terms + usageHash(state.prefs.lang), "_blank", "noopener") };
+  toast(t("terms.news"), "info", { ms: 12000, key: "terms", ...(read ? { action: read } : {}) });
 }
 
 function showBanner(text) {
@@ -6747,6 +6763,7 @@ async function loadHealth() {
   state.health = health;
   if (startupReady) checkOpeningModel();
   syncLegal();
+  termsNotice();
   versionAt = Date.now();
   sawVersion(health.version); // a page older than its server reloads, or says so (update.js)
   setQuota(health.quota); // the day's quota of a visitor without an account, or none

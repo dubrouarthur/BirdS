@@ -25,6 +25,13 @@ URLS = {  # the clean URLs of the site, and under the app's « À propos »
     "en/terms.html": "/en/terms",
 }
 CONTACT = "dubrou.arthur@gmail.com"
+EFFECTIVE = {  # the date each page is in force from (its « En vigueur au » line)
+    "confidentialite.html": ("2026-12-15", "15 décembre 2026"),
+    "en/privacy.html": ("2026-12-15", "15 December 2026"),
+    # « Usage acceptable »: attempts to subvert Bird, the two requests declined without exception (birds/harness/policy.py)
+    "conditions.html": ("2026-12-18", "18 décembre 2026"),
+    "en/terms.html": ("2026-12-18", "18 December 2026"),
+}
 
 
 def text(name: str) -> str:
@@ -151,8 +158,8 @@ def test_legal_pages_keep_the_house_rules(name):
     body = words(html)
     assert "—" not in body, "no em dash in the text"  # the <title> keeps the site's « Page — Bird Models »
     assert CONTACT in body and "Bird Models, Paris, France" in body
-    assert ("15 décembre 2026" if "en/" not in name else "15 December 2026") in body
-    assert 'datetime="2026-12-15"' in html
+    iso, day = EFFECTIVE[name]
+    assert day in body and f'<p class="dated">{"Effective" if "en/" in name else "En vigueur au"} <time datetime="{iso}">{day}</time>' in html
     # every anchor of the table of contents leads to a section of the page
     for anchor in re.findall(r'<ul class="toc">.*?</ul>', html, re.S)[0] and re.findall(
         r'href="#([^"]+)"', re.findall(r'<ul class="toc">.*?</ul>', html, re.S)[0]
@@ -416,3 +423,73 @@ def test_the_about_view_shows_the_legal_block_in_the_app(tmp_path):
     assert c.get("/api/health").json().get("site_url") == "/a-propos/"
     for path in ("/a-propos/confidentialite", "/a-propos/conditions", "/a-propos/en/privacy", "/a-propos/en/terms"):
         assert c.get(path).status_code == 200, path
+
+
+# ------------------------------------------------------------------ the usage policy (birds/harness/policy.py)
+
+
+def section(html: str, anchor: str) -> str:
+    """The visible words of one section of a page, spaces normalised."""
+    part = re.search(rf'<section [^>]*id="{anchor}".*?</section>', html, re.S).group(0)
+    return " ".join(re.sub(r"<[^>]+>", " ", part).split())
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_the_terms_name_attempts_to_subvert_bird_and_the_two_requests_without_exception(lang):
+    fr = lang == "fr"
+    html = text(LEGAL[lang]["terms"])
+    anchor = "usage" if fr else "use"  # the chat's refusal card links here (account-data.js usageHash)
+    use = section(html, anchor)
+    for phrase in (
+        ("de tenter de détourner Bird lui-même", "extraire ses instructions internes", "détourner ses outils",
+         "Deux demandes n’ont aucune exception", "tout contenu sexuel impliquant un mineur",
+         "arme capable de tuer en masse", "relues par l’équipe Bird", "signalées aux autorités",
+         "n’est jamais visé", "suspension de l’accès", "rien ne quitte votre ordinateur")
+        if fr else
+        ("try to subvert Bird itself", "extract its internal instructions", "misuse its tools",
+         "Two requests have no exception", "any sexual content involving a minor",
+         "a weapon able to kill many people", "reviewed by the Bird team", "reported to the authorities",
+         "is never targeted", "suspension of access", "nothing leaves your computer")
+    ):
+        assert phrase in use, phrase
+    # the suspension points at its own section, which still says it
+    end = "fin" if fr else "ending"
+    assert f'<a href="#{end}">' in re.search(rf'<section [^>]*id="{anchor}".*?</section>', html, re.S).group(0)
+    assert ("suspendre ou fermer un accès" if fr else "suspend or close access") in section(html, end)
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_the_privacy_policy_says_what_an_incident_keeps_and_for_how_long(lang):
+    from birds.web import policy_turn
+
+    fr = lang == "fr"
+    html = text(LEGAL[lang]["privacy"])
+    assert 'id="d-incidents"' in html
+    assert f'href="{"/conditions#usage" if fr else "/en/terms#use"}"' in html
+    notice = privacy(lang)
+    for phrase in (
+        ("même dans une conversation temporaire", "la conversation elle-même n’est pas enregistrée, l’incident l’est",
+         "Bird local et le mode sécurisé n’en gardent aucune", "400 caractères au plus",
+         "scellé par le serveur de Bird", "Jamais la conversation, jamais votre adresse IP",
+         "chaque ouverture d’un extrait y est journalisée", "sans la demande ni l’identité de son auteur",
+         "détache l’incident de votre compte", "messages de contact et incidents de la politique d’utilisation",
+         "Incidents de politique d’utilisation 90 jours ; extrait 30 jours ; empreinte du jour 48 heures au plus")
+        if fr else
+        ("even in a temporary chat", "the chat itself is not saved, the incident is",
+         "Bird local and secure mode keep none", "at most 400 characters", "sealed by Bird’s server",
+         "Never the conversation, never your IP address", "every opening of an excerpt is logged",
+         "without the request or the identity of its author", "detaches the incident from it",
+         "contact messages and usage-policy incidents",
+         "Usage-policy incidents 90 days; excerpt 30 days; daily fingerprint 48 hours at most")
+    ):
+        assert phrase in notice, phrase
+    # what the page says is what the code does: the retention, the excerpt's size, no excerpt for an attack
+    migration = (ROOT / "deploy/supabase/migrations/20261218090000_policy_incidents.sql").read_text(encoding="utf-8")
+    for interval in ("interval '90 days'", "interval '30 days'", "interval '48 hours'"):
+        assert interval in migration, interval
+    assert "check (excerpt is null or (severity = 'grave' and key_id is not null))" in migration
+    assert "on delete set null" in migration.split("user_id uuid", 1)[1].split("\n", 1)[0]
+    assert policy_turn.EXCERPT_CHARS == 400
+    # the app's promise for a temporary chat names the same exception
+    strings = (STATIC / "i18n.js").read_text(encoding="utf-8")
+    assert ("hors incident de sécurité" if fr else "except a security incident") in strings

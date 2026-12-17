@@ -2,6 +2,19 @@
 
 ## Suivi du 17 décembre 2026
 
+### Garde de la politique d'utilisation
+
+[Mesures, décisions, captures](measures/policy-guard-2026-12-18.md) · [Console « Incidents »](ADMIN.md)
+
+- Fait : verdict du modèle par sortie JSON validée (tentatives de détournement, et les deux demandes sans exception),
+  carte « Demande refusée » (l'équipe prévenue seulement quand c'est vrai), enregistrement des incidents, e-mail
+  immédiat pour le niveau grave, onglet « Incidents » de la console, conditions (`#usage`) et confidentialité
+  (`#d-incidents`) au 18/12/2026, annonce dans l'app. Jeu fixe de 113 cas : rappel 26/26, 0 faux positif.
+- À faire par le propriétaire : appliquer `20261218090000_policy_incidents.sql`, poser `BIRD_INCIDENT_TO` si besoin.
+- Reste à faire : le jeu privé des cas graves tenu par l'équipe (`scripts/policy_live.py --cases`), les images
+  envoyées (hors d'un garde de texte), la suspension d'un compte après des tentatives répétées (table dédiée),
+  un récapitulatif des tentatives de détournement, le titre d'une conversation refusée (encore tiré des mots).
+
 ### Publier une app du canevas
 
 [Fonctionnement, réglages, étapes du propriétaire, vérifié / non vérifié](PUBLISH.md)
