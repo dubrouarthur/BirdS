@@ -17,7 +17,7 @@ from birds.web import codegit_tools, codegit_web
 
 PAGE = ('<!DOCTYPE html>\n<html lang="fr"><head><link rel="stylesheet" href="style.css"></head>\n'
         '<body><canvas id="c"></canvas><script type="module" src="script.js"></script></body></html>\n')
-JS = ("import * as THREE from 'three';\nconst scene = new THREE.Scene();\n"
+JS = ("#!/usr/bin/env node\nimport * as THREE from 'three';\nconst scene = new THREE.Scene();\n"
       "function loop(){ requestAnimationFrame(loop); }\n") * 3
 ESCAPED = "&lt;!DOCTYPE html&gt;\n&lt;html&gt;&lt;body&gt;&lt;h1&gt;Jeu&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;\n"
 VECTORS = json.loads((Path(__file__).parent / "data" / "page_kind_vectors.json").read_text(encoding="utf-8"))

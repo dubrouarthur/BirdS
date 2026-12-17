@@ -65,8 +65,7 @@ def test_project_write_saves_the_decoded_page_and_says_so(tmp_path):
     assert repo.files_at(None)["index.html"] == PAGE.encode()
 
 
-@pytest.mark.parametrize("marker", ["#!/usr/bin/env html", "#!/usr/bin/env node\nimport * as THREE from 'three';\n",
-                                    "# placeholder\n", "TODO"])
+@pytest.mark.parametrize("marker", ["#!/usr/bin/env html", "#!/usr/bin/env node\n", "# placeholder\n", "TODO"])
 def test_a_marker_is_not_saved_as_the_entry_page(tmp_path, marker):
     from birds.harness import guard
     from birds.web import codegit_tools, codegit_web
@@ -79,6 +78,26 @@ def test_a_marker_is_not_saved_as_the_entry_page(tmp_path, marker):
     assert not repo.ref()
     tools["project_write"].run(dict(path="index.html", content=PAGE))
     assert repo.files_at(None)["index.html"] == PAGE.encode()
+
+
+@pytest.mark.parametrize("path", ["index.html", "pages/jeu.html"])
+def test_a_script_under_a_shebang_is_named_as_code_not_as_a_marker(tmp_path, path):
+    # review 17/12/2026: the game's own code behind « #!/usr/bin/env node » was told « a marker, not a page… Do not
+    # send it again », as if it were to be dropped; it is code to write to script.js (NOT_HTML), like the same code
+    # without its first line
+    from birds.harness import guard
+    from birds.web import codegit_tools, codegit_web
+
+    game = ("#!/usr/bin/env node\nimport * as THREE from 'three';\nconst scene = new THREE.Scene();\n"
+            "function loop(){ requestAnimationFrame(loop); }\n")
+    assert incomplete_html(path, game) == "" and incomplete_html(path, game.split("\n", 1)[1]) == ""
+    store = codegit_web.Store(tmp_path / "objects", b"e" * 32)
+    token, repo = store.new("Jeu", {"kind": "bird"})
+    tools = {t.name: t for t in codegit_tools.work_tools(store, token, lang="fr")}
+    with pytest.raises(guard.ToolError) as got:
+        tools["project_write"].run(dict(path=path, content=game))
+    assert "not_html" in str(got.value) and "script.js" in str(got.value) and "marker" not in str(got.value)
+    assert not repo.ref()
 
 
 def test_a_shebang_is_refused_in_any_page_but_text_fragments_stay_legal():

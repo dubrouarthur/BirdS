@@ -56,8 +56,12 @@ def incomplete_html(path: str, content: str | bytes, *, continuation: bool = Fal
     # A marker in place of the page (« #!/usr/bin/env html », « # placeholder »): a shebang is never HTML, and an
     # entry page without a single tag is not a page. Said at once, with what to send, instead of being saved and
     # then rewritten identically until the work stops.
+    # Real code, under a shebang or not, is named as code below (``wrong_kind``'s NOT_HTML: « write this code to
+    # script.js »), never as a marker to drop (review 17/12/2026: the 3D game's script behind « #!/usr/bin/env node »).
     entry = path.rsplit("/", 1)[-1].lower() in ("index.html", "index.htm")
-    if text and not _ONLY_DECLARATION.fullmatch(text) and not continuation and (text.startswith("#!") or (entry and not re.search(r"<[a-zA-Z!]", text) and wrong_kind(path, text)[0] != "not_html")):  # real code is named as code, below  # fmt: skip
+    rest = text.partition("\n")[2] if text.startswith("#!") else text
+    code = bool(rest.strip()) and wrong_kind(path, rest)[0] == "not_html"
+    if text and not _ONLY_DECLARATION.fullmatch(text) and not continuation and not code and (text.startswith("#!") or (entry and not re.search(r"<[a-zA-Z!]", text))):  # fmt: skip
         return ("No change saved. This is a marker, not a page: it has no HTML. Do not send it again. Send the real "
                 "page now in content, starting with <!doctype html> and holding its visible content. A first real "
                 "version of under 120 lines is fine: extend it afterwards with project_edit, or project_write "
