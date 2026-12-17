@@ -237,7 +237,11 @@ const RENDER = {
               h("span", { class: "sp-meta sp-mono", title: b.published.repo, text: b.published.repo }),
               h("span", { class: "sp-meta sp-mono", title: b.published.branch, text: b.published.branch })),
             b.published.url && h("a", { class: "sp-link sp-ext", href: b.published.url, target: "_blank", rel: "noopener noreferrer", "data-key": "ch-github" }, h("span", { text: b.published.link }), ic("external")))
-        : h("p", { class: "sp-row sp-note", text: b.local })), // prettier-ignore
+        : b.local && h("p", { class: "sp-row sp-note", text: b.local }),
+      b.online && h("p", { class: "sp-row sp-pub", "data-key": "ch-online" }, ic(b.online.in_sync ? "check" : "warn", "sp-row-ic"),
+        h("span", { class: "sp-item-text" }, h("span", { class: "sp-name", text: b.online.title }),
+          !b.online.in_sync && h("span", { class: "sp-meta sp-mono", title: b.online.host, text: b.online.host })),
+        h("a", { class: "sp-link sp-ext", href: b.online.url, target: "_blank", rel: "noopener noreferrer" }, h("span", { text: b.online.link }), ic("external")))), // prettier-ignore
   tasks: (b) => {
     const task = (t) =>
       h("li", { class: `sp-row sp-task sp-task-${t.status}` }, t.running ? ic("spin", "sp-spin sp-row-ic") : ic(t.status === "failed" ? "warn" : t.status === "done" ? "check" : "stop", "sp-row-ic"),

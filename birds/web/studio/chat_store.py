@@ -26,8 +26,14 @@ MAX_CONNECTORS = 20
 PERSONAL_IDS = {"gmail": "brief-google-gmail", "calendar": "brief-google-calendar"}
 
 
+# The sealed connections of « Publier » (birds/web/publish_web.py): a hosting or database account, never an MCP
+# server. They share the table and its sealing, and never reach a chat turn or the connectors list.
+PUBLISH_IDS = frozenset({"publish-vercel", "publish-supabase"})
+_NOT_MCP = frozenset(PERSONAL_IDS.values()) | PUBLISH_IDS
+
+
 def mcp_records(result: dict) -> list[dict]:
-    return [r for r in result.get("connectors") or [] if isinstance(r, dict) and r.get("id") not in PERSONAL_IDS.values()]
+    return [r for r in result.get("connectors") or [] if isinstance(r, dict) and r.get("id") not in _NOT_MCP]
 
 
 class SupabaseStore:

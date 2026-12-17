@@ -1,5 +1,22 @@
 # Feuille de route
 
+## Suivi du 17 décembre 2026
+
+### Publier une app du canevas
+
+[Fonctionnement, réglages, étapes du propriétaire, vérifié / non vérifié](PUBLISH.md)
+
+- Lot 1 : bouton « Publier » sur une app du canevas, connexion Vercel dans un autre onglet, carte signée
+  « Ce qui sera publié », étapes réelles, vérification de la page par le serveur avant « En ligne », ligne
+  GitHub facultative (connexion existante), bloc Publication dans Réglages › Connecteurs, ligne du panneau Session.
+- Lot 2 : « Publier la nouvelle version », carte « En ligne » dans le chat avec ses suites, « Gérer » (versions,
+  retour à une version, « Retirer du web », « Déconnecter »), bêta par `BIRD_PUBLISH_BETA_EMAILS`.
+  Reste à faire : le module de catalogue `publish_app` (entrée, exemples d'entraînement, cas d'évaluation).
+- La fonction reste dormante sans `BIRD_VERCEL_CLIENT_ID` et `BIRD_VERCEL_CLIENT_SECRET` : la production ne change pas.
+- Tout est vérifié contre un faux Vercel fidèle à la documentation ; rien n'est vérifié sur le vrai service. Avant
+  d'activer : enregistrer l'intégration et lancer `scripts/publish_probe.py` (lot 0).
+- À suivre : données (Supabase) avec plan validé par schéma, sans SQL écrit par le modèle.
+
 ## Suivi du 16 décembre 2026
 
 ### Pièces jointes du chat
