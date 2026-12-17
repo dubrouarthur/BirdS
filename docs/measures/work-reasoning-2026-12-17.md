@@ -88,8 +88,22 @@ canvas 900 × 640 (captures regardées : tondeuse, course). Seul défaut : le bu
 script.
 
 Restaient 22 appels refusés sur les 8 tours, dont 13 pour un sujet de commit de 73 à 110 caractères. Chaque refus
-fait renvoyer le fichier entier au modèle. Le sujet est désormais raccourci au mot près, jamais refusé
-(`commitmsg.shorten`).
+fait renvoyer le fichier entier au modèle. Le budget du passage 1 s'est arrêté pour cette raison : « le système
+rejette le message… trop long ». Le sujet est désormais raccourci au mot près, jamais refusé (`commitmsg.shorten`).
+
+Après ce correctif, kanban et budget repassés deux fois avec le code livré :
+
+| Passage | Demande | Fin | Durée | Fichiers | Refus de sujet |
+|---|---|---|---:|---|---:|
+| 3 | kanban | réponse | 29 s | 4 | 0 |
+| 3 | budget | réponse | 62 s | 6 (js/, css/) | 0 |
+| 4 | kanban | réponse | 34 s | 3 | 0 |
+| 4 | budget | réponse | 115 s | 4 | 0 |
+
+Résultat : 4 tours sur 4 finis par une réponse, 0 marqueur, 0 refus de sujet. Les deux budgets ont leur script.
+Pages : 3 sur 4 sans erreur JavaScript. Le budget du passage 3 lève une erreur dans son propre code : `app.js` crée
+`new BudgetLogic()` sans lui passer les données, d'où « Cannot read properties of undefined (reading
+'getMonthlyStats') ». C'est une erreur du code généré, pas une boucle ; la vérification de fin ne la voit pas encore.
 
 ## Ce qui est en place
 
