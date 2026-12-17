@@ -28,7 +28,14 @@ import zipfile
 from birds.canvas import code as codemod
 from birds.canvas import commitmsg, gitrepo
 from birds.canvas import work as workmod
-from birds.canvas.coderepair import bad_append, decode_edits, decode_entities, incomplete_html, wrong_kind
+from birds.canvas.coderepair import (
+    bad_append,
+    decode_edits,
+    decode_entities,
+    incomplete_html,
+    placeholder_only,
+    wrong_kind,
+)
 from birds.harness.extras import ExtraTool
 
 READ_LINES = 300
@@ -953,6 +960,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             extends = append and old is not None and bool(old[1].strip())
             if why := incomplete_html(path, content if append and content.strip() else data, continuation=extends):
                 raise gitrepo.GitError("incomplete_html", why)
+            if why := placeholder_only(path, content):
+                raise gitrepo.GitError("placeholder", why)
             # the name says what the preview, the page check and the download make of the file: the WHOLE result
             # has to be of that kind (a script saved as index.html shows as text; append is checked on old + part)
             kind, why = (bad_append(path, old[1], content) if append and old is not None and old[1].strip()

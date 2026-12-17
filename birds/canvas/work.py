@@ -90,8 +90,9 @@ PROTOCOL = {
         "les lectures s'exécutent ensemble).\n"
         "2. Planifier : pour 3 étapes ou plus, tiens ta liste de tâches (todo_write), une seule tâche en cours.\n"
         "3. Réaliser : project_edit (remplacements exacts) pour changer une partie d'un fichier, project_write pour "
-        "un nouveau fichier. Un long fichier s'écrit en parties : un squelette, puis project_edit ou project_write "
-        "avec append.\n"
+        "un nouveau fichier. Chaque écriture porte du vrai contenu qui fonctionne, jamais un marqueur à remplir plus "
+        "tard. Un long fichier s'écrit en parties : une première partie réelle, puis project_write avec append ou "
+        "project_edit.\n"
         "4. Vérifier, sous la forme demandée : project_run (les tests, le programme) et check_page quand il est "
         "proposé. Lis l'erreur, corrige sa cause, relance. Si une approche échoue, comprends pourquoi avant d'en "
         "changer.\n"
@@ -128,8 +129,9 @@ PROTOCOL = {
         "1. Understand: read the request again; read the files it touches (several files in one reply: reads run "
         "together).\n"
         "2. Plan: for 3 steps or more, keep your to-do list (todo_write), one task in progress at a time.\n"
-        "3. Implement: project_edit (exact replacements) to change part of a file, project_write for a new file. A "
-        "long file is written in parts: a skeleton, then project_edit or project_write with append.\n"
+        "3. Implement: project_edit (exact replacements) to change part of a file, project_write for a new file. "
+        "Every write holds real, working content, never a marker to fill later. A long file is written in parts: "
+        "a first real part, then project_write with append or project_edit.\n"
         "4. Verify, in the form asked for: project_run (the tests, the program) and check_page when it is offered. "
         "Read the error, fix its cause, run again. When an approach fails, find out why before you switch.\n"
         "5. Report faithfully: before you finish, go through the request point by point (planned is not done; "
@@ -721,17 +723,18 @@ HANDOFF_NONE = {
 # skeleton, then to complete it); ``core/llm-chat.ts`` (a cut text answer is continued, the overlap deduplicated).
 CUT_WRITE = ("Not executed: your reply reached the output limit ({tokens} tokens) inside this {tool} call{where}, so "
              "the call is incomplete and nothing was written. Do NOT send the same long content again. Write the "
-             "file in parts: first project_write with a short skeleton (its structure, under {lines} lines), then "
-             "add each part with project_edit, or with project_write and \"append\": true.")  # fmt: skip
+             "file in parts: first project_write with a first real part (working as it is, under {lines} lines, "
+             "never a marker), then add each part with project_write and \"append\": true, or with "
+             "project_edit.")  # fmt: skip
 CUT_CALL = ("Not executed: your reply reached the output limit ({tokens} tokens) inside this {tool} call, so the call "
             "is incomplete. Send it again, shorter (one call, short arguments).")  # fmt: skip
 CUT_NOTE = {
     "fr": "Ta réponse a atteint la limite de sortie ({tokens} jetons) au milieu d'un appel d'outil : rien n'a été "
-          "exécuté. Refais l'appel en plus court (un fichier long s'écrit en parties : squelette, puis project_edit "
-          "ou project_write avec append).",
+          "exécuté. Refais l'appel en plus court (un fichier long s'écrit en parties : une première partie réelle, "
+          "puis project_write avec append ou project_edit).",
     "en": "Your reply reached the output limit ({tokens} tokens) in the middle of a tool call: nothing was executed. "
-          "Make the call again, shorter (a long file is written in parts: a skeleton, then project_edit or "
-          "project_write with append).",
+          "Make the call again, shorter (a long file is written in parts: a first real part, then "
+          "project_write with append or project_edit).",
 }  # fmt: skip
 CONTINUE = {
     "fr": "Ta réponse a été coupée par la limite de sortie. Reprends exactement où elle s'arrête : pas d'excuse, pas "
@@ -1122,8 +1125,9 @@ RETRY_HINTS = {
     "project_edit": "Another approach: copy `old` from the lines this error shows, exactly as they are (or give "
                     "\"line\" when it lists several matches); quote fewer lines; or replace the whole file with "
                     "project_write. Reading the file again will show the same text: it has not changed.",
-    "project_write": "Another approach: write a short skeleton first, then add each part with project_edit or "
-                     "project_write with \"append\": true; or read the file first if it exists.",
+    "project_write": "Another approach: write a first real part (never a marker), then add each part with "
+                     "project_write and \"append\": true or with project_edit; or read the file first if it "
+                     "exists.",
     "project_run": "Another approach: run a different command, or fix what the error names; if this command "
                    "cannot work here, say so in your answer.",
     "project_read": "Another approach: list the files (project_files) to get the exact path.",

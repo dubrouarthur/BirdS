@@ -127,6 +127,26 @@ def _script_lead(text: str) -> bool:
     return code * 2 >= len(lines) and code >= (3 if m else 1)
 
 
+PLACEHOLDER = ("No change saved. This is a placeholder, not the content of {path}. Do not create a file to fill "
+               "later: send its real, working content now in content. A first real part of under 120 lines is fine: "
+               "extend it afterwards with project_write and \"append\": true, or with project_edit.")  # fmt: skip
+_HOLDER = re.compile(r"(?i)(?:placeholder|todo|tbd|tbc|stub|\.\.\.|…|[àa]\s+compl[ée]ter)\s*\d*\s*(?:removed|here|ici)?")
+_COMMENT_MARKS = re.compile(r"[#/*<>!\-\s]+")
+
+
+def placeholder_only(path: str, content: str | bytes) -> str:
+    """Why a page, a style sheet or a script must not be saved (it holds a marker alone: « PLACEHOLDER2 »,
+    « // TODO », « # placeholder removed »), or ''. A file created to be filled later costs a write, then edits
+    that fail on a text nobody remembers; the first write of a file is real content."""
+    if not path.lower().endswith((".html", ".htm", ".css", ".js", ".mjs")):
+        return ""
+    text = _text(content)
+    if len(text) > 200:
+        return ""
+    bare = _COMMENT_MARKS.sub(" ", text).strip()
+    return PLACEHOLDER.format(path=path) if _HOLDER.fullmatch(bare) else ""
+
+
 def wrong_kind(path: str, content: str | bytes) -> tuple[str, str]:
     """(kind, what to tell the model) when the WHOLE text of a file is not what its name says, else ("", "").
 

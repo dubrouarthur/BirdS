@@ -168,3 +168,23 @@ def test_messages_are_plain_instructions():
     for text in (coderepair.NOT_HTML, coderepair.ENTITY_ESCAPED, coderepair.IS_HTML, coderepair.PAGE_CLOSED,
                  coderepair.APPEND_CODE):
         assert text.startswith("No change saved.") and "{path}" in text
+
+
+@pytest.mark.parametrize("marker", ["PLACEHOLDER", "PLACEHOLDER2\n", "// TODO", "/* placeholder */", "<!-- TODO -->",
+                                    "# placeholder removed\n", "…", "à compléter"])
+def test_a_marker_alone_is_never_saved_as_a_page_a_style_sheet_or_a_script(tmp_path, marker):
+    from birds.canvas.coderepair import placeholder_only
+    from birds.harness import guard
+    from birds.web import codegit_tools, codegit_web
+
+    store = codegit_web.Store(tmp_path / "objects", b"e" * 32)
+    token, repo = store.new("Loire", {"kind": "bird"})
+    tools = {t.name: t.run for t in codegit_tools.work_tools(store, token, lang="fr")}
+    for path in ("histoire.html", "css/style.css", "js/app.js"):
+        with pytest.raises(guard.ToolError, match="placeholder: No change saved"):
+            tools["project_write"](dict(path=path, content=marker))
+    assert not repo.ref()
+    # real content that mentions the word, another kind of file, a long file: saved as written
+    for path, text in (("js/app.js", "// TODO: sons\nconst score = 0;\n"), ("notes.md", marker),
+                       ("histoire.html", "<h1>Histoire</h1>\n<p>placeholder</p>\n"), ("a.css", "a{color:red}")):
+        assert placeholder_only(path, text) == ""

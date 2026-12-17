@@ -308,7 +308,7 @@ def test_a_write_cut_by_the_output_limit_is_never_executed(project, tmp_path):
     run = loop.run(msgs)
     first = results(run)[0]
     assert first.startswith("Not executed") and "output limit" in first and "for js/game.js" in first
-    assert "skeleton" in first and "project_edit" in first and '"append": true' in first
+    assert "first real part" in first and "project_edit" in first and '"append": true' in first
     assert "Do NOT send the same long content again" in first
     assert len(loop.project["made"]) == 1 and repo.files_at()["js/game.js"] == b"// game\nlet a = 1;\n"
     assert run.stop_reason == "answer" and "<tool_call>" not in run.answer and one_result_per_call(run.messages)
@@ -327,7 +327,7 @@ def test_whole_calls_before_the_cut_one_still_run_and_three_cuts_get_a_stop(proj
     assert "css/a.css" in repo.files_at() and "js/game.js" not in repo.files_at()
     got = results(run)
     assert "Saved as version" in got[0] and got[1].startswith("Not executed") and "STOP" not in got[2]
-    assert "STOP: project_write failed 3 times" in got[3] and "skeleton" in got[3] and one_result_per_call(run.messages)
+    assert "STOP: project_write failed 3 times" in got[3] and "first real part" in got[3] and one_result_per_call(run.messages)
 
 
 def test_a_cut_call_to_no_known_tool_is_told_in_a_note(project, tmp_path):
