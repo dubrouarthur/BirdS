@@ -131,14 +131,24 @@ MESSAGES = {
                         "en": "GitHub is not responding: nothing is sent to {repo}, the app goes online by direct upload."},
     "git_push": {"fr": "GitHub a refusé l'envoi dans {repo} : rien n'y a été modifié, l'app est mise en ligne par envoi direct.",
                  "en": "GitHub refused the push to {repo}: nothing was changed there, the app goes online by direct upload."},
+    "git_unsure": {"fr": "GitHub n'a pas confirmé l'envoi dans {repo}, dont la branche a changé : vérifiez-la sur GitHub. L'app est mise en ligne par envoi direct.",
+                   "en": "GitHub did not confirm the push to {repo}, whose branch changed: check it on GitHub. The app goes online by direct upload."},
+    "git_moved": {"fr": "La version est enregistrée dans {repo}, mais Bird n'a pas pu vérifier que rien d'autre n'y est arrivé pendant l'envoi : l'app est mise en ligne par envoi direct.",
+                  "en": "The version is saved to {repo}, but Bird could not check that nothing else arrived there during the push: the app goes online by direct upload."},
+    "git_repo_secret": {"fr": "La version est enregistrée dans {repo}, qui contient déjà un fichier qui ressemble à une clé : l'app est mise en ligne par envoi direct, sans ce fichier.",
+                        "en": "The version is saved to {repo}, which already holds a file that looks like a key: the app goes online by direct upload, without that file."},
+    "git_legacy": {"fr": "Bird ne reconnaît pas le dernier commit de {repo} : rien n'y est envoyé d'ici, l'app est mise en ligne par envoi direct.",
+                   "en": "Bird does not recognise the last commit of {repo}: nothing is sent there from here, the app goes online by direct upload."},
     "git_secret": {"fr": "Un fichier caché ressemble à une clé : rien n'est envoyé dans {repo}, l'app est mise en ligne par envoi direct.",
                    "en": "A hidden file looks like a key: nothing is sent to {repo}, the app goes online by direct upload."},
     "git_large": {"fr": "Cette version dépasse ce qu'un envoi vers GitHub accepte : rien n'est envoyé dans {repo}, l'app est mise en ligne par envoi direct.",
                   "en": "This version is larger than a push to GitHub accepts: nothing is sent to {repo}, the app goes online by direct upload."},
-    "git_inexact": {"fr": "Cette version est enregistrée dans {repo}, qui ne la contient pas à l'identique (un fichier binaire, ou un dépôt que Bird n'a pas créé) : l'app est mise en ligne par envoi direct.",
-                    "en": "This version is saved to {repo}, which does not hold it exactly (a binary file, or a repository Bird did not create): the app goes online by direct upload."},
-    "git_vercel": {"fr": "Vercel n'a pas pu lire le dépôt {repo} : la version y est enregistrée et l'app est mise en ligne par envoi direct. Pour relier les deux, autorisez l'application GitHub de Vercel à accéder à ce dépôt, puis publiez à nouveau.",
-                   "en": "Vercel could not read the repository {repo}: the version is saved there and the app goes online by direct upload. To link them, allow Vercel's GitHub app to access this repository, then publish again."},
+    "git_inexact": {"fr": "Cette version est enregistrée dans {repo}, qui ne la contient pas à l'identique ou contient trop d'autres fichiers (un fichier binaire, un dépôt que Bird n'a pas créé…) : l'app est mise en ligne par envoi direct.",
+                    "en": "This version is saved to {repo}, which does not hold it exactly or holds too many other files (a binary file, a repository Bird did not create…): the app goes online by direct upload."},
+    "git_vercel": {"fr": "Vercel n'a pas pu mettre l'app en ligne depuis le dépôt {repo} : la version y est enregistrée et l'app est mise en ligne par envoi direct. Si l'application GitHub de Vercel n'a pas accès à ce dépôt, autorisez-la, puis publiez à nouveau.",
+                   "en": "Vercel could not put the app online from the repository {repo}: the version is saved there and the app goes online by direct upload. If Vercel's GitHub app has no access to this repository, allow it, then publish again."},
+    "git_refused": {"fr": "Vercel a refusé de mettre l'app en ligne depuis le dépôt {repo} : la version y est enregistrée et l'app est mise en ligne par envoi direct.",
+                    "en": "Vercel refused to put the app online from the repository {repo}: the version is saved there and the app goes online by direct upload."},
 }
 MESSAGES.update(publish_data_web.MESSAGES)  # the data step's own sentences (Supabase)
 
@@ -175,7 +185,9 @@ class PrepareBody(Ref):
     name: str = Field(default="", max_length=60)  # the address wanted for a first publication
     head: str = Field(default="", max_length=40)  # « Revenir à cette version »: a head already published
     action: str = Field(default="publish", pattern=r"^(publish|unpublish)$")
-    code: bool = True  # False: the person unticked « Enregistrer chaque version publiée dans … »
+    # « Enregistrer chaque version publiée dans … »: ticked (True) or not (False); None: the person's last choice for
+    # this project (kept with the publication), ticked when there is none
+    code: bool | None = None
     data: publish_data_web.DataTarget | None = None  # where the app's data goes (only read when it has a data plan)
 
 
@@ -217,7 +229,7 @@ def public_view(pub: dict | None) -> dict | None:
     return {"url": pub.get("url") or None, "host": pub.get("host") or None, "name": pub.get("name") or "",
             "state": pub.get("state") or "offline", "current": pub.get("current"), "at": pub.get("at"),
             "head": pub.get("head"), "team": pub.get("team") or "", "versions": versions[::-1],
-            "github": _code_view(pub.get("github")), "data": data}  # fmt: skip
+            "github": _code_view(pub.get("github")), "data": data, "code": pub.get("code") is not False}  # fmt: skip
 
 
 def _code_view(g) -> dict | None:
@@ -379,20 +391,36 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             raise pg.Skip("git_lost")
         return gh.Github(token, policy=codegit_web._policy(), lang=lang, http=github_http() if github_http else None)
 
+    def wants_code(body: PrepareBody, meta: dict) -> bool:
+        """« Enregistrer chaque version publiée dans … »: what the person chose now, else their last choice for this
+        project (a dialog that goes straight to the card keeps it), ticked by default."""
+        if body.code is not None:
+            return body.code
+        pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
+        return pub.get("code") is not False
+
     def route_of(body: PrepareBody, repo, meta: dict, p: dict, me, account, lang: str) -> dict:
         """The route of this publication, for the card: through the person's repository when the project is
         linked to one and everything Bird can read says it will work, else a direct upload (with the reason when a
-        repository is linked). Reads GitHub (the branch's last commit); writes nothing."""
+        repository is linked). Reads GitHub (the branch's last commit); writes nothing. ``exec``: files Vercel would
+        serve from the repository that look like programs (the card asks for the tick); ``off``: the person
+        unticked the box (the card offers it again)."""
         link = pg.linked(meta)
-        if link is None or not body.code or p["rollback"] is not None or body.head:
+        if link is None or p["rollback"] is not None or body.head:
             return {"kind": "direct"}
         client = None
         try:
             client = github_client(me, account, lang)
             if client is None:
                 return {"kind": "direct"}  # no GitHub connection on the account: line 3 of the dialog offers it
+            if not wants_code(body, meta):
+                return {"kind": "direct", **link, "off": True}
             o = pg.look(client, repo, meta, link, p["head"])
         except pg.Skip as e:
+            if e.code == "git_legacy":
+                # a link made before Bird kept the commit it pushed: not taken in charge here, the dialog keeps its
+                # own « Garder le code » push, as before
+                return {"kind": "direct"}
             return {"kind": "direct", **link, "why": e.code}
         except Exception:  # noqa: BLE001 - the card is never refused for the optional route
             _LOG.exception("publish: the repository route could not be read")
@@ -400,9 +428,11 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         finally:
             if client is not None:
                 client.close()
+        sent = {"hidden": o["hidden"][:20], **({"hidden_more": len(o["hidden"]) - 20} if len(o["hidden"]) > 20 else {})}
         if pg.deployable(o):
-            return {"kind": "git", **link, "also": sorted(set(o["extra"]) | set(p["hidden_all"]))[:20]}
-        return {"kind": "push", **link, "why": "git_inexact"}
+            # everything online besides the published files is named (at most pg.MAX_EXTRA: deployable)
+            return {"kind": "git", **link, "also": o["beside"], "exec": o["executables"], **sent}
+        return {"kind": "push", **link, "why": pg.why_not(o), **sent}
 
     def known(e: pv.VercelError, api, cred: dict) -> pv.VercelError:
         """A 403 said for what it is: « autorisez tous les projets » only when the installation really is limited
@@ -638,7 +668,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             head, rollback = body.head, match.get("n")
         commit = repo.commit_of(head)
         tree = repo.read_tree(commit.tree)
-        hidden = sorted(p for p in tree if any(part.startswith(".") for part in p.split("/")))
+        hidden = sorted(p for p in tree if pg.hidden(p))
         files = {p: (m, repo.get(s)[1]) for p, (m, s) in tree.items()
                  if m in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) and p not in hidden}  # fmt: skip
         if "index.html" not in files:
@@ -716,16 +746,30 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 route = route_of(body, repo, meta, p, me, account, lang)
                 if dplan is not None and route["kind"] == "git":
                     # the generated configuration file is not in the repository: Vercel is sent the files
-                    route = {"kind": "push", "repo": route["repo"], "branch": route["branch"], "why": "git_data"}
+                    route = {"kind": "push", "repo": route["repo"], "branch": route["branch"], "why": "git_data",
+                             **{k: route[k] for k in ("hidden", "hidden_more") if k in route}}  # fmt: skip
                 kind = route["kind"]
                 names = {"repo": route.get("repo", ""), "branch": route.get("branch", "")}
-                out["route"] = {**route, "push": kind in ("git", "push"),
+                shown = {k: route[k] for k in ("kind", "repo", "branch", "why", "off") if k in route}
+                if kind == "git":
+                    shown["also"] = route["also"]  # every file online besides the published ones, hidden ones too
+                elif kind == "push":
+                    # the hidden files go to the repository with the version: said there, never « stay with you »
+                    shown.update({k: route[k] for k in ("hidden", "hidden_more") if k in route})
+                out["route"] = {**shown, "push": kind in ("git", "push"),
                                 **({"message": msg(route["why"], lang, **names)} if route.get("why") else {})}
                 out["steps"] = steps_of(kind, dplan is not None)
-                if kind == "git":
-                    out["hidden"] = []  # the repository holds them: they are named with what it holds besides
+                ack = list(p["ack"])
+                if kind in ("git", "push"):
+                    out["hidden"] = []  # named on the route's line: in the repository (and online, for « git »)
+                if kind == "git" and route.get("exec"):
+                    # programs Vercel would serve from the repository: the same tick as for the published ones
+                    seen = {x["path"] for x in out["report"]["executables"]}
+                    out["report"]["executables"] = out["report"]["executables"] + [x for x in route["exec"] if x["path"] not in seen]
+                    ack = sorted(set(ack) | {"executables"})
+                out["ack"] = ack
                 out["confirm"] = tokens.sign({"k": "publish", "p": project_key(body.project), "head": p["head"],
-                                              "t": t, "d": p["digest"], "inst": inst, "ack": p["ack"],
+                                              "t": t, "d": p["digest"], "inst": inst, "ack": ack,
                                               "r": {"k": kind, **names},
                                               **({"data": signed_data} if signed_data else {})}, secret, CONFIRM_TTL)  # fmt: skip
             return out
@@ -849,7 +893,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                         via_git = route["k"] == "git" and pg.deployable(got)
                         yield line(step="github", state="done")
                         if route["k"] == "git" and not via_git:
-                            yield from direct("git_inexact")
+                            yield from direct(pg.why_not(got))
                     finally:
                         if client is not None:
                             client.close()
@@ -868,16 +912,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                         remember_app(me, account, sealed, None, key)
                         raise pv.VercelError("gone", 404)
                 else:
-                    if via_git:
-                        try:
-                            project = api.create_project(t["name"], repo=route["repo"])
-                        except pv.VercelError as e:
-                            if e.code not in pv.GIT_REFUSALS:
-                                raise
-                            via_git = False  # Vercel does not see the repository: a project without one
-                            yield from direct("git_vercel")
-                    if project is None:
-                        project = api.create_project(t["name"])
+                    # never linked to the repository (publish_vercel.create_project): only Bird deploys this project
+                    project = api.create_project(t["name"])
                     # kept at once: if anything fails after this, the retry updates this project (no orphan, no
                     # name taken by ourselves) and it holds its place in the account's limit
                     with store.lock(body.project):
@@ -900,7 +936,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                         if e.code not in pv.GIT_REFUSALS:
                             raise
                         via_git = False  # refused, or the build from the repository failed: the files are sent
-                        yield from direct("git_vercel")
+                        # a 403 may be the team as well as the repository: no advice the upload could contradict
+                        yield from direct("git_refused" if e.code in pv.GIT_UNSAID else "git_vercel")
                 if dep is None:
                     step = "upload"
                     total = len(files)
@@ -929,6 +966,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                                **({"commit": code["commit"]} if code else {}),
                                **({"data": True} if signed_data is not None else {}),
                                **({"of": p["rollback"]} if p["rollback"] else {})}  # fmt: skip
+                    # the person's choice of « Enregistrer chaque version publiée dans … », for the next dialog
+                    choice = {"code": body.code} if body.code is not None and pg.linked(m) else {}
                     m["publish"] = {**pub, "provider": "vercel", "project": project["id"], "name": project["name"], "inst": inst,
                                     "host": host or pub.get("host"), "url": f"https://{host}" if host else pub.get("url"),
                                     "state": state, "seq": n, "current": n, "head": p["head"], "at": now,
@@ -936,7 +975,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                                     # where this version's code is (None: it was not sent to a repository)
                                     "github": {**code, "linked": via_git or project.get("link") == code["repo"].lower()} if code else None,
                                     "versions": ([v for v in pub.get("versions") or [] if isinstance(v, dict)]
-                                                 + [version])[-MAX_VERSIONS:]}  # fmt: skip
+                                                 + [version])[-MAX_VERSIONS:], **choice}  # fmt: skip
                     store.write_meta(body.project, m)
                 view = public_view(m["publish"])
                 remember_app(me, account, sealed, {"name": project["name"], "host": view["host"], "state": state,

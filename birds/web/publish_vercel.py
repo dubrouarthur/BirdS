@@ -318,20 +318,18 @@ class Vercel:
 
     # -- projects
 
-    def create_project(self, name: str, repo: str | None = None) -> dict:
+    def create_project(self, name: str) -> dict:
         """Doc: POST /v11/projects (« Create a new project »): ``framework: null`` = the « Other » preset, the
         files are served as they are. Nothing else is sent: Vercel refuses an integration that touches the project's
         protection (« Integrations cannot modify Vercel Authentication settings », seen in production), and the
         production address of a new project is public anyway. The verification of the public page is what tells
         whether visitors really reach it (docs/PUBLISH.md).
 
-        ``repo`` (« owner/name »): the project is created linked to that GitHub repository (doc, same page:
-        ``gitRepository: {type: "github", repo: "<owner>/<repo>"}``). Vercel's GitHub app must be able to read it
-        in the person's Vercel account; what Vercel answers when it cannot is not documented (a 4xx: the caller
-        falls back to a project without a repository). Not verified live."""
+        Never ``gitRepository``: a project linked to a repository is deployed by Vercel itself at every push to it
+        (production for its branch, previews for the others), so content no signed card showed, and no check of
+        Bird's, would go online, and the link would outlive « Déconnecter ». The route through the repository
+        deploys one commit, with ``gitSource`` (``deploy_git``)."""
         body = {"name": name, "framework": None}
-        if repo:
-            body["gitRepository"] = {"type": "github", "repo": repo}
         got = self._call("POST", "/v11/projects", body=body, ok=(200, 201))
         pid = got.get("id")
         if not isinstance(pid, str) or not _ID.match(pid):
@@ -465,10 +463,13 @@ class Vercel:
 STATIC_SETTINGS = {"framework": None, "buildCommand": "", "installCommand": "", "outputDirectory": "."}
 
 
-# A refusal that, on the route through the repository, means « Vercel cannot use this repository » (its GitHub app
-# is not installed or does not see it, the settings are refused, the clone failed): the publication goes on by
-# direct upload. A lost connection, a rate limit, a plan limit or an unreachable service are not in this list.
+# A refusal of the deployment from the repository after which the publication goes on by direct upload (Vercel's
+# GitHub app does not see the repository, the settings are refused, the clone or the build failed). A lost
+# connection, a rate limit, a plan limit or an unreachable service are not in this list. ``scope`` / ``forbidden``
+# (a 403) are in it, but Bird does not know whether the repository or the team is refused: the fallback then says
+# no reason (``GIT_UNSAID``), so a following refusal of the upload is never contradicted.
 GIT_REFUSALS = ("refused", "scope", "forbidden", "not_found", "settings", "build")
+GIT_UNSAID = ("scope", "forbidden")
 
 
 def _link(got: dict) -> str:

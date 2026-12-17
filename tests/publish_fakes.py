@@ -54,12 +54,14 @@ class FakeVercel:
         self.refuse_pinned = False  # Vercel answers 400 to the pinned project settings
         self.settings_seen: list[dict] = []
         self.no_long_token = False  # an integration set to short-lived tokens only
-        # Deployments from a GitHub repository (create project with ``gitRepository``, create deployment with
-        # ``gitSource``: both documented). What Vercel answers when its GitHub app cannot read the repository is
-        # NOT documented: the 400 and its code below are this fake's guess of « a 4xx ».
+        # Deployments from a GitHub repository (create deployment with ``gitSource``: documented; Bird never creates
+        # a project linked with ``gitRepository``). What Vercel answers when its GitHub app cannot read the
+        # repository is NOT documented: the 400 and its code below are this fake's guess of « a 4xx ».
         self.git_access: set[str] = set()  # « owner/name » (lower case) Vercel's GitHub app can read
         self.github = None  # a FakeGithub: where the commits of a repository are read
         self.git_deploys: list[dict] = []  # every gitSource received
+        self.links: dict[str, dict] = {}  # project name -> a ``link`` the person made themselves at Vercel
+        self.git_refusal = (400, "repo_not_found")  # what a refused gitSource answers
 
     # -- helpers
 
@@ -143,20 +145,13 @@ class FakeVercel:
             return self._err(403, "forbidden")
         assert body["framework"] is None
         name = body["name"]
+        # Bird never links a project to a repository: Vercel would then deploy every push to it by itself
+        assert "gitRepository" not in body, body
         if any(p["name"] == name for p in self.projects.values()):
             return self._err(409, "conflict")
-        link = None
-        if "gitRepository" in body:
-            git = body["gitRepository"]
-            assert set(git) == {"type", "repo"} and git["type"] == "github" and git["repo"].count("/") == 1, git
-            if git["repo"].lower() not in self.git_access:
-                return self._err(400, "repo_not_found")
-            org, repo = git["repo"].split("/")
-            link = {"type": "github", "org": org, "repo": repo, "repoId": 1, "productionBranch": "main",
-                    "gitCredentialId": "cred_1", "deployHooks": []}
         pid = "prj_" + hashlib.sha1(name.encode()).hexdigest()[:20]
-        self.projects[pid] = {"name": name, **({"link": link} if link else {})}
-        return self._j(200, {"id": pid, "name": name, "framework": None, **({"link": link} if link else {})})
+        self.projects[pid] = {"name": name, **({"link": self.links[name]} if name in self.links else {})}
+        return self._j(200, {"id": pid, "name": name, "framework": None})
 
     def _upload(self, request) -> httpx.Response:
         data = request.content
@@ -189,7 +184,7 @@ class FakeVercel:
             self.git_deploys.append(git)
             tree = self.github.trees.get(git["sha"]) if self.github else None
             if f"{git['org']}/{git['repo']}".lower() not in self.git_access or tree is None or "git_deploy" in self.fail:
-                return self._err(400, "repo_not_found")
+                return self._err(*self.git_refusal)
             files = dict(tree)  # the whole repository at that commit is what gets served
         for f in body.get("files") or []:
             if f["sha"] not in self.blobs or len(self.blobs[f["sha"]]) != f["size"]:
@@ -238,7 +233,8 @@ class FakeVercel:
 
 class FakeGithub:
     """GitHub's MCP server with a memory (``httpx.MockTransport(FakeGithub())``), as far as « Publier » uses it:
-    get_me, list_branches, push_files, create_repository, search_repositories. A branch has a last commit, a commit
+    get_me, list_branches, list_commits (its short form, without ``parents``, unless ``full_commits``), push_files,
+    create_repository, search_repositories. A branch has a last commit, a commit
     has a tree; ``push_files`` adds a commit on top (it changes and adds files, deletes none), as the real tool does.
     A fake: passing against it proves Bird's side, never GitHub's behaviour."""
 
@@ -249,13 +245,21 @@ class FakeGithub:
         self.calls: list[tuple[str, dict]] = []
         self.auth: list[str | None] = []
         self.fail: dict[str, str] = {}  # tool -> the error text GitHub would answer
+        self.parents: dict[str, str] = {}  # commit -> the commit it was made on
+        self.messages: dict[str, str] = {}  # commit -> its message
+        self.before_push = None  # called just before push_files applies (someone commits meanwhile)
+        self.lose_answer = False  # push_files applies, then its answer never comes (a timeout)
+        self.full_commits = False  # list_commits answers with ``parents`` (else GitHub MCP's short form)
 
     def seed(self, repo: str, branch: str, files: dict[str, bytes], sha: str | None = None) -> str:
         """A commit on ``branch`` that Bird did not make (``sha``: the commit Bird copied, or someone's push)."""
         sha = sha or hashlib.sha1(json.dumps(sorted((p, d.hex()) for p, d in files.items())).encode()
                                   + str(len(self.trees)).encode()).hexdigest()  # fmt: skip
+        if (repo, branch) in self.branches and sha not in self.parents:
+            self.parents[sha] = self.branches[(repo, branch)]
         self.branches[(repo, branch)] = sha
         self.trees[sha] = dict(files)
+        self.messages.setdefault(sha, "Commit made outside Bird")
         return sha
 
     def pushes(self) -> list[dict]:
@@ -295,6 +299,8 @@ class FakeGithub:
             self.seed(full, "main", {"README.md": f"# {args['name']}\n".encode()})
             return self._reply(msg, {"full_name": full, "html_url": f"https://github.com/{full}", "private": args["private"]})
         if name == "push_files":
+            if self.before_push:
+                self.before_push()
             parent = self.branches.get((full, args["branch"]))
             if parent is None:
                 return self._reply(msg, "404 Not Found", error=True)
@@ -302,7 +308,19 @@ class FakeGithub:
             sha = hashlib.sha1((parent + json.dumps(args, sort_keys=True)).encode()).hexdigest()
             self.branches[(full, args["branch"])] = sha
             self.trees[sha] = tree
+            self.parents[sha], self.messages[sha] = parent, args["message"]
+            if self.lose_answer:
+                raise httpx.ReadTimeout("the answer never came")
             return self._reply(msg, {"ref": f"refs/heads/{args['branch']}", "object": {"sha": sha, "type": "commit"}})
+        if name == "list_commits":
+            at = self.branches.get((full, args["sha"]), args["sha"])
+            out = []
+            while at in self.trees and len(out) < args.get("perPage", 30):
+                out.append({"sha": at, "html_url": f"https://github.com/{full}/commit/{at}",
+                            "commit": {"message": self.messages.get(at, "")},
+                            **({"parents": [{"sha": self.parents[at]}] if at in self.parents else []} if self.full_commits else {})})
+                at = self.parents.get(at)
+            return self._reply(msg, out) if out else self._reply(msg, "404 Not Found", error=True)
         return self._reply(msg, f"unknown tool {name}", error=True)
 
     @staticmethod

@@ -158,6 +158,23 @@ class Github:
                 return sha.lower() if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha) else None
         return None
 
+    def history(self, owner: str, repo: str, sha: str, n: int = 2) -> list[dict]:
+        """The last ``n`` commits from ``sha`` as GitHub lists them (``list_commits``): [{"sha", "message",
+        "parents"}], ``parents`` None when GitHub's answer does not carry them (its short form of a commit). What
+        « Publier » reads after a push, to know the commit it made sits on the one it read."""
+        got = self.call("list_commits", {"owner": owner, "repo": repo, "sha": sha, "perPage": max(1, min(n, 10))})
+        out = []
+        for c in mcp_github._items(got):
+            s = c.get("sha") if isinstance(c, dict) else None
+            if not isinstance(s, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", s):
+                continue
+            info = c.get("commit") if isinstance(c.get("commit"), dict) else {}
+            raw = c.get("parents")
+            parents = [p["sha"].lower() for p in raw if isinstance(p, dict) and isinstance(p.get("sha"), str)
+                       and re.fullmatch(r"[0-9a-fA-F]{40}", p["sha"])] if isinstance(raw, list) else None  # fmt: skip
+            out.append({"sha": s.lower(), "message": str(info.get("message") or "")[:8000], "parents": parents})
+        return out
+
     def create_repo(self, owner: str, name: str, private: bool, description: str = "") -> None:
         got = self.call("create_repository", {"name": name, "description": description[:200], "private": private,
                                               "autoInit": True})  # fmt: skip
