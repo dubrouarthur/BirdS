@@ -862,7 +862,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if stated and not omitted and (acc.ran or not pending):
             st["page_checks"] = stated
         if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
-            finished_checks = [(_check_key(k), o) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed]
+            # a phone check this runner cannot play has no verdict either way: neither lost nor settled
+            finished_checks = [(_check_key(k), o) for k, o in zip(checks, acc.outcomes, strict=False)
+                               if not o.timed and not o.unplayable]
             lost = {k for k, o in finished_checks if not o.passed}
             st["checks_failed"] = sorted(set(st.get("checks_failed") or []) | lost)
             # Only a completed observation can settle a prior failure. A vacuous assertion
@@ -912,7 +914,10 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if not ok or omitted or blocked:
             card["status"] = "issues"
         last["pagecheck"] = dict(card)
-        pending_actions = bool(checks and card["scenarios"]["pending"])
+        # A phone check this runner cannot play is shown « sans résultat » on the card, yet nothing can resume it
+        # here: never an incomplete check to take up again (``acceptance._NO_PHONE``; the answer names it).
+        unplayable = len(acc.phone_only) if acc.ran else 0
+        pending_actions = bool(checks and card["scenarios"]["pending"] - unplayable)
         # Missing measurements are a coverage gap, never evidence that the author should rewrite the site.
         gaps = not c.complete or pending_actions or bool(blocked)
         repairs = [*kind_hints, *c.problems(8, include_gaps=False), *defects, *failed, *owed][:8]
@@ -1905,6 +1910,12 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
             said += (" Cette vérification porte sur une version antérieure : la version finale n'a pas été revérifiée."
                      if fr else " That check was made on an earlier version: the final one was not checked again.")  # fmt: skip
         out.append(said)
+        # a check stated for a phone that this browser (1280 px only) could not play: said, never counted
+        phone = [str(x) for x in acc.get("phone_only") or []][:3]
+        n_phone = len(phone)
+        phone_said = ((f"non jouée{'s' if n_phone > 1 else ''} sur téléphone (ce navigateur ne joue qu'en grand "
+                       "écran) : " if fr else "not played on a phone (this browser plays on a wide screen only): ")
+                      + ", ".join(f"« {x} »" for x in phone)) if phone else ""  # fmt: skip
         if acc.get("status") == "ran" and acc.get("total"):
             ok_n, total = int(acc.get("passed") or 0), int(acc["total"])
             failed = [str(x) for x in acc.get("failed") or []][:3]
@@ -1926,7 +1937,12 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
             if skipped:  # a heavy page: the browser's time was spent before these were played
                 said += (f" ; {skipped} non joué{'s' if skipped > 1 else ''} (page lourde, temps du navigateur écoulé)"
                          if fr else f"; {skipped} not played (heavy page, the browser's time was spent)")  # fmt: skip
+            if phone_said:
+                said += (" ; " if fr else "; ") + phone_said
             out.append(said + ".")
+        elif phone_said:
+            out.append(("Vérification" + ("s" if n_phone > 1 else "") + " d'usage " if fr else "Usage check"
+                        + ("s " if n_phone > 1 else " ")) + phone_said + ".")
         elif missing := (pg.get("card") or {}).get("scenarios", {}).get("pending"):
             out.append(f"Parcours restant à vérifier dans le navigateur : {missing}." if fr else
                         f"Browser flows still to verify: {missing}.")

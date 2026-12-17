@@ -176,15 +176,19 @@ class Outcome:
     timed: bool = False  # unfinished or missing receipt: no verdict about the page
     vacuous: bool = False  # its steps act on the page, yet the text it waits for was there before the first one
     not_started: bool = False  # only an explicit pre-action timeout may be retried
+    # stated for a phone, and the runner plays at 1280 px only: never sent, so no verdict, nothing that may have
+    # started, nothing to resume on this runner (``_NO_PHONE``)
+    unplayable: bool = False
 
 
 _MISSING = "no receipt returned"
 _NOT_STARTED = "not run: the check's time was spent"  # check_page.cjs runCheck, before opening the page
-# A check stated for a phone, a browser that only plays at 1280 px (a runner whose /healthz lists no
-# ``check.accept.at``), and a failure there: a burger menu is hidden on a wide screen, so that failure says nothing
-# of the page. Owner's report, 17/12/2026 (a mini-site): « le menu mobile s'ouvre et se ferme » failed at desktop
-# width and the model « fixed » a menu that worked.
-_NO_PHONE = "stated for a phone, played at 1280 px only"
+# A check stated for a phone and a browser that only plays at 1280 px (a runner whose /healthz lists no
+# ``check.accept.at``): a burger menu is hidden on a wide screen, so a failure there says nothing of the page, and a
+# pass there says nothing of a phone. Owner's report, 17/12/2026 (a mini-site): « le menu mobile s'ouvre et se ferme »
+# failed at desktop width and the model « fixed » a menu that worked. Such a check is not played (review 17/12/2026:
+# played and marked « timed », it read as an action that may have started, and blocked every replay of the revision).
+_NO_PHONE = "stated for a phone; this browser plays at 1280 px only: not played"
 PHONE_W = 360
 
 
@@ -206,7 +210,12 @@ class Result:
 
     @property
     def played(self) -> tuple[Outcome, ...]:
-        return tuple(o for o in self.outcomes if not o.timed)
+        return tuple(o for o in self.outcomes if not o.timed and not o.unplayable)
+
+    @property
+    def phone_only(self) -> tuple[Outcome, ...]:
+        """The checks stated for a phone that this runner could not play there (never sent)."""
+        return tuple(o for o in self.outcomes if o.unplayable)
 
     @property
     def skipped(self) -> int:
@@ -257,19 +266,23 @@ class Result:
             rows.append("- Incomplete checks are NOT a defect to fix. Do not replay actions that may have started.")
             for o in self.outcomes:
                 if o.timed:
-                    why = ("not checked on a phone (this browser played it at 1280 px, where a control only a "
-                           "phone shows is hidden: say in your answer that it was not checked)"
-                           if o.why == _NO_PHONE else "no result returned" if o.why == _MISSING else
+                    why = ("no result returned" if o.why == _MISSING else
                            "timed out before starting" if o.not_started else "timed out, action state uncertain")
                     rows.append(f"- {why}: « {o.name} »")
+        rows += [f"- not checked on a phone (this browser plays at 1280 px only, where a control only a phone shows is "
+                 f"hidden; not played, not a defect: say in your answer that it was not checked): « {o.name} »"
+                 for o in self.phone_only]  # fmt: skip
         start = next((o.facts["text_before"] for o in self.played if o.facts.get("text_before")), "")
         if start:
             rows.append(AT_LOAD.format(text=start))
         return "\n".join(rows)
 
     def as_dict(self) -> dict:
-        return {"status": self.status, "reason": self.reason, "passed": self.passed, "total": len(self.played),
-                "failed": [o.name for o in self.played if not o.passed][:6], "skipped": self.skipped}  # fmt: skip
+        out = {"status": self.status, "reason": self.reason, "passed": self.passed, "total": len(self.played),
+               "failed": [o.name for o in self.played if not o.passed][:6], "skipped": self.skipped}  # fmt: skip
+        if self.phone_only:
+            out["phone_only"] = [o.name for o in self.phone_only][:6]
+        return out
 
 
 def _where(o: Outcome) -> str:
@@ -430,6 +443,7 @@ def _verified_returns(checks: list[dict], results: dict[int, Outcome], probe: tu
             continue
         for j, prior in results.items():
             if (not prior.passed or prior.timed or not prior.ran or checks[j].get("page") != checks[i].get("page")
+                    or checks[j].get("at") != checks[i].get("at")
                     or checks[j]["steps"] != steps[:-1] or prior.facts.get("text_changed") is not True
                     or _norm(prior.facts.get("text_before")) != _norm(initial)):
                 continue
@@ -497,16 +511,14 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         return unavailable(why)
     if not pagecheck.previewable(doc):
         return unavailable("not_page")
-    # « at »: sent only to a runner that says it plays there. Otherwise the check is played at 1280 px like the
-    # others and a failure is not a verdict (``_NO_PHONE``): never a defect invented by the width.
+    # « at »: sent only to a runner that says it plays there. Otherwise the check is not played (``_NO_PHONE``):
+    # neither a defect nor a pass invented by the width, and never an action whose state is uncertain.
     narrow = {i for i, c in enumerate(checks) if c.get("at")}
-    if narrow and not phone(cfg, client):
-        checks = [{k: v for k, v in c.items() if k != "at"} for c in checks]
-    else:
-        narrow = set()
+    unplayable = narrow if narrow and not phone(cfg, client) else set()
     t0 = time.monotonic()
-    done: dict[int, Outcome] = {}
-    todo = list(range(len(checks)))
+    done: dict[int, Outcome] = {i: Outcome(checks[i]["name"], passed=False, ran=False, why=_NO_PHONE, unplayable=True)
+                                for i in unplayable}  # fmt: skip
+    todo = [i for i in range(len(checks)) if i not in unplayable]
     # The page with no input. A check of the model's own that only waits already shows it (« the game runs by
     # itself »): its text is used, nothing is added. An optional paired preview can supply the same baseline.
     # Otherwise ``AT_LOAD_CHECK`` is played ALONE, in a call of its
@@ -516,9 +528,10 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     # probe last, never played). Alone, it costs nothing to the model's checks: one more runner call, a few seconds.
     # Only a short wait counts (review 12/12/2026): after three waits of 1.5 s an idle snake has reached its wall,
     # and « GAME OVER » read then is not what the page opened on. The text is the entry page's: a check that plays
-    # on another page of a site is not judged by it.
+    # on another page of a site is not judged by it, nor is a check played on a phone (review 17/12/2026: « Contact »
+    # stands in the wide page's nav, a phone shows it once the burger opened it). Those keep the runner's own facts.
     entry = str(((doc or {}).get("code") or {}).get("entry") or "")
-    here = [not c.get("page") or c["page"] == entry for c in checks]
+    here = [(not c.get("page") or c["page"] == entry) and not c.get("at") for c in checks]
     idle = next((i for i, c in enumerate(checks) if here[i] and _untouched(c)), None)
     # Forms have their own intermediate-state probe, and no typed value belongs in a preview.
     preview = preview and idle is None and not any(s["do"] == "type" for c in checks for s in c["steps"])
@@ -530,7 +543,7 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     reason = ""
     after = None
     load_text = ""
-    for _ in range(ROUNDS):
+    for _ in range(ROUNDS if todo else 0):
         if ctx is not None and not pagecheck._can_check(ctx, retry=True):
             reason = "time"
             break
@@ -552,7 +565,7 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
             got = _post(cfg, doc, frame, batch, session, client)
         calls += 1
         if not got.ran:
-            if not done and not later:
+            if all(o.unplayable for o in done.values()) and not later:  # nothing played yet: as it is
                 return got
             reason = got.reason
         progress = False
@@ -571,7 +584,7 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     probe = None
     if idle is not None and idle in done and done[idle].ran and not done[idle].timed:
         load_text = str(done[idle].facts.get("text_after") or "")
-    elif (idle is None and not load_text and calls < ROUNDS and not any(o.timed for o in done.values())
+    elif (idle is None and not load_text and calls and calls < ROUNDS and not any(o.timed for o in done.values())
           and (ctx is None or pagecheck._can_check(ctx, retry=True))):
         candidate = _intermediate_probe(checks, done, here)
         probes = [AT_LOAD_CHECK] + ([candidate[1]] if candidate else [])
@@ -591,9 +604,6 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
                 and not middle.passed and _norm(checks[index]["expect"]["text"]) in _norm(middle.facts.get("text_after"))):
             judged[index] = dataclasses.replace(outcome, passed=False, vacuous=True, why=PREMATURE)
     _verified_returns(checks, judged, probe)
-    for i in narrow & set(judged):
-        if judged[i].ran and not judged[i].timed and not judged[i].passed:
-            judged[i] = dataclasses.replace(judged[i], why=_NO_PHONE, timed=True, vacuous=False)
     first = judged[0]
     out = Result(status="ran", reason=reason, outcomes=tuple(judged.values()), seconds=time.monotonic() - t0,
                  after=after if first.ran and first.passed and not first.timed and not first.vacuous else None)

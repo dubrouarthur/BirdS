@@ -3,15 +3,20 @@
 Owner's report, 17/12/2026 (a mini-site of several pages): « le menu mobile s'ouvre et se ferme » was played at
 1280 px, where the burger button is hidden, failed for no defect, and the model went on « fixing » a menu that
 worked. The model that states a check says where it plays (``"at": "phone"``: 360 px, touch); the runner says in
-/healthz whether it can (``check.accept.at``); a runner that cannot plays it at 1280 px and a failure there is said
-unverified, never a defect. The runner here is a fake: what Bird Runner itself plays is its own test's to hold."""
+/healthz whether it can (``check.accept.at``); a runner that cannot does not play it at all: « not checked on a
+phone », never a defect, never a pass, never an action whose state is uncertain (review 17/12/2026). The runner here is
+a fake: what Bird Runner itself plays is its own test's to hold."""
 
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from birds.canvas import acceptance
+from birds.web import canvas_work
+from tests.test_code_path import store  # noqa: F401 - the fixture, used by name
 from tests.test_edit_failures import play, runner_cfg  # noqa: F401
+from tests.test_work_new_project import agent_for, checked, script_checks
 
 MENU = {"name": "le menu mobile s'ouvre", "at": "phone", "steps": [{"do": "click", "target": "#burger"}],
         "expect": {"text": "Contact"}}
@@ -54,15 +59,90 @@ def test_a_runner_that_plays_on_a_phone_is_sent_the_field_and_the_result_says_wh
     assert f"- ok on a phone (360 px, touch): {MENU['name']}" in got.lines() and "- ok: titre" in got.lines()
 
 
-def test_a_runner_that_only_plays_wide_never_turns_a_hidden_phone_control_into_a_defect(runner_cfg, monkeypatch):  # noqa: F811
+def test_a_runner_that_only_plays_wide_never_plays_a_phone_check(runner_cfg, monkeypatch):  # noqa: F811
     monkeypatch.setattr(acceptance, "phone", lambda cfg, client=None: False)
-    lost = {"name": MENU["name"], "pass": False, "ran": True, "why": "step click: no visible element matches « #burger »",
-            "facts": {"controls": ["histoire", "contact"]}}  # fmt: skip
-    browser = Browser(lost, {"name": "titre", "pass": True, "ran": True, "facts": {"text_after": "Loire"}})
+    # whatever the wide page would answer: a hidden burger (a failure), or a button also shown there (a pass that would
+    # claim a touch control checked on a phone, review 17/12/2026)
+    for row in ({"name": MENU["name"], "pass": False, "ran": True, "why": "step click: no visible element matches "
+                 "« #burger »", "facts": {"controls": ["histoire", "contact"]}},
+                {"name": MENU["name"], "pass": True, "ran": True, "facts": {"text_after": "Loire Contact"}}):
+        browser = Browser(row, {"name": "titre", "pass": True, "ran": True, "facts": {"text_after": "Loire"}})
+        got = play(runner_cfg, browser, [MENU, TITLE])
+        assert [[c["name"] for c in call] for call in browser.sent] == [["titre"]]  # never sent: no « at » either
+        menu, title = got.outcomes
+        assert menu.unplayable and not menu.passed and not menu.timed and not menu.ran and title.passed
+        assert got.failures() == [] and got.skipped == 0 and got.passed == 1 and len(got.played) == 1 and got.ok
+        text = got.lines()
+        assert "Acceptance checks: 1/1 passed." in text and f"- ok: {MENU['name']}" not in text
+        assert "not checked on a phone" in text and f"« {MENU['name']} »" in text
+        assert "Incomplete checks" not in text and "may have started" not in text
+        assert got.as_dict() == {"status": "ran", "reason": "", "passed": 1, "total": 1, "failed": [], "skipped": 0,
+                                 "phone_only": [MENU["name"]]}
+    # only phone checks: nothing is sent, not even the page-at-load probe
+    browser = Browser()
+    got = play(runner_cfg, browser, [MENU])
+    assert browser.sent == [] and got.ran and not got.ok and got.outcomes[0].unplayable
+
+
+def test_a_phone_check_is_never_judged_by_the_wide_page_at_load(runner_cfg, monkeypatch):  # noqa: F811
+    # rows shaped like today's runner (no text_at_start, no text_before): « Contact » stands in the wide page's nav,
+    # the phone shows it only once the burger opened it (review 17/12/2026)
+    monkeypatch.setattr(acceptance, "phone", lambda cfg, client=None: True)
+    browser = Browser({"name": MENU["name"], "pass": True, "ran": True, "facts": {"width": 360, "text_after": "Loire Contact"}},
+                      {"name": "titre", "pass": True, "ran": True, "facts": {"text_after": "Loire Histoire Contact"}})  # fmt: skip
     got = play(runner_cfg, browser, [MENU, TITLE])
-    assert all("at" not in c for call in browser.sent for c in call)  # an older service refuses a field it does not know
-    assert got.failures() == [] and got.skipped == 1 and got.passed == 1 and got.ok
-    text = got.lines()
-    assert "Incomplete checks are NOT a defect to fix" in text
-    assert "not checked on a phone (this browser played it at 1280 px" in text and f"« {MENU['name']} »" in text
-    assert got.as_dict()["failed"] == [] and got.as_dict()["skipped"] == 1
+    assert got.ok and not got.outcomes[0].vacuous and got.outcomes[0].passed
+    # the same check played wide is judged by that page, as before
+    wide = {**MENU, "name": "le menu s'ouvre"}
+    wide.pop("at")
+    browser = Browser({"name": wide["name"], "pass": True, "ran": True, "facts": {"text_after": "Loire Contact"}},
+                      {"name": "titre", "pass": True, "ran": True, "facts": {"text_after": "Loire Histoire Contact"}})  # fmt: skip
+    assert play(runner_cfg, browser, [wide, TITLE]).outcomes[0].vacuous
+
+
+ADD = {"name": "ajoute une tâche", "steps": [{"do": "click", "target": "Ajouter"}], "expect": {"text": "Pain"}}
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_a_phone_check_left_unplayed_is_no_uncertain_action_and_hides_no_real_failure(store, tmp_path, monkeypatch,  # noqa: F811
+                                                                                     runner_cfg, lang):  # noqa: F811
+    # review 17/12/2026: a phone check failed at 1280 px was marked « timed »: an action that may have started, so every
+    # replay on the revision was refused, ON_FAILED was dropped for a real failure, the person read « Certaines
+    # actions ont pu démarrer », and « Reprendre la vérification » was offered for a check that can never run here
+    monkeypatch.setattr(acceptance, "phone", lambda cfg, client=None: False)
+    real = acceptance.run
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": SITE.encode()}, "Page")
+    for added in (True, False):
+        row = ({"name": ADD["name"], "pass": True, "ran": True, "facts": {"text_after": "Pain"}} if added else
+               {"name": ADD["name"], "pass": False, "ran": True, "why": "the text « Pain » is not on the page",
+                "facts": {"text_after": "Loire"}})  # fmt: skip
+        browser = Browser(row)
+        monkeypatch.setattr(acceptance, "run", lambda cfg, doc, frame, checks, browser=browser, **kw: real(
+            runner_cfg, doc, frame, checks, session="s", client=browser))
+        script_checks(monkeypatch, [checked()] * 3)
+        project: dict = {}
+        tool = canvas_work.check_tool(agent_for(tmp_path, []), token, lang, None, project, "Check")
+        text = tool.run({"checks": [MENU, ADD]})
+        page = project["last_page"]
+        assert "uncertain_actions" not in project and not page.get("incomplete") and "coverage" not in page
+        assert "not checked on a phone" in text and "may already have started" not in text
+        assert (canvas_work.ON_FAILED in text) is (not added)
+        assert page["accept"]["phone_only"] == [MENU["name"]]
+        labels = [c["label"] for c in canvas_work.chips(project, lang, repo)]
+        assert "Reprendre la vérification" not in labels and "Resume verification" not in labels
+        assert "may already have started" not in tool.run({})  # the saved checks replay
+        said = " ".join(canvas_work.verified_lines(project, repo.ref(), lang))
+        assert ("non jouée sur téléphone" if lang == "fr" else "not played on a phone") in said
+        assert f"« {MENU['name']} »" in said and "Certaines actions" not in said
+    # a phone check alone (a project of its own): said as such, never « flows still to verify »
+    token, repo = store.new("Menu", {"kind": "bird"})
+    repo.commit({"index.html": SITE.encode()}, "Page")
+    project = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, lang, None, project, "Check")
+    tool.run({"checks": [MENU]})
+    said = " ".join(canvas_work.verified_lines(project, repo.ref(), lang))
+    assert said.endswith("Vérification d'usage non jouée sur téléphone (ce navigateur ne joue qu'en grand écran) : "
+                          f"« {MENU['name']} »." if lang == "fr" else "Usage check not played on a phone (this browser "
+                          f"plays on a wide screen only): « {MENU['name']} ».")
+    assert "uncertain_actions" not in project and not project["last_page"].get("incomplete")
