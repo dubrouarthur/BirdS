@@ -1,7 +1,8 @@
 // « Paramètres de la sandbox »: every entry a person can click opens the private VM's settings, every time — Session's
 // header button and Environment row, in a chat without a project and with one, panel as a popup, a rail beside the
-// canvas or a sheet on a phone, while the snapshot is still on its way, on a slow or failed answer, from the Git menu's
-// « Environnement » and from Réglages › Sandbox. A person without a private VM is told what they can do.
+// canvas or a sheet on a phone (asserted for every entry), while the snapshot is still on its way, on a slow or failed
+// answer, from the Git menu's « Environnement » and from Réglages › Sandbox. A person without a private VM is told
+// what they can do.
 // The real page (index.html), a synthetic signed-in Premium account, no traffic to any other origin.
 //   node tests/e2e/sandbox_settings.spec.js            (SHOTS=dir keeps the screenshots)
 const { chromium } = require("playwright");
@@ -117,19 +118,23 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     if (await page.$('[data-key="head-environment"][aria-expanded="false"]')) await press(page.locator('[data-key="head-environment"]'));
   }
   const settled = (expect) => dialog.getByText(expect).first().waitFor({ timeout: 8000 });
+  // A dialog's `open` goes at once, its close event (which gives the focus back) a task later: wait for the focus.
+  const focusOn = (selector, what) => page.waitForFunction((s) => document.activeElement?.matches(s), selector, { timeout: 2000 })
+    .catch(async () => assert.fail(`${what}: focus on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`));
   async function closes(name, key) {
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector("dialog[open]"));
-    if (key) assert.equal(await page.evaluate(() => document.activeElement?.dataset?.key), key, `${tag(name)}: focus back on the trigger`);
+    if (key) await focusOn(`[data-key="${key}"]`, `${tag(name)}: focus back on the trigger`);
   }
-  // One entry of Session: the dialog is on screen right after the click, focus inside, then the settings expected.
+  // One entry of Session: the panel in the mode expected, the dialog on screen right after the click, focus inside,
+  // then the settings expected.
   async function entry(selector, expect, name, { mode, also } = {}) {
     await openPanel();
     const trigger = page.locator(selector).first();
     await trigger.waitFor();
     const key = await trigger.getAttribute("data-key");
     const was = await page.$eval("#session-panel", (el) => el.dataset.mode);
-    if (mode) assert.equal(was, mode, `${tag(name)}: panel mode`);
+    assert.equal(was, mode, `${tag(name)}: panel mode`);
     await press(trigger);
     await dialog.waitFor({ timeout: 2000 }).catch(async () => {
       await shot(name + "-missing");
@@ -149,18 +154,19 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
 
   const vm = lang === "fr" ? /Sandbox privée/ : /Private sandbox/;
   const network = lang === "fr" ? /Accès au réseau/ : /Network access/;
+  const popup = phone ? "sheet" : "drawer";
   const modes = [];
   // 1. A chat without a code project, after Python ran on the private VM: the account's VM, never the Git menu.
   await openConv("c-chat");
   if (plan === "public") {
     await entry('#session-panel [data-key="env-settings"]', lang === "fr" ? /dépend de votre offre/ : /depends on your plan/, "public",
-      { also: /Sandbox publique[^]*Mettre à niveau|Public sandbox[^]*Upgrade/ });
+      { mode: popup, also: /Sandbox publique[^]*Mettre à niveau|Public sandbox[^]*Upgrade/ });
     assert.deepEqual(errors, [], errors.join("\n"));
     await page.close();
     return console.log("OK no private VM: the dialog says what to do", width, theme, lang);
   }
-  modes.push(await entry('#session-panel [data-key="env-settings"]', vm, "chat-header"));
-  modes.push(await entry('#session-panel [data-key="env-project"]', vm, "chat-row"));
+  modes.push(await entry('#session-panel [data-key="env-settings"]', vm, "chat-header", { mode: popup }));
+  modes.push(await entry('#session-panel [data-key="env-project"]', vm, "chat-row", { mode: popup }));
   if (extra) {
     // 1b. From that dialog, « Configurer » for a project opens its VM settings on top; Escape goes back one level.
     await openPanel();
@@ -173,13 +179,13 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await shot("chat-nested");
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.querySelectorAll("dialog[open]").length === 1);
-    assert.ok(await inner.evaluate((b) => b === document.activeElement), "focus back on « Configurer » in the dialog");
+    await focusOn("dialog[open] #cl-project + button", "back on « Configurer » in the dialog");
     await closes("chat-nested", "env-settings");
   }
   // 2. A chat with a code project: the project's VM controls (network, scripts, previews, keys, variables).
   await openConv("c-project");
-  modes.push(await entry('#session-panel [data-key="env-settings"]', network, "project-header"));
-  modes.push(await entry('#session-panel [data-key="env-web"]', network, "project-row"));
+  modes.push(await entry('#session-panel [data-key="env-settings"]', network, "project-header", { mode: popup }));
+  modes.push(await entry('#session-panel [data-key="env-web"]', network, "project-row", { mode: popup }));
   if (extra) {
     // 3. A slow answer: the dialog is there at once and says it is opening; Escape during the wait leaves nothing behind.
     net.envDelay = 2500;
@@ -219,8 +225,8 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
       await closePanel();
       await press(page.locator('[data-act="cv-open-a1"]').first());
       await page.waitForFunction(() => document.documentElement.classList.contains("cv-open"));
-      modes.push(await entry('#session-panel [data-key="env-settings"]', network, "canvas-header"));
-      modes.push(await entry('#session-panel [data-key="env-web"]', network, "canvas-row"));
+      modes.push(await entry('#session-panel [data-key="env-settings"]', network, "canvas-header", { mode: "rail" }));
+      modes.push(await entry('#session-panel [data-key="env-web"]', network, "canvas-row", { mode: "rail" }));
       await page.keyboard.press("Escape");
     }
     // 7. From the Git menu's « Environnement » (Session closed): the Environment block, then the settings.
@@ -228,7 +234,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await press(page.locator("#rp-button"));
     await press(page.locator('[data-act="rp-environment"]'));
     await page.waitForSelector('#session-panel:not([hidden]) [data-key="env-web"]');
-    await entry('#session-panel [data-key="env-web"]', network, "git-menu");
+    await entry('#session-panel [data-key="env-web"]', network, "git-menu", { mode: phone ? "sheet" : "rail" });
     // 8. Réglages › Sandbox › Configurer (the same dialog as Session's, from the settings page).
     await closePanel();
     await page.goto("http://bird.test/#reglages-environnement");
@@ -251,7 +257,8 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch();
   try {
-    for (const [width, theme, lang, extra] of [[1280, "light", "fr", true], [360, "dark", "fr", true], [1280, "dark", "en"], [360, "light", "en"]])
+    for (const [width, theme, lang, extra] of [[1280, "light", "fr", true], [360, "dark", "fr", true],
+      [1280, "dark", "en", true], [360, "light", "en"]])
       await scenario(browser, { width, theme, lang, shots, extra });
     await scenario(browser, { width: 1280, theme: "light", lang: "fr", plan: "public", shots });
     await scenario(browser, { width: 360, theme: "dark", lang: "en", plan: "public", shots });
