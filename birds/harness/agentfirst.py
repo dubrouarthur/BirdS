@@ -908,8 +908,13 @@ def empty_file(content: str, request: str) -> str:
     return ""
 
 
+def _own_file(why: str) -> str:
+    """The project tools' refusal, in the words of the chat's file tools (write_file / edit_file)."""
+    return why.replace("project_write", "write_file").replace("project_edit", "edit_file")
+
+
 def _write(agent, args: dict, run, ctx) -> str:
-    from birds.canvas.coderepair import incomplete_html
+    from birds.canvas.coderepair import incomplete_html, wrong_kind
     from birds.harness import guard
     from birds.harness.tools.files import OUT_DIR
 
@@ -917,7 +922,8 @@ def _write(agent, args: dict, run, ctx) -> str:
     if not name or not name.lower().endswith(TEXT_EXT) or name.startswith("."):
         raise guard.ToolError(f"a text file name with one of these extensions: {', '.join(TEXT_EXT)}")
     text = str(args.get("content") or "")
-    why = incomplete_html(name, text) or empty_file(text, getattr(ctx, "request", "") or "")
+    why = (incomplete_html(name, text) or _own_file(wrong_kind(name, text)[1])
+           or empty_file(text, getattr(ctx, "request", "") or ""))
     if why:
         raise guard.ToolError(why)
     out = Path(ctx.workspace).resolve() / OUT_DIR
@@ -955,7 +961,7 @@ def _edit(agent, args: dict, run, ctx) -> str:
     # spaces, spacing, typographic quotes; the file's indentation kept) and its errors that show the nearest lines,
     # instead of an exact count only (« `old` was not found: read it again »)
     from birds.canvas import exactedit
-    from birds.canvas.coderepair import incomplete_html
+    from birds.canvas.coderepair import incomplete_html, wrong_kind
 
     edit = {"old": old, "new": new, "replace_all": bool(args.get("replace_all"))}
     if isinstance(args.get("line"), int) and not isinstance(args.get("line"), bool):
@@ -967,6 +973,8 @@ def _edit(agent, args: dict, run, ctx) -> str:
     n, text = max(1, len(done.changed)), done.text
     if why := incomplete_html(p.name, text):
         raise guard.ToolError(why)
+    if (why := wrong_kind(p.name, text)[1]) and not wrong_kind(p.name, p.read_text(encoding="utf-8", errors="replace"))[0]:
+        raise guard.ToolError(_own_file(why))
     if len(text) > FILE_CHARS:
         raise guard.ToolError("the file would be too long")
     out_dir = root / OUT_DIR

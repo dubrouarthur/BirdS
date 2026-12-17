@@ -1,0 +1,12 @@
+[["#!/usr/bin/env node\nimport * as THREE from \"three\"", true], ["import * as THREE from 'three';\nconst s = new THREE.Scene();", true],
+["'use strict';\nvar a;", true], ["class Game{}", true], ["(function(){ start(); })();", true], ["(() => { go(); })();", true],
+["// Secret santa\nconst a = 1;", true], ["/* game */\nlet a;", true], ["const a = 1;", true],
+["const a=1;\nlet b=2;\nfunction f(){}\ndocument.body.innerHTML=\"<div>x</div>\";", true],
+["body { margin:0 }\nh1 { color:red }", true],
+["}\n  if (flag) s += flagAt(x);\n  return s;\n}\nfunction rect(x) {\n  return 'svg';\n}\n</script></html>", true],
+["<h1>Hi</h1>", false], ["Bonjour", false], ["Bonjour tout le monde,\nvoici ma page.", false], ["<!-- c -->\n<!doctype html><html>", false],
+["Titre\n<p>x</p>", false], ["Bienvenue sur ma page;\n<p>ok</p>", false], ["<p>On écrit &lt;div&gt; ainsi</p>", false],
+["{% extends \"base.html\" %}\n{% block title %}Home{% endblock %}\n{% block content %}\n<div>x</div>", false],
+["{{#if user}}\n{{name}}\n{{/if}}\n<p>x</p>", false], ["Bonjour&nbsp;\nMonde&nbsp;\nSalut&nbsp;\n<p>x</p>", false],
+["<h1>Loire</h1><script>function name() {", false], ["<div id=app></div><script>const a=1;</script>", false],
+["\ufeff<!DOCTYPE html>\n<html></html>", false], ["", false], ["  \n", false]]
