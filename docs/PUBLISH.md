@@ -152,12 +152,15 @@ configuré ». Quand le projet de code est relié à un dépôt (`meta["github"]
 
 1. **pousse la version publiée** sur la branche reliée, avec le push existant (`push_files` du MCP GitHub,
    `codegit_github.py`) : un commit **de plus**, jamais forcé ;
-2. **met en ligne depuis le dépôt** : projet Vercel créé avec `gitRepository: {type: "github", repo: "owner/name"}`,
-   déploiement `gitSource: {type: "github", org, repo, ref, sha}` au commit que Bird vient de pousser, mêmes réglages
-   « fichiers servis tels quels ». Aucun fichier n'est alors envoyé à Vercel par Bird.
+2. **met en ligne depuis le dépôt** : déploiement `gitSource: {type: "github", org, repo, ref, sha}` au commit que
+   Bird vient de pousser, mêmes réglages « fichiers servis tels quels ». Aucun fichier n'est alors envoyé à Vercel par
+   Bird. Le projet Vercel n'est **jamais relié** au dépôt (pas de `gitRepository` à sa création) : relié, Vercel
+   mettrait en ligne de lui-même chaque push sur ce dépôt (un collaborateur, « Publier sur GitHub »…) sans carte ni
+   recherche de clés, et ce lien survivrait à « Déconnecter ». Seul Bird déploie ce projet, version par version.
 
 La carte signée porte le trajet (ligne **Trajet** : « Via votre dépôt owner/name, branche main » ou « Envoi direct »,
-avec la raison quand un dépôt est relié mais ne sert pas) ; `run` suit le trajet de la carte et refuse (409
+avec la raison quand un dépôt est relié mais ne sert pas). Cette ligne n'existe que quand un dépôt est en jeu : sans
+dépôt relié, la carte est celle d'avant. `run` suit le trajet de la carte et refuse (409
 `confirm_stale`) si le projet est relié à un autre dépôt entre-temps. La publication garde le commit poussé
 (`versions[].commit`, `versions[].route`, `publish.github` : dépôt, branche, commit, « relié »), et « Gérer » l'affiche.
 Le nombre de « versions à publier » ne change pas de logique : il compare les versions de Bird à celle en ligne ; un
@@ -169,30 +172,54 @@ Règles tenues (`birds/web/publish_git.py`) :
   (`list_branches`). Il doit être le commit que Bird a copié, ou celui de son propre dernier push
   (`meta["github"]["sha"]`, gardé désormais aussi par « Publier sur GitHub »). Sinon (`git_diverged`) : rien n'est
   envoyé, la carte dit « Envoi direct » et pourquoi. Un commit fait sur GitHub entre la carte et le clic a le même
-  effet à l'exécution. Fenêtre restante : entre cette lecture et le push (quelques instants) ; `push_files` ajoute
-  alors son commit au-dessus, sans rien effacer de l'historique.
+  effet à l'exécution.
+- **Après l'envoi, Bird vérifie où son commit est posé** (`list_commits`) : sur le commit qu'il a lu, ou la mise en
+  ligne se fait par envoi direct (`git_moved`). Quelqu'un a poussé entre la lecture et le push (quelques instants) :
+  `push_files` a mis le commit de Bird au-dessus d'un contenu que Bird n'a jamais lu, donc Bird ne prétend plus
+  savoir ce que le dépôt contient (`exact` faux) : les publications suivantes y enregistrent la version et mettent en
+  ligne par envoi direct. Une réponse que GitHub ne donne pas clairement compte comme un tel déplacement.
+- **Une réponse perdue n'est jamais dite « rien n'a été modifié » sans le savoir.** Délai, coupure : Bird relit la
+  branche. Son commit y est (posé sur le commit lu, avec le message de la version) : la publication continue comme
+  si la réponse était venue, et Bird garde ce commit. Rien n'a bougé : `git_push` (« rien n'y a été modifié »).
+  Autre chose : `git_unsure` (« vérifiez-la sur GitHub »), envoi direct.
+- **Un lien enregistré avant que Bird garde le commit qu'il pousse** (`meta["github"]` sans `sha`, laissé par un
+  ancien « Publier sur GitHub ») n'est pas pris en charge par le serveur : la carte n'a pas de ligne Trajet et la
+  fenêtre garde son propre envoi « Garder le code », comme avant (`git_legacy` n'est dit qu'à l'exécution, si le
+  lien change entre la carte et le clic).
 - **Vercel ne déploie depuis le dépôt que s'il contient la version à l'identique.** `push_files` n'envoie que du
   texte et ne supprime rien : `exact` (tous les fichiers de la version y sont, tels quels) et `extra` (ce que le
   dépôt contient en plus : un fichier supprimé dans Bird, le README créé par GitHub) sont tenus à chaque push. La
-  carte nomme ce qui sera en ligne en plus (« Aussi dans le dépôt, donc en ligne : … », fichiers cachés compris). Un
-  binaire nouveau ou modifié, un dépôt existant sur lequel Bird a poussé sans l'avoir lu, plus de 20 fichiers en
-  plus, ou un `package.json` / `vercel.json` / `public/` en plus : la version est poussée, la mise en ligne se fait
-  par envoi direct (`git_inexact`).
-- **Un fichier caché qui ressemble à une clé** : ni poussé d'ici, ni déployé depuis le dépôt (`git_secret`).
-- **Repli, toujours dit en une phrase, jamais un échec de publication** : Vercel refuse le dépôt à la création du
-  projet ou au déploiement, ou la construction depuis le dépôt échoue (`git_vercel` : « … Pour relier les deux,
-  autorisez l'application GitHub de Vercel à accéder à ce dépôt, puis publiez à nouveau. ») ; GitHub refuse le push
-  ou ne confirme pas le commit (`git_push`) ; connexion GitHub à refaire (`git_lost`) ; GitHub injoignable
+  carte nomme **tout** ce qui sera en ligne en plus (« Aussi dans le dépôt, donc en ligne : … », fichiers cachés
+  compris) : au-delà de 20, envoi direct. Un binaire nouveau ou modifié, un dépôt existant sur lequel Bird a poussé
+  sans l'avoir lu, ou un `package.json` / `vercel.json` / `public/` en plus : la version est poussée, la mise en
+  ligne se fait par envoi direct (`git_inexact`).
+- **Ce que Vercel servirait du dépôt passe les mêmes contrôles que les fichiers publiés.** Les fichiers cachés de
+  la version et les fichiers en plus que le dépôt contient déjà sont lus : une clé (y compris une clé secrète
+  Supabase ou `service_role`) dans la version : ni poussée d'ici, ni déployée depuis le dépôt (`git_secret`) ; une
+  clé dans un fichier que le dépôt contient déjà : la version y est enregistrée, l'app est mise en ligne par envoi
+  direct, sans ce fichier (`git_repo_secret`) ; un programme : la même case « J'ai vérifié, publier quand même » que
+  pour les fichiers publiés.
+- **Les fichiers cachés partent dans le dépôt avec la version** quand elle y est enregistrée : la carte le dit sur la
+  ligne Trajet (« Aussi dans votre dépôt, non publiés : … », « et N autres »), jamais « Restent chez vous ».
+- **Repli, toujours dit en une phrase, jamais un échec de publication** : Vercel refuse le déploiement depuis le
+  dépôt, ou la construction échoue (`git_vercel` : « Vercel n'a pas pu mettre l'app en ligne depuis le dépôt … Si
+  l'application GitHub de Vercel n'a pas accès à ce dépôt, autorisez-la, puis publiez à nouveau. ») ; un refus
+  `scope` / `forbidden` peut viser l'espace Vercel lui-même : il est dit sans conseil que la suite contredirait
+  (`git_refused`) ; GitHub refuse le push (`git_push`) ; connexion GitHub à refaire (`git_lost`) ; GitHub injoignable
   (`git_unreachable`) ; branche introuvable (`git_branch`) ; trop gros pour un push (`git_large`). Une connexion
   Vercel perdue, une limite de débit ou d'offre ne sont jamais prises pour « dépôt illisible ».
+- **La case « Enregistrer chaque version publiée dans … »** est sur la ligne 3 et sur la carte (« Enregistrer cette
+  version dans … »), aussi quand la fenêtre va droit à la carte (puce « N versions à publier », chat). Le choix est
+  gardé pour le projet (`publish.code`) : décochée, rien n'est écrit dans le dépôt, la carte la propose de nouveau ;
+  une fenêtre suivante part de ce choix.
 - **Inchangé** : sans dépôt relié (la fenêtre propose toujours « Garder le code », facultatif, qui crée un dépôt
   privé une fois l'app en ligne ; les publications suivantes passent alors par lui) ; sans connexion GitHub sur le
-  compte ; case « Enregistrer chaque version publiée dans … » décochée (`code: false`) ; « Revenir à cette version »
-  (rien n'est écrit dans le dépôt).
+  compte ; « Revenir à cette version » (rien n'est écrit dans le dépôt).
 - **Sorties** : `api.githubcopilot.com` (MCP GitHub, par sa politique d'egress existante) s'ajoute à
   `api.vercel.com` et à l'adresse publiée. Le jeton GitHub reste scellé côté serveur.
 
-**Confirmé par la documentation de Vercel** (recherche du 17/12/2026 dans la documentation publiée) :
+**Confirmé par la documentation de Vercel** (recherche du 17/12/2026 dans la documentation publiée ; Bird ne se sert
+plus de `gitRepository`) :
 `POST /v11/projects` accepte `gitRepository: {repo: "<owner>/<repo>", type: "github"}` et rend un objet `link`
 (`type`, `org`, `repo`, `productionBranch`…) ; ses erreurs documentées sont 400 (valeur invalide), 401, 402, 403,
 409 (nom déjà pris) ; `POST /v13/deployments` accepte `gitSource` (« cannot be used in combination with files »),
@@ -201,20 +228,25 @@ documentation demande que l'application GitHub de Vercel soit installée sur le 
 
 **À vérifier sur un vrai compte** (rien de ceci n'a été joué ailleurs que contre les faux) :
 
-- ce que Vercel répond quand son application GitHub ne voit pas le dépôt (Bird traite tout refus 400/403/404 et
-  toute construction en échec comme « dépôt illisible » ; le faux répond 400) ;
-- qu'un jeton d'**intégration** peut créer un projet relié à un dépôt et déployer avec `gitSource` ;
+- **qu'un projet non relié au dépôt accepte un déploiement `gitSource`** avec un jeton d'**intégration** : c'est
+  désormais le seul cas (Bird ne relie jamais). Sinon chaque publication par le dépôt se replie sur l'envoi direct,
+  dit en une phrase ; la documentation de Vercel n'a pas pu être relue sur ce point lors de la revue du 17/12/2026
+  (site non joignable depuis l'environnement de travail) ;
+- ce que Vercel répond quand son application GitHub ne voit pas le dépôt (Bird traite les refus 400/404 et toute
+  construction en échec comme « dépôt illisible », un 403 `scope`/`forbidden` sans conseil ; le faux répond 400) ;
 - que `sha` est honoré avec `org`/`repo` (sinon Vercel déploierait la tête de la branche : la lecture de la page par
   Bird, octet pour octet, le montrerait) ;
-- qu'un projet déjà publié par envoi direct accepte un déploiement `gitSource` sans être relié (Bird essaie et se
-  replie ; la route documentée pour relier un projet existant n'a pas été trouvée, Bird ne l'appelle pas) ;
-- qu'un projet relié ne lance pas, en plus, son propre déploiement automatique au push de Bird (deux déploiements
-  du même commit seraient sans effet visible, à constater) ;
+- si la personne relie elle-même le projet au dépôt chez Vercel, Vercel déploie aussi chaque push de lui-même : c'est
+  son réglage, Bird ne le fait pas et ne le défait pas ;
 - si Vercel sert les fichiers cachés d'un dépôt (la carte les nomme dans tous les cas) ;
-- la forme de `list_branches` du vrai MCP GitHub (`commit.sha`) : sans elle, Bird dit `git_branch` et envoie en direct.
+- la forme de `list_branches` du vrai MCP GitHub (`commit.sha`) : sans elle, Bird dit `git_branch` et envoie en direct ;
+- la forme de `list_commits` du vrai MCP GitHub (`sha`, `commit.message`, `parents` présent ou non : sans `parents`,
+  le parent est le commit suivant de la liste) : une forme non lue compte comme « déplacé » (`git_moved`), sûr mais
+  le trajet par le dépôt est alors perdu pour ce dépôt.
 
-Tests : `tests/test_publish_git.py` (24), `tests/js/canvas-publish.test.mjs`, et le parcours dans un vrai navigateur
-`scripts/publish_e2e_git.js` (`tests/test_publish_e2e.py`).
+Tests : `tests/test_publish_git.py` (33), `tests/js/canvas-publish.test.mjs`, et le parcours dans un vrai navigateur
+`scripts/publish_e2e_git.js` (`tests/test_publish_e2e.py` : la case de la carte décochée puis cochée de nouveau, le
+choix gardé d'une fenêtre à l'autre).
 
 ## Garder les données (Supabase)
 
@@ -281,35 +313,41 @@ pour une app qui garde des données et l'absence du fichier pour une page statiq
 | `POST /api/publish/supabase/projects` | organisations et projets de la personne (nom, région, utilisable maintenant ou non) ; aucune clé |
 | `POST /api/publish/supabase/regions` | `{org}` : les régions que Supabase propose pour un nouveau projet, lues à chaque fois |
 | `POST /api/publish/supabase/disconnect` | `{confirm: true}` : révoque l'accès chez Supabase (au mieux) et supprime l'enregistrement |
-| `POST /api/publish/status` | ajoute `data: {tables}` quand le plan est valide, et `supabase: {offered, connected, org}` |
+| `POST /api/publish/status` | ajoute `data: {tables}` quand le plan de la version est valide (la dernière, ou `head` : celle dont parle la fenêtre, « Revenir à cette version »), et `supabase: {offered, connected, org}` |
 | `POST /api/publish/prepare` | `data: {ref}` ou `data: {org, region}` ; la carte ajoute sa rangée `data` (projet, tables, action, accès) |
 | `POST /api/publish/run` | l'étape `data` d'abord (`done/total` = tables), puis le trajet habituel |
 
 - **La personne choisit**, jamais le modèle : un de ses projets actifs, ou « Nouveau projet, créé par Bird »
   (organisation, région proposée par Supabase). Un projet qui n'est pas actif (en pause, en démarrage…) est listé, grisé, « indisponible ». Pour une app déjà en ligne, la
   fenêtre va droit à la carte seulement si le projet est celui que l'app utilise déjà ; « Changer » sur la carte
-  revient au choix.
-- **La carte liste exactement les tables** : pour chacune `à créer`, `colonnes ajoutées : …`, `déjà prête` ou
-  `existe déjà, non créée par Bird` (ce dernier cas **bloque** « Publier », rien n'est touché, « Choisir un autre
-  projet »), qui la lit, ses colonnes ; « Sécurité au niveau des lignes activée sur chaque table. Rien de ce qui
-  existe n'est supprimé ni modifié. » ; le fichier ajouté à l'app ; pour un nouveau projet, le mot de passe généré et
+  revient au choix, pour la même version (un retour à une version reste ce retour). Les régions que Supabase n'a pas
+  pu donner sont dites sur la ligne 2 avec « Réessayer », jamais gardées comme « aucune région ».
+- **La carte liste exactement les tables** : pour chacune `à créer`, `colonnes ajoutées : …`, `règle de lecture mise
+  à jour` (qui la lit change), `déjà prête` ou `existe déjà, non créée par Bird` (ce dernier cas **bloque**
+  « Publier », rien n'est touché, « Choisir un autre projet »), qui la lit, ses colonnes ; « Sécurité au niveau des
+  lignes activée sur chaque table. Rien de ce qui existe n'est supprimé ni modifié. » (quand une règle de lecture
+  change : « … Rien n'est supprimé ; seule la règle de lecture posée par Bird change, là où c'est indiqué. ») ; le fichier ajouté à l'app ; pour un nouveau projet, le mot de passe généré et
   gardé nulle part et « Un projet de plus sur votre compte Supabase, selon leurs conditions » avec le lien
   https://supabase.com/pricing (aucun chiffre).
 - **SQL écrit par le serveur, depuis le plan validé seulement** (`publish_data.table_sql`) : un bloc `do $bird$ … $bird$`
   par table (appliqué entier ou pas du tout) : `create table if not exists`, `add column if not exists` (nullable :
   une ligne existante n'est jamais refusée), `enable row level security`, quatre politiques `bird_read`,
   `bird_insert`, `bird_update`, `bird_delete` créées si absentes (écriture toujours `(select auth.uid()) = "user_id"`),
-  les `grant` qu'elles demandent, et le commentaire `bird:1` qui marque une table de Bird. Identifiants en liste
-  blanche **et** entre guillemets, revérifiés au dernier moment ; aucun `drop`, `truncate`, `delete`, changement de
+  `bird_read` remise à l'accès du plan si elle existe déjà (`alter policy` : ses rôles et sa condition, jamais un
+  `drop` ; une table passée de `public-read` à `owner-only` n'est plus lisible par `anon`), les `grant` qu'elles
+  demandent, et le commentaire `bird:1` qui marque une table de Bird. Identifiants en liste blanche **et** entre
+  guillemets, revérifiés au dernier moment ; aucun `drop`, `truncate`, `delete`, changement de
   type ni `create or replace` (test de propriété sur 300 plans aléatoires et sur des noms hostiles).
 - **L'étape des données passe avant toute mise en ligne** : projet créé si la carte le dit (gardé aussitôt : une
   reprise le réutilise, jamais un second), attente qu'il soit `ACTIVE_HEALTHY` (5 min au plus), lecture de ce qui
   existe, contrôle que rien n'a changé depuis la carte (`confirm_stale`), les tables une à une, **la vérification
-  par Bird** (chaque table présente, marquée, RLS active, colonnes là), puis la clé publique.
+  par Bird** (chaque table présente, marquée, RLS active, colonnes là, et qui la lit : rôles et condition de
+  `bird_read` lus dans `pg_policies`), puis la clé publique.
 - **Échec : rien n'est mis en ligne, et c'est dit** — la raison, « Le projet Supabase « … » a été créé dans votre
   compte. » le cas échéant, « Tables prêtes : … », « Non créées : … », « L'app n'a pas été mise en ligne. » (ou « la
-  version précédente reste en ligne »). Si c'est Vercel qui échoue après, une note dit que les tables sont prêtes et
-  que l'app n'est pas en ligne. « Réessayer » et « Choisir un autre projet ».
+  version précédente reste en ligne », seulement quand une version de l'app est vraiment en ligne). Si c'est Vercel
+  qui échoue après, une note dit que les tables sont prêtes et que l'app n'est pas en ligne (pour une app déjà en
+  ligne : que cette version ne l'a pas été). « Réessayer » et « Choisir un autre projet ».
 - **Ce que reçoit l'app** : `bird.supabase.json`, ajouté aux fichiers publiés (pas au dépôt : une app reliée à un
   dépôt est alors mise en ligne par envoi direct, et la carte le dit) :
   `{"url": "https://<ref>.supabase.co", "publishableKey": "sb_publishable_…", "tables": [...]}`. Jamais la clé
@@ -327,8 +365,10 @@ pour une app qui garde des données et l'absence du fichier pour une page statiq
   Rien de tout cela n'atteint une réponse, un événement, le modèle ou le journal (testé : `no_secret`).
 - **Réglages › Connecteurs** : Supabase à côté de Vercel (« Connecté · organisation … »), ce à quoi il sert, le
   lien vers ses conditions, « Déconnecter » derrière une confirmation : projets, tables et apps en ligne inchangés.
-- **« Gérer »** : la ligne « Données · Supabase · <projet> » et ses tables ; « Retirer du web » rappelle que les
-  données restent dans le projet Supabase.
+- **« Gérer »** : la ligne « Données · Supabase · <projet> » et ses tables, quand la version en ligne utilise ces
+  données (`publication.data.used` ; le projet reste connu pour la ligne 2) ; « Retirer du web » rappelle alors que
+  les données restent dans le projet Supabase. Réglages redessine Vercel et Supabase depuis le même état : un
+  « Déconnecter » de l'un ne fait jamais réapparaître l'autre comme connecté.
 
 ### Points de l'API Management utilisés
 
@@ -363,16 +403,20 @@ guide « Build a Supabase OAuth integration », lus le 17/12/2026.
 - sur un projet neuf : `gen_random_uuid()`, `auth.uid()`, `auth.users`, les rôles `anon` et `authenticated` (décrits par la
   documentation de Supabase, jamais essayés ici) et l'effet des `grant` explicites ;
 - la valeur de la clé publique **sans** `reveal` (sinon Bird demande `reveal=true`, testé contre le faux) ;
-- la révocation à « Déconnecter » (204 attendu ; un échec n'empêche pas la suppression chez Bird).
+- la révocation à « Déconnecter » (204 attendu ; un échec n'empêche pas la suppression chez Bird) ;
+- `alter policy … to … using (…)` dans le bloc `do`, et la forme de `pg_policies.roles` / `qual` lue par Bird
+  (rôles exactement `anon, authenticated` et condition `true` ; ou `authenticated` et une condition qui cite
+  `auth.uid()` et `user_id`) : le faux imite Postgres, jamais essayé sur un vrai projet.
 
 **Pas encore fait** : le réglage de Supabase Auth pour l'app (adresse du site, fournisseurs de connexion) n'est pas
 touché par Bird ; une table `owner-only`, et l'écriture partout, demandent une personne connectée par Supabase Auth
 dans l'app publiée. La phrase du prompt d'écriture du code (plus haut). Le module de catalogue (le modèle ne déclenche
 rien : « Publier » reste un bouton).
 
-Tests : `tests/test_publish_data.py` (78 : schéma, SQL par propriétés et noms hostiles, OAuth + PKCE et ses refus,
+Tests : `tests/test_publish_data.py` (82 : schéma, SQL par propriétés et noms hostiles, OAuth + PKCE et ses refus,
 jeton expiré renouvelé, projets et régions, carte, étape des données, échecs, reprise sans second projet, conflit,
-clés, déconnexion, aucun secret dans aucune réponse ni aucun événement, dormance), `tests/js/canvas-publish.test.mjs`,
+clés, déconnexion, aucun secret dans aucune réponse ni aucun événement, dormance, règle de lecture qui change,
+statut d'une version, messages selon ce qui est en ligne), `tests/js/canvas-publish.test.mjs`,
 et le parcours dans un vrai navigateur `scripts/publish_e2e_data.js` (`tests/test_publish_e2e.py`).
 
 ## Phrases sur le prix
