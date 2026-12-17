@@ -4,7 +4,8 @@ Un bouton **« Publier »** sur une app construite dans le canevas. Une fenêtre
 connectée au moment où elle sert :
 
 1. **Mettre en ligne** (Vercel, obligatoire) ;
-2. **Garder les données** (Supabase, seulement quand l'app a un plan de données ; lot 3, pas encore livré) ;
+2. **Garder les données** (Supabase, le compte de la personne ; seulement quand l'app a un plan de données valide,
+   `bird.data.json` ; voir « Garder les données » plus bas) ;
 3. **Garder le code** (GitHub, facultatif ; réutilise la connexion GitHub existante : un compte déjà connecté
    apparaît connecté tout de suite).
 
@@ -136,10 +137,11 @@ Le contrat est celui de GitHub (`birds/web/codegit_web.py`) : **préparer** rend
   dans Bird.
 
 Pas encore livré : le module de catalogue `publish_app` (le modèle n'ouvre donc pas encore l'entrée « Publier » ; tout
-passe par les boutons) et les données (Supabase).
+passe par les boutons).
 
 Fichiers : `birds/web/publish_vercel.py` (client Vercel), `birds/web/publish_web.py` (routes),
-`birds/web/publish_git.py` (le trajet par le dépôt GitHub),
+`birds/web/publish_git.py` (le trajet par le dépôt GitHub), `birds/web/publish_data.py`,
+`birds/web/publish_supabase.py` et `birds/web/publish_data_web.py` (les données, Supabase),
 `birds/web/static/canvas-publish*.js|css` (dont `canvas-publish-manage.js`), `publish-settings.js`, `publish-done.js|css`.
 
 ## Par le dépôt GitHub de la personne
@@ -214,6 +216,165 @@ documentation demande que l'application GitHub de Vercel soit installée sur le 
 Tests : `tests/test_publish_git.py` (24), `tests/js/canvas-publish.test.mjs`, et le parcours dans un vrai navigateur
 `scripts/publish_e2e_git.js` (`tests/test_publish_e2e.py`).
 
+## Garder les données (Supabase)
+
+Demande du propriétaire : « pourquoi ça ne me propose pas Supabase avec Vercel ? ». Quand une app doit garder des
+données, « Publier » propose de connecter **le compte Supabase de la personne** et prépare la base de l'app **dans
+son compte** : un de ses projets, ou un projet que Bird crée pour elle. Bird n'héberge la base de personne.
+
+### Quand la ligne 2 apparaît : un fait du projet, jamais la prose du modèle
+
+Rien de fiable ne décrivait déjà les données d'une app (recherche dans ce document, `docs/CODE_PROJECTS.md` et le
+canevas de code : aucune description de données ; `birds/harness/analysis/planner.py` est l'analyse de tableaux,
+sans rapport). L'app le dit donc par **un petit fichier à la racine du projet**, versionné avec le reste,
+`bird.data.json`, que le serveur lit avec un schéma strict (`birds/web/publish_data.py`) :
+
+```json
+{"version": 1,
+ "tables": [{"name": "guests", "access": "public-read",
+             "columns": [{"name": "name", "type": "text", "required": true},
+                         {"name": "plus_one", "type": "boolean"}]},
+            {"name": "notes", "access": "owner-only", "columns": [{"name": "body", "type": "text"}]}]}
+```
+
+- 1 à 12 tables, 1 à 30 colonnes chacune ; noms `^[a-z][a-z0-9_]{0,39}$`, jamais `pg_…`, jamais en double (clés
+  JSON en double refusées aussi) ; types `text`, `number`, `integer`, `boolean`, `date`, `datetime`, `json` ;
+  `required` booléen ; aucune autre clé.
+- `access` : `public-read` (tout le monde lit ; une personne connectée écrit ses propres lignes) ou `owner-only`
+  (une personne connectée lit et écrit ses lignes, jamais celles des autres).
+- Bird ajoute à chaque table `id` (uuid), `created_at` et `user_id` (`auth.uid()` par défaut) : ils ne se déclarent pas.
+- Fichier absent, illisible, plus de 20 ko ou hors schéma : **pas de plan**, pas de ligne 2, la publication est
+  exactement celle d'avant.
+
+Le plan est relu à chaque étape à partir de la version publiée (statut, carte, exécution) ; la carte signée porte
+l'empreinte du projet choisi, du SQL de chaque table et de ce qui sera fait à chacune.
+
+**Le prompt d'écriture du code n'a pas été modifié.** Le banc des déclenchements mesure le routage, pas le fait que
+le modèle de code écrive un `bird.data.json` valide ; aucune mesure de cet effet n'est possible ici, donc la phrase
+n'est pas ajoutée (banc relancé, inchangé : 38564/38567). Aujourd'hui le fichier est écrit par la personne, ou par
+le modèle s'il le décide avec son outil de fichiers habituel. Étape suivante : une phrase dans le prompt d'écriture
+du code, des exemples d'entraînement et des cas d'évaluation qui vérifient `publish_data.parse(...) is not None`
+pour une app qui garde des données et l'absence du fichier pour une page statique, mesurés avant / après.
+
+### Réglages et étapes du propriétaire
+
+| Réglage | Rôle |
+| --- | --- |
+| `BIRD_SUPABASE_OAUTH_CLIENT_ID`, `BIRD_SUPABASE_OAUTH_CLIENT_SECRET` | l'« OAuth app » Supabase de Bird (Management API) ; sans les deux, la ligne 2 n'existe nulle part, chaque route ci-dessous répond 404 `publish_off` et aucune réponse ne parle de données |
+
+`BIRD_SUPABASE_URL` / `BIRD_SUPABASE_SECRET_KEY` sont la base de Bird lui-même : ce code ne les lit jamais.
+
+1. Dans le tableau de bord Supabase de l'organisation de Bird : **OAuth Apps → Add application**.
+2. Adresse de retour, exactement : `https://www.askbird.io/api/publish/supabase/oauth/callback`
+   (`BIRD_PUBLIC_URL` + `/api/publish/supabase/oauth/callback` ; ajouter celle d'un essai local au besoin).
+3. Portées (« Scopes are configured when you create your OAuth app », le paramètre `scope` de l'adresse d'accord
+   est noté obsolète) : **Organizations Read**, **Projects Read + Write**, **Database Write**, **Secrets Read**.
+4. Rien d'autre : la connexion est un enregistrement scellé du magasin de connecteurs existant (identifiant
+   `publish-supabase`, que la migration facultative du quota sort déjà du compte des 20).
+
+### Comment ça marche
+
+| Route | Rôle |
+| --- | --- |
+| `GET /api/publish/supabase/oauth/start` | ouvre l'accord chez Supabase (nouvel onglet ; `state` signé, nonce et vérificateur PKCE en cookies HttpOnly sur le chemin du retour) |
+| `GET /api/publish/supabase/oauth/callback` | vérifie compte, `state`, PKCE ; échange le code ; scelle accès + renouvellement ; page d'atterrissage sans jeton |
+| `POST /api/publish/supabase/projects` | organisations et projets de la personne (nom, région, utilisable ou en pause) ; aucune clé |
+| `POST /api/publish/supabase/regions` | `{org}` : les régions que Supabase propose pour un nouveau projet, lues à chaque fois |
+| `POST /api/publish/supabase/disconnect` | `{confirm: true}` : révoque l'accès chez Supabase (au mieux) et supprime l'enregistrement |
+| `POST /api/publish/status` | ajoute `data: {tables}` quand le plan est valide, et `supabase: {offered, connected, org}` |
+| `POST /api/publish/prepare` | `data: {ref}` ou `data: {org, region}` ; la carte ajoute sa rangée `data` (projet, tables, action, accès) |
+| `POST /api/publish/run` | l'étape `data` d'abord (`done/total` = tables), puis le trajet habituel |
+
+- **La personne choisit**, jamais le modèle : un de ses projets actifs, ou « Nouveau projet, créé par Bird »
+  (organisation, région proposée par Supabase). Un projet en pause est listé, grisé. Pour une app déjà en ligne, la
+  fenêtre va droit à la carte seulement si le projet est celui que l'app utilise déjà ; « Changer » sur la carte
+  revient au choix.
+- **La carte liste exactement les tables** : pour chacune `à créer`, `colonnes ajoutées : …`, `déjà prête` ou
+  `existe déjà, non créée par Bird` (ce dernier cas **bloque** « Publier », rien n'est touché, « Choisir un autre
+  projet »), qui la lit, ses colonnes ; « Sécurité au niveau des lignes activée sur chaque table. Rien de ce qui
+  existe n'est supprimé ni modifié. » ; le fichier ajouté à l'app ; pour un nouveau projet, le mot de passe généré et
+  gardé nulle part et « Un projet de plus sur votre compte Supabase, selon leurs conditions » avec le lien
+  https://supabase.com/pricing (aucun chiffre).
+- **SQL écrit par le serveur, depuis le plan validé seulement** (`publish_data.table_sql`) : un bloc `do $bird$ … $bird$`
+  par table (appliqué entier ou pas du tout) : `create table if not exists`, `add column if not exists` (nullable :
+  une ligne existante n'est jamais refusée), `enable row level security`, quatre politiques `bird_read`,
+  `bird_insert`, `bird_update`, `bird_delete` créées si absentes (écriture toujours `(select auth.uid()) = "user_id"`),
+  les `grant` qu'elles demandent, et le commentaire `bird:1` qui marque une table de Bird. Identifiants en liste
+  blanche **et** entre guillemets, revérifiés au dernier moment ; aucun `drop`, `truncate`, `delete`, changement de
+  type ni `create or replace` (test de propriété sur 300 plans aléatoires et sur des noms hostiles).
+- **L'étape des données passe avant toute mise en ligne** : projet créé si la carte le dit (gardé aussitôt : une
+  reprise le réutilise, jamais un second), attente qu'il soit `ACTIVE_HEALTHY` (5 min au plus), lecture de ce qui
+  existe, contrôle que rien n'a changé depuis la carte (`confirm_stale`), les tables une à une, **la vérification
+  par Bird** (chaque table présente, marquée, RLS active, colonnes là), puis la clé publique.
+- **Échec : rien n'est mis en ligne, et c'est dit** — la raison, « Le projet Supabase « … » a été créé dans votre
+  compte. » le cas échéant, « Tables prêtes : … », « Non créées : … », « L'app n'a pas été mise en ligne. » (ou « la
+  version précédente reste en ligne »). Si c'est Vercel qui échoue après, une note dit que les tables sont prêtes et
+  que l'app n'est pas en ligne. « Réessayer » et « Choisir un autre projet ».
+- **Ce que reçoit l'app** : `bird.supabase.json`, ajouté aux fichiers publiés (pas au dépôt : une app reliée à un
+  dépôt est alors mise en ligne par envoi direct, et la carte le dit) :
+  `{"url": "https://<ref>.supabase.co", "publishableKey": "sb_publishable_…", "tables": [...]}`. Jamais la clé
+  secrète, jamais `service_role`, jamais le mot de passe (Bird n'en garde aucun). La clé est lue d'abord **sans**
+  `reveal` ; `reveal=true` n'est demandé que si la valeur publique n'y est pas, et seule la clé publique est gardée
+  (l'ancienne clé `anon` à défaut, vérifiée comme un JWT de rôle `anon`). Le fichier passe encore la recherche de
+  clés secrètes avant d'être publié.
+- **Navigateur** : les pages de Bird ne contactent aucun tiers (CSP inchangée ; l'accord s'ouvre dans un onglet que
+  la personne ouvre). L'app publiée, sur le domaine Vercel de la personne, peut appeler son projet Supabase depuis le
+  navigateur : c'est son domaine, pas celui de Bird.
+- **Sorties de Bird** : `api.supabase.com` seulement (garde d'egress, hôte exact) ; jamais `<ref>.supabase.co`.
+- **Jetons** : accès et renouvellement scellés ensemble (`studio/seal.py`, lié au compte et à
+  `https://api.supabase.com`), renouvelés 90 s avant la fin, un renouvellement à la fois par compte, scellés de
+  nouveau ; un renouvellement refusé lit « La connexion à Supabase a expiré » et la ligne 2 propose « Reconnecter ».
+  Rien de tout cela n'atteint une réponse, un événement, le modèle ou le journal (testé : `no_secret`).
+- **Réglages › Connecteurs** : Supabase à côté de Vercel (« Connecté · organisation … »), ce à quoi il sert, le
+  lien vers ses conditions, « Déconnecter » derrière une confirmation : projets, tables et apps en ligne inchangés.
+- **« Gérer »** : la ligne « Données · Supabase · <projet> » et ses tables ; « Retirer du web » rappelle que les
+  données restent dans le projet Supabase.
+
+### Points de l'API Management utilisés
+
+Tous sur `https://api.supabase.com`, d'après le document OpenAPI publié (https://api.supabase.com/api/v1-json) et le
+guide « Build a Supabase OAuth integration », lus le 17/12/2026.
+
+| Appel | Pour | Confirmé par la documentation |
+| --- | --- | --- |
+| `GET /v1/oauth/authorize` | l'accord (`client_id`, `redirect_uri`, `response_type=code`, `state`, `code_challenge`, `code_challenge_method=S256`) | paramètres et PKCE recommandé (guide) ; marqué bêta |
+| `POST /v1/oauth/token` | `authorization_code` + `code_verifier`, puis `refresh_token` ; formulaire, identifiants en Basic | corps `OAuthTokenBody`, réponse `access_token`, `refresh_token`, `expires_in`, `scope`, `project_refs` ; Basic (guide) |
+| `POST /v1/oauth/revoke` | « Déconnecter » : `{client_id, client_secret, refresh_token}` → 204 | schéma `OAuthRevokeTokenBody` |
+| `GET /v1/organizations` | le choix d'organisation (portée `organizations:read`) | réponse `[{slug, name}]` |
+| `GET /v1/projects` | les projets de la personne (`projects:read`) | `ref`, `organization_slug`, `name`, `region`, `status` |
+| `GET /v1/projects/{ref}` | état d'un projet, attente `ACTIVE_HEALTHY` | énumération `status` (`COMING_UP`, `INIT_FAILED`, `INACTIVE`…) |
+| `GET /v1/projects/available-regions?organization_slug=` | régions d'un nouveau projet (`organizations:read`, bêta) | `all.smartGroup`, `recommendations.smartGroup` ; codes « pas une API stable », donc lus, jamais écrits en dur |
+| `POST /v1/projects` | nouveau projet : `name`, `organization_slug`, `db_pass`, `region_selection: {type: "smartGroup", code}` (`projects:write`) | champs requis `db_pass`, `name`, `organization_slug` ; 201 ; 402 (offre) ; sans `desired_instance_size` = la plus petite taille |
+| `GET /v1/projects/{ref}/api-keys` puis `?reveal=true` | la clé publique (`secrets:read`) | `[{type: legacy/publishable/secret, name, api_key}]` ; `reveal=true` montre les valeurs secrètes (guide des clés) |
+| `POST /v1/projects/{ref}/database/query` | `{query, read_only}` : lecture de l'existant, puis un bloc par table (`database:write`, bêta, « experimental ») | 201 ; 500 « Failed to run sql query » |
+
+**À vérifier sur un vrai compte** (rien de ceci n'a été joué ailleurs que contre le faux Supabase) :
+
+- l'enregistrement de l'OAuth app avec ces quatre portées, et un accord sans paramètre `scope` ;
+- le statut du point de jeton (200 documenté, Bird accepte 200/201), la durée `expires_in`, la rotation du jeton de
+  renouvellement (le faux le fait tourner ; Bird rescelle toujours les deux) ;
+- l'accès « limité à certains projets » (`project_refs`, bêta privée) : liste réduite, création refusée (dite
+  « Supabase a refusé cette action ») ;
+- la création d'un projet : temps avant `ACTIVE_HEALTHY` (Bird attend 5 min puis le dit ; la reprise réutilise le
+  projet), statut renvoyé quand l'offre gratuite n'admet pas un projet de plus (Bird lit 402 ; un autre code serait
+  dit « Supabase a refusé cette demande ») ;
+- `database/query` : un bloc `do` accepté tel quel, le format des lignes lues (`json_agg` rendu en liste ou en texte :
+  les deux sont lus), le statut d'une erreur SQL ;
+- sur un projet neuf : `gen_random_uuid()`, `auth.uid()`, `auth.users`, les rôles `anon` et `authenticated` (décrits par la
+  documentation de Supabase, jamais essayés ici) et l'effet des `grant` explicites ;
+- la valeur de la clé publique **sans** `reveal` (sinon Bird demande `reveal=true`, testé contre le faux) ;
+- la révocation à « Déconnecter » (204 attendu ; un échec n'empêche pas la suppression chez Bird).
+
+**Pas encore fait** : le réglage de Supabase Auth pour l'app (adresse du site, fournisseurs de connexion) n'est pas
+touché par Bird ; une table `owner-only`, et l'écriture partout, demandent une personne connectée par Supabase Auth
+dans l'app publiée. La phrase du prompt d'écriture du code (plus haut). Le module de catalogue (le modèle ne déclenche
+rien : « Publier » reste un bouton).
+
+Tests : `tests/test_publish_data.py` (78 : schéma, SQL par propriétés et noms hostiles, OAuth + PKCE et ses refus,
+jeton expiré renouvelé, projets et régions, carte, étape des données, échecs, reprise sans second projet, conflit,
+clés, déconnexion, aucun secret dans aucune réponse ni aucun événement, dormance), `tests/js/canvas-publish.test.mjs`,
+et le parcours dans un vrai navigateur `scripts/publish_e2e_data.js` (`tests/test_publish_e2e.py`).
+
 ## Phrases sur le prix
 
 Aucun chiffre de prix ni de quota n'est affirmé. Phrases utilisées (français, parité anglaise), chacune avec le
@@ -263,4 +424,6 @@ de `state`, l'échange du code et l'enregistrement de la connexion fonctionnent.
 .venv/bin/python scripts/publish_demo.py --port 9591 --github      # la vraie app + un faux Vercel, rien ne sort
 BIRD_URL=http://127.0.0.1:9591/ SHOTS=/tmp/shots SIZES=1280,360 SCHEMES=light,dark node scripts/publish_e2e.js
 BIRD_URL=http://127.0.0.1:9591/ SHOTS=/tmp/shots SIZES=1280,360 SCHEMES=light,dark node scripts/publish_e2e_git.js   # par le dépôt (faux GitHub)
+# les données : relancer la démo avec --data (faux Supabase), puis
+BIRD_URL=http://127.0.0.1:9591/ SHOTS=/tmp/shots SIZES=1280,360 SCHEMES=light,dark node scripts/publish_e2e_data.js
 ```

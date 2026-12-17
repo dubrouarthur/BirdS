@@ -15,7 +15,12 @@
 - La fonction reste dormante sans `BIRD_VERCEL_CLIENT_ID` et `BIRD_VERCEL_CLIENT_SECRET` : la production ne change pas.
 - Tout est vérifié contre un faux Vercel fidèle à la documentation ; rien n'est vérifié sur le vrai service. Avant
   d'activer : enregistrer l'intégration et lancer `scripts/publish_probe.py` (lot 0).
-- À suivre : données (Supabase) avec plan validé par schéma, sans SQL écrit par le modèle.
+- Lot 3, « Garder les données » : le compte Supabase de la personne (OAuth + PKCE, jetons scellés et renouvelés),
+  un de ses projets ou un nouveau, plan `bird.data.json` validé par schéma, SQL écrit par le serveur (RLS sur chaque
+  table, rien de destructif), étape avant la mise en ligne, Réglages. Dormant sans `BIRD_SUPABASE_OAUTH_CLIENT_ID` /
+  `_SECRET` ; vérifié contre un faux Supabase seulement (`docs/PUBLISH.md` § Garder les données).
+  Reste à faire : faire écrire `bird.data.json` par le modèle de code (prompt + exemples + évaluations mesurés),
+  la connexion Supabase Auth de l'app publiée, l'essai sur un vrai compte.
 
 ## Suivi du 16 décembre 2026
 
