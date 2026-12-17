@@ -234,7 +234,9 @@ def _text(content: str | bytes) -> str:
 _MARKUP_EXT = (".html", ".htm", ".svg", ".xml")
 _CODE_EXT = (".js", ".mjs", ".cjs", ".css", ".ts", ".jsx", ".tsx", ".json")
 _RAW_TAG = re.compile(r"<[a-zA-Z!/?]")
-_ESCAPED_TAG = re.compile(r"&lt;[a-zA-Z!/?][^<>]{0,400}?&gt;", re.S)
+# a tag written « &lt;div …&gt; » or only half escaped, « &lt;div …> » (live 17/12/2026: the hosted 35B escapes the « < »
+# of a page it sends and nothing else; the page was refused as « a marker » five times in a row)
+_ESCAPED_TAG = re.compile(r"&lt;[a-zA-Z!/?][^<>]{0,400}?(?:&gt;|>)", re.S)
 _ENTITY = re.compile(r"&(?:lt|gt|amp|quot|apos|#39|#x27|#34|#x22);")
 
 

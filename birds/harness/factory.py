@@ -127,22 +127,58 @@ class FactoryClient(CompletionsClient):
             clean["reasoning_effort"] = "none"
         elif self._is_visual_review(body):
             clean["reasoning_effort"] = "none"
+        elif body.get("_reasoning_off") is models.REASONING_OFF and self.SPEC.reasoning_off:
+            # a work-loop step asked without reasoning (models.ModelSpec.reasoning_off): « none » is the one value the
+            # providers honour (docs/measures/work-reasoning-2026-12-17.md); never from a request field
+            clean["reasoning_effort"] = "none"
         ceiling = self.AGENT_OUTPUT if body.get("_agent_output") is _AGENT_REQUEST else self.SPEC.max_tokens
         clean["max_tokens"] = min(clean["max_tokens"], ceiling)
         return clean
+
+    def _routes(self):
+        """The model names asked in turn: each measured provider of the profile (« served:provider »), then the
+        router's own choice; only the served name when the profile pins none."""
+        served = self.SPEC.served
+        return [f"{served}:{p}" for p in self.SPEC.providers] + [served]
+
+    @staticmethod
+    def _next_route(exc) -> bool:
+        """The provider certainly generated nothing and another one may answer: it does not serve the model (400
+        « model_not_supported »), it is rate limiting (429) or unavailable (503). A 500, 502 or 504 may hide a generation
+        already paid for, and a router that cannot be reached is the same for every provider: never asked again."""
+        if exc.status in (429, 503):
+            return True
+        return exc.kind == "bad_request" and "not supported by provider" in str(exc)
 
     def _post(self, body, read_timeout, on_piece, url=None, *args, **kw):
         if url != self._chat_url or not body.get("messages"):
             raise EndpointError("blocked", "External providers only accept chat requests")
         clean = self._provider_body(body)
+        routes = self._routes()
         try:
-            return super()._post(clean, read_timeout, on_piece, self._chat_url, *args, **kw)
+            for n, route in enumerate(routes):
+                clean["model"] = route
+                shown = []
+
+                def seen(fragment, *a, _forward=on_piece, _shown=shown, **k):
+                    if fragment:
+                        _shown.append(True)
+                    return _forward(fragment, *a, **k)
+
+                try:
+                    return super()._post(clean, read_timeout, seen, self._chat_url, *args, **kw)
+                except EndpointError as exc:
+                    # an HTTP refusal comes before any token: the next provider is not a second paid generation
+                    if n + 1 < len(routes) and not shown and self._next_route(exc):
+                        continue
+                    raise
         except EndpointError as exc:
             if exc.kind == "bad_request":
                 # CompletionsClient already makes one conservative attempt on an explicit
                 # 400/422 rejection before output. Use the ordinary limit on that attempt.
                 body.pop("_agent_output", None)
                 body.pop("_resume_output", None)
+                body.pop("_reasoning_off", None)  # a provider that refuses the switch answers with its own reasoning
                 if body.pop("_visual_review", None) is FACTORY_VISUAL_REVIEW:
                     body.pop("response_format", None)
             if exc.kind in {"context_too_long", "context_full", "timeout", "blocked"}:

@@ -5,10 +5,9 @@ import json
 import httpx
 import pytest
 
-from birds.harness import Agent, Config, FakeClient, reflexion
+from birds.harness import Agent, Config, FakeClient, models, reflexion
 from birds.harness.agent import Hooks
 from birds.harness.factory import FactoryClient
-from birds.harness.llm import EndpointError
 from birds.render import prompt
 from tests.test_provider_canvas import ASK, HTML, SPEC, service, tokenizer
 from tests.test_reflexion import Tok
@@ -119,9 +118,13 @@ def test_extended_request_falls_back_only_on_a_confirmed_rejection(status):
         assert [c["max_tokens"] for c in calls] == [16_384, 8192]
         assert calls[1]["messages"] == calls[0]["messages"]
     else:
-        with pytest.raises(EndpointError):
-            llm.generate(rendered, 25_000, [], agent_output=True)
-        assert len(calls) == 1
+        # a busy (429) or unavailable (503) provider generated nothing: the next measured provider answers the same
+        # extended request; the limit falls back only on a confirmed rejection
+        result = llm.generate(rendered, 25_000, [], agent_output=True)
+        assert "navy" in result["text"] and len(calls) == 2
+        spec = models.BIRD_35B_FACTORY
+        assert [c["model"] for c in calls] == [f"{spec.served}:{p}" for p in spec.providers[:2]]
+        assert [c["max_tokens"] for c in calls] == [16_384, 16_384] and calls[1]["messages"] == calls[0]["messages"]
     assert all("_agent_output" not in c for c in calls)
 
 

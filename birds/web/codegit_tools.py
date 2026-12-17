@@ -39,6 +39,10 @@ from birds.canvas.coderepair import (
 from birds.harness.extras import ExtraTool
 
 READ_LINES = 300
+# the commit subject of a write: one line, said to be short; a longer one is shortened (commitmsg.shorten), never a
+# refused call, which made the model send the whole file again
+MESSAGE = {"type": "string", "minLength": 3,
+           "description": f"commit subject, one line of {commitmsg.SUBJECT_MAX} characters at most"}
 READ_CHARS = 16_000
 LIST_MAX = 400
 HITS_MAX = 60
@@ -166,7 +170,8 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
             from .codegit_web import _changes_between
 
             changes = _changes_between(r, head, new_tree)
-            message = commitmsg.check({"subject": args.get("message")}) or commitmsg.fallback(changes, lang)
+            message = (commitmsg.check({"subject": commitmsg.shorten(args.get("message"))})
+                       or commitmsg.fallback(changes, lang))
             sha = r._commit_tree(new_tree, [head], message, ("Bird", "bird@askbird.io"), r.head_branch(), head)
             meta = store.meta(token)
             meta.setdefault("sources", {})[sha] = "model"
@@ -243,7 +248,7 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
                   {"path": {"type": "string", "maxLength": gitrepo.MAX_PATH},
                    "search": {"type": "string", "maxLength": 20_000},
                    "replace": {"type": "string", "maxLength": 60_000},
-                   "message": {"type": "string", "minLength": 3, "maxLength": commitmsg.SUBJECT_MAX}},
+                   "message": MESSAGE},
                   ["path", "search", "replace", "message"]), wrap(run_edit), read_only=True,
                   label="Modifier et enregistrer" if fr else "Change and save", origin="project",
                   info=info("project_edit", "Modifier (commit)" if fr else "Change (commit)")),
@@ -842,7 +847,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             from .codegit_web import _changes_between
 
             changes = _changes_between(r, head, new_tree)
-            message = commitmsg.check({"subject": message_arg}) or commitmsg.fallback(changes, lang)
+            message = commitmsg.check({"subject": commitmsg.shorten(message_arg)}) or commitmsg.fallback(changes, lang)
             sha = r._commit_tree(new_tree, [head] if head else [], message, ("Bird", "bird@askbird.io"),
                                  r.head_branch(), head)  # fmt: skip
             meta = store.meta(token)
@@ -1463,7 +1468,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
 
         return run
 
-    msg = {"type": "string", "minLength": 3, "maxLength": commitmsg.SUBJECT_MAX}
+    msg = MESSAGE
     path_s = {"type": "string", "maxLength": gitrepo.MAX_PATH}
     labels_of = {t.name: (t.label, t.info.get("title", "")) for t in base}
 

@@ -43,7 +43,7 @@ def test_review_changes_only_effort_without_an_extra_request_or_lost_usage():
     assert len(calls) == 1 and calls[0]["reasoning_effort"] == "none"
     assert (out["text"], out["prompt_tokens"], out["completion_tokens"]) == ("OK", 123, 4)
     assert calls[0]["max_tokens"] == 96 and calls[0]["messages"] == MESSAGES
-    assert calls[0]["model"] == models.BIRD_35B_FACTORY.served
+    assert calls[0]["model"] == f"{models.BIRD_35B_FACTORY.served}:{models.BIRD_35B_FACTORY.providers[0]}"
     client.chat(MESSAGES, 96)
     assert calls[0] == {**calls[1], "reasoning_effort": "none"}
 
@@ -85,8 +85,9 @@ def test_partner_media_validation_and_effort_are_unchanged():
     assert calls[0]["model"] == models.QWEN_VL.served
 
 
-def test_review_does_not_repeat_an_ambiguous_paid_call():
-    client, calls = provider(first_status=503)
+@pytest.mark.parametrize("status", [500, 502, 504])
+def test_review_does_not_repeat_an_ambiguous_paid_call(status):
+    client, calls = provider(first_status=status)
     with pytest.raises(EndpointError):
         client.chat(MESSAGES, 96, extra=REVIEW)
     assert len(calls) == 1

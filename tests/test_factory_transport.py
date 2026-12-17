@@ -43,7 +43,8 @@ def test_factory_uses_only_chat_even_with_plain_text_and_ignores_routing_overrid
     assert llm.chat([{"role": "user", "content": "Bonjour"}], 16, extra={"top_k": 10})["text"] == "Bonjour."
     assert calls[0]["max_tokens"] == 8192
     for data in calls:
-        assert data["model"] == "Qwen/Qwen4-35B-A3B" and data["messages"][-1]["content"] == "Bonjour"
+        # the first measured provider (models.BIRD_35B_FACTORY.providers), never the caller's « other »
+        assert data["model"] == "Qwen/Qwen4-35B-A3B:primeintellect" and data["messages"][-1]["content"] == "Bonjour"
         assert not {"top_k", "chat_template_kwargs", "skip_special_tokens", "cache_salt", "prompt"} & data.keys()
     with pytest.raises(EndpointError):
         llm.generate("test", 32, [], _url="https://other.invalid/")
@@ -85,7 +86,10 @@ def test_paid_requests_never_follow_redirects_names_or_gpu_wake_retries(code):
     llm = FactoryClient("synthetic", transport=httpx.MockTransport(respond))
     with pytest.raises(EndpointError) as err:
         llm.generate("Bonjour", 40, [])
-    assert calls == [URL] and llm.model == "Qwen/Qwen4-35B-A3B"
+    # a rate limit (429) or an unavailable provider (503) generated nothing: each measured provider is asked once,
+    # then the router's own choice, always at the same address; anything else is never sent a second time
+    routes = len(models.BIRD_35B_FACTORY.providers) + 1
+    assert calls == [URL] * (routes if code in (429, 503) else 1) and llm.model == "Qwen/Qwen4-35B-A3B"
     assert "private data" not in str(err.value)
 
 

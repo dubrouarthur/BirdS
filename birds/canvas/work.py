@@ -1176,7 +1176,7 @@ class Loop:
     # ---------------------------------------------------------------- the loop
 
     def run(self, messages: list[dict] | None = None, *, resume: dict | None = None, decision: bool | None = None):
-        from birds.harness import compaction, extras, guard, meter, reflexion, repair
+        from birds.harness import compaction, extras, guard, meter, models, reflexion, repair
         from birds.harness.agent import MAX_CONTEXT_RETRIES, Run, Step, context_gap, shrink_messages
         from birds.harness.config import Context
         from birds.harness.llm import EndpointError
@@ -1768,7 +1768,8 @@ class Loop:
                 if self.clock() + est > segment_end:
                     return defer_generation()
                 if not context_retries:  # a continuation requested without reasoning stays that way on retry
-                    think = self.thinking and not mem.get("plain", False)
+                    # never where the provider's reasoning cannot be bounded (models.ModelSpec.work_reasoning)
+                    think = self.thinking and not mem.get("plain", False) and models.work_reasoning(agent.llm)
                 handoffs = mem["compact"]["n"]
                 with compaction.progress(hooks.on_status) as mark:
                     prompt, room = fit(think, mark)
@@ -1820,7 +1821,11 @@ class Loop:
                 fresh = False
                 mem["speed"] = [*mem["speed"][-4:], round(self.clock() - t_gen, 1)]
                 text = out.get("text") or ""
-                if think and "</think>" not in text:
+                # A reasoning the provider sent apart (chatroute: opened with « <think> ») is reasoning even in a
+                # step asked without it: cut by the output limit, it was read as a cut ANSWER and the model was told
+                # to « resume exactly where it stops », which it did inside a call (« doctype html> », « ... »:
+                # production 17/12/2026, the lawnmower game, five refused writes, then « stuck »)
+                if "</think>" not in text and (think or text.lstrip().startswith("<think>")):
                     cut = dangling_call(text) if ("<function" in text or "<tool_call>" in text) else None
                     text = "<think>" + text + "</think>" if cut is None else "<think>" + text[:cut] + "</think>" + text[cut:]
                 limit_hit = out.get("finish_reason") == "length"

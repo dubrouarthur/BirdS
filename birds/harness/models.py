@@ -140,6 +140,17 @@ class ModelSpec:
     effort: Mapping = field(default_factory=dict)
     # sampling: None keeps the client's own (temperature 0, as Bird S 4B always ran); else body fields per mode
     sampling: Mapping | None = None
+    # body fields that really switch the reasoning off where the provider ignores the template's switch
+    # (``thinking_off`` goes to chat_template_kwargs, which a hosted route drops): sent with the steps of a work loop
+    # asked without reasoning (Agent._generate), never elsewhere. Empty: the template's switch is enough. A provider
+    # client turns a WireSwitch into its own field (factory.FactoryClient: REASONING_OFF)
+    reasoning_off: Mapping = field(default_factory=dict)
+    # the steps of a work loop (code projects) reason; False where the provider's reasoning cannot be bounded and
+    # fills the output budget before the file is written (every step then goes without it: ``reasoning_off``)
+    work_reasoning: bool = True
+    # Hugging Face Inference Providers asked in this order (« served:provider »), the router's own choice last: some
+    # providers of a model answer tool calls with markers only (measured, see BIRD_35B_FACTORY). Empty: the router's
+    providers: tuple = ()
     description: Mapping = field(default_factory=dict)  # {"fr", "en"}: the selector's line
     local: bool = True  # also runs in Bird local (the person's own computer)
     # Consommation panel: {"wh_per_1k_out", "wh_per_1k_in", ranges, "sources"} or None (« estimation à venir »)
@@ -380,6 +391,15 @@ BIRD_35B_FAST = replace(
 
 # Same product name, distinct route. Never resolve a model key, credentials or capabilities from the label.
 FACTORY_BASE_URL = "https://router.huggingface.co/v1"
+
+
+class WireSwitch(str):
+    """A server-side request switch for a provider client. Stable when an answer cache serializes it, but a decoded JSON
+    string never matches it by identity: no request field can forge it (factory.FACTORY_VISUAL_REVIEW does the same)."""
+
+
+# a work-loop step asked without reasoning (ModelSpec.reasoning_off): factory.FactoryClient sends reasoning_effort « none »
+REASONING_OFF = WireSwitch("reasoning-off-v1")
 BIRD_35B_FACTORY = ModelSpec(
     key="bird-35b-factory",
     label=BIRD_35B.label,
@@ -401,6 +421,18 @@ BIRD_35B_FACTORY = ModelSpec(
     think_close="</think>",
     thinking_off={},
     thinking_on={},
+    # Measured live 17/12/2026 (docs/measures/work-reasoning-2026-12-17.md), the production prompt « jeu 3D de
+    # tondeuse » replayed: the template's switch, reasoning_effort low/medium and a reasoning budget are ignored
+    # (5 695 to 8 192 reasoning tokens, then nothing or a « ... » marker); reasoning_effort « none » gives 0 reasoning
+    # token on the four providers below (8 calls of 8), the page written whole in 2 to 20 s
+    reasoning_off={"_reasoning_off": REASONING_OFF},
+    # Same doc, four new projects (the lawnmower game, a 3D race, a kanban, a budget app): with reasoning, two of four
+    # stopped « stuck » after the reasoning filled the output budget twice; every step goes without it
+    work_reasoning=False,
+    # Same doc: the router's own choice moved between providers, and one of them (« makora », the fastest) answered
+    # the step after the plan with a marker, 6 calls of 6 (« ```html\n``` », « index.html »), then repeated it until
+    # « stuck », four projects of four; these four wrote the real page 24 calls of 24 on the same contexts
+    providers=("primeintellect", "deepinfra", "featherless-ai", "nextbit"),
     tool_loop=True,
     autonomy=replace(LOOSE, max_context_chars=60_000, code_tokens=8192, code_patch_tokens=8192),
     code_env=CODE_ENV,
@@ -866,6 +898,22 @@ def sampling_of(llm, thinking: bool, task: str = "") -> dict:
     ModelSpec.sampling_for."""
     m = spec_of(llm)
     return m.sampling_for(thinking, task) if m is not None else {}
+
+
+def work_reasoning(llm) -> bool:
+    """The steps of a work loop reason with the model ``llm`` reaches now (ModelSpec.work_reasoning)."""
+    m = spec_of(llm)
+    return m.work_reasoning if m is not None else True
+
+
+def reasoning_off_of(llm) -> dict:
+    """The body fields that switch the reasoning off on the route ``llm`` reaches now (ModelSpec.reasoning_off),
+    only on the chat route: the raw route renders the template itself, its own switch is enough there."""
+    m = spec_of(llm)
+    route = getattr(llm, "route", None) or getattr(getattr(llm, "current", None), "route", None) or "chat"
+    if m is None or not m.reasoning_off or route == "raw":
+        return {}
+    return dict(m.reasoning_off)  # never a deep copy: a WireSwitch is recognised by identity
 
 
 def label_of(llm) -> str:

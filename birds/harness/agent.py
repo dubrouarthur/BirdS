@@ -48,7 +48,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, Cancelled, EndpointError, accepts
-from birds.harness.models import ModelTemplate, close_reasoning, label_of, sampling_of, spec_of
+from birds.harness.models import ModelTemplate, close_reasoning, label_of, reasoning_off_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, multiple_calls, parse_output, parse_step
@@ -2873,6 +2873,11 @@ class Agent:
                           getattr(self.cfg, "sampling_task", "") or "")
         extra = {**(codearms.sampling(own) if "sampling" in arms else own),
                  **({"cache_salt": self.cfg.cache_salt} if self.cfg.cache_salt else {})}  # fmt: skip
+        if managed and not thinking and self.cfg.work is not None:
+            # a work-loop step asked without reasoning really gets none, also where the provider ignores the template's
+            # switch (models.ModelSpec.reasoning_off): there an unbounded reasoning filled the whole output budget.
+            # Only the loop's steps: a chat answer keeps the provider's own behaviour (measured for the loop only)
+            extra.update(reasoning_off_of(self.llm))
         out = self.llm.generate(
             prompt,
             max_tokens,

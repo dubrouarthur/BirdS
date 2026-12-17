@@ -25,6 +25,9 @@ FAST = models.BIRD_35B_FAST.key
 PRICE = dict(enabled=True, input_micros=100, output_micros=160, cached_input_micros=20)
 OFFER = dict(remaining_micros=50, month="2026-12", version=3, plan_id="plus", uid="A",
              rates={"bird-factory": PRICE, "bird35": PRICE})
+# the hosted model's routes, in order (factory.FactoryClient._routes): a 429 or a 503 moves to the next one at once
+ROUTES = [f"{models.BIRD_35B_FACTORY.served}:{p}" for p in models.BIRD_35B_FACTORY.providers]
+ROUTES.append(models.BIRD_35B_FACTORY.served)
 
 
 def _route(key, handler):
@@ -84,7 +87,9 @@ def test_agent_preserves_file_receipt_tools_and_context_after_outage(tmp_path, b
     run = agent.run(question, lang="fr", thinking=thinking)
     assert run.stop_reason == "answer" and len(run.steps) == len(run.files) == 1
     assert (tmp_path / run.files[0]).read_text() == "BILAN-42"
-    assert len(sent) == 2 and len(secondary) == 1
+    # the outage answered 503 on every route of the hosted model before the turn moved to the backup
+    assert len(sent) == 1 + len(ROUTES) and len(secondary) == 1
+    assert [s["model"] for s in sent[1:]] == ROUTES
     assert sent[-1]["tools"] == secondary[0]["tools"]
     assert models.BIRD_35B_FACTORY.identity["fr"] in sent[-1]["messages"][0]["content"]
     assert models.BIRD_35B.identity["fr"] in secondary[0]["messages"][0]["content"]
@@ -95,7 +100,7 @@ def test_agent_preserves_file_receipt_tools_and_context_after_outage(tmp_path, b
     assert receipts[0]["code"] == "model_fallback" and receipts[0]["model_id"] == backup
     assert "PRIVATE_TRACE" not in str(receipts) + run.answer and "synthetic" not in str(receipts)
     turn.llm.chat([dict(role="user", content="suite")], 20)
-    assert len(sent) == 2 and len(secondary) == 2 and len(receipts) == 1
+    assert len(sent) == 1 + len(ROUTES) and len(secondary) == 2 and len(receipts) == 1
 
 
 @pytest.mark.parametrize("failure", ["read", "write", "partial", "tool", 302, 401, 402, 403, 404, 422, 504])
@@ -158,7 +163,8 @@ def test_no_switch_on_incompatible_or_stale_route(issue):
                  cancel=cancel, pinned=issue == "pinned")
     with pytest.raises(EndpointError):
         turn.llm.generate("hello", 20, [], deadline=time.monotonic() + (1 if issue == "deadline" else 60))
-    assert len(calls) == (0 if issue == "deadline" else 1) and not receipts
+    # every route of the hosted model refused (503) before any transfer was considered; none was allowed
+    assert len(calls) == (0 if issue == "deadline" else len(ROUTES)) and not receipts
 
 
 @pytest.mark.parametrize("failure", ["connect", "dns", 503, 429])
@@ -179,7 +185,14 @@ def test_only_one_router_retry_per_turn_with_identical_destination_and_body(fail
     assert turn.llm.generate("hello", 20, [])["text"] == "ok"
     with pytest.raises(EndpointError):
         turn.llm.generate("next", 20, [])
-    assert len(sent) == 3 and sent[0] == sent[1]
+    assert all(url == sent[0][0] for url, _ in sent)  # always the same fixed router
+    if failure in ("connect", "dns"):  # the router itself was not reached: the turn asks it again, once
+        assert len(sent) == 3 and sent[0] == sent[1]
+    else:
+        # a refusal of one provider (429, 503): the next measured provider answers the same body at once; then a
+        # refusal everywhere is asked again once, route by route, and no more
+        same = [{k: v for k, v in body.items() if k != "model"} for _, body in sent]
+        assert [body["model"] for _, body in sent] == ROUTES[:2] + ROUTES + ROUTES and same[0] == same[1]
     assert len(receipts) == 1 and receipts[0]["code"] == "model_retry"
 
 
@@ -212,9 +225,9 @@ def test_api_keeps_one_metered_receipt_and_sse_resume_does_not_repeat(monkeypatc
         actual = events(response)
         assert [e["code"] for e in actual if e["type"] == "notice"] == ["model_fallback"]
         assert [e["model_id"] for e in actual if e["type"] == "usage"][-1] == FAST
-        assert calls == ["HF", "backup"]
+        assert calls == ["HF"] * len(ROUTES) + ["backup"]
         c.get("/api/chat/resume", params={"turn": response.headers["x-bird-turn"]})
-        assert calls == ["HF", "backup"]
+        assert calls == ["HF"] * len(ROUTES) + ["backup"]
         receipt, = db.records
         assert receipt["model_id"] == "bird-factory"
         assert receipt["prompt_tokens"] == 64 and receipt["completion_tokens"] == 7

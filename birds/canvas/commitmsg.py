@@ -73,6 +73,21 @@ def fallback(changes: list[dict], lang: str = "fr", first: bool = False) -> str:
     return s if len(s) <= SUBJECT_MAX else s[: SUBJECT_MAX - 1].rstrip(" ,") + "…"
 
 
+def shorten(subject: object) -> object:
+    """A subject written in a tool call, cut to SUBJECT_MAX at a word boundary (« … » marks the cut); anything else is
+    returned as it came. A long message never costs a refused write: the model then sends the whole file again
+    (live 17/12/2026: 13 of 22 refused calls in eight new projects were a subject of 73 to 110 characters)."""
+    if not isinstance(subject, str):
+        return subject
+    s = " ".join(subject.split())
+    if len(s) <= SUBJECT_MAX:
+        return s
+    cut = s[: SUBJECT_MAX - 1]
+    if " " in cut[SUBJECT_MAX // 2:]:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:.-") + "…"
+
+
 def check(raw: object, words: str = "") -> str | None:
     """The validated message (subject, then a blank line and the body when there is one), or None."""
     if not isinstance(raw, dict):
