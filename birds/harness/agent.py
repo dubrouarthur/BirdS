@@ -3169,7 +3169,8 @@ class Agent:
             asked_files = agentfirst.file_asked(req) if (docs_native or deck_native) and not editing else set()
             if picture_task == "" and deck_native and "slides" in asked_files:
                 picture_task = "illustrated"  # a new presentation is illustrated (owner, 17/12/2026)
-            if (asked_files or picture_task in ("new", "pictures", "illustrated")) and not agentfirst.DRAWING.search(req):
+            if ((asked_files & {"slides", "document"} or picture_task in ("new", "pictures", "illustrated"))
+                    and not agentfirst.DRAWING.search(req)):
                 # never Bird's drawing tool in place of a picture in a file (owner, 17/12/2026: « ça dit
                 # generate_image mais ça utilise l'outil dessin ») — only when the person asks for a drawing
                 routed.add("draw_scene")
