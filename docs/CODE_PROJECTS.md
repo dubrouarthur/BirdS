@@ -357,13 +357,21 @@ créer :
 - **la carte `projectspace`** (`projectspace.js`, `projectspace.css`) :
   - deux jauges, projets et stockage, avec leurs chiffres lus dans le magasin, jamais dans le texte du modèle ;
   - chaque jauge dite en mots aux lecteurs d'écran ;
-  - le bouton « Gérer mes dépôts Bird » pour un compte connecté en mode en ligne ; ailleurs, la carte nomme ce lieu
-    en mots ;
-  - après une suppression dans le gestionnaire, la carte le dit : « 1 projet supprimé : vous pouvez relancer la
-    demande. » ;
+  - le bouton « Gérer mes dépôts Bird » sur Bird en ligne. Le compte est lu au clic, une fois connu : un rechargement
+    ou un nouvel onglet dessine la conversation avant la réponse de `/api/auth/me`. Connecté, le gestionnaire s'ouvre ;
+    déconnecté depuis, le panneau du compte. Ailleurs (Bird local, mode sécurisé), la carte nomme ce lieu en mots ;
+  - `need`, la place libre qu'il faut à un projet neuf : la réserve, ou la taille de la première version refusée quand
+    elle est plus grande. Après une suppression dans le gestionnaire, la carte dit ce qu'elle change, d'après ses
+    chiffres et la taille de chaque projet supprimé : « 1 projet supprimé : vous pouvez relancer la demande. »
+    seulement si un projet neuf tient, sinon ce qui manque encore (« libérez encore 500 ko pour un nouveau projet »,
+    « supprimez-en encore 2 »). Sans `need`, elle ne promet rien : « 1 projet supprimé. » ;
+  - une carte personnelle : jamais dans un lien de partage (`share.PERSONAL_CARDS`, `docs/SHARE.md`) ;
 - **une puce « Relancer la demande »** : la demande de la personne, dans ses mots, jamais une reformulation du modèle.
   La carte la porte (`asks`) : la page ne propose jamais une puce qui renvoie la demande même à laquelle elle répond,
   sauf si une carte la déclare relançable ;
+- **la liste de tâches du modèle**, s'il en avait écrit une (Bird 35B en agent d'abord : `todo_write` puis
+  `create_in_canvas`), est retirée : rien n'a été commencé, elle n'est jamais close en « Partiellement fait » sous une
+  réponse qui dit que rien n'a été créé (`backends._canvas_with_plan`, `project_space.PLAN_DOWN`) ;
 - **le journal** : `code_path` `answer / precheck / space_full`, sans demande, propriétaire ni chiffre. Les suites
   proposées par le modèle ne sont pas demandées.
 
@@ -371,13 +379,24 @@ Rien ne bloque quand l'espace est inconnu ou que rien n'est créé : un visiteur
 comme avant), le magasin disque (pas de quota par compte), un RPC `usage` en panne ou une réponse mal formée, un dépôt
 connecté par la personne, la modification d'un projet existant.
 
-Un refus qui n'arrive qu'à la création (une course entre deux onglets, une première version au-delà de la marge)
-garde le comportement d'avant : la page est écrite d'un coup dans le canevas et la réponse dit qu'aucun dépôt n'a été
-créé. Un compte connecté reçoit en plus la même carte et « Libérez de la place dans « Gérer mes dépôts Bird » pour
-enregistrer vos prochains projets. » Un visiteur garde l'avis seul.
+Un refus qui n'arrive qu'après la vérification suit son propre chemin :
 
-Tests : `tests/test_project_space.py` (27), `tests/js/projectspace.test.mjs` (10). Captures :
-`docs/screenshots/project-space/`, prises par `scripts/project_space_shots.js` sur `scripts/project_space_demo.py`.
+- **une création refusée** (un autre onglet a fait le dernier projet entre la vérification et la création) garde le
+  comportement d'avant : la page est écrite d'un coup dans le canevas et la réponse dit qu'aucun dépôt n'a été créé.
+  Un compte connecté reçoit en plus la carte et « Libérez de la place dans « Gérer mes dépôts Bird » pour enregistrer
+  vos prochains projets. » (`project_space.attach`) ;
+- **une première version refusée pour sa taille** (la vérification voyait de la place, la page dépasse la marge) :
+  rien n'est enregistré et la réservation est rendue (`canvas_work.run_new`). Un compte connecté reçoit la réponse de
+  la vérification, la carte (son `need` : ce que pesait la version refusée, la réserve au moins) et la puce « Relancer
+  la demande » ; la liste de tâches est retirée ; journal `answer / first_version / space_full`
+  (`project_space.first_version_refused`).
+
+Un visiteur garde, dans les deux cas, l'avis du magasin seul.
+
+Tests : `tests/test_project_space.py` (30), `tests/js/projectspace.test.mjs` (12), la carte hors des liens de
+partage dans `tests/test_share.py`. Captures : `docs/screenshots/project-space/`, prises par
+`scripts/project_space_shots.js` sur `scripts/project_space_demo.py` (rechargement compris, le compte répondant 2 s
+plus tard) ; `--max-projects 20 --projects 12 --max-mb 9` y donne un espace plein par son stockage.
 
 ## Retrouver les dépôts de son compte
 

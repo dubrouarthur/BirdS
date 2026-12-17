@@ -2,8 +2,9 @@
 // whose project space is full asks for a new site. Bird reads the space before coding and answers at once, with no
 // canvas and no new project: the « projectspace » card (two meters with their numbers, « Gérer mes dépôts Bird ») and
 // the « Relancer la demande » chip. The button (the keyboard here) opens the repository manager on the account's real
-// projects; deleting one there says so on the card. Light / dark, 360 px and desktop, FR and EN; no third-party
-// request, no horizontal scroll, no page or console error.
+// projects; deleting one there says so on the card. After a reload, the card is drawn before the account answers: the
+// button is there and opens the manager once the account is known. Light / dark, 360 px and desktop, FR and EN; no
+// third-party request, no horizontal scroll, no page or console error.
 //
 //   .venv/bin/python scripts/project_space_demo.py --port 9291 &
 //   BIRD_URL=http://127.0.0.1:9291/ SHOTS=docs/screenshots/project-space node scripts/project_space_shots.js
@@ -40,10 +41,11 @@ const SIZES = {
   1280: { viewport: { width: 1280, height: 820 } },
 };
 // ``manager``: « open » checks the dialog, « shot » keeps a picture of it; ``shots: false``: checked, no picture kept
-// (few PNGs). The last run deletes a project (then makes it again): every earlier run finds the space full
+// (few PNGs); ``reload``: the page reloaded first, /api/auth/me answering 2 s late. The last run deletes a project
+// (then makes it again): every earlier run finds the space full
 const RUNS = [
   { lang: "fr", size: "1280", theme: "dark" },
-  { lang: "fr", size: "360", theme: "light", manager: "open" },
+  { lang: "fr", size: "360", theme: "light", manager: "open", reload: true },
   { lang: "fr", size: "360", theme: "dark" },
   { lang: "en", size: "360", theme: "light" },
   { lang: "en", size: "1280", theme: "dark", shots: false },
@@ -85,7 +87,7 @@ async function frame(page) {
   });
 }
 
-async function run(browser, { lang, size, theme, manager, free, shots = true }) {
+async function run(browser, { lang, size, theme, manager, free, reload, shots = true }) {
   const tag = `${lang}-${size}-${theme}`;
   const w = WORDS[lang];
   console.log(`# ${tag}`);
@@ -111,7 +113,11 @@ async function run(browser, { lang, size, theme, manager, free, shots = true }) 
     const json = await res.json();
     r.fulfill({ response: res, json: { ...json, accounts: true, auth: { ...json.auth, email: true } } });
   });
-  await page.route("**/api/auth/me", (r) => r.fulfill({ json: { enabled: true, account: ADA, offer: {} } }));
+  let late = 0; // ms: /api/auth/me answering late, as on a slow network after a reload
+  await page.route("**/api/auth/me", async (r) => {
+    if (late) await new Promise((ok) => setTimeout(ok, late));
+    await r.fulfill({ json: { enabled: true, account: ADA, offer: {} } }).catch(() => {});
+  });
   const shot = async (name, keep = shots) => {
     const { width, height } = page.viewportSize();
     await page.mouse.move(width - 2, Math.round(height / 2)); // no hover left on a control by the last click
@@ -160,9 +166,20 @@ async function run(browser, { lang, size, theme, manager, free, shots = true }) 
   await frame(page);
   await shot("card");
 
+  if (reload) {
+    // a reload draws the conversation before the account answers (2 s late for the rest of this run): the button is
+    // there at once (projectspace.js reads the account at the click) and the manager below opens once it is known
+    late = 2000;
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await card.waitFor({ state: "visible", timeout: 10000 });
+    check((await btn.count()) === 1 && (await card.locator(".ps-elsewhere").count()) === 0,
+      "after a reload, before the account answers: the button");
+  }
+
   if (manager) {
     await btn.focus();
     await page.keyboard.press("Enter");
+    if (reload) check((await btn.getAttribute("aria-busy")) === "true", "the click waits for the account (aria-busy)");
     const dlg = page.locator("dialog#repo-manager");
     await dlg.waitFor({ state: "visible", timeout: 8000 });
     await dlg.locator(".rm-card").first().waitFor({ state: "visible", timeout: 8000 });

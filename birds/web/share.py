@@ -7,7 +7,7 @@
   pictures served by Bird, the energy receipt. Never: an attached file's content (« sent », ``attachments``), an image
   of the person, the steps and their arguments (a run's console too: only the pictures it drew), Bird's reasoning, a
   draft e-mail, a generated file, the personal cards
-  (brief, recall, memory notes), the model's name, the alternative versions.
+  (brief, recall, memory notes, project space), the model's name, the alternative versions.
 - **Privacy by default.** The person sees the preview the server will store (``POST /api/share/preview``) before the
   link exists; e-mail addresses, phone numbers, IBAN and card numbers are masked by default; the cards made from the
   person's files are out unless ticked. A temporary conversation, a conversation of the secure mode and Bird local's
@@ -62,8 +62,9 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{22}$")
 _CONV_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _TYPE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # the cards that belong to the person, never in a shared page: the morning brief (their city, their agenda), the
-# personal recall (their past exchanges) and the memory's notes
-PERSONAL_CARDS = frozenset({"brief", "recall", "memory_notes"})
+# personal recall (their past exchanges), the memory's notes and their project space (their count, storage and
+# quotas, its button to manage their repositories: project_space.py)
+PERSONAL_CARDS = frozenset({"brief", "recall", "memory_notes", "projectspace"})
 # the cards made from the person's own files (a spreadsheet, a data file, « Mes comptes » built from their FEC: its
 # file name, figures and customers' and suppliers' names): out unless the person ticks them
 FILE_CARDS = frozenset({"datacard", "workbook", "ledger"})

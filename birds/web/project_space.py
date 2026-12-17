@@ -9,9 +9,15 @@ answer in the turn's language, the « projectspace » card (the numbers read fro
 Full means the count is reached (``projects >= max_projects``) or less than ``reserve`` is left (a first version
 could not be saved). Unknown never blocks: a store without per-account quotas (on disk: ``usage`` is None), an RPC
 that fails or answers something malformed, a visitor, a repository the person attached: the turn goes on as before
-and the creation RPC still enforces the count. A refusal that only shows later (a race, the bytes of a first page
-past the margin) keeps the page written at once in the canvas (canvas_web.run_canvas); a signed-in account gets the
-same card there (``attach``).
+and the creation RPC still enforces the count. A refusal that only shows later keeps its own path, with the same
+card for a signed-in account: a creation refused (another tab made the last project) writes the page at once in the
+canvas (canvas_web.run_canvas, ``attach``); a first version refused for its bytes (nothing saved, the reservation
+released: canvas_work.run_new) gets the check's own answer, card and relaunch chip (``first_version_refused``). A
+visitor keeps the store's notice.
+
+The card's ``need`` is the free room a new project needs: the reserve, or the size of the first version the store
+refused when it is larger. The page says from it, after a deletion, whether a new project fits or what is still
+missing; a card without it promises nothing.
 
 Every number of the answer and the card comes from the store's answer, never from the model's text.
 """
@@ -29,6 +35,10 @@ CHIP_FALLBACK = {"fr": "Reprends ma demande et écris la page en entier.",
                  "en": "Pick up my request and write the whole page."}  # fmt: skip (canvas_web.RETRY_CHIP_FALLBACK)
 MANAGE = {"fr": "Gérer mes dépôts Bird", "en": "Manage Bird repositories"}  # repo-picker.js, cloud-center.js
 KINDS = ("projects", "bytes")
+# the event that takes a task list down when nothing was made (plan.js: under two items, no list): its items were
+# never started, so it is never closed as « Partiellement fait » (backends._canvas_with_plan, canvas_work.run_new).
+# « source: model » also ends the canvas's capture of the model's list (backends._canvas_with_plan ``watch``)
+PLAN_DOWN = {"type": "plan", "source": "model", "items": [], "final": True}
 
 
 def _lg(lang) -> str:
@@ -95,13 +105,16 @@ def size(n: int, lang: str) -> str:
     return f"{_num(n / 1e6, 1, lg)} {unit[2]}"
 
 
-def card(usage: dict, which: str, lang: str, asks: list | None = None) -> dict:
+def card(usage: dict, which: str, lang: str, asks: list | None = None, need: int | None = None) -> dict:
     """The « projectspace » card (projectspace.js): the store's numbers only. ``asks``: the card's own next ask
     (``relaunch``), drawn as a chip by the page (widgets.js widgetAsks): the page never offers a chip that sends the
-    very request it answers, unless the card says it can be asked again; this one can, once room is made."""
+    very request it answers, unless the card says it can be asked again; this one can, once room is made. ``need``:
+    the free room a new project needs (module docstring), left out when unknown."""
     out = {"type": "projectspace", "v": 1, "lang": _lg(lang), "projects": usage["projects"],
            "max_projects": usage["max_projects"], "bytes": usage["bytes"], "max_bytes": usage["max_bytes"],
            "full": which if which in KINDS else "bytes"}  # fmt: skip
+    if isinstance(need, int) and not isinstance(need, bool) and need >= 0:
+        out["need"] = need
     if asks:
         out["asks"] = [dict(a) for a in asks]
     return out
@@ -158,7 +171,7 @@ def refusal(usage: dict, which: str, lang: str, text: str):
     run = Run(lang=lg, answer=answer(usage, which, lg), stop_reason="answer")
     run.harness_answer = True  # no figure check of the store's numbers: they are the evidence (backends.py)
     # the chip twice, one source: the card's ask (the page's chip row) and the turn's suggestions (every client)
-    run.widgets = [card(usage, which, lg, asks=[chip])]
+    run.widgets = [card(usage, which, lg, asks=[chip], need=reserve(usage))]
     run.chips = [chip]
     run.report = {"project_space": which}  # backends.py: no next-steps call, the chip is the next step
     return run
@@ -192,8 +205,8 @@ def precheck(request, lang: str, words: str):
 
 
 def attach(run, request, lang: str) -> bool:
-    """A refusal that only showed at creation (a race, a first page past the margin): the same card for a
-    signed-in account, under the page written at once. Visitors keep the notice alone."""
+    """A creation refused after the check (a race with another tab): the same card for a signed-in account, under
+    the page written at once. Visitors keep the notice alone. ``need`` only when the numbers show the space full."""
     from . import codegit_web
 
     owner = account_owner(request)
@@ -201,5 +214,33 @@ def attach(run, request, lang: str) -> bool:
     if usage is None or not isinstance(getattr(run, "widgets", None), list):
         return False
     which = full(usage) or ("projects" if usage["projects"] >= usage["max_projects"] else "bytes")
-    run.widgets.append(card(usage, which, lang))
+    run.widgets.append(card(usage, which, lang, need=reserve(usage) if full(usage) else None))
+    return True
+
+
+def first_version_refused(run, request, lang: str, words: str, size: int | None = None) -> bool:
+    """A NEW project's first version refused for its bytes (canvas_work.run_new: nothing saved): for a signed-in
+    account, ``run`` becomes the check's own answer, card and relaunch chip, its steps, usage and meter kept; its
+    task list is taken down (nothing was made). ``size``: what the refused version weighed, as the store counted it
+    (codegit_store ``GitError.size``): the room it needs, when larger than the reserve. False for a visitor or an
+    unknown space: the store's message stays."""
+    from . import codegit_web
+
+    owner = account_owner(request)
+    usage = read(codegit_web.STORE, owner) if owner else None
+    if usage is None:
+        return False
+    lg = _lg(lang)
+    sized = isinstance(size, int) and not isinstance(size, bool) and size > 0
+    # the room this version needs: its own size when the store said it, else the reserve if the numbers show the
+    # space full by it, else unknown (the card then promises nothing after a deletion)
+    need = max(reserve(usage), size) if sized else reserve(usage) if full(usage) else None
+    which = full(usage) or "bytes"  # no room for this version: its bytes, whatever the reserve says
+    chip = relaunch(asked(request, words, lg), lg)
+    run.answer = answer(usage, which, lg)
+    run.widgets = [*(getattr(run, "widgets", None) or []), card(usage, which, lg, asks=[chip], need=need)]
+    run.chips = [chip]
+    run.plan = None
+    run.harness_answer = True
+    run.report["project_space"] = which  # backends.py: no next-steps call, the task list taken down
     return True

@@ -3,7 +3,7 @@ import {sheet,load} from "./lazy.js";
 import {fromState} from "./repo-picker-data.js";
 import {ownerHeaders} from "./workspace.js";
 
-export async function manage({headers,valid,configure,visible,choose,mine,change}) {
+export async function manage({headers,valid,configure,visible,choose,mine,change,freed}) {
   await sheet("repo-manager.css",1000);
   if (!valid() || document.getElementById("repo-manager")) return;
   const lang=state.prefs.lang==="en"?"en":"fr";
@@ -130,6 +130,7 @@ export async function manage({headers,valid,configure,visible,choose,mine,change
           if(Number.isFinite(totals.bytes)) totals.bytes=Math.max(0,totals.bytes-(r.bytes||0));
           showUsage();
           if(r.project) {entries.delete(r.project); change(r.project,null);}
+          try{freed?.(r.bytes);}catch{} // each confirmed deletion, its size (projectspace.js)
           draw();
           return result;
         }});

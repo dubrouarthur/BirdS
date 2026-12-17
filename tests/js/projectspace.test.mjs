@@ -1,7 +1,8 @@
 // Unit tests of the « Espace de projets plein » card (projectspace.js, birds/web/project_space.py): strings in both
 // languages, the store's numbers as the page writes them (fmtInt, fmtBytes), which meter is full, the bars' lengths as
 // CSSOM custom properties (no style attribute: strict CSP), each bar said in words for a screen reader, the button
-// « Gérer mes dépôts Bird » only for a signed-in account online (the hooks say so) and the note after a deletion.
+// « Gérer mes dépôts Bird » on online Bird with the account read at the click (a reload draws the card before the
+// account answers) and the note after a deletion, which promises a relaunch only when the card's numbers allow one.
 // Run: node --test tests/js/
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,7 +27,7 @@ const ONLINE = { canManageRepos: () => true, manageRepos: async () => {} };
 test("French first, English parity: the same keys, no empty string, the same placeholders", () => {
   const keys = (lang) => Object.keys(STRINGS[lang]).filter((k) => k.startsWith("ps."));
   assert.deepEqual(keys("fr").sort(), keys("en").sort());
-  assert.ok(keys("fr").length >= 12);
+  assert.ok(keys("fr").length >= 16);
   for (const k of keys("fr")) {
     assert.ok(STRINGS.fr[k] && STRINGS.en[k], k);
     const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
@@ -95,7 +96,8 @@ test("the card: two meters, bars as custom properties, said in words, no style a
 test("« Gérer mes dépôts Bird »: a real button for a signed-in account online, the place named otherwise", async () => {
   state.prefs.lang = "fr";
   const calls = [];
-  const el = ps.renderProjectSpace(CARD, { canManageRepos: () => true, manageRepos: async (extra) => calls.push(extra) });
+  const el = ps.renderProjectSpace({ ...CARD, need: 2_000_000 },
+    { canManageRepos: () => true, manageRepos: async (extra) => calls.push(extra) });
   const btn = el.querySelector("button");
   assert.equal(btn.getAttribute("type"), "button");
   assert.equal(btn.getAttribute("data-act"), "ps-manage");
@@ -106,24 +108,105 @@ test("« Gérer mes dépôts Bird »: a real button for a signed-in account onli
   btn.click();
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(calls.length, 1);
-  assert.equal(typeof calls[0].changed, "function");
-  // the manager deleted projects: said once, politely, in the card (role status); a rename frees nothing
+  assert.deepEqual(Object.keys(calls[0]), ["freed"]); // repo-manager.js: each deletion the server confirmed
+  // the manager deleted projects: said once, politely, in the card (role status), from the card's own numbers
   const note = el.querySelector(".ps-note");
   assert.equal(note.getAttribute("role"), "status");
   assert.equal(note.textContent, "");
-  calls[0].changed("cp_" + "1".repeat(32), { id: "cp_x", name: "Renommé" });
-  assert.equal(note.textContent, "");
-  calls[0].changed("cp_" + "1".repeat(32), null);
+  calls[0].freed(735);
   assert.equal(sp(note.textContent), "1 projet supprimé : vous pouvez relancer la demande.");
-  calls[0].changed("cp_" + "2".repeat(32), null);
+  calls[0].freed(undefined); // a legacy repository without a size: counted, its bytes unknown
   assert.equal(sp(note.textContent), "2 projets supprimés : vous pouvez relancer la demande.");
   // a visitor, another mode, a shared page: no button, the place said in words
   for (const hooks of [{}, { canManageRepos: () => false, manageRepos: async () => {} },
-    { canManageRepos: () => true }, { canManageRepos: () => { throw Error("no account module"); }, manageRepos: async () => {} }]) {
+    { reposHere: () => false, canManageRepos: () => false, manageRepos: async () => {} },
+    { reposHere: () => true, canManageRepos: () => true },
+    { reposHere: () => { throw Error("no state"); }, manageRepos: async () => {} },
+    { canManageRepos: () => { throw Error("no account module"); }, manageRepos: async () => {} }]) {
     const quiet = ps.renderProjectSpace(CARD, hooks);
     assert.equal(quiet.querySelector("button"), null);
     assert.match(sp(quiet.querySelector(".ps-elsewhere").textContent), /« Gérer mes dépôts Bird »/);
   }
+});
+
+test("a reload draws the card before the account answers: the button is there, the account read at the click",
+  async () => {
+    state.prefs.lang = "fr";
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    // online Bird, /api/auth/me not answered yet (app.js: the conversation is drawn first)
+    let signedIn = false;
+    let known = () => {};
+    const calls = [], panels = [], waits = [];
+    const hooks = { reposHere: () => true, canManageRepos: () => signedIn,
+      accountReady: () => { waits.push(1); return new Promise((r) => { known = r; }); },
+      manageRepos: async (extra) => calls.push(extra), signIn: () => panels.push(1) };
+    const el = ps.renderProjectSpace({ ...CARD, need: 2_000_000 }, hooks);
+    assert.equal(el.querySelector(".ps-elsewhere"), null);
+    const btn = el.querySelector("button");
+    assert.equal(btn.textContent, "Gérer mes dépôts Bird");
+    btn.click();
+    assert.equal(btn.getAttribute("aria-busy"), "true"); // waits for the account, said to a screen reader
+    btn.click(); // a second click while waiting: nothing more
+    assert.deepEqual([waits.length, calls.length, panels.length], [1, 0, 0]);
+    signedIn = true; // the account answered: signed in
+    known();
+    await tick();
+    assert.deepEqual([calls.length, panels.length], [1, 0]);
+    assert.equal(typeof calls[0].freed, "function");
+    assert.equal(btn.getAttribute("aria-busy"), null);
+    // signed in now: the manager opens at once, nothing awaited
+    btn.click();
+    await tick();
+    assert.deepEqual([waits.length, calls.length], [1, 2]);
+    // signed out since (another tab): the account panel, never the manager of nobody's projects
+    signedIn = false;
+    btn.click();
+    known();
+    await tick();
+    assert.deepEqual([waits.length, calls.length, panels.length], [2, 2, 1]);
+    assert.equal(el.querySelector(".ps-note").textContent, "");
+    // no account panel to open (an older page's hooks): the place said in words, at the click
+    const bare = ps.renderProjectSpace(CARD, { reposHere: () => true, canManageRepos: () => false,
+      manageRepos: async () => calls.push("never") });
+    bare.querySelector("button").click();
+    await tick();
+    assert.match(sp(bare.querySelector(".ps-note").textContent), /depuis votre compte Bird en ligne/);
+    assert.equal(calls.length, 2);
+  });
+
+test("after a deletion the note promises a relaunch only when the numbers allow one", () => {
+  state.prefs.lang = "fr";
+  const need = 2_000_000; // project_space.py reserve(): a first version's room
+  const note = (w, removed, freed) => sp(ps.freedNote(w, removed, freed));
+  assert.equal(ps.freedNote({ ...CARD, need }, 0, 0), "");
+  // full by the count: one deletion makes room
+  assert.equal(note({ ...CARD, need }, 1, 735), "1 projet supprimé : vous pouvez relancer la demande.");
+  assert.deepEqual(ps.stillMissing({ ...CARD, need }, 1, 735), { projects: 0, bytes: 0 });
+  // more projects than the limit (the limit was lowered): what is still missing, counted
+  assert.equal(note({ ...CARD, projects: 502, need }, 1, 735),
+    "1 projet supprimé : supprimez-en encore 2 pour un nouveau projet.");
+  // full by its bytes (198,5 Mo of 200 Mo, 2 Mo needed): a small project frees too little, said rounded up
+  const heavy = { ...BYTES, need };
+  assert.deepEqual(ps.stillMissing(heavy, 1, 735), { projects: 0, bytes: 499_265 });
+  assert.equal(note(heavy, 1, 735), "1 projet supprimé : libérez encore 500 ko pour un nouveau projet.");
+  assert.equal(note(heavy, 2, 1_200), "2 projets supprimés : libérez encore 499 ko pour un nouveau projet.");
+  assert.equal(note(heavy, 1, 500_000), "1 projet supprimé : vous pouvez relancer la demande.");
+  // a first version the store refused, larger than the reserve: its own size is the need
+  assert.equal(note({ ...BYTES, need: 12_300_000 }, 3, 8_000_000),
+    "3 projets supprimés : libérez encore 2,8 Mo pour un nouveau projet.");
+  // no need on the card (an older card, a race): the deletion said, nothing promised
+  for (const w of [CARD, BYTES, { ...CARD, need: -1 }, { ...CARD, need: "2" }, { ...BYTES, need: 250_000_000 }]) {
+    assert.equal(ps.stillMissing(w, 1, 735), null);
+    assert.equal(note(w, 1, 735), "1 projet supprimé.");
+  }
+  assert.equal(note(BYTES, 2, 0), "2 projets supprimés.");
+  state.prefs.lang = "en";
+  assert.equal(ps.freedNote({ ...CARD, need }, 1, 735), "1 project deleted: you can send the request again.");
+  assert.equal(ps.freedNote(heavy, 1, 735), "1 project deleted: free up 500 kB more for a new project.");
+  assert.equal(ps.freedNote({ ...CARD, projects: 1_502, max_projects: 1_500, need }, 2, 0),
+    "2 projects deleted: delete 1 more for a new project.");
+  assert.equal(ps.freedNote(BYTES, 1, 0), "1 project deleted.");
+  state.prefs.lang = "fr";
 });
 
 test("a failing manager never breaks the card, a second click waits for the first", async () => {
@@ -200,7 +283,13 @@ test("the card is a harness module, its sheet loads with the other cards', it as
   assert.match(modules, /projectspace: \(w\) => renderProjectSpace\(w, hooks\)/);
   assert.match(modules, /w\.type === "projectspace"\) return projectSpaceText/);
   assert.match(read("lazy.js"), /sheet\("projectspace\.css"\)/);
-  assert.match(read("app.js"), /canManageRepos: \(\) => activeMode\(\) === "server" && !!accountEmail\(\)/);
+  const app = read("app.js");
+  assert.match(app, /reposHere: \(\) => activeMode\(\) === "server" && \(!state\.health \|\| !!state\.health\.accounts/);
+  assert.match(app, /canManageRepos: \(\) => activeMode\(\) === "server" && !!accountEmail\(\)/);
+  assert.match(app, /accountReady: \(\) => Promise\.race\(\[healthSeen, /); // the account known, or 8 s at most
+  assert.match(app, /signIn: \(\) => openAccountPanel\(\)/);
+  // the manager tells the card each deletion the server confirmed, a failing card never undoing it
+  assert.match(read("repo-manager.js"), /try\{freed\?\.\(r\.bytes\);\}catch\{\}/);
   const src = read("projectspace.js");
   assert.doesNotMatch(src, /fetch\(|https?:\/\/|innerHTML|setAttribute\("style"/);
   assert.doesNotMatch(read("projectspace.css"), /url\(|@import/);

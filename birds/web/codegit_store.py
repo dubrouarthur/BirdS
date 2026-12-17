@@ -469,7 +469,11 @@ class RemoteStore(Store):
                 self._delete_objects([path])
                 code = got.get("code") or "conflict"
                 if code != "conflict":
-                    raise GitError("quota" if code == "quota" else "too_large" if code == "too_large" else "not_found")
+                    refused = GitError(code if code in ("quota", "too_large") else "not_found")
+                    # what the refused version weighs, as the store counts it: the room a first version needs
+                    # (project_space.first_version_refused); never in the message the model reads
+                    refused.size = len(blob)
+                    raise refused
                 if not replay:  # a late recovery must never overwrite a person's intervening edit
                     raise GitError("conflict")
                 # another instance wrote first: its version, with this write replayed on top

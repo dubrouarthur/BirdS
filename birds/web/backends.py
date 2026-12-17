@@ -4014,6 +4014,16 @@ def _canvas_with_plan(ctx, build, lang, *, offset, plan=None, page=False):
             # Signed UI state only. Don't feed labels back into project.todos or a prompt.
             run.state["canvas_progress"] = {"offset": offset, "plan": plan, "page": page}
         return run
+    if run.report.get("project_space") and (not plan or plan.get("source") == "model"):
+        from .project_space import PLAN_DOWN
+
+        # The project space was full (birds/web/project_space.py): nothing was made, so neither the model's own
+        # task list nor the page's milestones were started. They are taken down, never closed as « Partiellement
+        # fait » under an answer that says nothing was created. A harness task plan keeps its own end below.
+        run.plan = None
+        if plan or page:
+            emit(dict(PLAN_DOWN))
+        return run
     if run.plan and run.plan.get("source") == "model":
         plan = run.plan
     elif run.plan and not plan:

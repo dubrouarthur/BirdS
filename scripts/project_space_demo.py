@@ -2,7 +2,8 @@
 real page (a scripted stand-in for the model, no network): a new code request is checked before Bird codes
 (birds/web/project_space.py), the harness answers by itself with the « projectspace » card, the « Relancer la
 demande » chip, and the button that opens « Gérer mes dépôts Bird » on the account's real projects (this server's
-store, on disk, with the quotas of Bird's Supabase store: ``--max-projects`` projects, 200 MB).
+store, on disk, with the quotas of Bird's Supabase store: ``--max-projects`` projects, all made, and ``--max-mb`` MB,
+200 by default; ``--max-projects 20 --projects 12 --max-mb 9`` gives a space full by its storage).
 
     .venv/bin/python scripts/project_space_demo.py --port 9291 &
     BIRD_URL=http://127.0.0.1:9291/ SHOTS=docs/screenshots/project-space node scripts/project_space_shots.js
@@ -53,7 +54,7 @@ class Scripted:
         return {"text": text, "prompt_tokens": len(prompt) // 4, "completion_tokens": 2}
 
 
-def demo_store(root: Path, secret: bytes, max_projects: int):
+def demo_store(root: Path, secret: bytes, max_projects: int, max_bytes: int = 200 * MB):
     """The disk store with the per-account quotas of Bird's Supabase store (codegit_store.RemoteStore): its usage
     is what « Gérer mes dépôts Bird » counts (codegit_library._inventory), and a new project past the count is refused."""
     from birds.canvas.gitrepo import GitError
@@ -62,7 +63,7 @@ def demo_store(root: Path, secret: bytes, max_projects: int):
     class DemoStore(codegit_web.Store):
         def __init__(self):
             super().__init__(root, secret)
-            self.max_projects, self.max_owner_bytes = max_projects, 200 * MB
+            self.max_projects, self.max_owner_bytes = max_projects, max_bytes
 
         def usage(self, owner):
             data = codegit_library._inventory(self, owner)
@@ -103,11 +104,13 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=9291)
     ap.add_argument("--max-projects", type=int, default=len(PROJECTS))
+    ap.add_argument("--projects", type=int, default=None)  # the account's projects: the limit by default (full)
+    ap.add_argument("--max-mb", type=int, default=200)  # the account's storage, in MB
     a = ap.parse_args(argv)
     os.environ.setdefault("BIRD_WORK_LOOP", "1")  # a new code request is built in a new project (canvas_work)
     secret = os.urandom(32)  # this run's own key: the store and its projects live in a fresh temporary folder
-    store = demo_store(Path(tempfile.mkdtemp(prefix="bird-space-")), secret, a.max_projects)
-    fill(store, "user:" + USER_ID, a.max_projects)
+    store = demo_store(Path(tempfile.mkdtemp(prefix="bird-space-")), secret, a.max_projects, a.max_mb * MB)
+    fill(store, "user:" + USER_ID, a.max_projects if a.projects is None else a.projects)
     codegit_store.store_from = lambda settings, env=None: store  # read by codegit_web.register at app creation
     llm = Scripted()
     backend = HarnessBackend(llm, TemplateTokenizer(), model="bird-demo-space")

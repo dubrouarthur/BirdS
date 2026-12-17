@@ -60,7 +60,7 @@ montre comme une réponse de Bird **est** une réponse de Bird (signature du ser
 | Conversation de plus de 400 messages | Les 400 derniers ; l'aperçu le dit |
 | Contenu des pièces jointes (`sent`, `attachments`) | **Jamais** (un repère « Pièce jointe non partagée ») |
 | Images envoyées par la personne | **Jamais** |
-| Cartes personnelles : brief, souvenirs (`recall`), mémoire | **Jamais** |
+| Cartes personnelles : brief, souvenirs (`recall`), mémoire, espace de projets (`projectspace`) | **Jamais** |
 | Analyses de fichiers (`datacard`, `workbook`) | Seulement si la case est cochée |
 | Étapes et arguments des outils, raisonnement, brouillon d'e-mail, fichiers produits, canevas, autres versions | Non |
 | Console de Bird Runner (programme, sortie, fichiers écrits) | Non : seules les images que le programme a tracées, en carte à part |

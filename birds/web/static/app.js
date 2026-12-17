@@ -7096,9 +7096,14 @@ async function init() {
     onSuggest: (text) => send(text),
     headers: requestHeaders,
     onTableXlsx: chartXlsx, // a Markdown table's « Excel » button: the same make_sheet export, without a chart
-    // « Gérer mes dépôts Bird » on a full project space's card (projectspace.js): a signed-in account online only
+    // « Gérer mes dépôts Bird » on a full project space's card (projectspace.js): the button on online Bird; the
+    // account is read at the click, once known (a reload draws the card before /api/auth/me answers): signed in, the
+    // manager; signed out, the account panel
+    reposHere: () => activeMode() === "server" && (!state.health || !!state.health.accounts),
     canManageRepos: () => activeMode() === "server" && !!accountEmail(),
+    accountReady: () => Promise.race([healthSeen, new Promise((done) => setTimeout(done, 8000))]),
     manageRepos: (extra) => import("./repo-picker.js").then((m) => m.manageRepos({ headers: requestHeaders, ...extra })),
+    signIn: () => openAccountPanel(),
   }));
   wsp.setWorkspaceHooks({
     historyStatus,

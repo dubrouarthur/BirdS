@@ -1526,7 +1526,9 @@ def test_static_payload_budget():
     # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
     # « Espace de projets plein » (17/12/2026): the card (projectspace.js, .css), its registration and sheet, its
     # relaunch ask in widgets.js and the repository manager's hooks in app.js (+9.1 kB). Measured 4491229.
-    assert total < 4491829, f"static payload is {total} bytes"
+    # Its review round: the button's account read at the click (a reload draws the card before the account answers),
+    # the note after a deletion from the card's « need », the manager's « freed » hook (+3.7 kB). Measured 4494945.
+    assert total < 4495545, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

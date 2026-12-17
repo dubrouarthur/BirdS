@@ -2,8 +2,9 @@
 request of a signed-in account is built in a NEW project, the harness reads the account's usage once; a full space is
 said by the harness itself (no model call, no project made) with the « projectspace » card and one relaunch chip.
 Unknown never blocks (disk store, an RPC down, a visitor, an attached repository); a refusal that only shows at
-creation keeps the page written at once and gets the same card for an account. The store is Bird's Supabase faked in
-memory (tests/test_codegit_store.py), the model is scripted: no network."""
+creation keeps the page written at once and gets the same card for an account, a first version refused for its bytes
+gets the check's own answer, card and chip; a task list is taken down, never closed as « Partiellement fait ». The
+store is Bird's Supabase faked in memory (tests/test_codegit_store.py), the model is scripted: no network."""
 
 from __future__ import annotations
 
@@ -146,6 +147,13 @@ def test_the_card_holds_the_store_numbers_only():
     asked = project_space.card(GOOD, "projects", "fr", asks=[chip])
     assert asked == {**card, "asks": [chip]} and asked["asks"][0] is not chip
     assert widgets.build_widgets([], "", "fr", None, b"x", extra=[asked]) == [asked]
+    # the room a new project needs, from which the page says after a deletion whether a new project fits
+    # (projectspace.js freedNote); left out when unknown, never a guess
+    needed = project_space.card(GOOD, "projects", "fr", need=project_space.reserve(GOOD))
+    assert needed == {**card, "need": 2 * MB}
+    assert widgets.build_widgets([], "", "fr", None, b"x", extra=[needed]) == [needed]
+    for unknown in (None, -1, True, "2000000", 2.5):
+        assert "need" not in project_space.card(GOOD, "projects", "fr", need=unknown)
 
 
 def test_the_relaunch_chip_sends_the_request_whole_or_points_to_it():
@@ -182,7 +190,7 @@ def test_full_by_count_answers_before_any_model_call_and_makes_nothing(tmp_path,
     # the chip is the card's own ask too: the page draws a chip that resends its own request only from a card
     assert run.widgets == [{"type": "projectspace", "v": 1, "lang": "fr", "projects": 1, "max_projects": 1,
                             "bytes": usage["bytes"], "max_bytes": store.max_owner_bytes, "full": "projects",
-                            "asks": [chip]}]  # fmt: skip
+                            "need": project_space.reserve(usage), "asks": [chip]}]  # fmt: skip
     assert run.chips == [chip]
     assert run.report == {"project_space": "projects"}
     assert getattr(run, "canvas", None) is None
@@ -200,7 +208,7 @@ def test_full_by_bytes_in_english(tmp_path, monkeypatch):
     assert agent.llm.prompts == [] and len(db.rows) == 1
     assert run.answer.startswith("Your project space is full (198.5 MB of 200 MB used): there is no room left")
     assert run.widgets[0]["full"] == "bytes" and run.widgets[0]["bytes"] == 198_500_000
-    assert run.widgets[0]["lang"] == "en"
+    assert run.widgets[0]["lang"] == "en" and run.widgets[0]["need"] == 2 * MB  # 0.5 MB still to free
     assert run.chips == [{"label": "Send the request again", "prompt": "Build me a bakery website"}]
 
 
@@ -289,7 +297,8 @@ def test_a_refused_seed_still_edits_the_page_and_an_account_gets_the_card(tmp_pa
         return
     assert run.answer.endswith("Libérez de la place dans « Gérer mes dépôts Bird » pour enregistrer vos prochains "
                                "projets.")  # fmt: skip
-    assert cards == [project_space.card(store.usage(ACCOUNT), "bytes", "fr")]
+    usage = store.usage(ACCOUNT)
+    assert cards == [project_space.card(usage, "bytes", "fr", need=project_space.reserve(usage))]
 
 
 def test_a_creation_refused_after_the_check_keeps_the_page_and_adds_the_card(tmp_path, monkeypatch):
@@ -325,8 +334,115 @@ def test_a_creation_refused_after_the_check_keeps_the_page_and_adds_the_card(tmp
     assert "Libérez de la place dans « Gérer mes dépôts Bird »" in answer["content"]
     cards = [w for w in answer["widgets"] if w["type"] == "projectspace"]
     assert cards == [{"type": "projectspace", "v": 1, "lang": "fr", "projects": 1, "max_projects": 1, "bytes": 0,
-                      "max_bytes": store.max_owner_bytes, "full": "projects"}]  # fmt: skip
+                      "max_bytes": store.max_owner_bytes, "full": "projects",
+                      "need": project_space.reserve(store.usage(ACCOUNT))}]  # fmt: skip
     assert len(db.rows) == 1  # only the other tab's project
+
+
+@pytest.mark.parametrize("owner", [ACCOUNT, OWNER])
+def test_a_first_version_past_the_margin_gets_the_check_s_answer_for_an_account(tmp_path, monkeypatch, capsys, owner):
+    """The check saw room (870 kB used of 1 MB, a reserve of 100 kB: BIRD_CODE_QUOTA_MB=1), the new page's first
+    version does not fit: nothing is saved, the reservation is released (canvas_work.run_new). A signed-in account gets
+    the check's own answer, the card (its need: what that version weighed, larger than the reserve) and the relaunch
+    chip, the model's task list taken down; a visitor keeps the store's message, as before."""
+    import base64
+    import os
+
+    from tests.test_code_project_reservations import scripted
+    from tests.test_work_new_project import call
+
+    db, store = remote(tmp_path, monkeypatch, max_projects=5)
+    make(store, files={"photo.bin": os.urandom(870_000)}, owner=owner)  # an older project
+    store.max_owner_bytes = MB
+    before = store.usage(owner)
+    assert project_space.full(before) == ""  # the check sees room for a first version
+    sizes = []
+    rpc = store.remote.call
+
+    def commit(op, args):
+        if op in ("commit", "account_commit"):
+            sizes.append(args["size"])  # what the store counts for this version
+        return rpc(op, args)
+
+    monkeypatch.setattr(store.remote, "call", commit)
+    noise = base64.b64encode(os.urandom(140_000)).decode()  # about 187 000 characters, hardly compressible
+    page = f'<!doctype html><html lang="fr"><title>Pain</title><body><h1>Pain</h1><p>{noise}</p></body></html>'
+    todos = [{"text": "Écrire la page", "status": "in_progress"}, {"text": "Vérifier la page", "status": "pending"}]
+    agent = scripted(tmp_path, [call("todo_write", todos=todos),
+                                call("project_write", path="index.html", content=page, message="Création"),
+                                "</think>Enregistré."])  # fmt: skip
+    p = plan()
+    monkeypatch.setattr(canvas_web, "pick_kit", lambda *a, **k: dict(p.kit))
+    monkeypatch.setattr(canvas_web, "loop_brief", lambda *a, **k: None)
+    ctx = Ctx()
+    agent.hooks.on_plan = lambda shown: ctx.emit({"type": "plan", **shown})  # as backends.py wires it
+    capsys.readouterr()
+    run = canvas_web.run_canvas(agent, p, account(owner=owner), ctx, user_sent=ASK, words=ASK, system=None,
+                                history=[], lang="fr", mode="server")  # fmt: skip
+    after = store.usage(owner)
+    assert after == before and len(db.rows) == 1  # nothing saved, the reservation released
+    assert getattr(run, "canvas", None) is None and run.report["project_error"] == "quota" and not p.storage_full
+    assert len(sizes) == 1 and sizes[0] > project_space.reserve(after)
+    plans = [e for e in ctx.events if e.get("type") == "plan"]
+    assert plans and plans[0]["source"] == "model" and plans[0]["items"][0]["label"] == "Écrire la page"
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"code_path"' in line]
+    first = {"event": "code_path", "path": "answer", "stage": "first_version", "reason": "space_full"}
+    if owner == OWNER:  # a visitor: no account space to show, the store's message stays
+        assert "project_space" not in run.report and run.chips == [] and run.widgets == []
+        assert not run.answer.startswith("Votre espace de projets est plein")
+        assert project_space.PLAN_DOWN not in plans and first not in logged
+        return
+    chip = {"label": "Relancer la demande", "prompt": ASK}
+    assert run.answer == project_space.answer(after, "bytes", "fr")
+    assert run.answer.startswith("Votre espace de projets est plein (") and "utilisés sur 1 Mo)" in run.answer
+    assert run.widgets == [project_space.card(after, "bytes", "fr", asks=[chip], need=sizes[0])]
+    assert run.chips == [chip] and run.plan is None and run.harness_answer
+    assert run.report["project_space"] == "bytes"  # backends.py: no next-steps call, the chip is the next step
+    assert plans[-1] == project_space.PLAN_DOWN  # never closed as « Partiellement fait »: nothing was made
+    assert first in logged
+
+
+def test_the_agent_s_task_list_is_taken_down_when_the_space_is_full(tmp_path, monkeypatch):
+    """Agent-first (Bird 35B decides with create_in_canvas): the model wrote its task list, then asked the canvas for
+    the page; the space is full, so nothing is made. The list is taken down (plan.js: no list under two items), never
+    closed as « Partiellement fait » under an answer that says nothing was created."""
+    from fastapi.testclient import TestClient
+
+    from birds.canvas import codekit
+    from birds.harness import models
+    from tests.test_agent_first import call
+    from tests.test_canvas import _chat
+    from tests.test_web import harness_app
+
+    monkeypatch.delenv("BIRD_AGENT_FIRST", raising=False)
+    monkeypatch.setattr(codekit, "decide", lambda *a, **k: codekit.Picked())
+    db, store = remote(tmp_path, monkeypatch, max_projects=1)
+    make(store, owner=ACCOUNT)
+    db.calls.clear()
+    ask = "Fais-moi un jeu du serpent"
+    todos = [{"text": "Dessiner la grille", "status": "in_progress"},
+             {"text": "Coder les commandes clavier", "status": "pending"},
+             {"text": "Tester dans le navigateur", "status": "pending"}]  # fmt: skip
+    app, llm = harness_app([call("todo_write", todos=todos), call("create_in_canvas", kind="code", request=ask),
+                            "```html\n<h1>x</h1>\n```"], config={"agent_first": True, "work_loop": True})  # fmt: skip
+    llm.model_spec = models.BIRD_35B
+    with TestClient(app) as client:
+        monkeypatch.setattr(codegit_web, "STORE", store)
+        monkeypatch.setattr(codegit_web, "WHO", lambda request: ACCOUNT)
+        events = _chat(client, ask)
+    assert len(llm.prompts) == 2  # the task list, the canvas's request: no page written
+    assert "create" not in db.calls and len(db.rows) == 1 and not [e for e in events if e["type"] == "canvas"]
+    plans = [e for e in events if e["type"] == "plan"]
+    assert plans[0]["source"] == "model" and plans[0]["items"][0]["label"] == "Dessiner la grille"
+    assert plans[-1] == project_space.PLAN_DOWN and not any(e.get("partial") for e in plans)
+    answer = next(e for e in events if e["type"] == "answer")
+    assert answer["content"].startswith("Votre espace de projets est plein (1 projet sur 1).")
+    assert answer.get("plan") is None
+    assert [w["type"] for w in answer["widgets"]] == ["projectspace"]
+    assert answer["widgets"][0]["need"] == project_space.reserve(store.usage(ACCOUNT))
+    chip = {"label": "Relancer la demande", "prompt": ask}
+    assert [e for e in events if e["type"] == "suggestions"] == [
+        {"type": "suggestions", "items": [chip], "source": "harness"}]
 
 
 # ------------------------------------------------------------------ the whole turn, through the chat
