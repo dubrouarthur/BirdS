@@ -62,7 +62,12 @@ def main(argv=None) -> int:
     note("(b) install URL shape https://vercel.com/integrations/<slug>/new", "CONFIRMED" if code else "NOT CONFIRMED")
     echoed = q.get("state") == state
     note("(b) `state` is echoed on the redirect", "CONFIRMED" if echoed else "NOT CONFIRMED",
-         "" if echoed else "set BIRD_VERCEL_STATE_OPTIONAL=1 to rely on the HttpOnly cookie alone, or fix the install URL")  # fmt: skip
+         "" if echoed else "fix the install URL; BIRD_VERCEL_STATE_OPTIONAL=1 drops the binding between the consent "
+         "and the tab that asked: unsafe, a temporary stopgap only (docs/PUBLISH.md)")  # fmt: skip
+    note("(b) the redirect carries `next`", "CONFIRMED" if q.get("next") else "NOT CONFIRMED",
+         "Bird ends on its own page and does not follow it: check by hand that the installation is listed as complete")  # fmt: skip
+    note("(b) the registered Redirect URL is BIRD_PUBLIC_URL + /api/publish/vercel/oauth/callback, same host as Bird's page",
+         "CONFIRMED" if landed.split("?")[0] == args.redirect else "NOT CONFIRMED", "the cookie and redirect_uri depend on it")  # fmt: skip
     note("(b) the redirect carries configurationId", "CONFIRMED" if q.get("configurationId") else "NOT CONFIRMED",
          "informative: Bird reads installation_id from the exchange")  # fmt: skip
     if not code:
@@ -113,10 +118,27 @@ def main(argv=None) -> int:
         try:
             v.upload(PAGE)
             note("(e) file upload POST /v2/files with x-vercel-digest (SHA-1)", "CONFIRMED")
-            dep = v.deploy(project, pv.file_entries({"index.html": PAGE}))
+            # a tree Vercel would serve differently by default (a public/ folder, a build script), and an empty file
+            tree = {"index.html": PAGE, "public/in-public.txt": b"served at /public/in-public.txt\n",
+                    "package.json": b'{"scripts":{"build":"exit 1"}}\n', "empty.txt": b""}
+            for data in tree.values():
+                v.upload(data)
+            note("(e) a zero-byte file is accepted by POST /v2/files", "CONFIRMED")
+            sent = []
+            real = v._call
+            v._call = lambda *a, **k: (sent.append((k.get("body") or {}).get("projectSettings")), real(*a, **k))[1]
+            try:
+                dep = v.deploy(project, pv.file_entries(tree))
+                note("projectSettings {framework null, buildCommand '', installCommand '', outputDirectory '.'} accepted",
+                     "CONFIRMED" if sent[-1] == pv.STATIC_SETTINGS and len(sent) == 1 else "NOT CONFIRMED")  # fmt: skip
+            finally:
+                v._call = real
             note("(e) by-SHA file entries {file, sha, size} on POST /v13/deployments, target production", "CONFIRMED")
             dep = v.wait(dep)
-            note("deployment status GET /v13/deployments/<id> reaches READY", "CONFIRMED")
+            note("deployment status GET /v13/deployments/<id> reaches READY with aliasAssigned", "CONFIRMED")
+            raw = v._call("GET", f"/v13/deployments/{dep['id']}")
+            note("the deployment answer carries the `aliasAssigned` field", "CONFIRMED" if "aliasAssigned" in raw else "NOT CONFIRMED",
+                 "" if "aliasAssigned" in raw else "Bird then reads the alias list and relies on its own check of the page")  # fmt: skip
             host = pv.address(dep, project["name"])
             note("(f) the deployment lists the production domain (alias)", "CONFIRMED" if host else "NOT CONFIRMED",
                  (host or "no alias returned: Bird would show « adresse non confirmée »"))  # fmt: skip
@@ -128,6 +150,8 @@ def main(argv=None) -> int:
                      "CONFIRMED" if check["ok"] else "NOT CONFIRMED", "" if check["ok"] else str(check.get("why")))  # fmt: skip
                 if check["ok"]:
                     note("the page served is byte-for-byte the file sent", "CONFIRMED" if check.get("exact") else "NOT CONFIRMED")
+                note("with a public/ folder and a failing build script, the root is served as uploaded (no build ran)",
+                     "TO CHECK BY HAND", f"open https://{host}/public/in-public.txt (expected 200) and https://{host}/in-public.txt (expected 404)")  # fmt: skip
         except pv.VercelError as e:
             note("upload / deployment", "NOT CONFIRMED", f"{e.code} {e.status}")
     finally:

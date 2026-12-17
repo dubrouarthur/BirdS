@@ -39,6 +39,11 @@ class FakeVercel:
         self.taken: set[str] = set()  # <name>.vercel.app already used by someone else
         self.polls_before_ready = 1
         self.protected = False
+        self.alias_polls = 1  # polls where the build is READY and the address not assigned yet
+        self.selection = "all"  # what the person chose at install: "all" or "selected" projects
+        self.no_sso = False  # the account may not set the protection through an integration
+        self.refuse_pinned = False  # Vercel answers 400 to the pinned project settings
+        self.settings_seen: list[dict] = []
         self.no_long_token = False  # an integration set to short-lived tokens only
 
     # -- helpers
@@ -86,6 +91,9 @@ class FakeVercel:
             return self._deploy(json.loads(request.content), q)
         if path.startswith("/v13/deployments/") and method == "GET":
             return self._poll(path.rsplit("/", 1)[1])
+        if path.startswith("/v1/integrations/configuration/") and method == "GET":
+            return self._j(200, {"id": path.rsplit("/", 1)[1], "projectSelection": self.selection,
+                                 "scopes": ["read-write:project", "read-write:deployment"]})
         if path.startswith("/v1/integrations/configuration/") and method == "DELETE":
             self.removed.append(path.rsplit("/", 1)[1])
             return httpx.Response(204)
@@ -97,7 +105,11 @@ class FakeVercel:
         if form.get("client_id") != CLIENT_ID or form.get("client_secret") != CLIENT_SECRET:
             return self._j(401, {"error": "invalid_client"})
         if form.get("grant_type") == "client_credentials":
-            if not self.short_lived or form.get("installation_id") != INSTALL or "token" in self.fail:
+            if "token_busy" in self.fail:
+                return self._j(503, {"error": "temporarily_unavailable"})
+            if not self.short_lived:
+                return self._j(400, {"error": "unsupported_grant_type"})
+            if form.get("installation_id") != INSTALL or "token" in self.fail:
                 return self._j(400, {"error": "invalid_grant"})
             return self._j(200, {"access_token": SHORT, "token_type": "Bearer", "expires_in": 3600,
                                  "installation_id": INSTALL, "user_id": "usr_1", "team_id": self.team,
@@ -111,7 +123,9 @@ class FakeVercel:
     def _create(self, body: dict) -> httpx.Response:
         if "scope" in self.fail:
             return self._err(403, "forbidden")
-        assert body["framework"] is None and body["ssoProtection"] is None
+        if self.no_sso and "ssoProtection" in body:
+            return self._err(403, "forbidden")
+        assert body["framework"] is None and body.get("ssoProtection") is None
         name = body["name"]
         if any(p["name"] == name for p in self.projects.values()):
             return self._err(409, "conflict")
@@ -131,7 +145,14 @@ class FakeVercel:
 
     def _deploy(self, body: dict, q: dict) -> httpx.Response:
         assert q.get("skipAutoDetectionConfirmation") == ["1"]
-        assert body["target"] == "production" and body["projectSettings"] == {"framework": None}
+        assert body["target"] == "production"
+        self.settings_seen.append(body["projectSettings"])
+        pinned = {"framework": None, "buildCommand": "", "installCommand": "", "outputDirectory": "."}
+        if body["projectSettings"] == pinned:
+            if self.refuse_pinned:
+                return self._err(400, "bad_request")
+        else:
+            assert body["projectSettings"] == {"framework": None}
         proj = self.projects.get(body["project"])
         if proj is None or "deploy" in self.fail:
             return self._err(400, "bad_request")
@@ -156,9 +177,14 @@ class FakeVercel:
             return self._j(200, {"id": did, "readyState": "ERROR", "alias": []})
         if d["polls"] < self.polls_before_ready:
             return self._j(200, {"id": did, "readyState": "BUILDING", "alias": []})
+        ready = {"id": did, "readyState": "READY", "url": f"{d['name']}-abc123.vercel.app",
+                 "alias": [d["host"], f"{d['name']}-git-main.vercel.app"]}
+        if "alias" in self.fail:
+            return self._j(200, {**ready, "aliasAssigned": False, "aliasError": {"code": "x", "message": "y"}})
+        if d["polls"] < self.polls_before_ready + self.alias_polls:
+            return self._j(200, {**ready, "aliasAssigned": False, "aliasError": None})  # built, not served yet
         self.sites[d["host"]] = d["files"]
-        return self._j(200, {"id": did, "readyState": "READY", "url": f"{d['name']}-abc123.vercel.app",
-                             "alias": [d["host"], f"{d['name']}-git-main.vercel.app"]})
+        return self._j(200, {**ready, "aliasAssigned": True, "aliasError": None})
 
     def _site(self, host: str, path: str) -> httpx.Response:
         if self.protected:

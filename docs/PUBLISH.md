@@ -23,13 +23,16 @@ Testé : `tests/test_publish_web.py` (`test_everything_is_dormant…`, `test_the
 | --- | --- |
 | `BIRD_VERCEL_CLIENT_ID`, `BIRD_VERCEL_CLIENT_SECRET` | l'intégration Vercel de Bird ; les deux activent la fonction |
 | `BIRD_VERCEL_INTEGRATION_SLUG` | le nom court de l'intégration dans l'adresse d'installation (défaut `askbird`) |
-| `BIRD_VERCEL_STATE_OPTIONAL=1` | à poser seulement si la sonde montre que Vercel ne renvoie pas `state` : la liaison repose alors sur le cookie HttpOnly seul |
+| `BIRD_VERCEL_STATE_OPTIONAL=1` | **dangereux, provisoire, jamais durable en production** : accepte un retour sans `state`, sur le cookie HttpOnly seul. L'accord n'est alors plus lié à l'onglet qui l'a demandé (un code obtenu ailleurs pourrait être rattaché au compte d'une personne qui vient de cliquer « Connecter Vercel »). À n'utiliser que le temps de corriger l'adresse d'installation si la sonde montre que `state` ne revient pas ; à retirer ensuite |
 | `BIRD_PUBLISH_BETA_EMAILS` | bêta : liste d'adresses séparées par des virgules (casse ignorée). Tant qu'elle est posée, seuls ces comptes connectés voient « Publier » ; pour tous les autres, mêmes réponses que fonction éteinte (404 `publish_off`, pas de bouton, pas de bloc dans Réglages). Absente ou vide : ouverte à tous les comptes |
-| `BIRD_PUBLISH_LIMIT` | nombre d'apps en ligne par compte (défaut 10, de 1 à 200) |
+| `BIRD_PUBLISH_LIMIT` | nombre d'apps par compte (défaut 10, de 1 à 200) : compte tout ce qui n'est pas « retiré du web » (en ligne, à vérifier, publication interrompue), vérifié à la carte **et** à l'exécution |
 | `BIRD_PUBLIC_URL`, `BIRD_STUDIO_KEY` | déjà utilisés par GitHub : adresse publique pour le retour OAuth, clé de scellement |
 
-Aucune migration : la connexion est un enregistrement scellé du magasin de connecteurs existant
-(`public.bird_connectors`, identifiant `publish-vercel`), jamais listé parmi les connecteurs du chat. Le plan
+Aucune migration n'est nécessaire : la connexion est un enregistrement scellé du magasin de connecteurs existant
+(`public.bird_connectors`, identifiant `publish-vercel`), jamais listé parmi les connecteurs du chat.
+Une migration **facultative** est fournie, non appliquée : `deploy/supabase/migrations/20261217100000_publish_quota.sql`
+sort l'enregistrement du quota de 20 connecteurs (dans les deux sens). Sans elle tout fonctionne ; l'enregistrement
+compte simplement pour un des 20. Le plan
 d'accès (`Access`) n'a pas de drapeau « publier » : il demanderait une migration ; la limite passe par
 `BIRD_PUBLISH_LIMIT`.
 
@@ -73,7 +76,36 @@ Le contrat est celui de GitHub (`birds/web/codegit_web.py`) : **préparer** rend
 - **Compte Bird obligatoire** (401 `account_required`) ; écriture seulement depuis la même origine ; le projet d'une
   autre personne est introuvable (404).
 - **OAuth** : `state` signé lié au compte et à un nonce posé en cookie HttpOnly sur le chemin du retour ; un
-  changement de compte pendant l'accord arrête tout avant l'échange.
+  changement de compte pendant l'accord arrête tout avant l'échange. `/oauth/start` ne pose ce cookie que pour une
+  navigation venue de Bird (`Sec-Fetch-Site` `same-origin` ou absent) : une autre page ne peut pas le planter. Tout
+  refus (pas de compte, autre origine, trop d'essais, accord refusé, lien expiré) est dit sur la page de l'onglet,
+  dans la langue et le thème de Bird, et la fenêtre « Publier » le reprend (annulé / expiré / non abouti).
+- **Fichiers servis tels quels** : chaque déploiement fixe `projectSettings` (`framework: null`, `buildCommand: ""`,
+  `installCommand: ""`, `outputDirectory: "."`) pour qu'un dossier `public/` ou un script `build` ne change pas ce
+  qui est servi. Si Vercel refuse ces réglages : un arbre simple repart avec `framework: null` seul ; un arbre qui
+  contient `package.json`, `vercel.json` ou `public/` n'est pas publié (`vercel_settings`).
+- **Adresse attribuée** : Bird attend `READY` **et** `aliasAssigned` avant de lire la page ; `aliasError` arrête
+  (`vercel_alias`, la version précédente reste en ligne) ; la lecture est réessayée tant que la page servie n'est
+  pas octet pour octet celle envoyée.
+- **Autre connexion** : `meta["publish"]` garde l'empreinte de l'installation. Après une reconnexion à un autre
+  compte Vercel, « Retirer du web » refuse (`other_connection`, jamais « retirée » sur un 404 avalé) et « Publier »
+  repasse par une carte « nouvelle app » qui le dit. Une mise à jour dont le projet a disparu s'arrête
+  (`vercel_gone`) : rien n'est créé sans une nouvelle carte.
+- **Première publication interrompue** : l'identifiant du projet est gardé dès sa création (état `pending`) ; la
+  reprise met à jour ce projet, il compte dans la limite et peut être retiré.
+- **Déconnexion pendant une publication** : la fin de la publication relit l'enregistrement et ne réécrit jamais le
+  secret scellé ; une déconnexion ou une reconnexion faite entre-temps reste. La liste « Créé par Bird » est tenue
+  sous 3000 octets (lignes compactes, les apps retirées les plus anciennes sortent d'abord).
+- **Refus 403** : Bird lit `projectSelection` de l'installation (`GET /v1/integrations/configuration/{id}`).
+  « Autorisez Tous les projets » (`vercel_scope`) n'est dit que si elle vaut `selected` ; sinon `vercel_forbidden` :
+  un refus dont Bird ne connaît pas la raison, dit tel quel. Ce que Vercel répond (statut, code, phrase sans
+  identifiant) et tout refus du point de jeton (type de demande, mot d'erreur) vont au journal `birds.publish`.
+  D'après la documentation, le jeton rendu par `/v2/oauth/access_token` (échange du code ou `client_credentials`)
+  s'utilise tel quel en `Authorization: Bearer`, et `teamId` en paramètre cible l'espace ; elle ne dit pas ce qui
+  cause un 403 à la création d'un projet.
+- **Jeton** : un refus du jeton de courte durée (`invalid_grant`…) lit « connexion expirée » ; une panne passagère
+  du point de jeton lit « Vercel ne répond pas » ; le jeton d'installation n'est réessayé que si Vercel dit ne pas
+  connaître ce type de demande.
 - **Secrets** : le jeton d'installation est scellé côté serveur (`studio/seal.py`) ; il n'atteint ni le navigateur
   ni le modèle. Les réponses ne portent qu'un nom d'espace et des adresses.
 - **Sorties** : uniquement `api.vercel.com` et l'adresse `*.vercel.app` rendue par Vercel pour la vérification, par
@@ -93,7 +125,7 @@ Le contrat est celui de GitHub (`birds/web/codegit_web.py`) : **préparer** rend
   confirmation.
 
 - **Nouvelle version** : dès que Bird a une version de plus que ce qui est en ligne, la puce dit
-  « N modifications à publier » ; un clic ouvre la carte de la nouvelle version (même projet Vercel, même adresse).
+  « N versions à publier » (sur une rangée étroite : le pictogramme et le nombre) ; un clic ouvre la carte de la nouvelle version (même projet Vercel, même adresse).
 - **Carte « En ligne » dans le chat** : sous la carte de l'app, à chaque tour qui la fait évoluer : l'adresse, le
   retard, et les suites « Publier la nouvelle version », « Ouvrir », « Gérer ». Rien n'est ajouté tant que l'app
   n'est pas en ligne.
@@ -125,7 +157,10 @@ lien « Voir les conditions de Vercel » (https://vercel.com/pricing, nouvel ong
 (`tests/publish_fakes.py`) : routes, refus, scellement, hôtes de sortie, et le parcours complet dans un vrai
 navigateur (`tests/test_publish_e2e.py`, `scripts/publish_e2e.js`).
 
-**Non vérifié sur le vrai service** (aucune intégration enregistrée, aucun compte de test) ; la sonde les tranche :
+**Vu en production par le propriétaire** (17/12/2026, rapporté, non rejoué ici) : l'adresse d'installation, le renvoi
+de `state`, l'échange du code et l'enregistrement de la connexion fonctionnent.
+
+**Non vérifié sur le vrai service** ; la sonde les tranche :
 
 - (a) une intégration non revue peut être installée par un compte hors de l'équipe de Bird ;
 - (b) la forme de l'adresse d'installation `https://vercel.com/integrations/<slug>/new?state=…` et le renvoi de `state` ;
@@ -137,7 +172,17 @@ navigateur (`tests/test_publish_e2e.py`, `scripts/publish_e2e.js`).
 - `ssoProtection: null` à la création rend bien l'adresse publique (sinon la vérification échoue et Bird le dit) ;
 - le jeton de courte durée (`grant_type=client_credentials` + `installation_id`) ; à défaut Bird utilise le jeton
   scellé de l'installation ;
-- le nom de l'espace (`GET /v2/teams/{id}`, `GET /v2/user`) : sans droit, la ligne reste « Connecté » sans nom.
+- le nom de l'espace (`GET /v2/teams/{id}`, `GET /v2/user`) : sans droit, la ligne reste « Connecté » sans nom ;
+- `projectSettings` avec `buildCommand: ""` / `installCommand: ""` / `outputDirectory: "."` : la documentation décrit
+  ces surcharges, la forme « chaîne vide » n'est pas confirmée (la sonde déploie un arbre avec `public/`, un script
+  `build` qui échoue et un fichier vide) ;
+- `aliasAssigned` dans la réponse de `GET /v13/deployments/{id}` (sans ce champ, Bird lit la liste `alias` et s'en
+  remet à sa propre lecture de la page) ;
+- le paramètre `next` du retour (Bird finit sur sa page et ne le suit pas) ; l'adresse de retour enregistrée doit
+  être exactement `BIRD_PUBLIC_URL` + `/api/publish/vercel/oauth/callback` (même hôte que la page : `www` compris) ;
+- les codes d'erreur du point de jeton (seul `invalid_grant` est lu comme « connexion expirée ») ;
+- la cause du 403 vu en production à la création d'un projet (installation « tous les projets », droits projets et
+  déploiements en lecture-écriture) : inconnue à ce jour, le journal la donnera au prochain essai.
 
 ## Essayer en local
 

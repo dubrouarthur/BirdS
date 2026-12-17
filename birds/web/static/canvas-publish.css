@@ -5,10 +5,20 @@
 .cv-pubchip { flex: none; gap: 7px; margin-inline-start: 6px; white-space: nowrap; }
 .cv-pubchip .icon { inline-size: 15px; block-size: 15px; }
 .cv-publed { flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--eco); }
-.cv-pubchip.is-behind .cv-publed, .cv-pubchip.pb-unsure .cv-publed { background: transparent; box-shadow: inset 0 0 0 2px var(--warn-ink); }
+.cv-pubchip.is-behind .icon, .cv-pubchip.pb-unsure .icon { color: var(--warn-ink); }
+.cv-pubchip-n { display: none; font-weight: 650; }
+/* a narrow row (a phone, or the canvas beside the chat): the glyph, and the count of versions to publish; the full
+   sentence stays the button's name and its tooltip */
 @media (max-width: 640px) {
-  .cv-pubchip.is-publish, .cv-pubchip.is-behind { inline-size: 36px; padding: 0; justify-content: center; }
-  .cv-pubchip.is-publish .cv-pubchip-text, .cv-pubchip.is-behind .cv-pubchip-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cv-pubchip:is(.is-publish, .is-behind, .pb-unsure) { min-inline-size: 36px; padding-inline: 9px; justify-content: center; gap: 5px; }
+  .cv-pubchip:is(.is-publish, .is-behind, .pb-unsure) .cv-pubchip-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cv-pubchip.is-behind .cv-pubchip-n { display: inline; }
+  .cv-pubslot:not(:empty) + span { display: none; } /* the file count is already in the panel's heading: the row fits */
+}
+@container cvpanel (max-width: 700px) {
+  .cv-pubchip:is(.is-publish, .is-behind, .pb-unsure) { min-inline-size: 36px; padding-inline: 9px; justify-content: center; gap: 5px; }
+  .cv-pubchip:is(.is-publish, .is-behind, .pb-unsure) .cv-pubchip-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cv-pubchip.is-behind .cv-pubchip-n { display: inline; }
 }
 
 /* the dialog: 560 px on a desk, a full-height sheet on a phone */
@@ -103,7 +113,8 @@
 .pb-set { margin: 0 0 18px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .pb-set[hidden] { display: none; }
 .pb-set-title { margin: 0 0 10px; font-size: 0.78rem; font-weight: 550; letter-spacing: 0.02em; color: var(--muted); }
-.pb-set-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.pb-set-head { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; justify-content: space-between; }
+.pb-set-head .btn { flex: none; white-space: nowrap; }
 .pb-set-id { min-width: 0; }
 .pb-set-name { margin: 0; font-size: 0.98rem; font-weight: 600; }
 .pb-set-state { margin: 2px 0 0; font-size: 0.84rem; line-height: 1.45; color: var(--ink-2); }

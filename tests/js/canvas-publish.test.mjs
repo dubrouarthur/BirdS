@@ -110,3 +110,29 @@ test("« il y a 2 min »", () => {
   assert.equal(P.ago(0, 7300, "en"), "2 h ago");
   assert.equal(P.ago(0, 200000, "fr"), "il y a 2 j");
 });
+
+test("review: a publication that never went online still says « Publier »; one word for the count", () => {
+  assert.equal(P.chipOf({ publication: { state: "pending" }, behind: 2 }).kind, "publish");
+  for (const lang of ["fr", "en"]) {
+    const s = P.PUB_STRINGS[lang];
+    for (const k of ["pub.chip.behind", "pub.chip.behind.one", "pub.c.behind", "pub.m.behind"]) assert.match(s[k], /version/);
+    assert.ok(!Object.values(s).some((v) => /modification|\bchanges? to publish/.test(v)));
+  }
+});
+
+test("review: « Ce que Bird voit » says the access really given, and no read Bird does not do", () => {
+  const { fr, en } = P.PUB_STRINGS;
+  assert.match(fr["pub.fact.sees.v"], /créer et modifier des projets et des mises en ligne/);
+  assert.match(en["pub.fact.sees.v"], /create and change projects and deployments/);
+  assert.ok(!/La liste de vos projets|list of your projects/.test(fr["pub.fact.sees.v"] + en["pub.fact.sees.v"]));
+  assert.ok(!/depuis « Publier »|from “Publish”/.test(fr["pub.m.dis.gone"] + en["pub.m.dis.gone"])); // no button that is not there
+});
+
+test("review: the tab's answer is cancelled, expired, or simply not finished; cut lists say how many are left", () => {
+  assert.deepEqual(["declined", "state", "exchange", "store", "account", "rate"].map(P.noteOf), ["declined", "lost", "failed", "failed", "failed", "failed"]);
+  assert.deepEqual(P.cut(["a", "b", "c"], 2), { shown: ["a", "b"], rest: 1 });
+  assert.deepEqual(P.cut(undefined, 4), { shown: [], rest: 0 });
+  const page = readFileSync(new URL("../../birds/web/static/publish-done.js", import.meta.url), "utf8");
+  for (const word of ["declined", "state", "account", "origin", "rate", "failed"]) assert.match(page, new RegExp(`\\b${word}: fr \\?`));
+  assert.match(page, /bird\.prefs/);
+});

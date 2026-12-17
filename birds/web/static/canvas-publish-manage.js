@@ -36,7 +36,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
 
   function head(pub) {
     const on = pub.state === "live", n = Number(status.behind) || 0;
-    const word = pub.state === "offline" ? t("pub.m.offline") : !on ? t("pub.chip.unverified")
+    const word = pub.state === "offline" ? t("pub.m.offline") : pub.state === "pending" ? t("pub.failed") : !on ? t("pub.chip.unverified")
       : n ? t(n === 1 ? "pub.chip.behind.one" : "pub.chip.behind", { n }) : t("pub.chip.live");
     return h("div", { class: "pb-m-head" },
       h("span", { class: `cv-publed${on && !n ? "" : " pb-late"}`, "aria-hidden": "true" }),
@@ -89,7 +89,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
           } catch (e) {
             yes.disabled = no.disabled = false;
             yes.removeAttribute("aria-busy");
-            err.textContent = e.detail?.message || e.message || t("pub.set.err");
+            err.textContent = e.detail?.message || t("pub.set.err");
             err.hidden = false;
           }
         } });
@@ -109,7 +109,8 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
       row("pub.m.where", `Vercel${pub.team ? ` · ${t("pub.team", { team: pub.team })}` : ""}`),
       pub.github?.repo && row("pub.m.code", `GitHub · ${pub.github.repo}`),
       row("pub.card.cost", t("pub.card.cost.v"), " ", h("a", { class: "pb-link", href: pd.TERMS, target: "_blank", rel: "noopener noreferrer", text: t("pub.terms") })));
-    const off = on && danger({
+    const linked = !!status.vercel?.connected;
+    const off = on && linked && danger({
       k: "pub-m-off", label: t("pub.m.off"), ask: t("pub.m.off.ask", { host: pub.host || "" }), doneText: t("pub.m.off.done"),
       run: async () => {
         const want = { project: ctx.project, action: "unpublish" };
@@ -119,6 +120,7 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
         kit.tell(ctx.project, status);
         shown = "versions";
         draw();
+        (body.querySelector('[data-k="pub-m-again"]') || body.querySelector("#pb-tab-versions"))?.focus();
       },
     });
     const dis = status.vercel?.connected && danger({
@@ -127,12 +129,16 @@ export async function openManage(ctx, kit, { tab = "versions" } = {}) {
         await kit.api(ctx, "/api/publish/vercel/disconnect", { confirm: true });
         status = { ...status, vercel: { connected: false } };
         draw();
+        body.querySelector('[data-k="pub-m-reconnect"]')?.focus();
       },
     });
+    // disconnected: the way back is here, in one click (the checklist of « Publier », line 1)
+    const back = !linked && h("button", { type: "button", class: "btn btn-outline btn-small", "data-k": "pub-m-reconnect", text: t("pub.m.reconnect"),
+      onclick: () => { dialog.close(); kit.openPublish(ctx); } });
     return [rows,
       off && h("section", { class: "pb-m-zone" }, h("h3", { class: "pb-m-h", text: t("pub.m.off") }), h("p", { class: "pb-note", text: t("pub.m.off.what") }), off),
       h("section", { class: "pb-m-zone" }, h("h3", { class: "pb-m-h", text: t("pub.m.account") }),
-        h("p", { class: "pb-note", text: status.vercel?.connected ? t("pub.m.dis.what") : t("pub.m.dis.gone") }), dis)];
+        h("p", { class: "pb-note", text: linked ? t("pub.m.dis.what") : t("pub.m.dis.gone") }), dis, back)];
   }
 
   function draw() {
