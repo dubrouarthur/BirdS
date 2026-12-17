@@ -617,10 +617,19 @@ _REWRITE = ("This exact change was not applied again. The project is unchanged. 
 
 
 def _target(name: str, args: dict) -> str:
-    """What a call looks at, for the progress count: a path, a command, a search."""
+    """What a call looks at, for the progress count: a path (and, for a read, the lines asked: the next page of a
+    long file is new), a command, a search; the to-do list as sent (a status that changes is a step forward) and the
+    checks a page check plays. The same call sent again is the same target: only that counts as nothing new."""
+    if name in ("todo_write", "check_page") and args:
+        body = args.get("todos") if name == "todo_write" else args
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+        return f"{name}:{digest[:16]}"
     for k in ("path", "command", "text", "from", "since"):
         if args.get(k):
-            return f"{name}:{args[k]}"
+            span = ""
+            if k == "path" and (args.get("from_line") is not None or args.get("to_line") is not None):
+                span = f":{args.get('from_line') or ''}-{args.get('to_line') or ''}"
+            return f"{name}:{args[k]}{span}"
     return name
 
 
