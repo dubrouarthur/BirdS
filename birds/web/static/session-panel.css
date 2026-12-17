@@ -130,3 +130,12 @@ a.sp-link:hover span{text-decoration:underline}
 .sp-settings:not([hidden]) { display:inline-flex; align-items:center; gap:.4rem; color:var(--link); border:1px solid var(--line); font-size:var(--fs-s); font-weight:550; padding-inline:.65rem; min-block-size:44px; }
 .sp-settings .icon { inline-size:1.03rem; block-size:1.03rem; }
 @media(max-width:355px) { .sp-settings .icon {display:none} }
+
+/* « Paramètres de la sandbox »: open on the click, waiting line first, then the project's or the account's VM settings */
+.sbx-dialog{inline-size:min(36rem,calc(100vw - 24px))}
+.sbx-body{max-block-size:calc(100dvh - 26px);padding:clamp(14px,4vw,24px);overflow:auto;overscroll-behavior:contain}
+.sbx-status{display:flex;align-items:center;gap:10px;min-block-size:44px;color:var(--ink-2)}
+.sbx-status .icon{flex:none}
+.sbx-status[role="alert"] .icon{color:var(--warn-ink)}
+.sbx-body > .btn{justify-self:start;min-block-size:44px}
+.sbx-account{display:grid;gap:var(--sp-3);min-inline-size:0}

@@ -873,7 +873,10 @@ def test_static_payload_budget():
     assert preview.name not in assets.static_graph("app.js")
     revisions.add(preview)
     actions = STATIC_DIR / "session-actions.js"
-    assert actions.stat().st_size < 7_500
+    # One sandbox-settings dialog for every entry: loading line, retry, then the project's or the account's VM.
+    # Review round (17/12/2026): the chat by its id (a newer copy from another tab keeps the dialog working), the focus
+    # kept after « Réessayer », the retry waiting for the snapshot read again. Measured 9242.
+    assert actions.stat().st_size < 9_842
     assert actions.name not in assets.static_graph("app.js")
     revisions.add(actions)
     # Text ranges, paragraph controls and object positioning load only inside the editor.
@@ -948,7 +951,9 @@ def test_static_payload_budget():
     revisions |= page_preview
     # The project web settings dialog and its styles load only after a click in the Session panel.
     web_settings = {STATIC_DIR / name for name in ("env-settings.js", "env-settings.css")}
-    assert sum(p.stat().st_size for p in web_settings) < 10_500
+    # + after a failed save the focus goes back to « Enregistrer », to « Annuler » on a conflict (17/12/2026).
+    # Measured 10568.
+    assert sum(p.stat().st_size for p in web_settings) < 11_168
     revisions |= web_settings
     # Cloud controls load after the environment request, even inside Session. The canvas and
     # charts can load on demand or during idle time, but never block the chat or its engine.
@@ -1524,7 +1529,10 @@ def test_static_payload_budget():
     # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
     # Write-path fixes (17/12/2026): module scripts and a page that is a script in the bundler, the refusals said in
     # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
-    assert total < 4482731, f"static payload is {total} bytes"
+    # Sandbox settings: one dialog for every entry, its loading and retry lines, the account's private VM inside it,
+    # the plan hint of the public sandbox, and their bilingual labels (+2.3 kB). Measured 4484436.
+    # Its review round: the switch dimmed while it saves, the focus kept on it (app.css +0.1 kB). Measured 4484541.
+    assert total < 4485141, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

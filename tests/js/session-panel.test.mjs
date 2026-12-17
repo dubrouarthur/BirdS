@@ -557,7 +557,35 @@ test("Session separates the latest command from available and active sandboxes i
     }
     assert.ok(!block({ mode:"local" }).summary.includes(shared));
     assert.ok(!block({ ...machine, fallback:"atelier_off" }).summary.includes(vm));
-    assert.match(tr(lang, "env.choose"), /Web.*API|web.*API/);
+    assert.equal(tr(lang, "web.manage"), lang === "fr" ? "Paramètres de la sandbox" : "Sandbox settings");
     assert.match(tr(lang, "env.choose.note"), /proje.*API.*GitHub/);
   }
+});
+
+test("« Paramètres de la sandbox » always has somewhere to go: the project's VM, the account's VM, or a wait", () => {
+  const PROJECT = { id: PID, name: "Loire", branch: "main" };
+  const run = { role: "assistant", id: "t1", status: "done", steps: [{ tool: "run_python", status: "done", info: { runner: true } }] };
+  const target = (env, state, project = null) => {
+    const page = { ...D.pageOf({ turns: [run] }), project };
+    return D.settingsTarget(D.view(env ? { environment: env } : null, page), state, !!project);
+  };
+  // A chat without a project, on the private VM: the account's settings (Réglages › Sandbox), never the Git menu.
+  const vm = { kind: "dedicated", mode: "online", state: "unavailable", issue: "idle", can_configure_project: true };
+  const chat = target(vm, "ok");
+  assert.equal(chat.kind, "account");
+  assert.equal(chat.row.setup, true);
+  // A project whose policy is known: its own controls, with the terminal's network line for the dialog.
+  const project = { ...vm, state: "ready", network: { level: "none", declared: "none" }, public_web: { mode: "ask", hosts: [], max_hosts: 8 }, package_access: true };
+  const own = target(project, "ok", PROJECT);
+  assert.equal(own.kind, "project");
+  assert.equal(own.row.kind, "web");
+  assert.ok(own.row.terminal);
+  // Clicked while the snapshot is (re)loading: the dialog waits; a failure is said, not swallowed.
+  for (const state of ["idle", "loading"]) assert.equal(target(null, state, PROJECT).kind, "wait");
+  assert.equal(target(null, "error", PROJECT).kind, "error");
+  // A refresh in flight does not hide a policy already known, and a chat never waits for the snapshot.
+  assert.equal(target(project, "loading", PROJECT).kind, "project");
+  for (const state of ["idle", "loading", "error"]) assert.equal(target(null, state).kind, "account");
+  // A project the snapshot gives no policy for (no private VM behind it): the account's page says what to do.
+  assert.equal(target({ kind: "shared", mode: "online", state: "ready" }, "ok", PROJECT).kind, "account");
 });

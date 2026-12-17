@@ -339,19 +339,19 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
   assert.ok(await choose.isVisible());
   assert.ok(await block.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await shot("before-project-limit");
+  // Without a project « Configurer » opens the account's VM settings (Réglages › Sandbox) in a dialog, never the Git
+  // menu (seen in production on 17/12/2026). Signed out here: the dialog says how to reach them.
   await configure.click();
-  const create = page.locator('[data-act="rp-new"]');
-  await create.waitFor();
+  const vm = page.locator(".sbx-dialog");
+  await vm.waitFor();
+  assert.match(await vm.locator("h2").innerText(), /Paramètres de la sandbox|Sandbox settings/);
+  await vm.getByRole("button", { name: /Se connecter|Sign in/ }).waitFor();
+  assert.equal(await page.locator("#rp-menu:not([hidden])").count(), 0);
   assert.equal(created,0);
-  await create.click();
-  await page.locator("#rp-menu").waitFor({state:"hidden"});
-  await page.locator("#live").filter({hasText:"Loire"}).waitFor({state:"attached"});
-  await dialog.waitFor();
-  assert.match(await dialog.innerText(), /Loire/);
-  assert.equal(created,1);
   assert.equal(sent.length,7);
   await page.keyboard.press("Escape");
-  await dialog.waitFor({state:"hidden"});
+  await vm.waitFor({state:"hidden"});
+  assert.ok(await configure.evaluate(el => el === document.activeElement));
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", width, lang, theme);

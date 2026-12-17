@@ -88,20 +88,30 @@ const route = () => activeMode() === "server" && !state.health?.models_off
 const projectKey = (c, p) => `${c?.id || ""}|${p?.id || ""}`;
 const snapshotKey = (c, p) => projectKey(c, p) + (p ? "|" + route() : "");
 
+// Only a project dialog depends on this snapshot. The account's settings, and a dialog still waiting for its target,
+// stay open through a refresh; another conversation or account closes them (changed(), bird:account).
+const dropProjectDialog = () => ui.webDialog?.dataset.target === "project" && ui.webDialog.close();
+
 function resetSnapshot(key) {
-  ui.webDialog?.close();
+  dropProjectDialog();
   ++ui.asked;
   Object.assign(ui, { snap: null, snapFor: key, snapState: "idle" });
 }
 
-async function loadSnapshot(force = false) {
+// The request in flight is shared: « Paramètres de la sandbox » waits for it instead of answering nothing.
+function loadSnapshot(force = false) {
   const conv = state.conv;
   const p = project();
   const key = snapshotKey(conv, p);
   if (ui.snapFor !== key) resetSnapshot(key);
-  if (ui.snapState === "loading" || (!force && ui.snapState === "ok")) return;
-  const mine = ++ui.asked;
+  if (ui.snapState === "loading") return ui.pending;
+  if (!force && ui.snapState === "ok") return Promise.resolve();
   ui.snapState = "loading";
+  return (ui.pending = fetchSnapshot(key, p));
+}
+
+async function fetchSnapshot(key, p) {
+  const mine = ++ui.asked;
   try {
     const r = await fetch("/api/session/state", { method: "POST", headers: ui.headers(), signal:AbortSignal.timeout(10000),
       body: JSON.stringify({ ...(p ? { project: p.id, model: route() } : {}), lang: lang(), have: D.haveOf(ui.snap) }) });
@@ -112,12 +122,12 @@ async function loadSnapshot(force = false) {
     if (mine !== ui.asked) return;
     ui.snap = D.mergeSnapshot(ui.snap, next);
     if (!next?.environment || !ui.snap?.environment) throw new Error("session");
-    if (!D.networkPolicy(ui.snap?.environment)) ui.webDialog?.close();
+    if (!D.networkPolicy(ui.snap?.environment)) dropProjectDialog();
     ui.snapState = "ok";
   } catch {
     if (mine !== ui.asked) return;
     ui.snap = null;
-    ui.webDialog?.close();
+    dropProjectDialog();
     ui.snapState = "error";
   }
   draw();
@@ -184,8 +194,8 @@ const RENDER = {
     h("ul", { class: "sp-rows" }, b.rows.map((r) =>
       r.kind === "pair" ? pair(r)
         : r.kind === "web" || r.setup ? h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": r.setup ? "env-project" : "env-web", "aria-haspopup": "dialog",
-            onclick: () => manageWeb(r) }, ic("gear"),
-            h("span", { class: "sp-item-text" }, h("span", { text: T(r.setup ? "env.choose" : r.policy.packages != null ? "web.manage" : "web.title") }), h("span", { class: "sp-meta", text: r.value }),
+            onclick: (e) => manageWeb(e.currentTarget) }, ic("gear"),
+            h("span", { class: "sp-item-text" }, h("span", { text: T(r.setup || r.policy.packages != null ? "web.manage" : "web.title") }), h("span", { class: "sp-meta", text: r.value }),
               r.pending && h("span", { class: "sp-meta", text: r.pending })), ic("caret")))
         : r.icon === "key" && $("nav-connectors") && b.rows.some(x => x.kind === "web") ?
           h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-access",
@@ -299,7 +309,7 @@ function draw() {
   config.hidden = !settings;
   config.title = config.ariaLabel = settings?.setup || cloud ? label + " · " + T("web.manage") : label;
   config.querySelector("span").textContent = label;
-  config.onclick = settings ? () => manageWeb(settings, config) : null;
+  config.onclick = settings ? () => manageWeb(config) : null;
   const show = offered() && v.show && state.view === "chat";
   chip.hidden = !show;
   chip.dataset.dot = v.chip.dot;
@@ -324,10 +334,6 @@ function draw() {
     return;
   }
   if (!ui.open) return;
-  if (ui.configure && ui.snapState === "ok") {
-    if (ui.configure === key && settings && !settings.setup) manageWeb(settings, config);
-    ui.configure = null;
-  }
   const sig = JSON.stringify([v.blocks, ui.snapState, mode(), ui.earlier, ui.finished, ui.sheetOpen, ui.allSources, state.busy, folded(), lang()]);
   if (sig !== ui.drawn) {
     ui.drawn = sig;
@@ -363,12 +369,12 @@ function soon(ms = 120) {
 }
 
 
-async function manageWeb(row, trigger) {
-  const key = ui.snapFor;
+// « Paramètres de la sandbox » (header, Environment row): the dialog opens at once and says what it waits for.
+async function manageWeb(trigger) {
   const m = await actions().catch(() => null);
   if (!m) return toast(T("offline"));
-  if (key === ui.snapFor && ui.open)
-    return m.manageWeb({ ui, panel, body, project, snapshotKey, draw, close, T }, row, trigger);
+  m.openSettings({ ui, panel, chip, project, snapshotKey, draw, T, load: loadSnapshot,
+    target: () => D.settingsTarget(D.view(ui.snap, page()), ui.snapState, !!project()) }, trigger);
 }
 
 function stopWork() {
@@ -420,7 +426,6 @@ function close({ quiet = false, byPerson = false } = {}) {
   if (!ui.open) return;
   ui.webDialog?.close();
   ui.open = false;
-  ui.configure = null;
   ui.repo = null;
   panel.hidden = true;
   if (byPerson) store.set(QUIET_KEY, "1");
@@ -478,12 +483,12 @@ export function mountSessionPanel({ headers, activeTurn } = {}) {
   ui.mounted = true;
   ui.activeTurn = activeTurn;
   document.addEventListener("bird:workspace", draw);
+  // A setting saved in Réglages › Sandbox or in the account's dialog: read the snapshot again (that dialog stays open).
   document.addEventListener("bird:cloud-settings", () => { resetSnapshot(""); soon(); });
 
-  document.addEventListener("bird:project-environment", ({detail}) => {
+  document.addEventListener("bird:project-environment", () => {
     if (!offered() || state.view !== "chat" || !D.projectOf({ repo: state.conv?.repo })) return;
     ui.repo = projectKey(state.conv, state.conv.repo);
-    if (detail?.configure) ui.configure = snapshotKey(state.conv, project());
     open();
     ui.sheetOpen = {environment:true};
     store.set(OPEN_KEY, JSON.stringify({ ...folded(), environment: true }));
@@ -492,6 +497,7 @@ export function mountSessionPanel({ headers, activeTurn } = {}) {
   });
   document.addEventListener("bird:account", ({ detail }) => {
     if (!detail) return;
+    ui.webDialog?.close();
     ui.connectors = [];
     ui.connectorsAt = 0;
     resetSnapshot("");
@@ -501,14 +507,18 @@ export function mountSessionPanel({ headers, activeTurn } = {}) {
   document.addEventListener("bird:turn", () => soon(60));
   document.addEventListener("keydown", onKey);
   document.addEventListener("pointerdown", (e) => {
-    if (ui.open && mode() === "drawer" && !panel.contains(e.target) && !chip.contains(e.target)) close({ quiet: true });
+    // a dialog above (the repositories, the plans) is part of what the person is doing here
+    if (ui.open && mode() === "drawer" && !panel.contains(e.target) && !chip.contains(e.target) && !e.target.closest?.("dialog")) close({ quiet: true });
   });
   for (const q of [WIDE, PHONE]) matchMedia(q).addEventListener("change", () => { applyMode(); ui.drawn = ""; draw(); });
   const conv = $("conversation");
   let seen = { id: state.conv?.id, cv: cvOpen() };
   const changed = () => {
     const switched = seen.id !== state.conv?.id;
-    if (switched) Object.assign(ui, { earlier:false, finished:false, sheetOpen:{}, allSources:false, lastFact:"" });
+    if (switched) {
+      ui.webDialog?.close();
+      Object.assign(ui, { earlier:false, finished:false, sheetOpen:{}, allSources:false, lastFact:"" });
+    }
     const cvNow = cvOpen();
     if (D.closesForCanvas({ open: ui.open, byAuto: ui.byAuto, canvasWas: seen.cv, canvasNow: cvNow })) close({ quiet: true });
     seen = { id: state.conv?.id, cv: cvNow };

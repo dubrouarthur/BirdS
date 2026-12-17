@@ -7,6 +7,7 @@ import { ownedRepos, REG_KEY, fromState } from "./repo-picker-data.js";
 import { sessionChats } from "./chat-memory.js";
 import { ownerOf } from "./sync-data.js";
 import { projectAccess } from "./sandbox-access.js";
+import { upgradeButton } from "./account.js";
 
 const recent = () => sessionChats.get("cloud-project");
 let generation = 0;
@@ -79,9 +80,10 @@ export async function mount(root, options) {
       "aria-labelledby":"cl-packages","aria-describedby":"cl-effect"},
       h("span",{class:"switch-track","aria-hidden":"true"}, h("span",{class:"switch-thumb"})));
     const notify = h("p",{role:"status",class:"cl-live"});
+    // aria-disabled while it saves, not disabled: that would drop the focus to <body> and lose the person's place
     toggle.onclick = async () => {
-      if (toggle.disabled || !visible()) return;
-      toggle.disabled = true;
+      if (toggle.getAttribute("aria-disabled") || !visible()) return;
+      toggle.setAttribute("aria-disabled","true");
       notify.textContent = T("web.saving");
       try {
         const updated = await post(path,{packages:!account.packages,previous:account.packages});
@@ -96,14 +98,16 @@ export async function mount(root, options) {
         if (!visible()) return;
         notify.textContent = l("Enregistrement non confirmé. Rechargez les réglages.","Save not confirmed. Reload the settings.");
         notify.after(retry);
-      } finally { toggle.disabled = false; }
+      } finally { toggle.removeAttribute("aria-disabled"); }
     };
     root.append(info(l("Chat et documents utilisent une VM à la demande. L’accès Web de Bird se règle par projet, séparément du terminal.",
       "Chat and documents use an on-demand VM. Configure Bird’s web access per project, separately from the terminal.")),
       h("div",{class:"cl-setting"}, h("div",{}, h("strong",{id:"cl-packages",text:T("web.packages")}),
         h("p",{id:"cl-effect",class:"hint",text:l("Permet d’installer des dépendances hors projet. Après un changement, les prochaines tâches utilisent une autre machine. Les tâches en cours gardent leurs accès.",
           "Allow package installs outside projects. A change moves future tasks to a different machine. Running tasks keep their permissions.")})),toggle),notify);
-  } else root.append(info(isolated));
+  } else root.append(info(isolated), // what a person without a private VM can do about it
+    hint(l("Une VM privée, réservée à votre compte, dépend de votre offre.","A private VM, reserved for your account, depends on your plan.")),
+    upgradeButton("btn btn-outline"));
   root.append(button("btn-outline","branch",l("Gérer mes dépôts Bird","Manage Bird repositories"),async()=>{
     try {
       const m=await import("./repo-picker.js");
