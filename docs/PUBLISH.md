@@ -300,7 +300,11 @@ pour une app qui garde des données et l'absence du fichier pour une page statiq
 2. Adresse de retour, exactement : `https://www.askbird.io/api/publish/supabase/oauth/callback`
    (`BIRD_PUBLIC_URL` + `/api/publish/supabase/oauth/callback` ; ajouter celle d'un essai local au besoin).
 3. Portées (« Scopes are configured when you create your OAuth app », le paramètre `scope` de l'adresse d'accord
-   est noté obsolète) : **Organizations Read**, **Projects Read + Write**, **Database Write**, **Secrets Read**.
+   est noté obsolète) : **Organizations Read**, **Projects Read + Write**, **Database Write**, **Secrets Read**,
+   **Auth Read + Write** (en place, vérifié par le propriétaire le 17/12/2026 ; sert à régler l'adresse du site et les
+   adresses de retour de connexion du projet de la personne, `PATCH /v1/projects/{ref}/config/auth`, lot en cours).
+   Une connexion faite avant l'ajout d'une portée garde son ancien jeton : la personne relance « Connecter Supabase »
+   depuis Bird pour en obtenir un nouveau.
 4. Rien d'autre : la connexion est un enregistrement scellé du magasin de connecteurs existant (identifiant
    `publish-supabase`, que la migration facultative du quota sort déjà du compte des 20).
 
@@ -434,6 +438,14 @@ lien « Voir les conditions de Vercel » (https://vercel.com/pricing, nouvel ong
 **Vérifié ici** : tout le parcours contre un **faux** Vercel fidèle à la documentation officielle
 (`tests/publish_fakes.py`) : routes, refus, scellement, hôtes de sortie, et le parcours complet dans un vrai
 navigateur (`tests/test_publish_e2e.py`, `scripts/publish_e2e.js`).
+
+**Vérifié sur une vraie base Supabase** (17/12/2026, projet de Bird, API Management) : le SQL de
+`publish_data.table_sql` / `look_sql` (release 6d729cbb) passé dans un seul bloc `do` qui finit par `raise exception`,
+donc entièrement annulé (0 relation de test restante, vérifié après). Tables créées deux fois de suite sans erreur
+(idempotent), RLS active, politiques « lecture publique » et « chacun ses lignes » relues telles que Bird les lit,
+`anon` ne peut rien écrire (42501), un compte connecté n'écrit que ses propres lignes (42501 sinon), colonne
+obligatoire absente refusée (23502), passage de « lecture publique » à « chacun ses lignes » avec ajout de colonne
+accepté.
 
 **Vu en production par le propriétaire** (17/12/2026, rapporté, non rejoué ici) : l'adresse d'installation, le renvoi
 de `state`, l'échange du code et l'enregistrement de la connexion fonctionnent.
