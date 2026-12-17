@@ -2280,3 +2280,43 @@ code {
   .account-head .search { grid-column:1/-1; grid-row:2 }
   .account-head #manage-plans { grid-column:1/-1 }
 }
+/* « Incidents » (usage policy, docs/ADMIN.md): closed words only; a severe one stands out, its sealed excerpt is shown
+   in its card on an explicit click and never kept */
+.inc {
+  align-items: flex-start;
+}
+.inc.is-grave {
+  border-inline-start: 4px solid var(--danger-ink);
+}
+.inc-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.inc-grave,
+.badge-grave {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.inc .req-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.inc .btn {
+  min-block-size: 44px;
+}
+.inc-excerpt-label {
+  margin-block-start: var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+.inc-excerpt {
+  margin: var(--sp-1) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-inline-start: 3px solid var(--line-strong);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -246,7 +246,7 @@ const state = {
   refreshing: false,
   showMetrics: false,
   tab: "users",
-  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, kind: "all" }, academy: { page: 1 } },
+  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, kind: "all" }, incidents: { page: 1, status: "open" }, academy: { page: 1 } },
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
   adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
@@ -579,18 +579,19 @@ function overviewView() {
 }
 
 const SHORT_TABS = new Set(["contact", "keys", "services", "vault"]);
-export const ALL_TABS = ["users", "requests", "contact", "subscriptions", "academy", "keys", "webinar", "models", "images", "services", "caches", "vault", "ads"];
+export const ALL_TABS = ["users", "requests", "contact", "incidents", "subscriptions", "academy", "keys", "webinar", "models", "images", "services", "caches", "vault", "ads"];
 
 /** The number on a tab: what waits for the owner there (requests to accept, messages not read yet). */
 export function tabBadge(id, counts = {}) {
   if (id === "requests") return (counts.beta_pending || 0) + (counts.api?.pending || 0);
   if (id === "contact") return counts.messages_unread || 0;
+  if (id === "incidents") return counts.incidents_open || 0; // usage-policy incidents not reviewed yet
   return 0;
 }
 
 const visibleTabs = () => ALL_TABS.filter(id => id !== "ads" || state.session?.ads);
 const sections = {
-  people:["users", "requests", "subscriptions", "keys"],
+  people:["users", "requests", "incidents", "subscriptions", "keys"],
   content:["contact", "academy", "webinar", "ads"],
   system:["models", "images", "services", "caches", "vault"],
 };
@@ -673,7 +674,9 @@ function openSections() {
 function tabBadgeView(id) {
   const n = tabBadge(id, state.overview?.counts);
   if (!n) return null;
-  return h("span", { class:"badge", text:count(n), "aria-label":t(id === "contact" ? "msg.unread.n" : "req.pending.n", {n:count(n)}) });
+  const label = id === "contact" ? "msg.unread.n" : id === "incidents" ? "inc.open.n" : "req.pending.n";
+  const grave = id === "incidents" && state.overview?.counts?.incidents_open_grave > 0;
+  return h("span", { class: grave ? "badge badge-grave" : "badge", text:count(n), "aria-label":t(label, {n:count(n)}) });
 }
 
 function tabsView() {
@@ -1113,6 +1116,122 @@ function messagesSection(list) {
     ]),
     body,
     list.available === false ? null : pager("messages", list, list.total),
+  ]);
+}
+
+// --- « Incidents » (GET /api/admin/incidents; birds/web/policy_turn.py, docs/ADMIN.md): requests declined under the
+// usage policy, in closed words only; a severe incident's sealed excerpt opens on an explicit, audited click.
+
+export const INCIDENT_STATUSES = ["open", "reviewed", "actioned", "dismissed"];
+
+/** Who raised it, in words: an account or an API key (a short reference), a visitor's daily fingerprint, or none. */
+export function incidentWho(lang, row) {
+  const short = (id) => String(id).slice(0, 8);
+  if (row?.user_id) return translate(lang, "inc.who.account", { id: short(row.user_id) });
+  if (row?.api_key_id) return translate(lang, "inc.who.key", { id: short(row.api_key_id) });
+  return translate(lang, row?.has_visitor ? "inc.who.visitor" : "inc.who.none");
+}
+
+/** The muted line of an incident: when, where, how it was caught, who, how many times, whether it was mailed. */
+export function incidentMeta(lang, row) {
+  const parts = [shortDate(row.created_at, lang), translate(lang, `inc.surface.${row.surface}`),
+    translate(lang, `inc.detector.${row.detector}`), incidentWho(lang, row)];
+  if (row.hits > 1) parts.push(translate(lang, "inc.hits", { n: row.hits }));
+  if (row.mailed_at) parts.push(translate(lang, "inc.mailed"));
+  return parts.join(" · ");
+}
+
+function incidentCard(row, list) {
+  const grave = row.severity === "grave";
+  const titleId = `inc-title-${row.id}`;
+  const review = async (button, status) => {
+    if (!button.isConnected || button.disabled) return;
+    button.disabled = true;
+    const r = await call(`/api/admin/incidents/${encodeURIComponent(row.id)}/review`, { method: "POST", body: { status } });
+    if (!r.ok) {
+      button.disabled = false;
+      if (button.isConnected) button.focus();
+      return failed(r);
+    }
+    toast(t("inc.marked"));
+    refreshOverview();
+    if (state.tab === "incidents") loadPanel({ keepFocus: `inc-filter-${state.lists.incidents.status}` });
+  };
+  const excerptBox = h("div", { class: "inc-excerpt-box" });
+  const show = row.has_excerpt && list.excerpts && h("button", {
+    class: "btn btn-outline", type: "button", id: `inc-show-${row.id}`, text: t("inc.excerpt.show"),
+    "aria-describedby": titleId,
+    onclick: async () => {
+      if (!(await askConfirm({ title: t("inc.excerpt.title"), body: t("inc.excerpt.body"), ok: t("inc.excerpt.show") }))) return;
+      const r = await call(`/api/admin/incidents/${encodeURIComponent(row.id)}/excerpt`, { method: "POST", body: {} });
+      if (!r.ok || typeof r.data?.text !== "string") return failed(r);
+      // shown in this card only, never kept: a new render hides it again
+      excerptBox.replaceChildren(h("p", { class: "inc-excerpt-label", text: t("inc.excerpt.label") }),
+        h("blockquote", { class: "inc-excerpt", dir: "auto", text: r.data.text }));
+      show.remove();
+      excerptBox.querySelector("blockquote").tabIndex = -1;
+      excerptBox.querySelector("blockquote").focus();
+    },
+  });
+  const actions = row.status === "open"
+    ? ["reviewed", "actioned", "dismissed"]
+    : ["open"];
+  return h("li", { class: `req inc${grave ? " is-grave" : ""}${row.status === "open" ? " is-open" : ""}`, "data-incident": row.id }, [
+    h("div", { class: "req-main" }, [
+      h("span", { class: "inc-title" }, [
+        h("strong", { id: titleId, text: t(`inc.cat.${row.category}`) }),
+        grave ? h("span", { class: "state inc-grave", text: t("inc.grave") }) : null,
+        row.status !== "open" ? h("span", { class: "state state-revoked", text: t(`inc.${row.status}`) }) : null,
+      ]),
+      h("span", { class: "muted", text: incidentMeta(state.lang, row) }),
+      row.has_excerpt && !list.excerpts ? h("span", { class: "muted", text: t("inc.excerpt.nokey") }) : null,
+      excerptBox,
+    ]),
+    h("div", { class: "req-actions" }, [
+      show || null,
+      ...actions.map((status) => {
+        const b = h("button", {
+          class: status === "reviewed" ? "btn btn-primary" : "btn btn-outline", type: "button",
+          id: `inc-${status}-${row.id}`, text: t(`inc.mark.${status}`), "aria-describedby": titleId,
+          onclick: () => review(b, status),
+        });
+        return b;
+      }),
+    ]),
+  ]);
+}
+
+function incidentsSection(list) {
+  const id = "inc-heading";
+  const selected = state.lists.incidents.status;
+  const filters = h("div", { class: "msg-filters", role: "group", "aria-label": t("inc.filter") },
+    [...INCIDENT_STATUSES, "all"].map((status) => h("button", {
+      class: "btn", type: "button", id: `inc-filter-${status}`, text: t(`inc.${status}`),
+      "aria-pressed": String(status === selected),
+      onclick: () => {
+        if (status === state.lists.incidents.status) return;
+        state.lists.incidents = { status, page: 1 };
+        loadPanel({ keepFocus: `inc-filter-${status}` });
+      },
+    })),
+  );
+  const body = list.available === false
+    ? h("p", { class: "empty", text: t("inc.off") })
+    : list.rows?.length
+      ? h("ul", { class: "reqs" }, list.rows.map((row) => incidentCard(row, list)))
+      : h("p", { class: "empty", role: "status", text: t(selected === "open" ? "inc.empty" : "inc.filtered") });
+  return h("section", { class: "block", "aria-labelledby": id }, [
+    h("div", { class: "msg-heading" }, [
+      h("div", {}, [
+        h("h2", { id, text: t("tab.incidents") }),
+        h("p", { class: "muted", text: t("inc.lead") }),
+        list.available === false ? null
+          : h("p", { class: "muted", text: t("inc.counts", { open: count(list.open), grave: count(list.open_grave) }) }),
+      ]),
+      list.available === false ? null : filters,
+    ]),
+    body,
+    list.available === false ? null : pager("incidents", list, list.total),
   ]);
 }
 
@@ -2118,7 +2237,7 @@ async function refreshOverview() {
   } else {
     state.overview = { ...r.data, at:new Date() };
     // Keep focus, the current section's draft and a manually scrolled tab row intact.
-    for (const id of ["contact", "requests"]) {
+    for (const id of ["contact", "requests", "incidents"]) {
       for (const button of document.querySelectorAll(`#tab-${id}, #section-${id}`)) {
         button.querySelector(".badge")?.remove();
         const badge = tabBadgeView(id);
@@ -2219,6 +2338,16 @@ async function loadPanel({ keepFocus, manageModels } = {}) {
       return loadPanel({ keepFocus });
     }
     parts = [messagesSection(m.data)];
+  } else if (tab === "incidents") {
+    const { page, status } = state.lists.incidents;
+    const r = await call(`/api/admin/incidents?page=${page}&status=${status}`);
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    if (page > 1 && r.data.available !== false && !r.data.rows.length) {
+      state.lists.incidents.page = 1;
+      return loadPanel({ keepFocus });
+    }
+    parts = [incidentsSection(r.data)];
   } else if (tab === "academy") {
     const url = "/api/admin/academy/programs";
     const [module, response] = await Promise.all([

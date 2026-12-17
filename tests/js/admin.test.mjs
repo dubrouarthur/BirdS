@@ -279,3 +279,24 @@ test("Bird35B separates advertised, declared and effective request windows", () 
   for (const [key] of [...hf, ...dedicated, ...unknown])
     assert.ok(key in ADMIN_STRINGS.fr && key in ADMIN_STRINGS.en, key);
 });
+
+test("« Incidents »: the tab's badge, the line under an incident in closed words, both languages", () => {
+  assert.ok(A.ALL_TABS.includes("incidents"));
+  assert.equal(A.tabBadge("incidents", { incidents_open: 3, incidents_open_grave: 1 }), 3);
+  assert.equal(A.tabBadge("incidents", {}), 0);
+  const row = { created_at: "2026-12-18T09:00:00Z", surface: "steer", detector: "net", has_visitor: true, hits: 3,
+    mailed_at: "2026-12-18T09:00:05Z", user_id: null, api_key_id: null };
+  assert.equal(A.incidentMeta("fr", row).replace(/\u202f|\u00a0/g, " "), `${A.shortDate(row.created_at, "fr")} · message à une tâche en cours · repéré par le filet · visiteur (empreinte du jour) · 3 fois en une heure · courriel envoyé`);
+  assert.match(A.incidentMeta("en", { ...row, hits: 1, mailed_at: null }), /message to a running task · caught by the net · visitor \(daily fingerprint\)$/);
+  assert.equal(A.incidentWho("fr", { user_id: "0a1b2c3d-1111-4222-8333-444455556666" }), "compte 0a1b2c3d");
+  assert.equal(A.incidentWho("en", { api_key_id: "9f8e7d6c-1111-4222-8333-444455556666" }), "API key 9f8e7d6c");
+  assert.equal(A.incidentWho("fr", {}), "auteur inconnu");
+  const words = ["attack", "child_exploitation", "severe_weapons"].map((c) => `inc.cat.${c}`)
+    .concat(["chat", "api", "ms365", "steer", "note"].map((s) => `inc.surface.${s}`))
+    .concat(["model", "net"].map((d) => `inc.detector.${d}`))
+    .concat([...A.INCIDENT_STATUSES, "all"].map((s) => `inc.${s}`))
+    .concat(["reviewed", "actioned", "dismissed", "open"].map((s) => `inc.mark.${s}`));
+  for (const k of words) assert.ok(ADMIN_STRINGS.fr[k] && ADMIN_STRINGS.en[k], k);
+  // the console never names the request itself: no string carries an excerpt placeholder
+  assert.ok(!Object.values(ADMIN_STRINGS.fr).some((v) => /\{(text|excerpt|words)\}/.test(v)));
+});

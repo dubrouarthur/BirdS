@@ -23,6 +23,7 @@ revoke functions of 0004 and 0006; the self-deletion path of birds/web/accounts.
 
 from __future__ import annotations
 
+import base64
 import csv
 import hashlib
 import hmac
@@ -94,7 +95,8 @@ def audit(action: str, via: str | None, ok: bool, target: str | None = None, *, 
     # tiers, cache kinds, model keys, agent systems, the sealed settings' names and groups: closed lists, never a
     # person and never a value
     named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS, *models.REGISTRY, *vault.NAMES,
-             *(g.id for g in vault.GROUPS), *agentsystem.SYSTEMS, "default")
+             *(g.id for g in vault.GROUPS), *agentsystem.SYSTEMS, "default", *INCIDENT_WORDS["status"],
+             *INCIDENT_WORDS["category"])
     line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in named})
     print(json.dumps(line), flush=True)
 
@@ -252,6 +254,41 @@ class UnsubscribeBody(BaseModel):
 class DecisionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: str = Field(max_length=16)
+
+
+class IncidentReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str = Field(max_length=16)
+
+
+# a usage-policy incident as the console shows it (birds/web/policy_turn.py): closed words only, never the request's
+INCIDENT_WORDS = {
+    "category": ("attack", "child_exploitation", "severe_weapons"), "severity": ("notice", "grave"),
+    "surface": ("chat", "api", "ms365", "steer", "note"), "mode": ("server", "user", "demo"),
+    "detector": ("model", "net"), "lang": ("fr", "en"), "status": ("open", "reviewed", "actioned", "dismissed"),
+}  # fmt: skip
+
+
+def incident_row(r) -> dict | None:
+    """One row of ``bird_incident`` op ``list`` for the console, every field checked; None for a row out of shape."""
+    if not isinstance(r, dict) or not _UUID.fullmatch(str(r.get("id") or "")):
+        return None
+    out = {"id": r["id"]}
+    for key, allowed in INCIDENT_WORDS.items():
+        if r.get(key) not in allowed:
+            return None
+        out[key] = r[key]
+    for key in ("created_at", "reviewed_at", "mailed_at"):
+        v = r.get(key)
+        out[key] = v if isinstance(v, str) and len(v) <= 40 else None
+    for key in ("user_id", "api_key_id"):
+        v = str(r.get(key) or "").lower()
+        out[key] = v if _UUID.fullmatch(v) else None
+    hits = r.get("hits")
+    out["hits"] = hits if type(hits) is int and hits >= 1 else 1
+    out["has_visitor"] = r.get("has_visitor") is True
+    out["has_excerpt"] = r.get("has_excerpt") is True and out["severity"] == "grave"
+    return out
 
 
 # ---------------------------------------------------------------- routes
@@ -433,6 +470,13 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             got["messages_unread"] = int(unread.get("unread") or 0) if isinstance(unread, dict) else 0
         except Exception:  # noqa: BLE001
             got["messages_unread"] = 0
+        try:  # nor the usage-policy incidents' (deploy/supabase/migrations/20261218090000_policy_incidents.sql)
+            inc = rpc("bird_incident", {"op": "count", "args": {}})
+            inc = inc if isinstance(inc, dict) else {}
+            got["incidents_open"] = int(inc.get("open") or 0)
+            got["incidents_open_grave"] = int(inc.get("open_grave") or 0)
+        except Exception:  # noqa: BLE001
+            got["incidents_open"] = got["incidents_open_grave"] = 0
         return {"counts": got, "day": today(), "accounts": accounts.enabled}
 
     @app.get("/api/admin/services", include_in_schema=False)
@@ -574,6 +618,69 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
     @app.post("/api/admin/messages/{mid}/unsubscribe", include_in_schema=False)
     def admin_message_unsubscribe(mid: str, body: UnsubscribeBody, request: Request) -> dict:
         return message_update(request, mid, "unsubscribe", "message_unsubscribe")
+
+    # --- usage-policy incidents (birds/web/policy_turn.py, docs/ADMIN.md « Incidents »): what happened, where and
+    # who in closed words, never the request; a severe incident's sealed excerpt opens on an explicit, audited click
+    @app.get("/api/admin/incidents", include_in_schema=False)
+    def admin_incidents(request: Request) -> dict:
+        gate(request)
+        page, off = page_of(request)
+        status = request.query_params.get("status", "open")
+        if status not in ("all", *INCIDENT_WORDS["status"]) or len(request.query_params.getlist("status")) > 1:
+            raise api_error(422, "bad_status", "unknown incident filter")
+        args = {"lim": PAGE, "off": off, **({} if status == "all" else {"status": status})}
+        empty = {"available": False, "rows": [], "total": 0, "open": 0, "open_grave": 0, "page": page, "size": PAGE}
+        try:
+            got = rpc("bird_incident", {"op": "list", "args": args})
+        except Exception:  # noqa: BLE001 - the migration not applied yet or the database away: said, not failed
+            return empty
+        if not isinstance(got, dict) or got.get("available") is not True:
+            return empty
+        out = listing(got, page)
+        out["rows"] = [row for row in map(incident_row, out["rows"]) if row is not None]
+        for key in ("open", "open_grave"):
+            out[key] = got[key] if type(got.get(key)) is int and got[key] >= 0 else 0
+        out["excerpts"] = getattr(app.state, "incident_ring", None) is not None  # this server can open them
+        return out
+
+    @app.post("/api/admin/incidents/{iid}/review", include_in_schema=False)
+    def admin_incident_review(iid: str, body: IncidentReviewBody, request: Request) -> dict:
+        p = gate(request, write=True)
+        iid = uid_of(iid)
+        if body.status not in INCIDENT_WORDS["status"]:
+            raise api_error(422, "bad_status", "unknown incident status")
+        got = rpc("bird_incident", {"op": "review", "args": {"id": iid, "status": body.status}})
+        ok = isinstance(got, dict) and got.get("ok") is True
+        audit("incident_review", p["via"], ok, iid, status=body.status)
+        if not ok:
+            raise api_error(404, "not_found", "no such incident")
+        return {"ok": True, "status": body.status}
+
+    @app.post("/api/admin/incidents/{iid}/excerpt", include_in_schema=False)
+    def admin_incident_excerpt(iid: str, request: Request) -> dict:
+        """The sealed excerpt of a severe incident, opened by this server for the console, once per click; every
+        opening is in the audit log (who, never the text)."""
+        p = gate(request, write=True)
+        iid = uid_of(iid)
+        ring = getattr(app.state, "incident_ring", None)
+        if ring is None:
+            raise api_error(503, "no_key", "this server has no key to open the excerpts (BIRD_DATA_KEY)")
+        got = rpc("bird_incident", {"op": "excerpt", "args": {"id": iid}})
+        text = None
+        if isinstance(got, dict) and got.get("ok") is True:
+            try:
+                uid = str(got.get("user_id") or "").lower()
+                blob = base64.b64decode(str(got.get("excerpt") or ""), validate=True)
+                opened = crypto.open_(ring, str(got.get("key_id") or ""), blob,
+                                      uid=uid if _UUID.fullmatch(uid) else "anon", kind="incident", rid=iid)
+                text = opened.get("text") if isinstance(opened, dict) else None
+            except Exception:  # noqa: BLE001 - another key, a damaged blob: said, never a stack
+                text = None
+        ok = isinstance(text, str)
+        audit("incident_excerpt", p["via"], ok, iid)
+        if not ok:
+            raise api_error(404, "not_found", "no readable excerpt for this incident")
+        return {"ok": True, "text": text[:400]}
 
     # --- writes
     def email_of(uid: str) -> str:

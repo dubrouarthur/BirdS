@@ -86,7 +86,7 @@ async function check(browser, lang, width) {
   else await page.keyboard.press("Control+k");
   const field=locate(".sections input");
   await field.waitFor();
-  assert.equal(await locate(".section-item").count(),12);
+  assert.equal(await locate(".section-item").count(),13); // 12 sections + Incidents (18/12/2026)
   await shot("sections");
   await field.fill("----");
   await locate(".section-results [role=status]").waitFor();
