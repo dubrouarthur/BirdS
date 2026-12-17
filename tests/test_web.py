@@ -874,9 +874,9 @@ def test_static_payload_budget():
     revisions.add(preview)
     actions = STATIC_DIR / "session-actions.js"
     # One sandbox-settings dialog for every entry: loading line, retry, then the project's or the account's VM.
-    # Review round (17/12/2026): the chat by its id, a newer copy from another tab keeps the dialog working.
-    # Measured 8547.
-    assert actions.stat().st_size < 9_147
+    # Review round (17/12/2026): the chat by its id (a newer copy from another tab keeps the dialog working), the focus
+    # kept after « Réessayer », the retry waiting for the snapshot read again. Measured 9242.
+    assert actions.stat().st_size < 9_842
     assert actions.name not in assets.static_graph("app.js")
     revisions.add(actions)
     # Text ranges, paragraph controls and object positioning load only inside the editor.

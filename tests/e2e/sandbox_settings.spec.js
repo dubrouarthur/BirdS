@@ -1,8 +1,9 @@
 // « Paramètres de la sandbox »: every entry a person can click opens the private VM's settings, every time — Session's
 // header button and Environment row, in a chat without a project and with one, panel as a popup, a rail beside the
 // canvas or a sheet on a phone (asserted for every entry), while the snapshot is still on its way, on a slow or failed
-// answer, from the Git menu's « Environnement » and from Réglages › Sandbox. Another tab going on with the open chat
-// (a newer copy of it) leaves the dialog working: saving, the npm + PyPI switch, the repositories, a dialog still
+// answer (« Réessayer » with the keyboard keeps the focus in the dialog and opens what the VM has now, read again
+// first), from the Git menu's « Environnement » and from Réglages › Sandbox. Another tab going on with the open chat (a
+// newer copy of it) leaves the dialog working: saving, the npm + PyPI switch, the repositories, a dialog still
 // opening, a project changed meanwhile. A person without a private VM is told what they can do.
 // The real page (index.html), a synthetic signed-in Premium account, no traffic to any other origin.
 //   node tests/e2e/sandbox_settings.spec.js            (SHOTS=dir keeps the screenshots)
@@ -51,7 +52,8 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push("console " + m.text()));
   const env = { revision: "v1", ports: [3000], variables: ["REGION"], secrets: [], secret_storage: true, setup: "", instructions: "",
     public_web: { mode: "ask", hosts: [], max_hosts: 8 }, package_access: true };
-  const net = { stateDelay: 0, envDelay: 0, envFail: 0 };
+  // shared: the plan changed meanwhile, no private VM behind the project any more
+  const net = { stateDelay: 0, envDelay: 0, envFail: 0, shared: false };
   await page.addInitScript(([lang, theme, convs]) => {
     if (window.top !== window) return;
     localStorage.setItem("bird.prefs", JSON.stringify({ lang, theme, welcomed: true }));
@@ -79,6 +81,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
       if (!body.project) return ok({ v: 1, environment: { etag: "a1", id: "atelier", name: "Atelier", kind: "dedicated", mode: "online",
         place: "Ordinateur isolé réservé à votre compte", state: "unavailable", issue: "idle", project: null, can_configure_project: true,
         network: { level: "none", declared: null } } });
+      if (net.shared) return ok({ v: 1, environment: { etag: "s1", id: "shared", name: "Sandbox", kind: "shared", mode: "online", state: "ready" } });
       return ok({ v: 1, environment: { etag: "p1", id: "atelier", name: "Atelier", kind: "dedicated", mode: "online", place: "Atelier",
         state: "ready", network: { level: "none", declared: "none" }, public_web: env.public_web, package_access: env.package_access } });
     }
@@ -86,7 +89,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     if (p === "/api/session/cloud") {
       const body = req.postDataJSON() || {};
       if ("packages" in body) return writes.push({ cloud: body }), ok({ private_chat: true, projects: true, packages: body.packages });
-      return ok(plan === "private" ? { private_chat: true, projects: true, packages: true } : { private_chat: false, projects: false });
+      return ok(plan === "private" && !net.shared ? { private_chat: true, projects: true, packages: true } : { private_chat: false, projects: false });
     }
     if (p === "/api/session/environment") {
       if (net.envDelay) await wait(net.envDelay);
@@ -131,6 +134,12 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
   const stuck = (name) => async () => assert.fail(`${tag(name)}: the settings never opened, the dialog shows ` +
     JSON.stringify(await page.evaluate(() => document.querySelector("dialog[open]")?.innerText.replace(/\s+/g, " ").slice(0, 90) ?? "nothing")));
   const until = (fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 6000 }).catch(() => assert.fail(what));
+  // the focused element, described: inside the open dialog (never <body>) and what it is
+  const focus = () => page.evaluate(() => {
+    const a = document.activeElement, d = [...document.querySelectorAll("dialog[open]")].at(-1);
+    return { inside: !!d && d.contains(a) && a !== d, tag: a.tagName.toLowerCase(), role: a.getAttribute("role") || "",
+      text: (a.innerText || "").trim().slice(0, 60) };
+  });
   // A dialog's `open` goes at once, its close event (which gives the focus back) a task later: wait for the focus.
   const focusOn = (selector, what) => page.waitForFunction((s) => document.activeElement?.matches(s), selector, { timeout: 2000 })
     .catch(async () => assert.fail(`${what}: focus on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`));
@@ -188,6 +197,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
 
   const vm = lang === "fr" ? /Sandbox privée/ : /Private sandbox/;
   const network = lang === "fr" ? /Accès au réseau/ : /Network access/;
+  const retry = { name: /Réessayer|Retry/ };
   const popup = phone ? "sheet" : "drawer";
   const modes = [];
   // 1. A chat without a code project, after Python ran on the private VM: the account's VM, never the Git menu.
@@ -256,14 +266,48 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     await page.waitForTimeout(3000);
     assert.equal(await page.locator("dialog[open]").count(), 0, "a dialog closed while loading stays closed");
     net.envDelay = 0;
-    // 4. A failed answer: said in the dialog, « Réessayer » opens the full settings (never fewer settings than the VM has).
-    net.envFail = 1;
-    await press(page.locator('#session-panel [data-key="env-settings"]'));
+    // 4. A failed answer, twice, with the keyboard only: said in the dialog; « Réessayer » keeps the focus inside (the
+    //    waiting line, then the next « Réessayer »), and the full settings open (never fewer than the VM has).
+    net.envFail = 2;
+    await page.locator('#session-panel [data-key="env-settings"]').focus();
+    await page.keyboard.press("Enter");
     await dialog.locator('[role="alert"]').waitFor();
     await shot("failed");
-    await press(dialog.getByRole("button", { name: /Réessayer|Retry/ }));
+    net.envDelay = 1500;
+    await dialog.getByRole("button", retry).focus();
+    await page.keyboard.press("Enter");
+    await dialog.locator('[role="status"]').filter({ hasText: /Ouverture|Opening/ }).waitFor({ timeout: 600 });
+    let at = await focus();
+    assert.ok(at.inside && at.role === "status", `${tag("retry")}: focus on the waiting line, not ${at.tag}`);
+    await shot("retry-waiting");
+    await dialog.locator('[role="alert"]').waitFor();
+    at = await focus();
+    assert.ok(at.inside && retry.name.test(at.text), `${tag("retry")}: focus on the next « Réessayer », not ${at.tag}`);
+    net.envDelay = 0;
+    await page.keyboard.press("Enter");
     await settled(network);
+    at = await focus();
+    assert.ok(at.inside, `${tag("retry")}: focus inside the settings once open, not ${at.tag}`);
     await closes("failed", "env-settings");
+    // 4b. Failed, then the plan changed (no private VM behind the project): « Réessayer » reads the VM again and waits
+    //     for it (slower than the settings' answer here), then ends on the account's page, which says what to do, the
+    //     focus inside the dialog. Never the earlier settings flashing, then the dialog closing by itself.
+    net.envFail = 1;
+    await page.locator('#session-panel [data-key="env-settings"]').focus();
+    await page.keyboard.press("Enter");
+    await dialog.locator('[role="alert"]').waitFor();
+    Object.assign(net, { shared: true, stateDelay: 600 });
+    await dialog.getByRole("button", retry).focus();
+    await page.keyboard.press("Enter");
+    await settled(lang === "fr" ? /dépend de votre offre/ : /depends on your plan/).catch(async () =>
+      assert.fail(`${tag("retry-account")}: ${await page.locator("dialog[open]").count() ? "the dialog shows something else" : "the dialog closed by itself"}`));
+    at = await focus();
+    assert.ok(at.inside, `${tag("retry-account")}: focus inside the account's settings, not ${at.tag}`);
+    await shot("retry-account");
+    await closes("retry-account");
+    Object.assign(net, { shared: false, stateDelay: 0 });
+    await page.evaluate(() => document.dispatchEvent(new Event("bird:cloud-settings"))); // read the VM again
+    await page.waitForSelector('#session-panel [data-key="env-settings"]:not([hidden])');
     // 5. Clicked while the snapshot is being read again (a setting saved elsewhere resets it): the dialog waits for it.
     net.stateDelay = 1500;
     await page.evaluate(() => {

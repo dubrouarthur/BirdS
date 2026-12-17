@@ -45,15 +45,25 @@ export function openSettings(ctx, trigger) {
   const box = h("div", { class: "modal-body sbx-body" }, head);
   const dialog = h("dialog", { class: "modal sbx-dialog", "aria-labelledby": "sbx-title" }, box);
   const alive = () => ui.webDialog === dialog && dialog.open && state.conv?.id === chat;
-  // below the title only: the focused × stays where it is
-  const fill = (...nodes) => { while (head.nextSibling) head.nextSibling.remove(); box.append(...nodes); };
+  // Below the title only: the focused × stays where it is. True when the focus was on what goes (« Réessayer »).
+  const fill = (...nodes) => {
+    const lost = !head.contains(document.activeElement);
+    while (head.nextSibling) head.nextSibling.remove();
+    box.append(...nodes);
+    return lost;
+  };
   const status = (text, retry) => {
-    fill(h("p", { class: "sbx-status", role: retry ? "alert" : "status" },
-      retry ? icon("alert") : icon("retry", "sp-spin"), h("span", { text })),
-    retry ? h("button", { class: "btn btn-outline", type: "button", text: T("retry"), onclick: retry }) : "");
+    const line = h("p", { class: "sbx-status", role: retry ? "alert" : "status", tabindex: "-1" },
+      retry ? icon("alert") : icon("retry", "sp-spin"), h("span", { text }));
+    const again = retry && h("button", { class: "btn btn-outline", type: "button", text: T("retry"), onclick: retry });
+    // « Réessayer » pressed: the focus goes to the waiting line, then to the next « Réessayer », never to <body>
+    if (fill(line, again || "")) (again || line).focus({ preventScroll: true });
     dialog.setAttribute("aria-busy", String(!retry));
   };
-  const failed = () => status(T("web.unavailable"), () => { ctx.load(true); run(); });
+  // « Réessayer » reads the snapshot again and waits for it: what opens is what the VM has now (another plan, say),
+  // never the earlier answer's settings closed by the new one a moment later.
+  const start = (loading) => run(loading).catch(() => alive() && failed());
+  const failed = () => status(T("web.unavailable"), () => start(ctx.load(true)));
   dialog.addEventListener("close", () => {
     dialog.remove();
     if (ui.webDialog !== dialog) return;
@@ -123,12 +133,12 @@ export function openSettings(ctx, trigger) {
     dialog.dataset.target = "account";
     dialog.removeAttribute("aria-busy");
     const root = h("div", { class: "sbx-account" });
-    fill(root);
+    if (fill(root)) focusIn(dialog); // after « Réessayer »: the waiting line it had is gone
     await cloud.mount(root, { headers: ui.headers, visible: alive, email: account.accountEmail(),
       signIn: () => { dialog.close(); account.openPanel(); } });
   }
 
-  run().catch(() => alive() && failed());
+  start();
   return dialog;
 }
 
