@@ -939,7 +939,9 @@ def test_static_payload_budget():
     revisions |= page_preview
     # The project web settings dialog and its styles load only after a click in the Session panel.
     web_settings = {STATIC_DIR / name for name in ("env-settings.js", "env-settings.css")}
-    assert sum(p.stat().st_size for p in web_settings) < 10_500
+    # + after a failed save the focus goes back to « Enregistrer », to « Annuler » on a conflict (17/12/2026).
+    # Measured 10568.
+    assert sum(p.stat().st_size for p in web_settings) < 11_168
     revisions |= web_settings
     # Cloud controls load after the environment request, even inside Session. The canvas and
     # charts can load on demand or during idle time, but never block the chat or its engine.

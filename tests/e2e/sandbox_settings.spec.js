@@ -3,9 +3,9 @@
 // canvas or a sheet on a phone (asserted for every entry), while the snapshot is still on its way, on a slow or failed
 // answer (« Réessayer » with the keyboard keeps the focus in the dialog and opens what the VM has now, read again
 // first), from the Git menu's « Environnement » and from Réglages › Sandbox. Another tab going on with the open chat (a
-// newer copy of it) leaves the dialog working: saving, the npm + PyPI switch (the focus stays on it), the
-// repositories, a dialog still opening, a project changed meanwhile. A person without a private VM is told what they
-// can do.
+// newer copy of it) leaves the dialog working: saving (after a failed save the focus is back on « Enregistrer », on
+// « Annuler » when the settings changed elsewhere), the npm + PyPI switch (the focus stays on it), the repositories, a
+// dialog still opening, a project changed meanwhile. A person without a private VM is told what they can do.
 // The real page (index.html), a synthetic signed-in Premium account, no traffic to any other origin.
 //   node tests/e2e/sandbox_settings.spec.js            (SHOTS=dir keeps the screenshots)
 const { chromium } = require("playwright");
@@ -53,8 +53,9 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push("console " + m.text()));
   const env = { revision: "v1", ports: [3000], variables: ["REGION"], secrets: [], secret_storage: true, setup: "", instructions: "",
     public_web: { mode: "ask", hosts: [], max_hosts: 8 }, package_access: true };
-  // shared: the plan changed meanwhile, no private VM behind the project any more; cloudDelay: the switch's save
-  const net = { stateDelay: 0, envDelay: 0, envFail: 0, shared: false, cloudDelay: 0 };
+  // shared: the plan changed meanwhile, no private VM behind the project any more; cloudDelay: the switch's save;
+  // envStatus: how the next envFail answers are refused (409: settings changed elsewhere)
+  const net = { stateDelay: 0, envDelay: 0, envFail: 0, envStatus: 503, shared: false, cloudDelay: 0 };
   await page.addInitScript(([lang, theme, convs]) => {
     if (window.top !== window) return;
     localStorage.setItem("bird.prefs", JSON.stringify({ lang, theme, welcomed: true }));
@@ -100,7 +101,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
       if (net.envDelay) await wait(net.envDelay);
       const body = req.postDataJSON();
       assert.ok([PID, PID2].includes(body.project), "a project of the chat");
-      if (net.envFail) return net.envFail--, ok({ detail: { code: "unavailable" } }, 503);
+      if (net.envFail) return net.envFail--, ok({ detail: { code: net.envStatus === 409 ? "conflict" : "unavailable" } }, net.envStatus);
       if (Object.keys(body).join() === "project") return ok(env);
       writes.push(body); // a save: the answer carries what was asked
       return ok({ ...env, public_web: { ...env.public_web, mode: body.mode || env.public_web.mode, hosts: body.hosts || [] } });
@@ -334,6 +335,7 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
     net.stateDelay = 0;
     if (tabs) {
       // 5b. The project's dialog open while another tab goes on with this chat: « Enregistrer » still saves and closes.
+      //     A failed save first, with the keyboard: said in the dialog, the focus back on « Enregistrer » (never <body>).
       await openPanel();
       await press(page.locator('#session-panel [data-key="env-settings"]'));
       await settled(network);
@@ -341,9 +343,33 @@ async function scenario(browser, { width, theme, lang, plan = "private", shots =
       const section = dialog.locator("#ec-network"); // folded on a phone (env-cloud.js)
       if (!(await section.evaluate((d) => d.open))) await press(section.locator("summary"));
       await press(dialog.getByText(lang === "fr" ? "Automatique" : "Automatic").first());
-      await press(dialog.getByRole("button", { name: /^(Enregistrer|Save)$/ }));
+      Object.assign(net, { envFail: 1, envDelay: 600 });
+      await dialog.locator('button[type="submit"]').focus();
+      await page.keyboard.press("Enter");
+      await dialog.locator(".sp-web-error:not([hidden])").waitFor({ timeout: 6000 }).catch(() =>
+        assert.fail("« Enregistrer » saves once another tab went on with the chat"));
+      net.envDelay = 0;
+      await focusOn('dialog[open] button[type="submit"]', `${tag("save-failed")}: focus back on « Enregistrer » after a failed save`);
+      await shot("save-failed");
+      await page.keyboard.press("Enter");
       await until(() => !document.querySelector("dialog[open]"), null, "« Enregistrer » saves once another tab went on with the chat");
       assert.deepEqual(writes.splice(0).map((w) => [w.project, w.mode]), [[PID, "auto"]], "the save went through");
+      //     Refused because the settings changed elsewhere (409): « Enregistrer » stays off, the dialog says to close
+      //     and reopen it, the focus goes to « Annuler ».
+      await openPanel();
+      await press(page.locator('#session-panel [data-key="env-settings"]'));
+      await settled(network);
+      if (!(await section.evaluate((d) => d.open))) await press(section.locator("summary"));
+      await press(dialog.getByText(lang === "fr" ? "Automatique" : "Automatic").first());
+      Object.assign(net, { envFail: 1, envStatus: 409 });
+      await dialog.locator('button[type="submit"]').focus();
+      await page.keyboard.press("Enter");
+      await dialog.locator(".sp-web-error:not([hidden])").waitFor({ timeout: 6000 });
+      net.envStatus = 503;
+      assert.ok(await dialog.locator('button[type="submit"]').isDisabled(), `${tag("save-conflict")}: « Enregistrer » stays off`);
+      await focusOn("dialog[open] .sp-web-actions .btn-quiet", `${tag("save-conflict")}: focus on « Annuler » once « Enregistrer » is off`);
+      await shot("save-conflict");
+      await closes("save-conflict", "env-settings");
       // 5c. Still opening when the newer copy arrives: the settings open all the same (never left on « Ouverture… »).
       net.envDelay = 2500;
       await press(page.locator('#session-panel [data-key="env-settings"]'));

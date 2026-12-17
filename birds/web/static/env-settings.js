@@ -126,6 +126,9 @@ export function openEnvSettings({ dialog: open, panel, project, policy, terminal
       clearTimeout(timeout);
       busy(false);
       if (!error.hidden && !list.hidden && input.getAttribute("aria-invalid") === "true") input.focus();
+      // Still open, the save failed: the focus its disabled state dropped to <body> goes back to « Enregistrer », or to
+      // « Annuler » when a conflict keeps it off (env-cloud.js: close and reopen).
+      else if (dialog.open && !dialog.contains(document.activeElement)) (submit.disabled ? cancel : submit).focus({ preventScroll: true });
     }
   });
   if (open) return open.replaceChildren(form), open;
