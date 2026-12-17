@@ -48,6 +48,9 @@ def call_text(name: str, arguments) -> str:
     return "".join(out)
 
 
+_CUT_PATH = re.compile(r'"(?:path|file_path)"\s*:\s*("(?:[^"\\]|\\.)*")')
+
+
 class ChatDeltas:
     """Turns the chunks of a chat completion (streamed deltas, or one whole ``message``) into raw text pieces.
 
@@ -64,6 +67,7 @@ class ChatDeltas:
         self.held = ""  # content held while it is unknown whether the server split the reasoning
         self.calls: dict[int, dict] = {}
         self.incomplete_calls = False
+        self.cut: dict | None = None  # {name, path} of the call the output limit cut (never executed)
         self.finish: str | None = None
 
     def _reasoning(self, text: str) -> str:
@@ -149,6 +153,18 @@ class ChatDeltas:
         # token limit. Never turn that prefix into a complete, executable batch.
         if self.calls and not ended:
             self.incomplete_calls = True
+            # which call was cut, for the loop's own answer (« write the file in parts »): the last one, its name and,
+            # when the argument prefix already holds it whole, its path; anything unsure stays empty
+            last = self.calls[max(self.calls)]
+            args = last.get("arguments")
+            path = args.get("path") if isinstance(args, dict) else None
+            if isinstance(args, str):
+                m = _CUT_PATH.search(args)
+                try:
+                    path = json.loads(m.group(1)) if m else None
+                except ValueError:
+                    path = None
+            self.cut = {"name": str(last.get("name") or ""), "path": path if isinstance(path, str) else ""}
         if not self.incomplete_calls:
             try:
                 if len(self.calls) == 1:  # some servers omit the argument object of a no-argument tool

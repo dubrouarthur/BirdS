@@ -351,3 +351,111 @@ test("a library from a CDN is never requested: an error for a script, a warning 
   // while the files stream, nothing is said yet
   assert.ok(!/console\.(?:warn|error)/.test(cc.bundle(doc, { partial: true }).html));
 });
+
+// ---------------------------------------------------------------- a script that imports, a page that is a script
+// Production, 17/12/2026 (« mini jeu 3D »): script.js started with « import * as THREE from "three" » behind a classic
+// <script src>, and index.html held JavaScript; the preview showed « Cannot use import statement outside a module ».
+
+const THREE_JS = 'import * as THREE from "three";\nconst scene = new THREE.Scene();\nconsole.log(scene.type);';
+const shell = (tag) => `<!doctype html><html><head></head><body><canvas id="c"></canvas>${tag}</body></html>`;
+const site = (...files) => ({ kind: "code", code: { files: files.map(([name, text]) => ({ name, text })) } });
+
+test("a script with a static import or an export is recognised, a dynamic import is not", () => {
+  for (const js of [
+    THREE_JS,
+    "#!/usr/bin/env node\nimport a from 'b';",
+    'import "./side.js";',
+    "import { a, b } from './m.js';",
+    "let a = 1;import d, { e } from 'c';",
+    "export const n = 7;",
+    "const n = 7;\nexport { n };",
+    "export default function () {}",
+    "// note\n/* import x from 'y' */\nexport * from './a.js';",
+  ])
+    assert.equal(cc.usesModules(js), true, js);
+  for (const js of [
+    "const m = await import('./a.js');",
+    "console.log(import.meta.url)",
+    "// import a from 'b'\nvar a;",
+    "const s = `\nimport x from 'y'\n`;",
+    "const s = 'import x from \"y\"';",
+    "module.exports = {}; exports.x = 1; obj.import = 2;",
+    "",
+  ])
+    assert.equal(cc.usesModules(js), false, js);
+});
+
+test("<script src> without a type whose file imports is inlined as a module, and three resolves offline", () => {
+  const b = cc.bundle(site(["index.html", shell('<script src="script.js"></script>')], ["script.js", THREE_JS]));
+  assert.match(b.html, /<script type="module">import \* as THREE from "three";/);
+  assert.deepEqual(b.vendor, ["three"]);
+  assert.match(b.html, /<script type="importmap" data-bird-vendor="map">\{"imports":\{"three":"bird-vendor:three"\}\}/);
+  assert.ok(b.html.indexOf("importmap") < b.html.indexOf('type="module">import'));
+  assert.equal((b.html.match(/type="module"/g) || []).length, 1);
+  assert.deepEqual(b.external, []);
+  assert.ok(!b.html.includes("https://"));
+  // a defer on the promoted tag: a module is already deferred, it keeps its place and its type once
+  const d = cc.bundle(site(["index.html", shell('<script defer src="script.js"></script>')], ["script.js", THREE_JS]));
+  assert.match(d.html, /<canvas id="c"><\/canvas><script type="module">import/);
+});
+
+test("the implicit script, an inline block and a lone script become modules only when they import or export", () => {
+  const tail = cc.bundle(site(["index.html", shell("")], ["script.js", "export const n = 7;\nconsole.log(n);"]));
+  assert.match(tail.html, /<script type="module">export const n = 7;/);
+  const inline = cc.bundle(site(["index.html", shell(`<script>\n${THREE_JS}\n</script>`)]));
+  assert.match(inline.html, /<script type="module">\nimport \* as THREE/);
+  assert.deepEqual(inline.vendor, ["three"]);
+  const lone = cc.bundle(site(["main.js", THREE_JS]));
+  assert.match(lone.html, /<script type="module">import/);
+  // classic scripts are left exactly as they were
+  const classic = cc.bundle(
+    site(["index.html", shell('<script src="a.js"></script><script>var x = 1;</script>')], ["a.js", "var a = 1;"], ["b.js", "var b = 2;"]),
+  );
+  assert.ok(!classic.html.includes('type="module"'));
+  assert.match(classic.html, /<script>var a = 1;/);
+  // a page that already says module is not given the type twice; a JSON block is never touched
+  const typed = cc.bundle(
+    site(
+      ["index.html", shell('<script type="module" src="script.js"></script><script type="application/json">{"import":1}</script>')],
+      ["script.js", THREE_JS],
+    ),
+  );
+  assert.equal((typed.html.match(/type="module"/g) || []).length, 1);
+  assert.match(typed.html, /<script type="application\/json">\{"import":1\}<\/script>/);
+});
+
+test("the .zip gives type=module to the tag of a script that imports, and changes nothing else", () => {
+  const files = [
+    { name: "index.html", lang: "html", text: shell('<script src="script.js"></script><script src="a.js"></script><!-- <script src="script.js"></script> -->') },
+    { name: "script.js", lang: "js", text: THREE_JS },
+    { name: "a.js", lang: "js", text: "var a = 1;" },
+    { name: "pages/game.html", lang: "html", text: shell('<script src="../script.js" defer></script><script>export const z = 1;</script>') },
+  ];
+  const out = cc.moduleZipFiles(files);
+  assert.equal(out[0].text, shell('<script src="script.js" type="module"></script><script src="a.js"></script><!-- <script src="script.js"></script> -->'));
+  assert.equal(out[3].text, shell('<script src="../script.js" defer type="module"></script><script type="module">export const z = 1;</script>'));
+  assert.equal(out[1], files[1]);
+  const same = [files[2], { name: "index.html", lang: "html", text: shell('<script type="module" src="script.js"></script>') }, files[1]];
+  assert.equal(cc.moduleZipFiles(same), same);
+});
+
+test("an entry page that is a script is shown as text, never run, and the console names the file (fr and en)", () => {
+  const vectors = JSON.parse(readFileSync(new URL("../data/page_kind_vectors.json", import.meta.url), "utf8"));
+  for (const [text, bad] of vectors) assert.equal(cc.notPage(text) === "js", bad, text);
+  const js = `#!/usr/bin/env node\n${THREE_JS}\nconst tpl = \`<div>&lt;b&gt;</div>\`;\n<script>\nalert(1)\n</script>\n`;
+  const b = cc.bundle(site(["index.html", js], ["script.js", "console.log('never')"]));
+  assert.equal(b.notHtml, "index.html");
+  assert.match(b.html, /console\.error\("index\.html ne contient pas de HTML/);
+  assert.match(b.html, /index\.html holds no HTML: it is code/);
+  assert.ok(!/<script>\s*alert\(1\)/.test(b.html) && !b.html.includes("never"), "nothing of the project runs");
+  assert.match(b.html, /<pre data-bird-not-html[^>]*>#!\/usr\/bin\/env node/);
+  const en = cc.bundle(site(["index.html", js]), { notes: { notHtml: (n) => `${n}: not a page </script>` } });
+  assert.match(en.html, /console\.error\("index\.html: not a page \\u003c\/script>"\)/);
+  // while the files stream nothing is said yet; a real page and a text fragment say nothing at all
+  assert.ok(!cc.bundle(site(["index.html", js]), { partial: true }).html.includes("console.error"));
+  for (const ok of ["<h1>Titre</h1>", "Bonjour", shell("")]) {
+    const fine = cc.bundle(site(["index.html", ok]));
+    assert.equal(fine.notHtml, "");
+    assert.ok(!fine.html.includes("data-bird-not-html") && !fine.html.includes("console.error"));
+  }
+});

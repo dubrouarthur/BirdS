@@ -69,6 +69,144 @@ def incomplete_html(path: str, content: str | bytes, *, continuation: bool = Fal
             "it. Do not retry the same patch.")
 
 
+# ---------------------------------------------------------------- a file of the wrong kind
+#
+# Production, 17/12/2026 (« mini jeu 3D »): index.html held the game's JavaScript, with the markup of its template
+# strings entity-escaped; the preview showed the source as text. The name says what a file is for the preview, the
+# check and the download, so the content has to agree with it. Structure only: where the first tag is and what the
+# lines before it look like. Same rule as ``notPage`` in birds/web/static/canvas-code.js.
+
+_TAG = re.compile(r"<(?:!doctype\b|!--|/?[a-z][a-z0-9-]*(?=[\s/>]))", re.I)
+_LEAD_COMMENTS = re.compile(r"^(?:\s*<!--.*?-->)*\s*", re.S)
+_SURE = re.compile(r"(?:#!|import\s*[\w$*{\"']|export\s+(?:default|const|let|var|function|class|\{|\*)|[\"']use strict[\"'])")
+_CODE = re.compile(
+    r"(?://|/\*|\*|(?:const|let|var)\s+[\w$\[{]|(?:async\s+)?function\b|class\s+[\w$]+|"
+    r"[(!]\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>)|@(?:import|media|charset|font-face|keyframes)\b)|"
+    r"(?![{][{%#]).*(?:[;{]|(?:^|[^%}])\})\s*$"
+)
+_ENTITY_END = re.compile(r"&#?\w+;\s*$")  # « Bonjour&nbsp; »: text, not a statement
+_PAGE_START = re.compile(r"<(?:!doctype\b|html\b|head\b|body\b)", re.I)
+_STATIC_MODULE = re.compile(
+    r"(?:^|[\n;}])[ \t]*(?:import\s*(?:\"\"|[\w$]+\s*(?:,|from\b)|\*\s*as\b|\{)|"
+    r"export\s*(?:default\b|const\b|let\b|var\b|function\b|class\b|async\b|\{|\*))"
+)
+_JS_NOISE = re.compile(
+    r"/\*.*?\*/|//[^\n]*|`(?:\\.|[^`\\])*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.S
+)
+
+_CSS_START = re.compile(r"\s*(?:@(?:import|media|charset|font-face|keyframes)\b|[.#\w:*\[][^{}<>;=()]*\{)")
+
+NOT_HTML = ("No change saved. {path} would hold {what}, not HTML: a page starts with markup. Write {path} as a "
+            "short page (<!doctype html>, the visible elements, <link rel=\"stylesheet\" href=\"style.css\"> and "
+            "<script type=\"module\" src=\"script.js\"></script>), and write this code to script.js (styles to "
+            "style.css) with a separate project_write.")
+ENTITY_ESCAPED = ("No change saved. The content of {path} is entity-escaped (&lt; and &gt; where the markup needs "
+                  "real < and >): a browser would show the source as text. Send the same content with real < and > "
+                  "characters.")
+IS_HTML = ("No change saved. {path} would hold an HTML page, not {kind}. Write the page to index.html and only the "
+           "{kind} to {path}, without <script> or <style> tags around it.")
+
+
+def uses_modules(js: str) -> bool:
+    """A static ``import`` or an ``export``: a classic ``<script>`` holding it is a SyntaxError (canvas-code.js)."""
+    return bool(_STATIC_MODULE.search(_JS_NOISE.sub(lambda m: "" if m.group(0)[0] == "/" else '""', str(js or ""))))
+
+
+def _script_lead(text: str) -> bool:
+    """True when the text before the first tag reads as a script or a stylesheet (lines of code, no markup)."""
+    src = _LEAD_COMMENTS.sub("", text.lstrip("\ufeff"), count=1)
+    m = _TAG.search(src)
+    if m and m.start() == 0:
+        return False
+    lines = [ln.strip() for ln in (src[: m.start()] if m else src).split("\n") if ln.strip()][:60]
+    if not lines:
+        return False
+    if _SURE.match(lines[0]):
+        return True
+    code = sum(1 for ln in lines if _SURE.match(ln) or (_CODE.match(ln) and not _ENTITY_END.search(ln)))
+    return code * 2 >= len(lines) and code >= (3 if m else 1)
+
+
+def wrong_kind(path: str, content: str | bytes) -> tuple[str, str]:
+    """(kind, what to tell the model) when the WHOLE text of a file is not what its name says, else ("", "").
+
+    ``not_html``: an .html file that is a script or a stylesheet; ``entity_escaped``: an .html file whose markup is
+    written with ``&lt;`` / ``&gt;`` and has no real tag; ``is_html``: a .js / .css file that is an HTML page.
+    A short text without a tag, text before the markup and a page that shows ``&lt;`` inside real markup are legal.
+    """
+    low = path.lower()
+    text = content.decode("utf-8", "replace") if isinstance(content, bytes) else str(content or "")
+    body = _LEAD_COMMENTS.sub("", text.lstrip("\ufeff"), count=1)
+    if low.endswith((".js", ".mjs", ".css")):
+        kind = "CSS" if low.endswith(".css") else "JavaScript"
+        if _PAGE_START.match(body) or re.match(r"<style\b" if kind == "CSS" else r"<script\b", body, re.I):
+            return "is_html", IS_HTML.format(path=path, kind=kind)
+        return "", ""
+    if not low.endswith((".html", ".htm")) or not body.strip():
+        return "", ""
+    if not _TAG.search(body) and "&lt;" in body and _TAG.match(_html.unescape(body).lstrip()):
+        return "entity_escaped", ENTITY_ESCAPED.format(path=path)
+    if _script_lead(text):
+        what = "CSS" if _CSS_START.match(body) else "JavaScript"
+        return "not_html", NOT_HTML.format(path=path, what=what)
+    return "", ""
+
+
+PAGE_CLOSED = ("No change saved. {path} already ends with its closing tags: nothing can be appended after them. To "
+               "add to the page, use project_edit to insert before </body>. JavaScript goes to script.js and styles "
+               "to style.css, each with its own project_write.")
+APPEND_CODE = ("No change saved. This part is {what}, and {path} has no open <script> or <style> at its end: appended "
+               "there it would show as text on the page. Write it to {file} with a separate project_write (append "
+               "only continues the SAME file).")
+
+
+def open_raw(text: str) -> str:
+    """The raw-text element (``script``, ``style``…) or ``comment`` the text ends inside, else ""."""
+    from html.parser import HTMLParser
+
+    class Seen(HTMLParser):
+        last = ""
+
+        def handle_starttag(self, tag, attrs):
+            self.last = tag
+
+    p = Seen(convert_charrefs=False)
+    try:
+        p.feed(text)
+    except Exception:  # noqa: BLE001 - a text the parser cannot read: fall back on the tag count
+        return next((t for t in _RAW if _unclosed(text, t)), "")
+    if p.cdata_elem:
+        return p.cdata_elem
+    if p.last == "textarea" and _unclosed(text, "textarea"):
+        return "textarea"
+    return "comment" if text.rfind("<!--") > text.rfind("-->") else ""
+
+
+def bad_append(path: str, old: str | bytes, part: str | bytes) -> tuple[str, str]:
+    """(kind, what to tell the model) when ``part`` cannot continue the page ``old``, else ("", ""): the page is
+    already closed, or the part is a script or a stylesheet and nothing is open to receive it, or the whole result
+    is not a page (``wrong_kind``). A part that continues an open ``<script>`` / ``<style>`` and markup added to an
+    unfinished page are the normal way to write a long file."""
+    if not path.lower().endswith((".html", ".htm")):
+        return wrong_kind(path, _text(old) + "\n" + _text(part)) if _text(old).strip() else ("", "")
+    before, more = _text(old), _text(part)
+    if not before.strip() or not more.strip():
+        return "", ""
+    inside = open_raw(before)
+    if not inside:
+        if re.search(r"</(?:html|body)\s*>\s*$", before, re.I):
+            return "page_closed", PAGE_CLOSED.format(path=path)
+        if _script_lead(more):
+            css = bool(_CSS_START.match(more))
+            return "not_html", APPEND_CODE.format(path=path, what="CSS" if css else "JavaScript",
+                                                  file="style.css" if css else "script.js")
+    return wrong_kind(path, before + "\n" + more)
+
+
+def _text(content: str | bytes) -> str:
+    return content.decode("utf-8", "replace") if isinstance(content, bytes) else str(content or "")
+
+
 _MARKUP_EXT = (".html", ".htm", ".svg", ".xml")
 _CODE_EXT = (".js", ".mjs", ".cjs", ".css", ".ts", ".jsx", ".tsx", ".json")
 _RAW_TAG = re.compile(r"<[a-zA-Z!/?]")
@@ -101,6 +239,31 @@ def decode_entities(path: str, text: str) -> tuple[str, bool]:
     if low.endswith(_MARKUP_EXT) and not _RAW_TAG.search(out) and _ESCAPED_TAG.search(out):
         out = _html.unescape(out)
     return out, out != text
+
+
+def decode_edits(path: str, before: str, edits: object) -> tuple[object, bool]:
+    """The edits of a markup or code file whose quotes arrive entity-escaped, decoded: an ``old`` that is not in the
+    file as sent but is once decoded (the model escapes what it sends: its ``new`` is decoded with it), and a ``new``
+    made of escaped tags with no raw tag, unless the text it replaces is itself escaped code the page shows. Anything
+    else, and any other shape, is returned as it came."""
+    if not isinstance(edits, list) or not path.lower().endswith(_MARKUP_EXT + _CODE_EXT):
+        return edits, False
+    out, changed = [], False
+    for e in edits:
+        if not isinstance(e, dict) or not isinstance(e.get("old"), str) or not isinstance(e.get("new"), str):
+            out.append(e)
+            continue
+        old, new = e["old"], e["new"]
+        plain = _html.unescape(old)
+        if old and old not in before and plain != old and plain in before:
+            old, new = plain, _html.unescape(new)
+        elif "&lt;" not in old and path.lower().endswith(_MARKUP_EXT):
+            new = decode_entities(path, new)[0]
+        if (old, new) != (e["old"], e["new"]):
+            changed = True
+            e = {**e, "old": old, "new": new}
+        out.append(e)
+    return (out, True) if changed else (edits, False)
 
 
 def _lang_attr(tag: str) -> bool:

@@ -162,3 +162,24 @@ test("an addon Bird does not carry is named in the console, after the import map
   const err = b.html.indexOf("console.error");
   assert.ok(map > 0 && err > map && err < b.html.indexOf('type="module"'));
 });
+
+test("the three-file page a model writes (classic <script src> + a bare three import) resolves through Bird's map", () => {
+  // CODE_ENV names « import * as THREE from "three" » and the index.html / style.css / script.js split together
+  const doc = {
+    code: {
+      files: [
+        { name: "index.html", text: '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><canvas id="c"></canvas><script src="script.js"></script></body></html>' },
+        { name: "style.css", text: "body{margin:0}" },
+        { name: "script.js", text: "import * as THREE from 'three';\nimport { OrbitControls } from 'three/addons/controls/OrbitControls.js';\nnew THREE.Scene();" },
+      ],
+    },
+  };
+  const b = C.bundle(doc);
+  assert.ok(b.vendor.includes("three") && b.vendor.includes("three/addons/controls/OrbitControls.js"));
+  assert.deepEqual(b.external, []);
+  const map = JSON.parse(b.html.match(/<script type="importmap" data-bird-vendor="map">(.*?)<\/script>/)[1]);
+  assert.equal(map.imports.three, "bird-vendor:three");
+  assert.match(b.html, /<script type="module">import \* as THREE from 'three';/);
+  assert.ok(b.html.indexOf("importmap") < b.html.indexOf('type="module"'));
+  for (const spec of b.vendor) assert.ok(fs.existsSync(new URL(THREE_FILES[spec][0], ROOT)), spec);
+});

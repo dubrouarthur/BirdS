@@ -662,6 +662,39 @@ def dom_call_failure(check: PageCheck, doc: dict):
     return None, ""
 
 
+NOT_HTML_HINT = ("{name} does not contain HTML: it holds {what}, which the browser shows as text. Rewrite {name} whole "
+                 "with project_write as a short page (the visible elements, <link rel=\"stylesheet\" "
+                 "href=\"style.css\">, <script type=\"module\" src=\"script.js\"></script>) and write that code "
+                 "to script.js. Do not patch lines of {name}.")
+MODULE_HINT = ("{name} uses import / export: load it with <script type=\"module\" src=\"{name}\"></script> "
+               "(a classic <script> cannot import).")
+MODULE_ERROR = re.compile(r"Cannot use import statement outside a module|Unexpected token 'export'|"
+                          r"import declarations may only appear at top level|export declarations may only appear")
+
+
+def kind_hints(check: PageCheck, doc: dict) -> list[str]:
+    """What the harness itself reads in the files of the page just checked, said with the file's name: an entry
+    page that is a script (the browser reports no error for it: it shows the source), and, behind a « Cannot use
+    import statement outside a module », the script that needs ``type="module"``. Facts, never a guess."""
+    from birds.canvas import code as codefiles
+    from birds.canvas.coderepair import uses_modules, wrong_kind
+
+    files = codefiles.files_of(doc) if isinstance(doc, dict) else []
+    if not files or not check.checked:
+        return []
+    out = []
+    names = [str(f.get("name") or "") for f in files]
+    entry = next((f for f, n in zip(files, names, strict=True) if n.lower() == "index.html"),
+                 next((f for f, n in zip(files, names, strict=True) if n.lower().endswith((".html", ".htm"))), None))
+    kind, why = wrong_kind(entry["name"], entry.get("text") or "") if entry else ("", "")
+    if kind == "not_html":
+        out.append(NOT_HTML_HINT.format(name=entry["name"], what="CSS" if "hold CSS" in why else "JavaScript"))
+    if any(MODULE_ERROR.search(e.text) for e in check.errors):
+        out += [MODULE_HINT.format(name=f["name"]) for f in files
+                if str(f.get("name") or "").lower().endswith((".js", ".mjs")) and uses_modules(f.get("text") or "")][:2]
+    return out
+
+
 def worse(a: PageCheck, b: PageCheck) -> bool:
     """``b`` (after a fix round) is worse than ``a``: it broke what drew, or shows more problems."""
     if not b.complete:

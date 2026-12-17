@@ -167,6 +167,41 @@ const scriptBody = (js, url) =>
   js.replace(/<\/script/gi, "<\\/script") + `\n//# sourceURL=${url}\n`;
 const styleBody = (css) => css.replace(/<\/style/gi, "<\\/style");
 
+// comments, strings and templates of a script emptied (cheaply: a regular expression holding a quote can fool it, the
+// script then stays classic as written)
+const bare = (js) =>
+  String(js || "").replace(
+    /\/\*[\s\S]*?\*\/|\/\/[^\n]*|`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+    (m) => (m[0] === "/" ? "" : '""'),
+  );
+const STATIC_MODULE =
+  /(?:^|[\n;}])[ \t]*(?:import\s*(?:""|[\w$]+\s*(?:,|from\b)|\*\s*as\b|\{)|export\s*(?:default\b|const\b|let\b|var\b|function\b|class\b|async\b|\{|\*))/;
+/** True when a script has a static ``import`` or an ``export``: as a classic script it is a SyntaxError for sure
+ * (« Cannot use import statement outside a module »), so the page loads it as a module. A dynamic ``import()`` or
+ * ``import.meta`` alone does not count. */
+export const usesModules = (js) => STATIC_MODULE.test(bare(js));
+const typed = (attrs) => /\btype\s*=/i.test(attrs);
+const asModule = (attrs) => `${attrs.replace(/\s+$/, "")} type="module"`;
+
+// the first lines of a text that is a script or a stylesheet, not a page (same rule as birds/canvas/coderepair.py)
+const TAG = /<(?:!doctype\b|!--|\/?[a-z][a-z0-9-]*(?=[\s/>]))/i;
+const SURE = /^(?:#!|import\s*[\w$*{"']|export\s+(?:default|const|let|var|function|class|\{|\*)|["']use strict["'])/;
+const CODE =
+  /^(?:\/\/|\/\*|\*|(?:const|let|var)\s+[\w$[{]|(?:async\s+)?function\b|class\s+[\w$]+|[(!]\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>)|@(?:import|media|charset|font-face|keyframes)\b)|^(?![{][{%#]).*(?:[;{]|(?:^|[^%}])\})\s*$/;
+const ENTITY_END = /&#?\w+;\s*$/; // « Bonjour&nbsp; »: text, not a statement
+/** "" for a page; "js" when the text of an .html file is a script or a stylesheet instead: no tag before lines of
+ * code. A short text without a tag, or text before the markup, stays a fragment. */
+export function notPage(text) {
+  const src = String(text || "").replace(/^\ufeff/, "").replace(/^(?:\s*<!--[\s\S]*?-->)*\s*/, "");
+  const m = TAG.exec(src);
+  if (m && m.index === 0) return "";
+  const lines = (m ? src.slice(0, m.index) : src).split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 60);
+  if (!lines.length) return "";
+  if (SURE.test(lines[0])) return "js";
+  const code = lines.filter((l) => SURE.test(l) || (CODE.test(l) && !ENTITY_END.test(l))).length;
+  return code * 2 >= lines.length && code >= (m ? 3 : 1) ? "js" : "";
+}
+
 // a library a page loads from a CDN, by the words of its address (the name the preview note and the console give)
 const LIBS = [
   [/tailwind/i, "Tailwind CSS"],
@@ -244,6 +279,8 @@ const FR_NOTES = {
     `${lib} n'est pas chargé dans l'aperçu, qui n'a pas de réseau : ${kind === "script" ? "ce qui s'en sert ne marche pas ici" : "la page s'affiche sans ce style"}. Une fois publiée, la page le chargera ; pour un aperçu complet, utilisez le kit de Bird ou du code sans bibliothèque en ligne.`,
   shadow: (handler, name, owner) =>
     `${handler}="${name}()" appelle ${owner === "document" ? "document" : owner === "form" ? "le formulaire" : "l'élément"}.${name}() du navigateur, pas la fonction ${name}() de la page : renommez-la (par exemple ${name}Action) dans le HTML et le script.`,
+  notHtml: (name) =>
+    `${name} ne contient pas de HTML : c'est du code (JavaScript ou CSS). Écrivez la page dans ${name} et ce code dans script.js. / ${name} holds no HTML: it is code (JavaScript or CSS). Write the page in ${name} and this code in script.js.`,
 };
 
 /**
@@ -306,7 +343,7 @@ export function bundle(
       };
     if (entry.lang === "js")
       return {
-        html: `<!doctype html><meta charset="utf-8"><body><script>${scriptBody(entry.text, entry.name)}</script></body>`,
+        html: `<!doctype html><meta charset="utf-8"><body><script${usesModules(entry.text) ? ' type="module"' : ""}>${scriptBody(entry.text, entry.name)}</script></body>`,
         used: [entry.name],
         previewable: true,
       };
@@ -314,7 +351,11 @@ export function bundle(
   }
   used.add(entry.name);
   let html = entry.text;
-  if (!/<html|<!doctype|<body/i.test(html))
+  // a script saved under a page's name: shown as written (never run), and said — the console names the file
+  const wrongKind = notPage(html) ? entry.name : "";
+  if (wrongKind)
+    html = `<!doctype html><meta charset="utf-8"><body><pre data-bird-not-html style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:16px">${html.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>${partial ? "" : `<script>console.error(${JSON.stringify((notes.notHtml || FR_NOTES.notHtml)(entry.name)).replace(/</g, "\\u003c")})</script>`}</body>`;
+  else if (!/<html|<!doctype|<body/i.test(html))
     html = `<!doctype html><meta charset="utf-8"><body>${html}</body>`;
   const deferred = [];
   // inline scripts the page itself holds: their errors are located in the entry file
@@ -323,6 +364,8 @@ export function bundle(
     (all, open, body, close, at) => {
       if (/\btype\s*=\s*["']?(?!module|text\/javascript|javascript)[\w/+-]+/i.test(open))
         return all; // a JSON or template block: not a script
+      // static import / export in a classic block: a SyntaxError for sure, so it is a module
+      if (!typed(open) && usesModules(body)) open = `${asModule(open.slice(0, -1))}>`;
       return `${open}${body}\n//# sourceURL=${entry.name}@${lineAt(entry.text, entry.text.indexOf(all) >= 0 ? entry.text.indexOf(all) : at)}\n${close}`;
     },
   );
@@ -350,12 +393,15 @@ export function bundle(
       if (!f && isLocal(src) && /\.m?js$/i.test(base(src))) return absent(src);
       if (!f || f.lang !== "js") return tag;
       used.add(f.name);
-      const attrs = `${a1} ${a2}`
+      let attrs = `${a1} ${a2}`
         .replace(/\b(?:defer|async)\b(?:\s*=\s*["']?[^"'\s>]*["']?)?/gi, "")
         .replace(/\s+/g, " ")
         .trimEnd();
+      // <script src="script.js"> whose file starts with « import * as THREE from "three" »: a module
+      const promoted = !typed(attrs) && usesModules(f.text);
+      if (promoted) attrs = asModule(attrs);
       const out = `<script${attrs}>${scriptBody(f.text, f.name)}</script>`;
-      if (/\bdefer\b/i.test(a1 + a2) && !/\btype\s*=\s*["']?module/i.test(a1 + a2)) {
+      if (!promoted && /\bdefer\b/i.test(a1 + a2) && !/\btype\s*=\s*["']?module/i.test(a1 + a2)) {
         deferred.push(out);
         return "";
       }
@@ -363,7 +409,9 @@ export function bundle(
     },
   );
   const elsewhere = linkedElsewhere(files, entry);
-  const implicit = (f) => !used.has(f.name) && !elsewhere.has(f.name.toLowerCase());
+  // (a page that is a script runs nothing: its other scripts would only add errors about elements that are not there)
+  const implicit = (f) =>
+    !used.has(f.name) && !elsewhere.has(f.name.toLowerCase()) && !(wrongKind && f.lang === "js");
   const extraCss = css
     .filter(implicit)
     .map((f) => {
@@ -381,7 +429,7 @@ export function bundle(
       .filter(implicit)
       .map((f) => {
         used.add(f.name);
-        return `<script>${scriptBody(f.text, f.name)}</script>`;
+        return `<script${usesModules(f.text) ? ' type="module"' : ""}>${scriptBody(f.text, f.name)}</script>`;
       })
       .join("");
   if (tail) {
@@ -435,7 +483,36 @@ export function bundle(
     shadowed,
     vendor: v.specs,
     vendorGlobal: v.global,
+    notHtml: wrongKind,
   };
+}
+
+/**
+ * The files as downloaded (.zip): an HTML page that loads a local script written with ``import`` / ``export`` through
+ * a classic ``<script src>`` (or holds such a block inline) gets ``type="module"`` on that tag, so the downloaded
+ * site opens like the preview. Nothing else changes; the same array when no page needs it.
+ */
+export function moduleZipFiles(files) {
+  const byName = new Map(files.map((f) => [f.name.toLowerCase(), f]));
+  let changed = false;
+  const out = files.map((f) => {
+    if ((f.lang || nameLang(f.name)) !== "html" || typeof f.text !== "string") return f;
+    const text = f.text.replace(
+      /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
+      (tag, attrs, body) => {
+        if (attrs === undefined || typed(attrs)) return tag;
+        const src = attr(`<script${attrs}>`, "src");
+        const js = src ? byName.get(relativeTo(f.name, src)) : null;
+        const code = src ? (js && typeof js.text === "string" && /\.m?js$/i.test(js.name) ? js.text : "") : body;
+        if (!usesModules(code)) return tag;
+        return `<script${asModule(attrs)}>${body}</script>`;
+      },
+    );
+    if (text === f.text) return f;
+    changed = true;
+    return { ...f, text };
+  });
+  return changed ? out : files;
 }
 
 /** The HTML page of ``doc`` a link of the preview points to (« about.html », « ./pages/team.html#top »), or null:

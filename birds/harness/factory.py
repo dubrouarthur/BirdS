@@ -119,9 +119,12 @@ class FactoryClient(CompletionsClient):
         clean = {k: v for k, v in body.items() if k in _FIELDS}
         clean["model"] = self.SPEC.served
         # The default stays adaptive. A confirmed empty generation exhausted
-        # the provider limit. Spend the recovery on writing the actual result.
+        # the provider limit. Spend the recovery on writing the actual result: no reasoning at all.
+        # « low » does not bound it (measured 17/12/2026 on « mini-site sur les châteaux de la Loire »: 2 runs of 3
+        # reasoned through the whole limit a second time under « low », 25 000 to 28 000 characters of plan and no
+        # call: « La génération s'est interrompue »; « none » gives 0 reasoning token on this route).
         if body.get("_resume_output") is _RESUME_REQUEST:
-            clean["reasoning_effort"] = "low"
+            clean["reasoning_effort"] = "none"
         elif self._is_visual_review(body):
             clean["reasoning_effort"] = "none"
         ceiling = self.AGENT_OUTPUT if body.get("_agent_output") is _AGENT_REQUEST else self.SPEC.max_tokens

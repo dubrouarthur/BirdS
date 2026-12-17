@@ -781,6 +781,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         _, binding_hint = pagecheck.dom_call_failure(c, doc)
         if binding_hint:
             problems.append(binding_hint)
+        # a script saved as the page, a script that needs type="module": named with their file (harness facts)
+        kind_hints = pagecheck.kind_hints(c, doc)
+        problems.extend(kind_hints)
         defects: list[str] = []
         can, why_not = acceptance.offered(agent.cfg)  # a runner older than v10 plays none: said, never owed
         preview = (live is not None and sees and c.ok and not skip and not blocked and bool(head)
@@ -887,7 +890,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             owed.append("Failed checks not replayed: " + ", ".join(omitted) + ". A different check cannot prove a fix. "
                         "Run check_page without arguments to replay the original checks. "
                         "If the requirement changed or the check was wrong, report the gap. Do not undo a requested change.")
-        ok = c.ok and not defects and not failed and not owed
+        ok = c.ok and not defects and not failed and not owed and not kind_hints
         # A clean render says nothing about a button's effect. Keep the same receipt for the tool,
         # the saved report and the final card. A timeout alone must never trigger a code rewrite.
         card = c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())
@@ -912,7 +915,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         pending_actions = bool(checks and card["scenarios"]["pending"])
         # Missing measurements are a coverage gap, never evidence that the author should rewrite the site.
         gaps = not c.complete or pending_actions or bool(blocked)
-        repairs = [*c.problems(8, include_gaps=False), *defects, *failed, *owed][:8]
+        repairs = [*kind_hints, *c.problems(8, include_gaps=False), *defects, *failed, *owed][:8]
         if binding_hint and repairs:
             # Keep the explanation during a handoff without inflating the issue counter.
             pos = next((i for i, item in enumerate(repairs) if "is not a function" in item), 0)
@@ -958,7 +961,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 text += "\n" + workmod.PRIOR_JS["en"].format(error=prior)
             elif not repairs:
                 text += " Do not change the page for a missing measurement. Report the unverified parts."
-        elif c.ok and not defects:
+        elif c.ok and not defects and not kind_hints:
             text = f"{head_line}: it renders and fits at 360 and 1280 px, no JavaScript error."
         else:
             text = f"{head_line}. Problems to fix:{lines}"

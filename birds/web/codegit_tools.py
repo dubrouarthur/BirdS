@@ -28,7 +28,7 @@ import zipfile
 from birds.canvas import code as codemod
 from birds.canvas import commitmsg, gitrepo
 from birds.canvas import work as workmod
-from birds.canvas.coderepair import decode_entities, incomplete_html
+from birds.canvas.coderepair import bad_append, decode_edits, decode_entities, incomplete_html, wrong_kind
 from birds.harness.extras import ExtraTool
 
 READ_LINES = 300
@@ -880,6 +880,9 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 raise gitrepo.GitError("binary", path)
             must_read(path, blobs.get(path))
             before = old[1].decode("utf-8", "replace")
+            # quotes sent entity-escaped (&lt; for <) are decoded like a whole file is: said in the result
+            nonlocal edits
+            edits, got["decoded"] = decode_edits(path, before, edits)
             for e in edits if isinstance(edits, list) else []:
                 lazy = omission(str(e.get("new") or ""), before) if isinstance(e, dict) else None
                 if lazy:
@@ -899,6 +902,10 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 raise gitrepo.GitError("edit_failed", str(e)) from None
             if why := incomplete_html(path, got["res"].text):
                 raise gitrepo.GitError("incomplete_html", why)
+            # an edit never turns a page into a script (a file that already was one can still be repaired by edits)
+            kind, why = wrong_kind(path, got["res"].text)
+            if kind and not wrong_kind(path, before)[0]:
+                raise gitrepo.GitError(kind, why)
             files[path] = (old[0], got["res"].text.encode("utf-8"))
 
         sha, changes, note = commit(mutate, args.get("message"), (path,))
@@ -907,6 +914,9 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         card(sha, changes, "edit")
         res = got["res"]
         how = ("\n" + "\n".join(res.notes)) if res.notes else ""
+        if got.get("decoded"):
+            how += ("\nThe edit arrived with HTML entities (&lt; &gt; &amp;) in place of the characters: it was decoded "
+                    "and applied as real source. Send raw characters next time.")
         snip = exactedit.snippet(res.text, res.changed)
         return (saved(sha, changes, note) + how
                 + (f"\n{path} after the change (as saved: no need to read it again):\n{snip}\nCheck it is as "
@@ -942,6 +952,12 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             if why := incomplete_html(path, content if append and content.strip() else data,
                                       continuation=append and old is not None and bool(old[1].strip())):
                 raise gitrepo.GitError("incomplete_html", why)
+            # the name says what the preview, the page check and the download make of the file: the WHOLE result
+            # has to be of that kind (a script saved as index.html shows as text; append is checked on old + part)
+            kind, why = (bad_append(path, old[1], content) if append and old is not None and old[1].strip()
+                         else wrong_kind(path, data))
+            if kind:
+                raise gitrepo.GitError(kind, why)
             made["lines"] = data.count(b"\n") + (0 if data.endswith(b"\n") or not data else 1)
             files[path] = (old[0] if old else gitrepo.MODE_FILE, data)
 

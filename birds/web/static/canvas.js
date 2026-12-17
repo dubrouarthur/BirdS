@@ -2732,11 +2732,12 @@ async function codeZip(doc) {
   }
   const credits = cc.creditsFile(doc, (doc.lang || state.prefs.lang) === "en");
   if (credits && !files.some((f) => f.name === credits.name)) files.push(credits);
-  const offline = await cc.classicZipFiles(files, vendorTexts);
+  // a script written with import / export behind a classic tag: the downloaded page loads it as the preview does
+  const offline = await cc.classicZipFiles(cc.moduleZipFiles(files), vendorTexts);
   if (!offline) toast(state.prefs.lang === "en"
     ? "Source ZIP saved without Three.js. Retry to include it."
     : "Archive source sans Three.js. Réessayez pour inclure la bibliothèque.", "error");
-  return cc.zip(offline || files);
+  return cc.zip(offline || cc.moduleZipFiles(files));
 }
 
 async function exportAs(doc, fmt) {
@@ -6665,6 +6666,7 @@ function previewPane(a, doc, lang, files, open) {
           external: (lib, kind) => t(kind === "script" ? "cv.ext.script" : "cv.ext.style", { lib }),
           shadow: (handler, name, owner) =>
             t("cv.shadow", { handler, name, owner: t(`cv.shadow.${owner}`) }),
+          notHtml: (name) => t("cv.nothtml", { name }),
         },
       })
     : { previewable: false, html: "" };

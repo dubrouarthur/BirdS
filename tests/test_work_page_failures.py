@@ -110,3 +110,24 @@ def test_compaction_without_a_model_summary_recovers_the_live_diagnosis(store, t
     assert run.report["work"]["compactions"] >= 1
     assert "Diagnostic retrouvé." in run.answer
     assert any(ERROR in m["content"] for m in run.messages if m["role"] == "user")
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_check_names_an_entry_page_that_is_a_script_and_the_script_that_needs_a_module(store, tmp_path, monkeypatch, lang):  # noqa: F811
+    # the browser shows a script saved as index.html as text and reports no error: the harness reads the file itself
+    js = "#!/usr/bin/env node\nimport * as THREE from 'three';\nconst scene = new THREE.Scene();\n"
+    token, repo = store.new("Jeu", {"kind": "bird"})
+    repo.commit({"index.html": js.encode()}, "Jeu")
+    module = pagecheck.PageError("Uncaught SyntaxError: Cannot use import statement outside a module", "", 1)
+    script_checks(monkeypatch, [checked(), checked([module])])
+    project = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, lang, None, project, "Check")
+    text = tool.run({})
+    assert "Problems to fix:" in text and "no JavaScript error" not in text
+    assert "index.html does not contain HTML: it holds JavaScript" in text and "script.js" in text
+    assert project["last_page"]["ok"] is False
+    assert project["last_page"]["problems"][0].startswith("index.html does not contain HTML")
+    repo.commit({"index.html": PAGE.encode(), "script.js": js.encode()}, "Page")
+    text = tool.run({})
+    assert 'script.js uses import / export: load it with <script type="module" src="script.js"></script>' in text
+    assert "does not contain HTML" not in text

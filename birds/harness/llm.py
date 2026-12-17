@@ -706,6 +706,7 @@ class CompletionsClient:
         return {
             "text": text,
             **({"incomplete_tool_batch": True} if conv is not None and conv.incomplete_calls else {}),
+            **({"cut_call": dict(conv.cut)} if conv is not None and getattr(conv, "cut", None) else {}),
             "inference": timing,
             "transient_retries": again,
             "prompt_tokens": tin,

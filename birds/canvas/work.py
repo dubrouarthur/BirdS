@@ -617,10 +617,19 @@ _REWRITE = ("This exact change was not applied again. The project is unchanged. 
 
 
 def _target(name: str, args: dict) -> str:
-    """What a call looks at, for the progress count: a path, a command, a search."""
+    """What a call looks at, for the progress count: a path (and, for a read, the lines asked: the next page of a
+    long file is new), a command, a search; the to-do list as sent (a status that changes is a step forward) and the
+    checks a page check plays. The same call sent again is the same target: only that counts as nothing new."""
+    if name in ("todo_write", "check_page") and args:
+        body = args.get("todos") if name == "todo_write" else args
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+        return f"{name}:{digest[:16]}"
     for k in ("path", "command", "text", "from", "since"):
         if args.get(k):
-            return f"{name}:{args[k]}"
+            span = ""
+            if k == "path" and (args.get("from_line") is not None or args.get("to_line") is not None):
+                span = f":{args.get('from_line') or ''}-{args.get('to_line') or ''}"
+            return f"{name}:{args[k]}{span}"
     return name
 
 
@@ -1819,6 +1828,24 @@ class Loop:
                 # a parser makes of it; it is never executed (module comment « a generation cut by the output limit »)
                 answer = text.split("</think>", 1)[-1]
                 dangling = cut_call(answer) if limit_hit else None
+                native_cut = out.get("cut_call") if limit_hit and dangling is None else None
+                if isinstance(native_cut, dict):
+                    # the chat route: the provider's parser holds the call the limit cut, so the text shows none.
+                    # Same answer as a cut read in the text: never executed, « write the file in parts ».
+                    dangling = {"at": len(answer), "name": str(native_cut.get("name") or ""),
+                                "path": str(native_cut.get("path") or "")}
+                elif out.get("incomplete_tool_batch") and not limit_hit and not parsed["tool_calls"] and not said.strip():
+                    # a native batch the provider sent malformed, in an output that was not cut: said as such, once
+                    mem["malformed_n"] += 1
+                    if mem["malformed"] < MALFORMED_MAX:
+                        mem["malformed"] += 1
+                        gen += 1
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            agent._reset("tool")
+                        messages.append({"role": "assistant", "content": "",
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "user", "content": harness_note(MALFORMED[lang])})
+                        continue
                 if dangling is not None:
                     # A closed parameter alone is not a closed call. Only preserve an independent,
                     # complete local file version before a cut to another file. Never run a command
