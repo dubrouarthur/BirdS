@@ -348,9 +348,11 @@ export function excerptFrom(convs, sinceMs = 0, ctx = {}) {
   for (const conv of convs || []) {
     if (!conv || conv.temp || deviceOnly(conv) || (conv.updated || 0) <= sinceMs) continue;
     if (ctx.owner && conv.own && conv.own !== ctx.owner) continue;
-    for (const t of conv.turns || [])
+    (conv.turns || []).forEach((t, i, turns) => {
+      if (turns[i + 1]?.answer?.policy) return; // a request declined under the usage policy never feeds the memory
       if (t?.role === "user" && !t.hidden && ownWords(t.content))
         msgs.push({ t: ownWords(t.content), ts: conv.updated || 0, ...(conv.id ? { c: String(conv.id).slice(0, 80) } : {}) });
+    });
   }
   msgs.sort((a, b) => b.ts - a.ts);
   const out = [];

@@ -111,6 +111,13 @@ export function addSteer(turn, item, status = "sent") {
   return entry;
 }
 
+/** Forget the message `id` of `turn` (declined under the usage policy): never carried, never queued again. */
+export function dropSteer(turn, id) {
+  const rest = steersOf(turn).filter((s) => s.id !== id);
+  if (rest.length) turn.steers = rest;
+  else delete turn.steers;
+}
+
 /** The agent read these ids (event work_steer_seen). Returns how many changed. */
 export function markSeen(turn, ids) {
   const set = new Set(Array.isArray(ids) ? ids : []);

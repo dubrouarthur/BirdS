@@ -26,6 +26,8 @@ import {
   toolLabel,
 } from "./core.js";
 import { renderBlocks, renderMarkdown, safeUrl, stabilize } from "./markdown.js";
+import { legalLinks } from "./account-data.js";
+import { policyCard } from "./policy-card.js";
 import { wrapPref } from "./richcode.js";
 import { docCard, imageCard, kindOf, middle } from "./attach.js";
 import { deckPreview, docPreview, sheetPreview } from "./previews.js";
@@ -2809,6 +2811,15 @@ function fillAssistant(el, turn, isLast) {
   if (!entry) {
     entry = { md: h("div", { class: "md" }), blocks: [] };
     cache.set(turn.id, entry);
+  }
+  // declined under the usage policy (birds/web/policy_turn.py): the card is the whole answer, nothing under it (no
+  // retry, no next steps, no actions: the request is not to be sent again)
+  const declined = turn.answer?.policy &&
+    policyCard(turn.answer.policy, { h, icon, t, lang: state.prefs.lang, terms: legalLinks(state.health?.site_url, state.prefs.lang)?.terms });
+  if (declined) {
+    el.replaceChildren(byline(entry, turn, turn.mode || activeMode()), declined);
+    el.setAttribute("aria-busy", "false");
+    return;
   }
   const hasText = !!(turn.answer || turn.text);
   if (hasText) paintMarkdown(turn, entry);

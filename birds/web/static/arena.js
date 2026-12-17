@@ -13,7 +13,7 @@ export const ARENA_STRINGS = {
   fr: {
     "arena.open": "Comparer les modèles",
     "arena.open.hint": "La même question à deux modèles, côte à côte",
-    "arena.sub": "Le même message, envoyé à deux modèles Bird côte à côte. Conversation temporaire : rien n'est gardé.",
+    "arena.sub": "Le même message, envoyé à deux modèles Bird côte à côte. Conversation temporaire : rien n'est gardé, hors incident de sécurité.",
     "arena.label": "Message à comparer",
     "arena.placeholder": "Posez la même question aux deux modèles…",
     "arena.go": "Comparer",
@@ -49,7 +49,7 @@ export const ARENA_STRINGS = {
   en: {
     "arena.open": "Compare models",
     "arena.open.hint": "The same question to two models, side by side",
-    "arena.sub": "The same message, sent to two Bird models side by side. Temporary chat: nothing is kept.",
+    "arena.sub": "The same message, sent to two Bird models side by side. Temporary chat: nothing is kept, except a security incident.",
     "arena.label": "Message to compare",
     "arena.placeholder": "Ask both models the same question…",
     "arena.go": "Compare",

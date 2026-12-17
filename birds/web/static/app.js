@@ -403,6 +403,13 @@ async function sendSteer(turn, id) {
       body: JSON.stringify({ run: turn.steerRun, id: item.id, text: item.text }),
     });
     if (r.ok) delivered = !!(await r.json()).delivered;
+    else if (r.status === 422 && (await r.json().catch(() => null))?.detail?.code === "usage_policy") {
+      CU.Q.dropSteer(turn, item.id); // declined under the usage policy: never carried, never queued again
+      saveConv(conv);
+      if (state.conv === conv) renderQueue();
+      toast(t("policy.body"), "error");
+      return announce(t("policy.body"));
+    }
   } catch {
     /* offline or another instance: the message rides with the next segment, or goes back to the queue */
   }
@@ -4229,6 +4236,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
           event.reflexion && typeof event.reflexion === "object"
             ? event.reflexion
             : null, // checked when drawn
+        // declined under the usage policy (birds/web/policy_turn.py): the card is the whole answer (policy-card.js
+        // checks the category again); a turn whose answer is empty never goes back to the model (apiMessages)
+        ...(event.policy && typeof event.policy === "object"
+          ? { policy: { category: String(event.policy.category || "").slice(0, 40), reported: event.policy.reported === true } }
+          : {}),
       };
       if (event.kpi_sheets) FU.sheetChoices.set(turn.answer, {entries:event.kpi_sheets});
       if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan, turn.plan);
@@ -4239,7 +4251,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         saveConv(conv);
         flushBodies();
       }
-      announce(t("live.answer"));
+      announce(t(turn.answer.policy ? "policy.body" : "live.answer"));
       break;
     case "plan": {
       // the task plan ticked from what really happened (birds/harness/plan.py); read out when an item is done
@@ -6076,7 +6088,8 @@ async function sendNote(turn, note) {
       }),
     });
     if (r.status === 422) {
-      toast(t("agent.note.invalid"), "error");
+      const declined = (await r.json().catch(() => null))?.detail?.code === "usage_policy";
+      toast(t(declined ? "policy.body" : "agent.note.invalid"), "error");
       return;
     }
     if (r.ok) {

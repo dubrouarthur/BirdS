@@ -440,3 +440,34 @@ def test_the_canvas_picture_search_never_runs_a_refused_query(monkeypatch):
     with TestClient(app) as c:
         r = c.post("/api/canvas/image", json={"query": PLACEHOLDER, "lang": "fr"}, headers={"x-bird-mode": "demo"})
     assert r.status_code == 200 and r.json() == {"ok": False, "reason": "policy"}
+
+
+# ---------------------------------------------------------------- the card in the page (static/policy-card.js)
+
+
+def test_the_page_says_the_servers_sentences_in_both_languages():
+    """The card (i18n.js policy.*), the API and Microsoft 365 (policy_turn.WORDS) say the same words."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "birds/web/static/i18n.js").read_text(encoding="utf-8")
+    fr, en = js.split("\n  en: {", 1)
+    for key, (said_fr, said_en) in policy_turn.WORDS.items():
+        assert f'"policy.{key}": {json.dumps(said_fr, ensure_ascii=False)}' in fr, key
+        assert f'"policy.{key}": {json.dumps(said_en, ensure_ascii=False)}' in en, key
+    # the temporary chat's promise names its one exception: an incident is recorded even there
+    assert "hors incident de sécurité" in fr and "except a security incident" in en
+
+
+def test_policy_card_node_unit_tests():
+    """tests/js/policy_card.test.mjs: the shape check, « prévenue » only when confirmed, grave and help lines, link."""
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if shutil.which("node") is None:
+        pytest.skip("Node not installed")
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run(["node", "--test", str(root / "tests/js/policy_card.test.mjs")], capture_output=True, text=True,
+                       timeout=60, env={**os.environ, "CI": "1"})  # fmt: skip
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]

@@ -3847,7 +3847,7 @@ async function searchImage(
   try {
     const res = await fetchImage(query, exclude, doc.theme);
     if (!res.ok)
-      return toast(t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", { q: query }), "error");
+      return toast(t(res.reason === "busy" ? "cv.image.busy" : res.reason === "policy" ? "policy.body" : "cv.image.none", { q: query }), "error");
     const m = res.media;
     keepMedia(conv, view.aid, [m]);
     commit((d) => {
@@ -4732,7 +4732,7 @@ async function coverImage(a, how) {
   try {
     const res = await fetchImage(query, exclude, doc.theme);
     if (!res.ok)
-      return toast(t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", { q: query }), "error");
+      return toast(t(res.reason === "busy" ? "cv.image.busy" : res.reason === "policy" ? "policy.body" : "cv.image.none", { q: query }), "error");
     keepMedia(conv, a.aid, [res.media]);
     commit((d) => {
       storeMedia(d, res.media, query);

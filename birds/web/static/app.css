@@ -5225,6 +5225,21 @@ body.is-page-drop .page-drop {
 .notice-warn .btn-outline {
   color: var(--ink);
 }
+/* a request declined under the usage policy (policy-card.js): the whole answer, its lines apart, the link underlined */
+.notice-policy .notice-text > p {
+  margin-block: 6px 0;
+}
+.notice-policy.is-grave {
+  border-inline-start: 4px solid var(--warn-ink);
+}
+.notice-policy .policy-help {
+  font-weight: 650;
+}
+.notice-policy a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 #chat-unsaved {
   align-items: center;
   padding: 6px 10px;
