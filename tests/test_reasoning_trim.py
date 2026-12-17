@@ -106,6 +106,7 @@ class Vllm4B:
 
     def __init__(self, n: int, window: int = 8192):
         self.n, self.window, self.refusals, self.prompts = n, window, 0, []
+        self.cut_steps = 0  # a step's generation stopped at its max_tokens (« length »)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -124,6 +125,8 @@ class Vllm4B:
         n_out, finish = math.ceil(len(text) / CPT), "stop"
         if n_out > max_tokens:
             text, n_out, finish = text[: int(max_tokens * CPT)], max_tokens, "length"
+            # a step asks for at least 500 tokens; the short calls around the turn (probes, routing, follow-ups) fewer
+            self.cut_steps += max_tokens >= 500
         return httpx.Response(200, json={"choices": [{"text": text, "finish_reason": finish}],
                                          "usage": {"prompt_tokens": n_in, "completion_tokens": n_out}})  # fmt: skip
 
@@ -150,7 +153,13 @@ def test_a_faucon_turn_of_several_tool_steps_fits_the_4b_window(tmp_path, n):
     run = _agent(tmp_path, server).run("Vérifie le stock des références une à une.", thinking=True, lang="fr",
                                        reflexion="faucon")  # fmt: skip
     assert run.stop_reason == "answer" and "42" in run.answer
-    assert len(run.steps) == n and run.shrunk == 0
+    assert len(run.steps) == n
+    # The tool results stay whole while the room left holds a step (3 steps). Under half the step's budget (5 and 6
+    # steps: 889 tokens of room at the 6th call, for a 1 300-token step), the older results give way before the call
+    # rather than the step being cut at the window's edge (before 17/12/2026: one step cut, « length », then two
+    # more calls to recover)
+    assert run.shrunk == 0 if n == 3 else run.shrunk >= 1
+    assert server.cut_steps == 0
     assert run.think_trimmed >= (1 if n > 3 else 0)
     assert server.refusals <= 1  # the first request, before the client learnt the window (a fresh client)
     assert max(server.prompts) <= 8192

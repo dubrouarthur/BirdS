@@ -2808,8 +2808,9 @@ class Agent:
         until one came back, the client's own figure). When the prompt passes FULL_AT of the window, or leaves less
         than this step's output budget, the older steps' reasoning gives way (``trim_reasoning``) until it is under
         LOW_AT and the budget fits again. Large programs of earlier completed steps come next, even without
-        thinking. When the step's output budget still does not fit, the older steps' results give way too, then
-        their programs and results down to a short excerpt (SHRUNK_TIGHT), always both ends: an engine that serves
+        thinking. When the room left for the output is still under half the step's budget, the older steps' results give
+        way too, then their programs and results down to a short excerpt (SHRUNK_TIGHT), always both ends, until the
+        whole budget fits: an engine that serves
         exactly the window never refuses such a prompt, the client lowers ``max_tokens`` to the room left (llm.py)
         and the output stops at its edge, a call cut or nothing at all (production 17/12/2026: 26 sandbox commands,
         then three empty generations and « La génération s'est interrompue sans réponse exploitable »). The newest
@@ -2840,10 +2841,13 @@ class Agent:
                 mark()
                 run.shrunk += 1
                 prompt = render_prompt(self.tok, messages, offered, thinking)
-            # an older program first (the model can write it again), then an older result, at each tier
+            # an older program first (the model can write it again), then an older result, at each tier. Only once the
+            # room left for the output is under half the step's budget: above it the client's lower max_tokens still
+            # holds a step (Bird S 4B: 2 200 tokens of room for a 1 300-token step, tests/test_reasoning_trim.py), and
+            # the results stay whole. Then back to the whole budget, so the next steps do not shrink again at once
             tiers = ((_compact_programs, SHRUNK_TURN), (_shrink_gap, SHRUNK_TURN),
                      (_compact_programs, SHRUNK_TIGHT), (_shrink_gap, SHRUNK_TIGHT))
-            for shrink, keep in tiers:
+            for shrink, keep in tiers if len(prompt) / cpt + need // 2 + 64 > window else ():
                 if len(prompt) / cpt + need + 64 <= window:
                     break
                 gap = len(prompt) - int(target * cpt)
