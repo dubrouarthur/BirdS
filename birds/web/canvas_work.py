@@ -1629,25 +1629,29 @@ def has_tests(repo) -> bool:
         return False
 
 
-STOPPED = ("no_progress", "stuck", "budget", "empty_output")  # the loop ended the turn, not the model
+# the loop ended the turn, not the model: its detectors, the turn's budget, an empty answer, and a generation that
+# timed out or lost its connection (``finish("timeout", MODEL_TIMEOUT…)``: « le travail reste inachevé »)
+STOPPED = ("no_progress", "stuck", "budget", "empty_output", "timeout")
 CHIP_ITEM, CHIP_PROMPT = 70, 400
 
 
 def continue_chip(project: dict, lang: str, run=None, repo=None) -> dict | None:
-    """« Continuer »: offered when the plan has items left or the loop itself ended the turn. Its prompt is written
-    from the harness's own state (the items left, the files a page links that nobody wrote, the first problem of the
-    last page check), never from the model's text. « Reprendre la création » when the project has no page that
-    opens yet (no HTML file, or an entry page that is a script): there is nothing to « fix » there."""
+    """« Continuer »: offered when the plan has items left, a page links files nobody wrote, or the loop itself ended
+    the turn. Its prompt is written from the harness's own state (the items left, the files missing), never from the
+    model's answer nor from a text the page controls: the last page check's problem is pointed at, not quoted (a
+    script's error message, the page text a check saw: one click would make it the person's own request). « Reprendre
+    la création » when the project's page does not open: an entry page that is a script, or no HTML file where a page
+    check or a page's links say there should be one; never for a project with no file yet, whatever it is."""
     fr = lang != "en"
     left = [str(t.get("text") or "").strip()[:CHIP_ITEM] for t in project.get("todos") or []
             if isinstance(t, dict) and t.get("status") != "done" and str(t.get("text") or "").strip()]
     reason = (((getattr(run, "report", None) or {}).get("work") or {}).get("reason")
               or getattr(run, "stop_reason", "") or "")
-    if not left and reason not in STOPPED:
+    missing = [str(x) for x in project.get("web_missing") or []][:4]
+    if not left and not missing and reason not in STOPPED:
         return None
     page = project.get("last_page") or {}
-    missing = [str(x) for x in project.get("web_missing") or []][:4]
-    problems = [str(x) for x in page.get("problems") or []] if page.get("checked") and not page.get("ok") else []
+    problems = bool(page.get("checked") and not page.get("ok") and page.get("problems"))
     no_page = False
     if repo is not None:
         from birds.canvas.coderepair import wrong_kind
@@ -1659,7 +1663,7 @@ def continue_chip(project: dict, lang: str, run=None, repo=None) -> dict | None:
         if files is not None:
             entry = entry_of(files)
             no_page = (bool(wrong_kind(entry, files.get(entry) or "")[0]) if entry
-                       else bool(page or missing or not files))
+                       else bool(page or missing))
     parts = [("Reprends la création du projet : écris la page d'entrée (index.html) et les fichiers qu'elle charge."
               if fr else "Resume creating the project: write the entry page (index.html) and the files it loads.")
              if no_page else
@@ -1670,8 +1674,8 @@ def continue_chip(project: dict, lang: str, run=None, repo=None) -> dict | None:
         parts.append(("Fichiers liés mais absents : " if fr else "Linked files that are missing: ")
                      + ", ".join(missing) + ".")
     if problems:
-        parts.append(("Problème relevé par la vérification : " if fr else "Problem found by the check: ")
-                     + problems[0][:160])
+        parts.append("Corrige aussi ce que la dernière vérification de la page a relevé." if fr
+                     else "Also fix what the last page check found.")
     prompt = " ".join(parts)
     if len(prompt) > CHIP_PROMPT:
         prompt = prompt[: CHIP_PROMPT - 1].rstrip() + "…"
