@@ -45,11 +45,18 @@ def test_publish_through_the_persons_repository_in_a_browser(tmp_path):
     _walk(tmp_path, "publish_e2e_git.js")
 
 
-def _walk(tmp_path, script: str) -> None:
+@pytest.mark.skipif(not _has_playwright(), reason="node with Playwright is not installed here")
+def test_publish_an_app_that_keeps_data_in_a_browser(tmp_path):
+    """« Garder les données » with a FAKE Supabase: line 2 and its connection, the person's project or a new one, the
+    card's tables, the data step first, a table of the person's that blocks, a refused table said plainly, Réglages."""
+    _walk(tmp_path, "publish_e2e_data.js", "--github", "--data")
+
+
+def _walk(tmp_path, script: str, *flags: str) -> None:
     port = _free_port()
     env = {**os.environ, "BIRD_DATA_DIR": str(tmp_path), "PYTHONPATH": str(ROOT)}
     env.pop("PUBLISH_DEMO_DECLINE", None)
-    server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "publish_demo.py"), "--port", str(port), "--github"],
+    server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "publish_demo.py"), "--port", str(port), *(flags or ("--github",))],
                               cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # fmt: skip
     try:
         for _ in range(120):
