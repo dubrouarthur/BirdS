@@ -947,7 +947,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
 
         sha, changes, note = commit(mutate, args.get("message"), (path,))
         if sha is None:
-            return f"{path}: " + ("nothing to append." if append else "already has exactly this content.") + note
+            return f"{path}: " + ("nothing to append." if append else "already has exactly this content. Sending it "
+                                  "again changes nothing: write what is still missing instead.") + note  # fmt: skip
         card(sha, changes, "write")
         how = " (new file)." if made["new"] else " (appended at its end)." if append else "."
         fixed = (" The content arrived with HTML entities (&lt; &gt; &amp;) in place of the characters: it was "
