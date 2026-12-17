@@ -360,9 +360,10 @@ def named_media(ctx, names) -> list:
             info = imagegen.read_meta(path) if generated else None
             if generated and (not info or imagegen.file_name(info["id"], info["version"]) != name):
                 continue
-            alt = (info["title"] or imagegen.IMAGE_BRAND) if generated else re.sub(r"[_-]+", " ", path.stem)[:120]
+            # what a person reads in the file: the public name, and the AI mark on the slide
+            alt = (info["title"] or imagegen.IMAGE_PUBLIC_NAME) if generated else re.sub(r"[_-]+", " ", path.stem)[:120]
             prefix = "AI-generated illustration" if getattr(ctx, "lang", "") == "en" else "Illustration générée par IA"
-            credit = f"{prefix} · {imagegen.IMAGE_BRAND}"
+            credit = f"{prefix} · {imagegen.IMAGE_PUBLIC_NAME}"
             out.append(om.prepare(raw, f"named{len(out) + 1}", "generated" if generated else "user",
                                   alias=name, title=alt, alt=alt, credit=credit if generated else ""))
         except (OSError, ValueError):
