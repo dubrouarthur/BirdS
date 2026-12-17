@@ -17,6 +17,7 @@ import {
 import { STRINGS } from "./i18n.js";
 import { safeUrl } from "./markdown.js";
 import { pageCheckText, renderPageCheck } from "./pagecheck.js";
+import { projectSpaceText, renderProjectSpace } from "./projectspace.js";
 import { renderSiteLook, siteLookText } from "./sitelook.js";
 import { fileBase, tableMatrix, toCsv, toHtml, toTsv, workbookFile } from "./tablekit.js";
 
@@ -2022,12 +2023,16 @@ export const MODULES = {
   checklist: renderChecklist,
   pagecheck: renderPageCheck, // the page check of the code canvas (pagecheck.js)
   sitelook: renderSiteLook, // a site Bird looked at for inspiration (sitelook.js, look_at_site)
+  // a full project space, said before Bird codes (projectspace.js, birds/web/project_space.py): the button that opens
+  // « Gérer mes dépôts Bird » goes through the hooks app.js sets
+  projectspace: (w) => renderProjectSpace(w, hooks),
 };
 
 /** The module as plain text (copy) or Markdown (export). */
 export function moduleText(w, turn, markdown = false) {
   if (w.type === "pagecheck") return pageCheckText(w);
   if (w.type === "sitelook") return siteLookText(w);
+  if (w.type === "projectspace") return projectSpaceText(w);
   if (w.type === "proscons")
     return [`${t("mod.pc.pros")} :`, ...(w.pros || []).map((x) => `+ ${x}`), `${t("mod.pc.cons")} :`, ...(w.cons || []).map((x) => `- ${x}`)].join("\n");
   if (w.type === "figures") return (w.items || []).map((x) => `${x.label} : ${x.value}`).join("\n");

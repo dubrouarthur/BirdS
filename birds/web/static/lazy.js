@@ -63,6 +63,7 @@ export function load(quiet = false) {
     sheet("knowledge.css"), // « Bases de connaissances »: the card under an answer, the chips, the viewer
     sheet("terminal.css"),
     sheet("brief.css"),
+    sheet("projectspace.css"), // a full project space's card (projectspace.js)
   ]).then(([canvas, widgets, chart, editor]) => {
     Object.assign(mods, { canvas, widgets, chart, editor });
     for (const call of first) call(mods);

@@ -7096,6 +7096,9 @@ async function init() {
     onSuggest: (text) => send(text),
     headers: requestHeaders,
     onTableXlsx: chartXlsx, // a Markdown table's « Excel » button: the same make_sheet export, without a chart
+    // « Gérer mes dépôts Bird » on a full project space's card (projectspace.js): a signed-in account online only
+    canManageRepos: () => activeMode() === "server" && !!accountEmail(),
+    manageRepos: (extra) => import("./repo-picker.js").then((m) => m.manageRepos({ headers: requestHeaders, ...extra })),
   }));
   wsp.setWorkspaceHooks({
     historyStatus,

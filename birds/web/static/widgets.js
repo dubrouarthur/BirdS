@@ -2610,6 +2610,9 @@ export function widgetAsks(w) {
     case "draw": // the drawing's next steps (birds/harness/draw.py asks): each re-draws the next version
       // « Une autre version » can be asked again and again: the one chip offered under its own result
       return plain(w.asks).map((a) => (/^(?:une autre version|another version)$/i.test(a.prompt) ? { ...a, repeat: true } : a));
+    case "projectspace": // « Relancer la demande » (birds/web/project_space.py relaunch): the person's own request,
+      // offered again under the answer that says the space is full, for once room is made
+      return plain(w.asks).slice(0, 1).map((a) => ({ ...a, repeat: true }));
     case "diagram": // the diagram's next changes (birds/harness/diagram.py asks)
     case "qr": // the QR code's next asks (birds/harness/qrmake.py asks)
       return plain(w.asks);
