@@ -873,7 +873,8 @@ def test_static_payload_budget():
     assert preview.name not in assets.static_graph("app.js")
     revisions.add(preview)
     actions = STATIC_DIR / "session-actions.js"
-    assert actions.stat().st_size < 7_500
+    # One sandbox-settings dialog for every entry: loading line, retry, then the project's or the account's VM.
+    assert actions.stat().st_size < 8_465
     assert actions.name not in assets.static_graph("app.js")
     revisions.add(actions)
     # Text ranges, paragraph controls and object positioning load only inside the editor.
@@ -1512,7 +1513,9 @@ def test_static_payload_budget():
     # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
     # Write-path fixes (17/12/2026): module scripts and a page that is a script in the bundler, the refusals said in
     # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
-    assert total < 4482731, f"static payload is {total} bytes"
+    # Sandbox settings: one dialog for every entry, its loading and retry lines, the account's private VM inside it,
+    # the plan hint of the public sandbox, and their bilingual labels (+2.3 kB). Measured 4484436.
+    assert total < 4485036, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

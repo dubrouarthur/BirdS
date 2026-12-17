@@ -4,22 +4,30 @@ import { webHosts, networkPolicy } from "./session-panel-data.js";
 
 const url = "/api/session/environment";
 
+// The project's VM controls. Older servers only expose public-web: undefined. A slow or failed answer is not that:
+// ``{failed: true}``, so the caller says so instead of opening fewer settings than the VM has.
 export async function environment(project, headers) {
   try {
-    const r = await fetch(url, { method: "POST", headers: headers(), signal: AbortSignal.timeout(5000),
+    const r = await fetch(url, { method: "POST", headers: headers(), signal: AbortSignal.timeout(15000),
       body: JSON.stringify({ project }) });
-    const data = r.ok && await r.json();
+    if (r.status === 404) return;
+    if (!r.ok) return { failed: true };
+    const data = await r.json();
     if (!data?.revision || !networkPolicy(data)) return;
     const [{ mount }] = await Promise.all([import("./env-cloud.js"), sheet("env-cloud.css", 1200)]);
     return { data, mount };
-  } catch { /* Older servers only expose public-web. */ }
+  } catch { return { failed: true }; }
 }
 
-export function openEnvSettings({ panel, project, policy, terminal, T, extra, headers, current, saved }) {
+// ``dialog``: the one already open on the click (Session), filled here; otherwise a new one in ``panel``.
+export function openEnvSettings({ dialog: open, panel, project, policy, terminal, T, extra, headers, current, saved }) {
   const max = policy.max_hosts;
   let enabled = !!policy.mode && policy.mode !== "off";
   const packages = h("input", { type: "checkbox", checked: policy.packages === true });
-  const dialog = h("dialog", { class: "modal sp-web-modal", "aria-labelledby": "sp-web-title", "aria-describedby": "sp-web-scope" });
+  const dialog = open || h("dialog");
+  dialog.className = "modal sp-web-modal";
+  dialog.setAttribute("aria-labelledby", "sp-web-title");
+  dialog.setAttribute("aria-describedby", "sp-web-scope");
   const toggle = h("button", { class: "switch", type: "button", role: "switch", "aria-checked": String(enabled),
     "aria-labelledby": "sp-web-title", "aria-controls": "sp-web-options" },
     h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-thumb" })));
@@ -120,6 +128,7 @@ export function openEnvSettings({ panel, project, policy, terminal, T, extra, he
       if (!error.hidden && !list.hidden && input.getAttribute("aria-invalid") === "true") input.focus();
     }
   });
+  if (open) return open.replaceChildren(form), open;
   dialog.append(form);
   panel.append(dialog);
   dialog.showModal();

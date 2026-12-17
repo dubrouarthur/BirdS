@@ -1,5 +1,5 @@
 // Loaded when Session opens. Credentials and the network policy stay with the selected project.
-import { $, state, store, toast } from "./core.js";
+import { $, h, icon, state, store, toast } from "./core.js";
 import { sheet } from "./lazy.js";
 import * as D from "./session-panel-data.js";
 
@@ -30,56 +30,104 @@ export async function loadConnectors(ui) {
   }
 }
 
-// Reuse the real repository chooser. Merely opening the settings never creates a project.
-function chooseProject(ui, close, T) {
-  const picker = $("rp-button"), menu = $("rp-menu"), conv = state.conv;
-  if (!ui.snap?.environment?.can_configure_project || !picker || picker.hidden || !menu)
-    return toast(T("offline"));
-  ui.autoFor = conv?.id || "";
-  close({quiet:true});
-  const observer = new MutationObserver(() => {
-    if (!menu.hidden) return;
-    observer.disconnect();
-    if (conv !== state.conv || !D.projectOf({repo:conv?.repo})) return;
-    document.dispatchEvent(new CustomEvent("bird:project-environment", {detail:{configure:true}}));
-  });
-  observer.observe(menu, {attributes:true, attributeFilter:["hidden"]});
-  if (menu.hidden) picker.click();
-}
-
-export async function manageWeb({ ui, panel, body, project, snapshotKey, draw, close, T }, { terminal, setup }, trigger) {
-  if (setup) return chooseProject(ui, close, T);
-  const selected = project();
-  const key = snapshotKey(state.conv, selected);
-  if (!selected || ui.snapFor !== key || ui.webDialog?.open || ui.loadingWeb === key) return;
-  const current = () => ui.snapFor === key && key === snapshotKey(state.conv, project());
-  ui.loadingWeb = key;
-  const [settings] = await Promise.all([import("./env-settings.js"), sheet("env-settings.css", 1200)]).catch(() => []);
-  const extra = settings && current() && ui.open && ui.snap?.environment?.package_access != null
-    ? await settings.environment(selected.id, ui.headers) : null;
-  if (ui.loadingWeb === key) ui.loadingWeb = null;
-  const policy = D.networkPolicy(extra?.data || ui.snap?.environment);
-  if (!current() || !ui.open || ui.webDialog?.open || !policy) return;
-  if (!settings) return toast(T("offline"));
-  const dialog = settings.openEnvSettings({ panel, project: selected, policy, terminal, T, extra, headers: ui.headers, current,
-    saved(next) {
-      if (!current() || !ui.snap?.environment) return;
-      // Discard any state request started before the save. Only the server's acknowledgement updates the panel.
-      ++ui.asked;
-      ui.snap.environment = { ...ui.snap.environment, public_web: next.mode ? next : null,
-        package_access: next.packages, etag: null };
-      ui.snapState = "ok";
-      draw();
-      toast(T("web.saved"), "ok");
-    },
-  });
-  ui.webDialog = dialog;
+// « Paramètres de la sandbox »: the dialog opens on the click (focus inside, Escape closes, focus back on the trigger),
+// says what it waits for, then holds the project's VM controls or, without a project, the account's private VM (the
+// same block as Réglages › Sandbox). A failure says so and offers « Réessayer »: never a click without an answer.
+export function openSettings(ctx, trigger) {
+  const { ui, panel, chip, T } = ctx;
+  if (ui.webDialog?.open) return void focusIn(ui.webDialog);
+  const conv = state.conv, key = trigger?.dataset.key;
+  const x = h("button", { class: "btn btn-quiet btn-icon", type: "button", "aria-label": T("web.close"),
+    onclick: () => dialog.close() }, icon("cross"));
+  const head = h("div", { class: "modal-head" }, h("h2", { id: "sbx-title", text: T("web.manage") }), x);
+  const box = h("div", { class: "modal-body sbx-body" }, head);
+  const dialog = h("dialog", { class: "modal sbx-dialog", "aria-labelledby": "sbx-title" }, box);
+  const alive = () => ui.webDialog === dialog && dialog.open && conv === state.conv;
+  // below the title only: the focused × stays where it is
+  const fill = (...nodes) => { while (head.nextSibling) head.nextSibling.remove(); box.append(...nodes); };
+  const status = (text, retry) => {
+    fill(h("p", { class: "sbx-status", role: retry ? "alert" : "status" },
+      retry ? icon("alert") : icon("retry", "sp-spin"), h("span", { text })),
+    retry ? h("button", { class: "btn btn-outline", type: "button", text: T("retry"), onclick: retry }) : "");
+    dialog.setAttribute("aria-busy", String(!retry));
+  };
+  const failed = () => status(T("web.unavailable"), () => { ctx.load(true); run(); });
   dialog.addEventListener("close", () => {
     dialog.remove();
     if (ui.webDialog !== dialog) return;
     ui.webDialog = null;
-    if (current() && ui.open) (trigger || body.querySelector('[data-key="env-web"]'))?.focus({ preventScroll: true });
+    const back = [trigger, key && panel.querySelector('[data-key="' + CSS.escape(key) + '"]'), chip]
+      .find((el) => el?.isConnected && el.getClientRects().length);
+    back?.focus({ preventScroll: true });
   }, { once: true });
+  ui.webDialog = dialog;
+  (panel.hidden ? document.body : panel).append(dialog); // a closed panel would hide it
+  dialog.showModal();
+  x.focus();
+
+  async function run() {
+    status(T("web.opening"));
+    let target = ctx.target();
+    for (let i = 0; target.kind === "wait" && i < 3; i++) {
+      await ctx.load();
+      if (!alive()) return;
+      target = ctx.target();
+    }
+    if (target.kind === "project") return projectSettings(target.row);
+    if (target.kind === "account") return accountSettings();
+    failed();
+  }
+
+  async function projectSettings(row) {
+    const selected = ctx.project();
+    const snap = ctx.snapshotKey(state.conv, selected);
+    const same = () => conv === state.conv && ui.snapFor === snap && snap === ctx.snapshotKey(state.conv, ctx.project());
+    const current = () => alive() && same();
+    const [settings] = await Promise.all([import("./env-settings.js"), sheet("env-settings.css", 1200)]).catch(() => []);
+    if (!current()) return;
+    if (!settings) return failed();
+    const extra = ui.snap?.environment?.package_access != null ? await settings.environment(selected.id, ui.headers) : null;
+    if (!current()) return;
+    if (extra?.failed) return failed();
+    const policy = D.networkPolicy(extra?.data || ui.snap?.environment);
+    if (!policy) return accountSettings();
+    dialog.dataset.target = "project";
+    dialog.removeAttribute("aria-busy");
+    settings.openEnvSettings({ dialog, project: selected, policy, terminal: row?.terminal, T, extra, headers: ui.headers, current,
+      saved(next) {
+        if (!same() || !ui.snap?.environment) return; // called once the dialog has closed
+        // Discard any state request started before the save. Only the server's acknowledgement updates the panel.
+        ++ui.asked;
+        ui.snap.environment = { ...ui.snap.environment, public_web: next.mode ? next : null,
+          package_access: next.packages, etag: null };
+        ui.snapState = "ok";
+        ctx.draw();
+        toast(T("web.saved"), "ok");
+      },
+    });
+    focusIn(dialog);
+  }
+
+  async function accountSettings() {
+    const [cloud, account] = await Promise.all([import("./cloud-center.js"), import("./account.js")]).catch(() => []);
+    if (!alive()) return;
+    if (!cloud) return failed();
+    dialog.dataset.target = "account";
+    dialog.removeAttribute("aria-busy");
+    const root = h("div", { class: "sbx-account" });
+    fill(root);
+    await cloud.mount(root, { headers: ui.headers, visible: alive, email: account.accountEmail(),
+      signIn: () => { dialog.close(); account.openPanel(); } });
+  }
+
+  run().catch(() => alive() && failed());
+  return dialog;
+}
+
+// The first control of the form when it replaces the waiting line (showModal only focuses on opening).
+function focusIn(dialog) {
+  if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+  dialog.querySelector(".modal-head .btn-icon, button, input, textarea, select, summary")?.focus({ preventScroll: true });
 }
 
 // The original array index survives filtered-out cards and duplicate download names.

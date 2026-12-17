@@ -464,6 +464,15 @@ function tasksBlock(page) {
     live: running.length > 0 || !!run }; // prettier-ignore
 }
 
+// What « Paramètres de la sandbox » opens. The project's VM controls once its policy is known; without a project, the
+// account's private VM (Réglages › Sandbox). A project still waiting for its snapshot waits; a failed one says so.
+export function settingsTarget(v, snapState, hasProject) {
+  const row = v?.blocks?.find((b) => b.id === "environment")?.rows?.find((r) => r.kind === "web" || r.setup) || null;
+  if (row?.kind === "web" && row.policy) return { kind: "project", row };
+  if (hasProject && (snapState === "idle" || snapState === "loading")) return { kind: "wait", row };
+  return { kind: hasProject && snapState === "error" ? "error" : "account", row };
+}
+
 export function view(snapshot, page) {
   const L = page.lang;
   const machine = !!(page.vm || page.project || page.tasks.length || page.run || page.ran || page.execution);

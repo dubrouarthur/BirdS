@@ -55,7 +55,7 @@ export function mount({ dialog, form, error, data, T }) {
   heading.textContent = T("web.manage");
   const header = form.querySelector("header");
   const project = header.querySelector(".sp-web-project");
-  const close = h("button", { type:"button", class:"btn btn-quiet btn-icon", "aria-label":T("close"),
+  const close = h("button", { type:"button", class:"btn btn-quiet btn-icon", "aria-label":T("web.close"),
     onclick: () => dialog.close() }, icon("cross"));
   heading.parentElement.append(close);
   heading.parentElement.after(project);
