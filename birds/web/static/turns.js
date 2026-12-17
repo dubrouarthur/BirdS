@@ -3099,7 +3099,8 @@ export function editUser(turn) {
 
 function photoSourceLabel(name) {
   const version = /^bird-image-[0-9a-f]{8}-v(\d{1,3})\.jpg$/.exec(name)?.[1];
-  return version ? "birdimage · v" + version : state.prefs.lang === "en" ? "Attached photo" : "Photo jointe";
+  // Bird's own picture: the image model's public name (IMAGE_PUBLIC_NAME, through its tool label) and the version
+  return version ? toolLabel("generate_image") + " · version " + version : state.prefs.lang === "en" ? "Attached photo" : "Photo jointe";
 }
 
 const officeUploads = new WeakMap();

@@ -1512,7 +1512,9 @@ def test_static_payload_budget():
     # Réglages' block (+1.2 kB; the dialog itself is capped above). Measured 4475284 on its own branch. Merged: 4477001.
     # Write-path fixes (17/12/2026): module scripts and a page that is a script in the bundler, the refusals said in
     # both languages, plus the review round of « Publier » (+4.5 kB). Measured 4482131.
-    assert total < 4482731, f"static payload is {total} bytes"
+    # The image model's public name « BirdImage v1 », one constant (answers-i18n.js IMAGE_PUBLIC_NAME) for the tool
+    # label, the activity line and the edited photo's label (+565 bytes; 17/12/2026). Measured 4482696.
+    assert total < 4483296, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
