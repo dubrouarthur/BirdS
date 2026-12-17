@@ -20,7 +20,9 @@ The SQL is generated here, by the server, from the validated plan only:
   from a closed list;
 - row level security is enabled on every table, with policies named ``bird_*``;
 - nothing destructive: ``create table if not exists``, ``add column if not exists`` (nullable), policies created
-  only when absent. No drop, no truncate, no delete, no change of a column's type;
+  only when absent. No drop, no truncate, no delete, no change of a column's type. The one thing Bird changes in
+  place is its own read policy (``alter policy "bird_read"``), so that who may read a table is always what the plan
+  says now: a table that goes from ``public-read`` to ``owner-only`` is no longer readable by anyone;
 - a table that exists and that Bird did not create (no ``bird:`` comment) is a **conflict**: Bird touches nothing.
 
 Pure functions: no network here (``publish_supabase.py`` talks to Supabase, ``publish_data_web.py`` holds the routes).
@@ -124,15 +126,20 @@ def _q(name: str) -> str:
     return '"' + name + '"'
 
 
-def _policy(table: str, name: str, body: str) -> str:
+def _policy(table: str, name: str, body: str, *, again: str = "") -> str:
+    """A policy created when absent; ``again``: what an existing one is set back to (``alter policy``: its roles and
+    its condition; the command a policy is for cannot change, and need not)."""
+    keep = f"  else\n    alter policy {_q(name)} on public.{_q(table)} {again};\n" if again else ""
     return (f"  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = '{table}' "
-            f"and policyname = '{name}') then\n    create policy {_q(name)} on public.{_q(table)} {body};\n  end if;\n")  # fmt: skip
+            f"and policyname = '{name}') then\n    create policy {_q(name)} on public.{_q(table)} {body};\n"
+            f"{keep}  end if;\n")  # fmt: skip
 
 
 def table_sql(table: dict) -> str:
     """One statement (a ``do`` block, so it is applied whole or not at all) that leaves ``table`` as the plan says:
     created when absent, its missing columns added (nullable: an existing row is never refused), row level
-    security on, Bird's policies present, the grants the policies need. Running it twice changes nothing."""
+    security on, Bird's policies present, its read policy set to the plan's access, the grants the policies need.
+    Running it twice changes nothing."""
     name = table["name"]
     if not ident(name) or table["access"] not in ACCESS:
         raise ValueError("table")
@@ -147,15 +154,15 @@ def table_sql(table: dict) -> str:
         cols.append(f"{_q(c['name'])} {kind}" + (" not null" if c.get("required") else ""))
         adds += f"  alter table {t} add column if not exists {_q(c['name'])} {kind};\n"
     own = '((select auth.uid()) = "user_id")'
-    read = ("for select to anon, authenticated using (true)" if table["access"] == "public-read"
-            else f"for select to authenticated using {own}")  # fmt: skip
+    who = ("to anon, authenticated using (true)" if table["access"] == "public-read"
+           else f"to authenticated using {own}")  # fmt: skip
     grants = (f"  grant select on {t} to anon;\n" if table["access"] == "public-read" else "") + \
         f"  grant select, insert, update, delete on {t} to authenticated;\n"  # fmt: skip
     return ("do $bird$\nbegin\n"
             f"  create table if not exists {t} (\n    " + ",\n    ".join(cols) + "\n  );\n"
             + adds
             + f"  alter table {t} enable row level security;\n"
-            + _policy(name, "bird_read", read)
+            + _policy(name, "bird_read", "for select " + who, again=who)
             + _policy(name, "bird_insert", f"for insert to authenticated with check {own}")
             + _policy(name, "bird_update", f"for update to authenticated using {own} with check {own}")
             + _policy(name, "bird_delete", f"for delete to authenticated using {own}")
@@ -166,13 +173,37 @@ def table_sql(table: dict) -> str:
 
 def look_sql(plan: dict) -> str:
     """A read-only question: which of the plan's tables exist in ``public``, who made them (the comment), whether
-    row level security is on, their columns."""
+    row level security is on, their columns, and who Bird's read policy lets read (its roles and its condition)."""
     names = ", ".join("'" + t["name"] + "'" for t in plan["tables"] if ident(t["name"]))
     return ("select c.relname as name, coalesce(obj_description(c.oid, 'pg_class'), '') as note, "
             "c.relrowsecurity as rls, coalesce((select json_agg(a.attname order by a.attnum) from pg_attribute a "
-            "where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped), '[]'::json) as columns "
+            "where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped), '[]'::json) as columns, "
+            "(select json_build_object('roles', array_to_json(p.roles), 'qual', p.qual) from pg_policies p "
+            "where p.schemaname = 'public' and p.tablename = c.relname and p.policyname = 'bird_read') as reader "
             "from pg_class c join pg_namespace n on n.oid = c.relnamespace "
             f"where n.nspname = 'public' and c.relname in ({names})")  # fmt: skip
+
+
+def _reader(raw) -> str | None:
+    """Who Bird's read policy lets read, from ``look_sql``'s ``reader``: ``public-read`` (``anon`` among its roles,
+    condition ``true``), ``owner-only`` (signed-in people, their own rows), ``other`` (anything else), None (no
+    such policy)."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return "other"
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("roles"), list):
+        return "other"
+    roles = {str(r) for r in raw["roles"]}
+    qual = " ".join(str(raw.get("qual") or "").split()).lower()
+    if roles == {"anon", "authenticated"} and qual == "true":
+        return "public-read"
+    if roles == {"authenticated"} and "auth.uid()" in qual and "user_id" in qual and qual != "true":
+        return "owner-only"
+    return "other"
 
 
 def seen(rows) -> dict[str, dict]:
@@ -188,13 +219,16 @@ def seen(rows) -> dict[str, dict]:
             except ValueError:
                 cols = []
         out[r["name"]] = {"ours": str(r.get("note") or "").startswith("bird:"), "rls": r.get("rls") is True,
-                          "columns": [c for c in cols if isinstance(c, str)] if isinstance(cols, list) else []}  # fmt: skip
+                          "columns": [c for c in cols if isinstance(c, str)] if isinstance(cols, list) else [],
+                          "reader": _reader(r.get("reader"))}  # fmt: skip
     return out
 
 
 def actions(plan: dict, existing: dict[str, dict]) -> list[dict]:
     """What publishing would do to each table: ``create`` it, ``extend`` one Bird made (the columns to add),
-    ``keep`` it as it is, or ``conflict``: a table of that name exists and Bird did not make it (nothing is done)."""
+    ``access``: set who may read it back to the plan's (its read policy says otherwise, e.g. the plan went from
+    ``public-read`` to ``owner-only``), ``keep`` it as it is, or ``conflict``: a table of that name exists and Bird
+    did not make it (nothing is done). ``reaccess`` marks an extended table whose readers change too."""
     out = []
     for t in plan["tables"]:
         have = existing.get(t["name"])
@@ -204,7 +238,9 @@ def actions(plan: dict, existing: dict[str, dict]) -> list[dict]:
             out.append({"name": t["name"], "action": "conflict", "add": []})
         else:
             add = [c["name"] for c in t["columns"] if c["name"] not in have["columns"]]
-            out.append({"name": t["name"], "action": "extend" if add else "keep", "add": add})
+            moved = have.get("reader") not in (None, t["access"])  # None: no read policy yet, the SQL creates it
+            act = "extend" if add else "access" if moved else "keep"
+            out.append({"name": t["name"], "action": act, "add": add, **({"reaccess": True} if moved and add else {})})
     return out
 
 

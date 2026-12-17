@@ -505,12 +505,14 @@ class FakeSupabase:
         look = self._LOOK.fullmatch(query)
         if look:
             names = re.findall(r"'([a-z][a-z0-9_]*)'", look.group(1))
-            return self._j(201, [{"name": n, "note": t["note"], "rls": t["rls"], "columns": list(t["columns"])}
-                                 for n, t in p["tables"].items() if n in names])
+            # ``reader``: Bird's read policy as Postgres keeps it (pg_policies.roles and .qual), null when absent
+            return self._j(201, [{"name": n, "note": t["note"], "rls": t["rls"], "columns": list(t["columns"]),
+                                  "reader": t.get("reader")} for n, t in p["tables"].items() if n in names])
         do = self._DO.fullmatch(query)
         if read_only or not do:
             return self._j(400, {"message": "syntax error"})
         work = json.loads(json.dumps(p["tables"]))  # the block is applied whole or not at all
+        existed = False  # the policy the last « if not exists » looked for was already there (its « else » runs)
         for stmt in [x.strip() for x in re.split(r";\n", do.group(1)) if x.strip()]:
             if stmt == "end if":
                 continue
@@ -530,8 +532,16 @@ class FakeSupabase:
                 work[name]["rls"] = True
             elif stmt.startswith("if not exists (select 1 from pg_policies"):
                 pol = re.search(r'create policy "([a-z_]+)" on', stmt)[1]
-                if pol not in work[name]["policies"]:
+                existed = pol in work[name]["policies"]
+                if not existed:
                     work[name]["policies"].append(pol)
+                    if pol == "bird_read":
+                        work[name]["reader"] = self._reader(stmt)
+            elif stmt.startswith("else\n") and "alter policy" in stmt:
+                pol = re.search(r'alter policy "([a-z_]+)" on', stmt)[1]
+                assert pol == "bird_read", stmt  # the only policy Bird sets back in place
+                if existed and "noalter" not in self.fail:  # « noalter »: the change silently does not hold
+                    work[name]["reader"] = self._reader(stmt)
             elif stmt.startswith("grant "):
                 continue
             elif stmt.startswith("comment on table"):
@@ -540,6 +550,14 @@ class FakeSupabase:
                 return self._j(400, {"message": "statement not understood by the fake: " + stmt[:60]})
         p["tables"] = work
         return self._j(201, [])
+
+    @staticmethod
+    def _reader(stmt: str) -> dict:
+        """pg_policies' roles and condition of a read policy, as Postgres would show them."""
+        m = re.search(r" to ([a-z, ]+?) using \((.*)\)$", stmt, re.S)
+        qual = m[2].strip()
+        return {"roles": [r.strip() for r in m[1].split(",")],
+                "qual": "true" if qual == "true" else "(( SELECT auth.uid() AS uid) = user_id)" if "auth.uid()" in qual else qual}
 
 
 def _jwt(payload: dict) -> str:

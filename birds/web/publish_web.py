@@ -179,6 +179,10 @@ class PrepareBody(Ref):
     data: publish_data_web.DataTarget | None = None  # where the app's data goes (only read when it has a data plan)
 
 
+class StatusBody(Ref):
+    head: str = Field(default="", max_length=40)  # the version the dialog is about (« Revenir à cette version »)
+
+
 class RunBody(PrepareBody):
     confirm: str = Field(max_length=4000)
     ack: list[str] = Field(default_factory=list, max_length=8)
@@ -204,10 +208,16 @@ def public_view(pub: dict | None) -> dict | None:
                  **({"commit": v["commit"][:7]} if isinstance(v.get("commit"), str) and _SHA.match(v["commit"]) else {}),
                  **({"of": v["of"]} if isinstance(v.get("of"), int) else {})}
                 for v in pub["versions"] if isinstance(v, dict)]  # fmt: skip
+    data = publish_data_web.view(pub.get("data"))
+    if data is not None:
+        # the project the app's data lives in stays known (line 2 offers it again); ``used``: the version online
+        # reads it (a version without bird.data.json gets no bird.supabase.json)
+        now = next((v for v in pub["versions"] if isinstance(v, dict) and v.get("n") == pub.get("current")), None)
+        data["used"] = bool(now and now.get("data") is True)
     return {"url": pub.get("url") or None, "host": pub.get("host") or None, "name": pub.get("name") or "",
             "state": pub.get("state") or "offline", "current": pub.get("current"), "at": pub.get("at"),
             "head": pub.get("head"), "team": pub.get("team") or "", "versions": versions[::-1],
-            "github": _code_view(pub.get("github")), "data": publish_data_web.view(pub.get("data"))}  # fmt: skip
+            "github": _code_view(pub.get("github")), "data": data}  # fmt: skip
 
 
 def _code_view(g) -> dict | None:
@@ -482,9 +492,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 **({"supabase": dk.connection(me, account)} if dk.offered() else {})}  # fmt: skip
 
     @app.post("/api/publish/status")
-    def publish_status(body: Ref, request: Request) -> dict:
+    def publish_status(body: StatusBody, request: Request) -> dict:
         """One project's publication: online or not, how far behind, the versions (for the chip, the chat card,
-        the Session panel and « Gérer »)."""
+        the Session panel and « Gérer »). ``head``: the version the dialog is about (« Revenir à cette version »):
+        whether it keeps data is read from that version, as the card does."""
         lang = lang_of(body.lang)
         gate(request, lang)
         repo = opened(body.project, lang, request)
@@ -494,7 +505,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                "head": repo.ref(), "name": store.meta(body.project).get("name") or ""}  # fmt: skip
         if account is not None:
             out["vercel"] = connection(me, account) or {"connected": False}
-        dplan = plan_at(repo, out["head"])
+        dplan = plan_at(repo, body.head if _SHA.match(body.head) and repo.has(body.head) else out["head"])
         if dplan is not None:
             # the app keeps data (its validated plan): the dialog shows the « Données » line
             out["data"] = {"tables": pdata.summary(dplan)}
@@ -772,6 +783,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             release(body.project)
             raise
         files = dict(p["files"])
+        cur_pub = meta.get("publish") if isinstance(meta.get("publish"), dict) else {}
+        online = cur_pub.get("state") in ("live", "unverified")  # a version of this app answers at its address now
         route = card.get("r") if isinstance(card.get("r"), dict) and card["r"].get("k") in ("git", "push") else {"k": "direct"}
         if route["k"] != "direct" and pg.linked(meta) != {"repo": route.get("repo"), "branch": route.get("branch")}:
             release(body.project)
@@ -801,7 +814,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             def kept():
                 """The publication stops after the data step succeeded: said, so nothing is half-done in silence."""
                 if dres.get("ok"):
-                    yield line(note={"code": "data_kept", "message": msg("data_kept", lang, name=dres["name"])})
+                    why = "data_kept_live" if online else "data_kept"
+                    yield line(note={"code": why, "message": msg(why, lang, name=dres["name"])})
 
             try:
                 if signed_data is not None:
@@ -809,7 +823,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                     # failure stops here: nothing is put online, and the last line says what exists now.
                     step = "data"
                     yield from dk.step(signed_data, dplan, body.project, t["name"], me, account, lang, line, dres,
-                                       live=t["mode"] == "update")  # fmt: skip
+                                       live=online and t["mode"] == "update")  # fmt: skip
                     if not dres.get("ok"):
                         return
                     files[pdata.CONFIG_FILE] = dres["file"]
@@ -913,6 +927,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                                "files": len(files), "bytes": p["report"]["bytes"], "deployment": dep["id"],
                                "verified": bool(check["ok"]), "route": "git" if via_git else "direct",
                                **({"commit": code["commit"]} if code else {}),
+                               **({"data": True} if signed_data is not None else {}),
                                **({"of": p["rollback"]} if p["rollback"] else {})}  # fmt: skip
                     m["publish"] = {**pub, "provider": "vercel", "project": project["id"], "name": project["name"], "inst": inst,
                                     "host": host or pub.get("host"), "url": f"https://{host}" if host else pub.get("url"),

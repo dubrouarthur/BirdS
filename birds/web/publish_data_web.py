@@ -83,6 +83,9 @@ MESSAGES = {
                  "en": "This version is saved to {repo}. The database's configuration file is added to the publication, not to the repository: the app goes online by direct upload."},
     "data_kept": {"fr": "Les tables sont prêtes dans votre projet Supabase « {name} ». L'app, elle, n'a pas été mise en ligne.",
                   "en": "The tables are ready in your Supabase project “{name}”. The app itself was not put online."},
+    # the same, when a previous version of the app answers at its address (the error that follows may say it stays)
+    "data_kept_live": {"fr": "Les tables sont prêtes dans votre projet Supabase « {name} ». Cette version de l'app, elle, n'a pas été mise en ligne.",
+                       "en": "The tables are ready in your Supabase project “{name}”. This version of the app itself was not put online."},
 }
 # What the failed data step adds to its sentence: what exists now, what does not.
 DONE_TEXT = {
@@ -497,8 +500,9 @@ def register(app: FastAPI, k: SimpleNamespace) -> SimpleNamespace:
             after = pdata.seen(api.query(ref, pdata.look_sql(plan), read_only=True))
             for t in plan["tables"]:
                 have = after.get(t["name"])
-                if have is None or not have["ours"] or not have["rls"] or any(c["name"] not in have["columns"] for c in t["columns"]):
-                    raise Stop("supabase_verify")
+                if (have is None or not have["ours"] or not have["rls"] or have.get("reader") != t["access"]
+                        or any(c["name"] not in have["columns"] for c in t["columns"])):  # fmt: skip
+                    raise Stop("supabase_verify")  # who may read is checked too, not only that the table is there
             key = api.public_key(ref)
             if not key:
                 raise Stop("supabase_key")

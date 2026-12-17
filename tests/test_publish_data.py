@@ -127,10 +127,13 @@ def test_the_sql_of_any_valid_plan_is_whitelisted_quoted_secured_and_never_destr
             assert f'alter table public."{t["name"]}" enable row level security;' in sql
             assert sql.count("create policy") == 4 and "create table if not exists" in sql
             assert "add column if not exists" in sql and not re.search(r"add column if not exists \"[a-z0-9_]+\" [a-z ]+ not null", sql)
+            # the one policy set back in place: Bird's read policy, to the plan's access (never another one)
+            assert sql.count("alter policy") == 1 and f'alter policy "bird_read" on public."{t["name"]}" to ' in sql
             if t["access"] == "owner-only":
                 assert "to anon" not in sql and "using (true)" not in sql  # nobody reads someone else's rows
             else:
-                assert sql.count("to anon") == 2 and "for select to anon, authenticated using (true)" in sql
+                assert sql.count("to anon") == 3 and "for select to anon, authenticated using (true)" in sql
+                assert f'alter policy "bird_read" on public."{t["name"]}" to anon, authenticated using (true);' in sql
             for write in ("insert", "update", "delete"):  # writing is always the signed-in owner's
                 assert re.search(rf'for {write} to authenticated (using|with check) \(\(select auth\.uid\(\)\) = "user_id"\)', sql)
         assert "'" + plan["tables"][0]["name"] + "'" in pdata.look_sql(plan) and not DESTRUCTIVE.search(pdata.look_sql(plan))
@@ -449,7 +452,8 @@ def test_the_card_lists_exactly_the_tables_and_publishing_makes_them_first(dsite
     assert conf == {"url": f"https://{REF}.supabase.co", "publishableKey": "sb_publishable_abcdefghij0123456789", "tables": ["guests", "notes"]}
     assert site_files["index.html"] == base.PAGE.encode()
     pub = events[-1]["publication"]
-    assert pub["data"] == {"provider": "supabase", "name": "Fête", "ref": REF, "region": "eu-west-3", "state": "ready", "tables": ["guests", "notes"]}
+    assert pub["data"] == {"provider": "supabase", "name": "Fête", "ref": REF, "region": "eu-west-3", "state": "ready",
+                           "tables": ["guests", "notes"], "used": True}
     # Bird talked to the Management API and to Vercel; never to the person's project itself
     assert set(dsite.hosts) == {fk.SB_HOST, "api.vercel.com", "ma-page.vercel.app"}
     no_secret(dsite, json.dumps(card), json.dumps(events), dsite.client.post(API + "status", json={"project": pid}).text,
@@ -639,3 +643,99 @@ def test_the_sentences_are_bilingual_and_name_no_hardware():
         assert not re.search(r"GPU|serveur|server|datacenter", pair["fr"] + pair["en"], re.I), code
     assert publish_web.steps_of("direct", True) == ["data", "project", "upload", "deploy", "verify"]
     assert publish_web.steps_of("push", True)[:2] == ["data", "github"]
+
+
+# ---------------------------------------------------------------- review
+
+
+def new_version(st, pid, files: dict, remove=()):
+    head = st.client.post("/api/code/project/state", json={"project": pid}).json()["head"]
+    r = st.client.post("/api/code/project/commit", json={"project": pid, "expect": head, "words": "v",
+                                                         "files": [{"path": k, "text": v} for k, v in files.items()],
+                                                         "remove": list(remove)})  # fmt: skip
+    assert r.status_code == 200, r.text
+    return st.client.post("/api/code/project/state", json={"project": pid}).json()["head"]
+
+
+def test_a_table_that_becomes_owner_only_is_no_longer_readable_by_anyone(dsite):
+    """The read policy follows the plan: from public-read to owner-only, Bird sets its own « bird_read » back
+    (alter policy, never a drop), the card says so, and Bird's check after the step reads who may read."""
+    pid = both(dsite)
+    publish(dsite, pid, data={"ref": REF})
+    guests = dsite.supabase.projects[REF]["tables"]["guests"]
+    assert guests["reader"] == {"roles": ["anon", "authenticated"], "qual": "true"}
+    plan2 = json.loads(json.dumps(PLAN))
+    plan2["tables"][0]["access"] = "owner-only"
+    new_version(dsite, pid, {"bird.data.json": json.dumps(plan2)})
+    card = prepare(dsite, pid).json()
+    assert [(t["name"], t["action"], t["access"]) for t in card["data"]["tables"]] == [
+        ("guests", "access", "owner-only"), ("notes", "keep", "owner-only")]
+    r, events = base.run(dsite, {"project": pid, "confirm": card["confirm"]})
+    assert events[-1]["done"] is True
+    assert dsite.supabase.projects[REF]["tables"]["guests"]["reader"]["roles"] == ["authenticated"]
+    assert "auth.uid()" in dsite.supabase.projects[REF]["tables"]["guests"]["reader"]["qual"]
+    assert not any(DESTRUCTIVE.search(q) for _, q, _ in dsite.supabase.sql)
+    # a change of readers that does not hold is caught by Bird's own check: nothing goes online
+    plan2["tables"][1]["access"] = "public-read"
+    new_version(dsite, pid, {"bird.data.json": json.dumps(plan2)})
+    card = prepare(dsite, pid).json()
+    assert [t["action"] for t in card["data"]["tables"]] == ["keep", "access"]
+    dsite.supabase.fail.add("noalter")
+    r, events = base.run(dsite, {"project": pid, "confirm": card["confirm"]})
+    assert events[-1]["error"]["code"] == "supabase_verify"
+    # with new columns too: « extend », and the change of readers is marked
+    have = {"guests": {"ours": True, "rls": True, "columns": ["id"], "reader": "public-read"}}
+    one = {"version": 1, "tables": [{"name": "guests", "access": "owner-only", "columns": [{"name": "x", "type": "text", "required": False}]}]}
+    assert pdata.actions(one, have) == [{"name": "guests", "action": "extend", "add": ["x"], "reaccess": True}]
+    assert pdata.seen([{"name": "guests", "note": "bird:1", "reader": '{"roles": ["authenticated"], "qual": "true"}'}])["guests"]["reader"] == "other"
+
+
+def test_going_back_to_a_version_with_data_reads_that_version_in_the_status(dsite):
+    """The dialog decides the « Données » line from the version it is about, as the card does (no loop between a
+    status without data and a card that asks for it)."""
+    c = dsite.client
+    base.connect(dsite)
+    pid = base.project(dsite, FILES)
+    v1 = c.post("/api/code/project/state", json={"project": pid}).json()["head"]
+    new_version(dsite, pid, {"index.html": base.PAGE + "2"}, remove=["bird.data.json"])
+    assert "data" not in c.post(API + "status", json={"project": pid}).json()
+    status = c.post(API + "status", json={"project": pid, "head": v1}).json()
+    assert [t["name"] for t in status["data"]["tables"]] == ["guests", "notes"] and status["supabase"]["offered"] is True
+    assert "data" not in c.post(API + "status", json={"project": pid, "head": "0" * 40}).json()  # not a version: the tip
+
+
+def test_the_data_messages_say_what_is_online(dsite):
+    # a first publication that never went online (state « pending »): a data failure never says a version stays
+    pid = both(dsite)
+    card = prepare(dsite, pid, data={"ref": REF}).json()
+    dsite.fake.fail.add("deploy")
+    base.run(dsite, {"project": pid, "data": {"ref": REF}, "confirm": card["confirm"]})
+    assert dsite.store.meta(pid)["publish"]["state"] == "pending"
+    dsite.fake.fail.clear()
+    card = prepare(dsite, pid, data={"ref": REF}).json()
+    assert card["mode"] == "update"
+    dsite.supabase.fail.add("down")
+    r, events = base.run(dsite, {"project": pid, "data": {"ref": REF}, "confirm": card["confirm"]})
+    err = events[-1]["error"]["message"]
+    assert "L'app n'a pas été mise en ligne." in err and "reste en ligne" not in err
+    # a live app whose update fails at Vercel after the data step: « this version », never « the app was not put online »
+    dsite.supabase.fail.clear()
+    publish(dsite, pid, data={"ref": REF})
+    new_version(dsite, pid, {"index.html": base.PAGE + "2"})
+    card = prepare(dsite, pid).json()
+    dsite.fake.fail.add("deploy")
+    r, events = base.run(dsite, {"project": pid, "confirm": card["confirm"]})
+    note = next(e["note"] for e in events if "note" in e)
+    assert note["code"] == "data_kept_live" and "Cette version de l'app" in note["message"]
+    assert "L'app, elle, n'a pas été mise en ligne" not in json.dumps(events, ensure_ascii=False)
+
+
+def test_the_data_of_a_publication_is_said_only_when_the_version_online_uses_it(dsite):
+    pid = both(dsite)
+    _, events = publish(dsite, pid, data={"ref": REF})
+    assert events[-1]["publication"]["data"]["used"] is True
+    new_version(dsite, pid, {"index.html": base.PAGE + "2"}, remove=["bird.data.json"])
+    card, events = publish(dsite, pid)
+    assert "data" not in card and "bird.supabase.json" not in dsite.fake.sites["ma-page.vercel.app"]
+    pub = events[-1]["publication"]
+    assert pub["data"]["used"] is False and pub["data"]["ref"] == REF  # the project stays known for line 2
