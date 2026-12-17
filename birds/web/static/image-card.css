@@ -380,7 +380,12 @@
   block-size: var(--set-h);
   max-inline-size: none;
   max-block-size: none;
-  touch-action: pan-y; /* a sideways move is a swipe, an upward one still scrolls the chat */
+  touch-action: pan-y pinch-zoom; /* a sideways move is a swipe, an upward one still scrolls the chat, two fingers zoom */
+}
+/* pinch-zoomed in (image-set.js): the picture and its arrows pan with the page, no swipe */
+.image-set[data-zoomed] .image-figure,
+.image-set[data-zoomed] .image-set-arrow {
+  touch-action: auto;
 }
 .image-set .image-figure > .icon {
   position: absolute;
@@ -420,7 +425,7 @@
   box-shadow: 0 1px 4px rgb(13 13 16 / 0.18);
   cursor: pointer;
   pointer-events: auto;
-  touch-action: pan-y; /* a swipe may start on an arrow, as on the picture under it */
+  touch-action: pan-y pinch-zoom; /* a swipe may start on an arrow, as on the picture under it */
 }
 .image-set-arrow:hover {
   background: var(--surface);

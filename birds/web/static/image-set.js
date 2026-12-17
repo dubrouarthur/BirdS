@@ -30,6 +30,18 @@ const keyOf = (w) => `${w.id}-v${w.version}`;
 const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 let seq = 0;
 
+// Pinch-zoomed in: a sideways move pans the page as anywhere else, never a swipe. The carousels say it (data-zoomed),
+// the stylesheet then gives the picture back the browser's own panning (touch-action).
+const zoomedIn = () => (globalThis.visualViewport?.scale ?? 1) > 1.01;
+const markZoom = (set) => (zoomedIn() ? set.setAttribute("data-zoomed", "") : set.removeAttribute("data-zoomed"));
+let watching = false;
+function watchZoom() {
+  const vv = globalThis.visualViewport;
+  if (watching || !vv?.addEventListener) return;
+  watching = true;
+  vv.addEventListener("resize", () => document.querySelectorAll(".image-set").forEach(markZoom));
+}
+
 export function renderImageSet(set, turn) {
   const items = set.items;
   const n = items.length;
@@ -84,6 +96,8 @@ export function renderImageSet(set, turn) {
   const { tall, wide } = frameOf(items);
   section.style.setProperty("--image-w", String(tall)); // CSSOM (CSP: no style attribute)
   section.style.setProperty("--image-wide", String(wide));
+  watchZoom();
+  markZoom(section);
 
   function paint() {
     slides.forEach((s, k) => {
@@ -146,10 +160,17 @@ export function renderImageSet(set, turn) {
   });
 
   // swipe on touch (pointer events, no library), from anywhere on the picture, the arrows over its edges included:
-  // the picture follows the finger, a long enough move changes slide (a moved touch is no tap: no click follows)
+  // the picture follows the finger, a long enough move changes slide (a moved touch is no tap: no click follows).
+  // Pinch-zoom stays the browser's (touch-action): a second finger drops the swipe, and so does the browser taking the
+  // touch over (pointercancel: a pinch, a scroll); zoomed in, no swipe at all
   let drag = null;
+  const drop = () => {
+    drag?.fig?.style.removeProperty?.("translate");
+    drag = null;
+  };
   view.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" || !e.isPrimary || !e.target?.closest?.(".image-figure, .image-set-arrow")) return;
+    drop(); // a new touch starts afresh; a second finger (not primary) is a pinch
+    if (e.pointerType === "mouse" || !e.isPrimary || zoomedIn() || !e.target?.closest?.(".image-figure, .image-set-arrow")) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, fig: slides[at].querySelector(".image-figure") };
   });
   view.addEventListener("pointermove", (e) => {
@@ -165,15 +186,13 @@ export function renderImageSet(set, turn) {
     const edge = (dx > 0 && at === 0) || (dx < 0 && at === n - 1);
     if (!still()) drag.fig?.style.setProperty("translate", `${Math.round(dx * (edge ? 0.25 : 0.6))}px 0`);
   });
-  const end = () => {
-    if (!drag) return;
-    const { dx, on, fig } = drag;
-    drag = null;
-    fig?.style.removeProperty?.("translate");
+  view.addEventListener("pointerup", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { dx, on } = drag;
+    drop();
     if (on && Math.abs(dx) > 40) go(stepTo(at, dx < 0 ? 1 : -1, n), "swipe");
-  };
-  view.addEventListener("pointerup", end);
-  view.addEventListener("pointercancel", end);
+  });
+  view.addEventListener("pointercancel", drop);
   track.addEventListener("animationend", (e) => e.target?.closest?.(".image-slide")?.removeAttribute("data-enter"));
 
   paint();

@@ -4,9 +4,12 @@
 // actions of a slide act on that slide's picture; « Agrandir » moves through the group; the text export keeps every
 // picture. Run: node --test tests/js/image-set.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { install } from "../fixtures/fakedom.mjs";
+
+const sheet = () => readFileSync(new URL("../../birds/web/static/image-card.css", import.meta.url), "utf8");
 
 install();
 const asked = [];
@@ -176,6 +179,59 @@ test("a swipe on the picture moves; a short or vertical move does not", () => {
   assert.equal(count(), "2 / 3");
   swipe(-120, 0, "touch", on(".image-set-thumb")); // the strip of thumbnails scrolls on its own
   assert.equal(count(), "2 / 3");
+});
+
+test("two fingers are a pinch, not a swipe; neither is a touch the browser takes over, nor a move on a zoomed page", () => {
+  const el = draw(turnOf(A, B, C));
+  const view = el.querySelector(".image-set-view");
+  const fig = el.querySelectorAll(".image-slide")[0].querySelector(".image-figure"); // the current one
+  fig.style.removeProperty = (k) => delete fig.style.props[k];
+  const target = { closest: (s) => (s.split(", ").includes(".image-figure") ? {} : null) };
+  const down = (id, isPrimary = true, x = 200) => view.dispatch("pointerdown", { pointerType: "touch", isPrimary, pointerId: id, clientX: x, clientY: 100, target });
+  const move = (id, x) => view.dispatch("pointermove", { pointerId: id, clientX: x, clientY: 100 });
+  const count = () => el.querySelector(".image-set-count").textContent;
+  // a pinch: the first finger has moved sideways on its own when the second lands, then both spread
+  down(1);
+  move(1, 170);
+  assert.match(fig.style.props.translate || "", /^-\d+px 0$/); // the picture followed the finger
+  down(2, false, 230);
+  assert.equal(fig.style.props.translate, undefined); // dropped: the picture back in place
+  move(1, 60);
+  move(2, 340);
+  view.dispatch("pointerup", { pointerId: 1 });
+  view.dispatch("pointerup", { pointerId: 2 });
+  assert.equal(count(), "1 / 3");
+  // the browser takes the touch over (pointercancel: a pinch it zooms, a scroll): no slide change
+  down(3);
+  move(3, 150);
+  move(3, 60);
+  view.dispatch("pointercancel", { pointerId: 3 });
+  view.dispatch("pointerup", { pointerId: 3 });
+  assert.equal(count(), "1 / 3");
+  // pinch-zoomed in: a sideways move pans the page; the carousel says it to the stylesheet (touch-action)
+  globalThis.visualViewport = { scale: 2.5 };
+  try {
+    down(4);
+    move(4, 150);
+    move(4, 60);
+    view.dispatch("pointerup", { pointerId: 4 });
+    assert.equal(count(), "1 / 3");
+    assert.equal(draw(turnOf(A, B, C)).getAttribute("data-zoomed"), "");
+  } finally {
+    delete globalThis.visualViewport;
+  }
+  assert.equal(draw(turnOf(A, B, C)).getAttribute("data-zoomed"), null);
+  down(5);
+  move(5, 150);
+  move(5, 60);
+  view.dispatch("pointerup", { pointerId: 5 });
+  assert.equal(count(), "2 / 3"); // one finger, not zoomed: the swipe
+  // the stylesheet leaves two fingers to the browser on the picture and its arrows, and all of it once zoomed in
+  const css = sheet();
+  assert.match(css, /\.image-set \.image-figure \{[^}]*touch-action: pan-y pinch-zoom;/);
+  assert.match(css, /\.image-set-arrow \{[^}]*touch-action: pan-y pinch-zoom;/);
+  assert.match(css, /\.image-set\[data-zoomed\] \.image-figure,\s*\.image-set\[data-zoomed\] \.image-set-arrow \{\s*touch-action: auto;/);
+  assert.doesNotMatch(css, /touch-action: pan-y;/);
 });
 
 test("the slide shown survives a redraw of the answer, and a new picture arriving", () => {
