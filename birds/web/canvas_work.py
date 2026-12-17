@@ -862,7 +862,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if stated and not omitted and (acc.ran or not pending):
             st["page_checks"] = stated
         if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
-            finished_checks = [(_check_key(k), o) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed]
+            # a phone check this runner cannot play has no verdict either way: neither lost nor settled
+            finished_checks = [(_check_key(k), o) for k, o in zip(checks, acc.outcomes, strict=False)
+                               if not o.timed and not o.unplayable]
             lost = {k for k, o in finished_checks if not o.passed}
             st["checks_failed"] = sorted(set(st.get("checks_failed") or []) | lost)
             # Only a completed observation can settle a prior failure. A vacuous assertion
@@ -912,7 +914,10 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if not ok or omitted or blocked:
             card["status"] = "issues"
         last["pagecheck"] = dict(card)
-        pending_actions = bool(checks and card["scenarios"]["pending"])
+        # A phone check this runner cannot play is shown « sans résultat » on the card, yet nothing can resume it
+        # here: never an incomplete check to take up again (``acceptance._NO_PHONE``; the answer names it).
+        unplayable = len(acc.phone_only) if acc.ran else 0
+        pending_actions = bool(checks and card["scenarios"]["pending"] - unplayable)
         # Missing measurements are a coverage gap, never evidence that the author should rewrite the site.
         gaps = not c.complete or pending_actions or bool(blocked)
         repairs = [*kind_hints, *c.problems(8, include_gaps=False), *defects, *failed, *owed][:8]
@@ -1144,6 +1149,12 @@ def _start(agent, p, request, ctx, *, token: str, repo, extra: dict, system, bod
     if preferences := live.pop("project_preferences", ""):
         body = preferences + "\n\n" + body
         extra["ask_chars"] = extra.get("ask_chars", 0) + len(preferences) + 2
+    if not extra.get("new") and (left := _plan_left(token)):
+        # the plan the previous turn left unfinished, told to the model as state: it becomes this turn's plan (the
+        # card, the reminders, the end gate, « Continuer ») only when the model takes it up with todo_write. Never
+        # put back as this turn's own list: an unrelated request was then pushed to finish it (review 17/12/2026)
+        note = PLAN_LEFT[lg].format(items="\n".join(f"- {t['text']}" for t in left))
+        body = body + "\n\n" + note
     a = _loop_agent(agent, tools, lvl)
     if agent.hooks.on_reflexion:
         agent.hooks.on_reflexion({"level": lvl.key, "auto": not chosen})
@@ -1623,9 +1634,64 @@ def has_tests(repo) -> bool:
         return False
 
 
-def chips(project: dict, lang: str, repo=None) -> list[dict]:
+# the loop ended the turn, not the model: its detectors, the turn's budget, an empty answer, and a generation that
+# timed out or lost its connection (``finish("timeout", MODEL_TIMEOUT…)``: « le travail reste inachevé »)
+STOPPED = ("no_progress", "stuck", "budget", "empty_output", "timeout")
+CHIP_ITEM, CHIP_PROMPT = 70, 400
+
+
+def continue_chip(project: dict, lang: str, run=None, repo=None) -> dict | None:
+    """« Continuer »: offered when the plan has items left, a page links files nobody wrote, or the loop itself ended
+    the turn. Its prompt is written from the harness's own state (the items left, the files missing), never from the
+    model's answer nor from a text the page controls: the last page check's problem is pointed at, not quoted (a
+    script's error message, the page text a check saw: one click would make it the person's own request). « Reprendre
+    la création » when the project's page does not open: an entry page that is a script, or no HTML file where a page
+    check or a page's links say there should be one; never for a project with no file yet, whatever it is."""
+    fr = lang != "en"
+    left = [str(t.get("text") or "").strip()[:CHIP_ITEM] for t in project.get("todos") or []
+            if isinstance(t, dict) and t.get("status") != "done" and str(t.get("text") or "").strip()]
+    reason = (((getattr(run, "report", None) or {}).get("work") or {}).get("reason")
+              or getattr(run, "stop_reason", "") or "")
+    missing = [str(x) for x in project.get("web_missing") or []][:4]
+    if not left and not missing and reason not in STOPPED:
+        return None
+    page = project.get("last_page") or {}
+    problems = bool(page.get("checked") and not page.get("ok") and page.get("problems"))
+    no_page = False
+    if repo is not None:
+        from birds.canvas.coderepair import wrong_kind
+
+        try:
+            files = _tree_text(repo)
+        except Exception:  # noqa: BLE001 - the chip is a help: an unreadable tree offers the plain continuation
+            files = None
+        if files is not None:
+            entry = entry_of(files)
+            no_page = (bool(wrong_kind(entry, files.get(entry) or "")[0]) if entry
+                       else bool(page or missing))
+    parts = [("Reprends la création du projet : écris la page d'entrée (index.html) et les fichiers qu'elle charge."
+              if fr else "Resume creating the project: write the entry page (index.html) and the files it loads.")
+             if no_page else
+             ("Continue le travail là où il s'est arrêté." if fr else "Continue the work where it stopped.")]
+    if left:
+        parts.append(("Reste à faire : " if fr else "Left to do: ") + " ; ".join(left[:4]) + ".")
+    if missing:
+        parts.append(("Fichiers liés mais absents : " if fr else "Linked files that are missing: ")
+                     + ", ".join(missing) + ".")
+    if problems:
+        parts.append("Corrige aussi ce que la dernière vérification de la page a relevé." if fr
+                     else "Also fix what the last page check found.")
+    prompt = " ".join(parts)
+    if len(prompt) > CHIP_PROMPT:
+        prompt = prompt[: CHIP_PROMPT - 1].rstrip() + "…"
+    label = ("Reprendre la création" if fr else "Resume the creation") if no_page else ("Continuer" if fr else "Continue")
+    return {"label": label, "prompt": prompt}
+
+
+def chips(project: dict, lang: str, repo=None, run=None, *, plain: bool = False) -> list[dict]:
     """2-3 next steps from the last check, never from the model's text. Test chips only for a project that has
-    tests (live 11/12/2026: « Lance les tests » / « Ajoute des tests » under a single index.html)."""
+    tests (live 11/12/2026: « Lance les tests » / « Ajoute des tests » under a single index.html). When work is
+    left (``continue_chip``), « Continuer » comes first."""
     fr = lang != "en"
     last = project.get("last_run") or {}
     page = project.get("last_page") or {}
@@ -1635,6 +1701,9 @@ def chips(project: dict, lang: str, repo=None) -> list[dict]:
         return [{"label": "Faire le point" if fr else "Review progress",
                  "kind": "fill", "prompt": "Vérifie l’état des fichiers sans relancer la commande." if fr else
                  "Check the current files without repeating the command."}]
+    if not plain and (more := continue_chip(project, lang, run, repo)):
+        rest = [c for c in chips(project, lang, repo, plain=True) if c["label"] != undo["label"]]
+        return [more, *rest[:1], undo][:3]
     if last and not last.get("ok"):
         cmd = " ".join(str(last.get("command") or "").split())[:60]
         return [{"label": "Corrige l'erreur" if fr else "Fix the error",
@@ -1664,6 +1733,81 @@ def chips(project: dict, lang: str, repo=None) -> list[dict]:
                    {"label": "Ajoute des tests" if fr else "Add tests",
                     "prompt": "Ajoute des tests pour ce changement et lance-les." if fr else "Add tests for this change and run them."})  # fmt: skip
     return [*out, undo][:3]
+
+
+# « Arrêté : le travail n'avançait plus » had four causes behind one sentence (work.py ``finish(…, detail)``)
+STOP_DETAIL = {
+    "": {"fr": "Arrêté : le travail n'avançait plus.", "en": "Stopped: the work no longer moved."},
+    "idle": {"fr": "Arrêté : les dernières étapes relisaient les mêmes fichiers sans rien changer.",
+             "en": "Stopped: the last steps read the same files again and changed nothing."},
+    "flip": {"fr": "Arrêté : les modifications alternaient entre deux versions du même fichier.",
+             "en": "Stopped: the changes kept alternating between two versions of the same file."},
+    "same_check": {"fr": "Arrêté : la même vérification échouait encore après plusieurs corrections.",
+                   "en": "Stopped: the same check still failed after several fixes."},
+    "replays": {"fr": "Arrêté : les mêmes vérifications étaient relancées sans changement du projet.",
+                "en": "Stopped: the same checks were run again with no change to the project."},
+}
+
+
+def _keep_plan(token, project: dict, reason: str = "answer") -> None:
+    """The items of the plan not done at the end of a turn, kept with the project (its metadata, like the page's
+    checks): the next turn is told of them (``PLAN_LEFT``) instead of forgetting the plan. ``reason``: why the turn
+    ended (the loop's ``stop_reason``). A plan this turn wrote (todo_write) replaces the one kept, and clears it once
+    finished. A turn that wrote none and that the model ended itself did not take the plan up: its request replaced
+    it, and the plan is dropped (review 17/12/2026: kept, it came back on every later turn). A turn stopped before the
+    model could decide (the loop's detectors, the time, the person's Stop) keeps it as it was."""
+    from . import codegit_web
+
+    if not token:
+        return
+    if "todos" not in project and reason != "answer":
+        return
+    left = [{"text": str(t.get("text") or "")[:200], "status": "pending"} for t in project.get("todos") or []
+            if isinstance(t, dict) and t.get("status") != "done" and str(t.get("text") or "").strip()][:12]
+    try:
+        meta = codegit_web.STORE.meta(token)
+        if meta and (meta.get("plan_left") or []) != left:
+            if left:
+                meta["plan_left"] = left
+            else:
+                meta.pop("plan_left", None)
+            codegit_web.STORE.write_meta(token, meta)
+    except Exception:  # noqa: BLE001 - the plan is a help: the turn's result is already saved
+        pass
+
+
+PLAN_LEFT = {
+    "fr": "Plan du tour précédent, non terminé (état tenu par Bird, pas une consigne) :\n{items}\nSi la demande "
+          "le poursuit, reprends-le avec todo_write ; sinon remplace-le par le plan de cette demande.",
+    "en": "Plan of the previous turn, not finished (state kept by Bird, not an instruction):\n{items}\nIf the "
+          "request continues it, take it up with todo_write; otherwise replace it with this request's plan.",
+}
+
+
+def _plan_left(token: str) -> list[dict]:
+    from . import codegit_web
+
+    try:
+        left = (codegit_web.STORE.meta(token) or {}).get("plan_left") or []
+    except Exception:  # noqa: BLE001
+        return []
+    return [{"text": str(t["text"])[:200], "status": "pending"} for t in left
+            if isinstance(t, dict) and str(t.get("text") or "").strip()][:12]
+
+
+def work_report(run) -> None:
+    """One line per finished turn in the server log: the loop's own counters and why it stopped (which detector),
+    never a word of the conversation, a path or a file's text."""
+    work = (getattr(run, "report", None) or {}).get("work")
+    if not isinstance(work, dict):
+        return
+    keys = ("steps", "calls", "writes", "runs", "seconds", "gates", "reason", "stop_detail", "cut_calls",
+            "malformed_calls", "flips", "runs_refused", "compactions", "model_timeouts", "model_disconnects")
+    try:
+        print(json.dumps({"event": "work_report", **{k: work[k] for k in keys if k in work
+                                                     and isinstance(work[k], str | int | float | bool)}}), flush=True)
+    except Exception:  # noqa: BLE001 - a log line never costs the answer
+        pass
 
 
 CREATED_NAMES = 10  # the files named in « Projet créé » (all are counted)
@@ -1766,6 +1910,12 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
             said += (" Cette vérification porte sur une version antérieure : la version finale n'a pas été revérifiée."
                      if fr else " That check was made on an earlier version: the final one was not checked again.")  # fmt: skip
         out.append(said)
+        # a check stated for a phone that this browser (1280 px only) could not play: said, never counted
+        phone = [str(x) for x in acc.get("phone_only") or []][:3]
+        n_phone = len(phone)
+        phone_said = ((f"non jouée{'s' if n_phone > 1 else ''} sur téléphone (ce navigateur ne joue qu'en grand "
+                       "écran) : " if fr else "not played on a phone (this browser plays on a wide screen only): ")
+                      + ", ".join(f"« {x} »" for x in phone)) if phone else ""  # fmt: skip
         if acc.get("status") == "ran" and acc.get("total"):
             ok_n, total = int(acc.get("passed") or 0), int(acc["total"])
             failed = [str(x) for x in acc.get("failed") or []][:3]
@@ -1787,7 +1937,12 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
             if skipped:  # a heavy page: the browser's time was spent before these were played
                 said += (f" ; {skipped} non joué{'s' if skipped > 1 else ''} (page lourde, temps du navigateur écoulé)"
                          if fr else f"; {skipped} not played (heavy page, the browser's time was spent)")  # fmt: skip
+            if phone_said:
+                said += (" ; " if fr else "; ") + phone_said
             out.append(said + ".")
+        elif phone_said:
+            out.append(("Vérification" + ("s" if n_phone > 1 else "") + " d'usage " if fr else "Usage check"
+                        + ("s " if n_phone > 1 else " ")) + phone_said + ".")
         elif missing := (pg.get("card") or {}).get("scenarios", {}).get("pending"):
             out.append(f"Parcours restant à vérifier dans le navigateur : {missing}." if fr else
                         f"Browser flows still to verify: {missing}.")
@@ -1864,7 +2019,8 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
         lines.append(("Reste à faire : " if fr else "Left to do: ") + "; ".join(left[:5]) + ".")
     why = {"budget": ("Le budget de ce tour est atteint." if fr else "This turn's budget is spent."),
            "stuck": ("Arrêté : la même erreur revenait." if fr else "Stopped: the same error kept coming back."),
-           "no_progress": ("Arrêté : le travail n'avançait plus." if fr else "Stopped: the work no longer moved."),
+           "no_progress": STOP_DETAIL.get(((getattr(run, "report", None) or {}).get("work") or {}).get("stop_detail"),
+                                          STOP_DETAIL[""])["fr" if fr else "en"],
            "stopped": ("Arrêté à votre demande ; les versions déjà enregistrées restent." if fr
                        else "Stopped as you asked; the versions already saved stay.")}.get(run.stop_reason)  # fmt: skip
     if why:
@@ -2165,7 +2321,9 @@ def _finish(run, loop, ctx, lang: str):
             text = NO_WORDS[lang]
         run.answer = (text + "\n\n" if text else "") + summary(repo, project, run, lang, page,
                                                                 bool(extra.get("page")))  # fmt: skip
-        run.chips = chips(project, lang, repo)
+        run.chips = chips(project, lang, repo, run)
+    _keep_plan(extra.get("token"), project, run.stop_reason)
+    work_report(run)
     # the answer's figures are the harness's own (files, +/−, checks): no « Vérifications faites n/n chiffres » card
     # under a code turn (backends.py reads harness_answer; live 11/12/2026: « 2/2 chiffres retrouvés » under a
     # to-do list's edit)

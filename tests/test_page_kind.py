@@ -164,7 +164,63 @@ def test_chat_file_tools_refuse_the_same_and_name_their_own_tool(tmp_path):
     assert (tmp_path / path).read_text() == PAGE
 
 
+@pytest.mark.parametrize("name, content", [("script.js", "// TODO"), ("index.html", "# placeholder\n"),
+                                           ("page.html", "#!/usr/bin/env html")])
+def test_a_chat_refusal_never_offers_an_append_write_file_does_not_have(tmp_path, name, content):
+    # review 17/12/2026: « extend it afterwards with write_file and "append": true », then write_file{append} refused
+    # by its own schema (additionalProperties: false): a step lost
+    ctx = SimpleNamespace(workspace=tmp_path, files=[], request="Crée un mini jeu 3D")
+    with pytest.raises(guard.ToolError) as e:
+        agentfirst._write(None, {"name": name, "content": content}, None, ctx)
+    said = str(e.value)
+    assert said.startswith("No change saved.") and "append" not in said and "project_" not in said
+    assert "edit_file" in said
+    props = next(t for t in agentfirst.schemas([], False) if t["function"]["name"] == "write_file")["function"]
+    props = props["parameters"]
+    assert "append" not in props["properties"] and props.get("additionalProperties") is False
+
+
 def test_messages_are_plain_instructions():
     for text in (coderepair.NOT_HTML, coderepair.ENTITY_ESCAPED, coderepair.IS_HTML, coderepair.PAGE_CLOSED,
                  coderepair.APPEND_CODE):
         assert text.startswith("No change saved.") and "{path}" in text
+
+
+@pytest.mark.parametrize("marker", ["PLACEHOLDER", "PLACEHOLDER2\n", "// TODO", "/* placeholder */", "<!-- TODO -->",
+                                    "# placeholder removed\n", "…", "à compléter"])
+def test_a_marker_alone_is_never_saved_as_a_page_a_style_sheet_or_a_script(tmp_path, marker):
+    from birds.canvas.coderepair import placeholder_only
+    from birds.harness import guard
+    from birds.web import codegit_tools, codegit_web
+
+    store = codegit_web.Store(tmp_path / "objects", b"e" * 32)
+    token, repo = store.new("Loire", {"kind": "bird"})
+    tools = {t.name: t.run for t in codegit_tools.work_tools(store, token, lang="fr")}
+    for path in ("histoire.html", "css/style.css", "js/app.js"):
+        with pytest.raises(guard.ToolError, match="placeholder: No change saved"):
+            tools["project_write"](dict(path=path, content=marker))
+    assert not repo.ref()
+    # real content that mentions the word, another kind of file, a long file: saved as written
+    for path, text in (("js/app.js", "// TODO: sons\nconst score = 0;\n"), ("notes.md", marker),
+                       ("histoire.html", "<h1>Histoire</h1>\n<p>placeholder</p>\n"), ("a.css", "a{color:red}")):
+        assert placeholder_only(path, text) == ""
+
+
+def test_the_write_in_parts_advice_never_leads_a_page_into_a_closed_append():
+    # review 17/12/2026: « a first real part (working as it is…) », then « project_write and "append": true » first:
+    # a working page ends with </body></html>, and every append after it is refused (PAGE_CLOSED). The advice names
+    # project_edit first (it inserts before </body>), append second, and never asks a part to work on its own.
+    from birds.canvas import work
+
+    texts = {"PROTOCOL fr": work.PROTOCOL["fr"], "PROTOCOL en": work.PROTOCOL["en"], "CUT_WRITE": work.CUT_WRITE,
+             "CUT_NOTE fr": work.CUT_NOTE["fr"], "CUT_NOTE en": work.CUT_NOTE["en"],
+             "RETRY_HINTS": work.RETRY_HINTS["project_write"], "PLACEHOLDER": coderepair.PLACEHOLDER}
+    for name, text in texts.items():
+        at = text.index("partie réelle" if name.endswith("fr") else "real part")
+        rest = text[at:]
+        assert rest.index("project_edit") < rest.index("append"), name
+        for said in ("working as it is", "real, working", "qui fonctionne", "working content"):
+            assert said not in text, (name, said)
+    # the route it names first works on a page closed at once; the second is refused with the first named
+    closed = "<!doctype html><html><body><h1>Jeu</h1></body></html>\n"
+    assert bad_append("index.html", closed, "<p>Suite</p>")[0] == "page_closed" and "project_edit" in coderepair.PAGE_CLOSED

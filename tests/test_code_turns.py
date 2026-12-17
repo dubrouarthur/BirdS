@@ -60,6 +60,16 @@ def test_the_code_environment_no_longer_says_generate_what_the_page_needs():
         assert "génère" not in env and "generate" not in env
 
 
+def test_the_code_environment_says_how_script_js_loads_three():
+    # production, 17/12/2026: the three-file split and « import * as THREE from "three" » were both advertised, never
+    # type="module": the model wrote a classic <script src="script.js"> around an import (docs/measures/game3d-…)
+    for lg in ("fr", "en"):
+        env = models.CODE_ENV[lg]
+        at = env.index('import * as THREE from "three"')
+        assert '<script type="module" src="script.js"></script>' in env[at:at + 140]
+        assert ("sans import entre fichiers locaux" if lg == "fr" else "no import between local files") in env
+
+
 def test_the_small_models_kit_context_is_unchanged_by_the_free_brief():
     kit = {"template": "game", "patterns": [], "apis": [], "free": False}
     msg = codekit.context(kit, "fr")

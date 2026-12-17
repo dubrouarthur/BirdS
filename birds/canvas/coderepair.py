@@ -56,8 +56,12 @@ def incomplete_html(path: str, content: str | bytes, *, continuation: bool = Fal
     # A marker in place of the page (« #!/usr/bin/env html », « # placeholder »): a shebang is never HTML, and an
     # entry page without a single tag is not a page. Said at once, with what to send, instead of being saved and
     # then rewritten identically until the work stops.
+    # Real code, under a shebang or not, is named as code below (``wrong_kind``'s NOT_HTML: « write this code to
+    # script.js »), never as a marker to drop (review 17/12/2026: the 3D game's script behind « #!/usr/bin/env node »).
     entry = path.rsplit("/", 1)[-1].lower() in ("index.html", "index.htm")
-    if text and not _ONLY_DECLARATION.fullmatch(text) and not continuation and (text.startswith("#!") or (entry and not re.search(r"<[a-zA-Z!]", text))):
+    rest = text.partition("\n")[2] if text.startswith("#!") else text
+    code = bool(rest.strip()) and wrong_kind(path, rest)[0] == "not_html"
+    if text and not _ONLY_DECLARATION.fullmatch(text) and not continuation and not code and (text.startswith("#!") or (entry and not re.search(r"<[a-zA-Z!]", text))):  # fmt: skip
         return ("No change saved. This is a marker, not a page: it has no HTML. Do not send it again. Send the real "
                 "page now in content, starting with <!doctype html> and holding its visible content. A first real "
                 "version of under 120 lines is fine: extend it afterwards with project_edit, or project_write "
@@ -125,6 +129,26 @@ def _script_lead(text: str) -> bool:
         return True
     code = sum(1 for ln in lines if _SURE.match(ln) or (_CODE.match(ln) and not _ENTITY_END.search(ln)))
     return code * 2 >= len(lines) and code >= (3 if m else 1)
+
+
+PLACEHOLDER = ("No change saved. This is a placeholder, not the content of {path}. Do not create a file to fill "
+               "later: send its real content now in content. A first real part of under 120 lines is fine: extend "
+               "it afterwards with project_edit, or with project_write and \"append\": true.")  # fmt: skip
+_HOLDER = re.compile(r"(?i)(?:placeholder|todo|tbd|tbc|stub|\.\.\.|…|[àa]\s+compl[ée]ter)\s*\d*\s*(?:removed|here|ici)?")
+_COMMENT_MARKS = re.compile(r"[#/*<>!\-\s]+")
+
+
+def placeholder_only(path: str, content: str | bytes) -> str:
+    """Why a page, a style sheet or a script must not be saved (it holds a marker alone: « PLACEHOLDER2 »,
+    « // TODO », « # placeholder removed »), or ''. A file created to be filled later costs a write, then edits
+    that fail on a text nobody remembers; the first write of a file is real content."""
+    if not path.lower().endswith((".html", ".htm", ".css", ".js", ".mjs")):
+        return ""
+    text = _text(content)
+    if len(text) > 200:
+        return ""
+    bare = _COMMENT_MARKS.sub(" ", text).strip()
+    return PLACEHOLDER.format(path=path) if _HOLDER.fullmatch(bare) else ""
 
 
 def wrong_kind(path: str, content: str | bytes) -> tuple[str, str]:

@@ -908,13 +908,19 @@ def empty_file(content: str, request: str) -> str:
     return ""
 
 
+# « project_write and "append": true » / « project_write with append », offered beside project_edit: write_file has no
+# ``append`` (its schema refuses any other property), so the chat's version keeps edit_file alone (review 17/12/2026)
+_APPEND_WAY = re.compile(r'project_write (?:and "append": true|with append),? or (?:with )?(?=project_edit)'
+                         r'|,? or (?:with )?project_write (?:and "append": true|with append)')
+
+
 def _own_file(why: str) -> str:
     """The project tools' refusal, in the words of the chat's file tools (write_file / edit_file)."""
-    return why.replace("project_write", "write_file").replace("project_edit", "edit_file")
+    return _APPEND_WAY.sub("", why).replace("project_write", "write_file").replace("project_edit", "edit_file")
 
 
 def _write(agent, args: dict, run, ctx) -> str:
-    from birds.canvas.coderepair import decode_entities, incomplete_html, wrong_kind
+    from birds.canvas.coderepair import decode_entities, incomplete_html, placeholder_only, wrong_kind
     from birds.harness import guard
     from birds.harness.tools.files import OUT_DIR
 
@@ -922,7 +928,7 @@ def _write(agent, args: dict, run, ctx) -> str:
     if not name or not name.lower().endswith(TEXT_EXT) or name.startswith("."):
         raise guard.ToolError(f"a text file name with one of these extensions: {', '.join(TEXT_EXT)}")
     text, _ = decode_entities(name, str(args.get("content") or ""))
-    why = (incomplete_html(name, text) or _own_file(wrong_kind(name, text)[1])
+    why = (_own_file(incomplete_html(name, text) or placeholder_only(name, text) or wrong_kind(name, text)[1])
            or empty_file(text, getattr(ctx, "request", "") or ""))
     if why:
         raise guard.ToolError(why)
@@ -971,9 +977,10 @@ def _edit(agent, args: dict, run, ctx) -> str:
     except exactedit.EditError as e:
         raise guard.ToolError(_edit_error(str(e), p.name)) from None
     n, text = max(1, len(done.changed)), done.text
-    if why := incomplete_html(p.name, text):
-        raise guard.ToolError(why)
-    if (why := wrong_kind(p.name, text)[1]) and not wrong_kind(p.name, p.read_text(encoding="utf-8", errors="replace"))[0]:
+    was = p.read_text(encoding="utf-8", errors="replace")
+    if (why := incomplete_html(p.name, text)) and not incomplete_html(p.name, was):
+        raise guard.ToolError(_own_file(why))
+    if (why := wrong_kind(p.name, text)[1]) and not wrong_kind(p.name, was)[0]:
         raise guard.ToolError(_own_file(why))
     if len(text) > FILE_CHARS:
         raise guard.ToolError("the file would be too long")

@@ -74,7 +74,7 @@ def test_a_native_write_cut_by_the_limit_is_answered_like_a_cut_read_in_the_text
         cut, call("project_write", path="index.html", content=page, message="Squelette"), "La page est écrite."])
     first = results(run)[0]
     assert first.startswith("Not executed") and "output limit (8192 tokens)" in first and "for index.html" in first
-    assert "skeleton" in first and '"append": true' in first
+    assert "first real part" in first and '"append": true' in first
     assert repo.files_at()["index.html"] == page.encode() and run.stop_reason == "answer"
     assert run.report["work"]["cut_calls"] == 1 and len(llm.seen) == 3
 
