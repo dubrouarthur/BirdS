@@ -15,10 +15,16 @@
   .cv-pubchip.is-behind .cv-pubchip-n { display: inline; }
   .cv-pubslot:not(:empty) + span { display: none; } /* the file count is already in the panel's heading: the row fits */
 }
+/* beside the chat the long labels (« n versions à publier », « à vérifier ») fold to the glyph; the one word
+   « Publier » stays written until the panel is really narrow: a bare arrow does not read as a button */
 @container cvpanel (max-width: 700px) {
-  .cv-pubchip:is(.is-publish, .is-behind, .pb-unsure) { min-inline-size: 36px; padding-inline: 9px; justify-content: center; gap: 5px; }
-  .cv-pubchip:is(.is-publish, .is-behind, .pb-unsure) .cv-pubchip-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cv-pubchip:is(.is-behind, .pb-unsure) { min-inline-size: 36px; padding-inline: 9px; justify-content: center; gap: 5px; }
+  .cv-pubchip:is(.is-behind, .pb-unsure) .cv-pubchip-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .cv-pubchip.is-behind .cv-pubchip-n { display: inline; }
+}
+@container cvpanel (max-width: 430px) {
+  .cv-pubchip.is-publish { min-inline-size: 36px; padding-inline: 9px; justify-content: center; gap: 5px; }
+  .cv-pubchip.is-publish .cv-pubchip-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* the dialog: 560 px on a desk, a full-height sheet on a phone */
