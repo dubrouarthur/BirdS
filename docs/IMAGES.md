@@ -137,6 +137,15 @@ titre », annonce polie du changement, cibles de 44 px. L'image affichée est ga
 « Livrables » amène la diapositive de l'image demandée. Une image régénérée ou retouchée arrive, comme avant, dans
 la réponse suivante avec ses versions. À l'impression, toutes les images sont listées ; l'export texte aussi.
 
+Deux doigts zooment la page comme partout ailleurs (`touch-action: pan-y pinch-zoom`) : un second doigt, ou le
+navigateur qui reprend le geste, annule le glissement, et sur une page zoomée un mouvement de côté déplace la page au
+lieu de changer d'image. Une touche flèche ne fait jamais tomber le focus sur la page : il passe au même bouton de la
+nouvelle image ou, s'il y est replié (« Description » fermée, versions masquées), à ce qui le déplie. « Agrandir »
+garde un seul cadre pour le groupe (aussi large que l'image la plus large, aussi haut que la plus haute, chacune
+ajustée à l'écran) : précédent / suivant restent en place d'une image à l'autre. En couleurs forcées, la vignette
+courante garde un anneau épais et son point la couleur de surbrillance du système. Quand la réponse est redessinée,
+la bande ramène la vignette courante dans sa vue.
+
 ## 5. Configuration
 
 | Variable | Rôle | Défaut |
