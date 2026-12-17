@@ -244,11 +244,36 @@ def machine():
         log.unlink(missing_ok=True)
 
 
+TOOLBOX = ROOT / "deploy/atelier/toolbox"
+TOOLBOX_COMMANDS = ("bird-convert", "bird-shot.cjs")
+# deploy/atelier/toolbox (the commands baked into the private machine's image: scripts/atelier_golden.py --toolbox)
+# was never committed: no commit of the history adds it, nothing ignores it, and scripts/atelier_golden.py reads it
+# from the repository. It is NOT an artefact kept outside on purpose, so its absence stays a failure
+# (test_the_toolbox_sources_are_in_the_repository and the two tests that run its commands); the tests that never
+# needed it no longer fail with it.
+TOOLBOX_MISSING = ("deploy/atelier/toolbox/{names} is missing from the repository: the private machine's toolbox "
+                   "cannot be rebuilt or tested from a checkout. Commit the folder from the working copy that built "
+                   "the golden checkpoint (after checking it holds no secret).")
+
+
+def _toolbox_missing() -> list[str]:
+    return [n for n in TOOLBOX_COMMANDS if not (TOOLBOX / n).is_file()]
+
+
+def test_the_toolbox_sources_are_in_the_repository():
+    missing = _toolbox_missing()
+    assert not missing, TOOLBOX_MISSING.format(names="{" + ",".join(missing) + "}")
+
+
 def _install(url: str, session: str) -> dict:
-    """Bird's commands of the toolbox put in the session's own bin (the golden machine has them in /usr/local/bin)."""
+    """Bird's commands of the toolbox put in the session's own bin (the golden machine has them in /usr/local/bin).
+    ``toolbox`` False: their sources are not in this checkout (see TOOLBOX_MISSING); nothing is installed then and
+    the tests that run them fail with that reason, the others run without them."""
     t = Target(url, TOKEN)
-    runner.put_file(t, session, "bird-convert", (ROOT / "deploy/atelier/toolbox/bird-convert").read_bytes())
-    runner.put_file(t, session, "bird-shot.cjs", (ROOT / "deploy/atelier/toolbox/bird-shot.cjs").read_bytes())
+    if _toolbox_missing():
+        return {"shot": False, "convert": False, "toolbox": False}
+    runner.put_file(t, session, "bird-convert", (TOOLBOX / "bird-convert").read_bytes())
+    runner.put_file(t, session, "bird-shot.cjs", (TOOLBOX / "bird-shot.cjs").read_bytes())
     pw = next(iter(glob.glob("/opt/node-tools/node_modules/playwright-core")), "")
     chrome = next(iter(glob.glob("/opt/pw-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/"
                                  "chrome-headless-shell")), "")  # fmt: skip
@@ -260,7 +285,12 @@ def _install(url: str, session: str) -> dict:
     runner.execute(t, "mkdir -p .local/bin && mv bird-convert bird-shot.cjs .local/bin/ && "
                       "{ [ ! -f bird-shot ] || mv bird-shot .local/bin/; } && chmod 755 .local/bin/*",
                    kind="shell", timeout=10, session=session)  # fmt: skip
-    return {"shot": bool(shot), "convert": bool(shutil.which("pandoc"))}
+    return {"shot": bool(shot), "convert": bool(shutil.which("pandoc")), "toolbox": True}
+
+
+def _needs_toolbox(have: dict) -> None:
+    if not have.get("toolbox"):
+        pytest.fail(TOOLBOX_MISSING.format(names="{" + ",".join(_toolbox_missing()) + "}"))
 
 
 @pytest.fixture
@@ -331,6 +361,7 @@ def test_a_dev_server_in_the_background_its_page_and_its_stop(ws, project):
 
 
 def test_a_page_pictured_by_the_machines_browser(ws, project):
+    _needs_toolbox(ws.have)
     if not ws.have["shot"]:
         pytest.skip("no Chromium with Playwright here")
     _, _, repo = project
@@ -354,6 +385,7 @@ def test_a_page_pictured_by_the_machines_browser(ws, project):
 
 
 def test_a_file_converted_on_the_machine_is_committed_and_checked(ws, project):
+    _needs_toolbox(ws.have)
     if not ws.have["convert"]:
         pytest.skip("pandoc is not installed here")
     _, _, repo = project

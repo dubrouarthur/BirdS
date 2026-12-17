@@ -3998,7 +3998,8 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
   switch (event.type) {
     case "workspace": {
       const { kind, state: phase, fallback } = event;
-      const key = kind === "private" && ["preparing", "ready", "unavailable"].includes(phase) ? phase
+      const key = kind === "private" && phase === "unavailable" && event.reason === "starting" ? "starting"
+        : kind === "private" && ["preparing", "ready", "unavailable"].includes(phase) ? phase
         : kind === "shared" && phase === "ready" ? (fallback === true ? "fallback" : "shared")
         : kind === "shared" && phase === "unavailable" ? "offline" : null;
       const previous = turn.ui?.vm;

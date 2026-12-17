@@ -304,7 +304,7 @@ function environmentBlock(env, page) {
     if (web) rows.push(settings(network,true));
     if (!rows.length) rows.push({kind:"note",text:tr(L,"env.live")});
     return {id:"environment", title:tr(L,"b.environment"), summary:page.vmLabel, rows,
-      state:active ? "ready" : "unknown", tone:["ready","shared"].includes(page.vm) ? "active" : page.vm === "preparing" ? "idle" : "warn"};
+      state:active ? "ready" : "unknown", tone:["ready","shared"].includes(page.vm) ? "active" : ["preparing","starting"].includes(page.vm) ? "idle" : "warn"};
   }
   // Before a project exists the account's private machine can already be online.
   const confirmed = !env?.project && env?.kind === "dedicated" && env.mode === "online" && env.state === "ready" && !env.fallback;

@@ -33,7 +33,8 @@ SETTINGS = {
     "BIRD_ATELIER_CAP": "machines alive per account; default 2",
     "BIRD_ATELIER_FLEET_CAP": "machines alive in all; default 40 (the plan allows 50 per environment)",
     "BIRD_ATELIER_IDLE_MIN": "minutes without activity before a machine is put away; default 30 (1–120)",
-    "BIRD_ATELIER_POOL": "machines kept started and unassigned, ready to be taken (warm pool); default 2, 0 disables",
+    "BIRD_ATELIER_POOL": "machines kept started and unassigned, ready to be taken (warm pool); default 0 (off). A pool "
+                         "is filled only by a scheduled reap (scripts/atelier_reap.py, every 5 minutes): set it with one",
     "BIRD_ATELIER_MEMORY_GB": "memory ceiling of a machine; default 4 (1–8: the plan's maximum is 8); billed on use",
     "BIRD_ATELIER_MAX": "1 opts in to on-demand 8 GB / 4 foreground slots for verified Max accounts; default off",
 }
@@ -94,5 +95,5 @@ def build(settings, *, env=None, driver=None, db=None, resources=None, **kw) -> 
     return lifecycle.Manager(db, driver, secret, cap=_int(env, "BIRD_ATELIER_CAP", 2, 1, 10),
                              fleet_cap=_int(env, "BIRD_ATELIER_FLEET_CAP", 40, 1, 100),
                              idle_min=_int(env, "BIRD_ATELIER_IDLE_MIN", 30, 1, 120),
-                             pool=_int(env, "BIRD_ATELIER_POOL", 2, 0, 10),
+                             pool=_int(env, "BIRD_ATELIER_POOL", 0, 0, 10),
                              runner_env=runner_env, resources=resources if enhanced else None, **kw)  # fmt: skip

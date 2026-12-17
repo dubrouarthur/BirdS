@@ -332,11 +332,17 @@ class Window:
             return bool(hits) and sum(1 for t in hits if now - t <= self.seconds) >= self.n
 
 
+MACHINES_DELETE_S = 25.0  # the most an account deletion waits for its private machines to be destroyed
+
+
 class Accounts:
     """Sessions, members and their day's use. ``enabled`` False: nothing here is ever called by the server."""
 
     def __init__(self, s, auth: SupabaseAuth | None, *, monotonic=time.monotonic):
         self.auth = auth
+        self._settings = s
+        # The Atelier manager of this deployment, or None (tests inject one): asked only when an account is deleted.
+        self.machines = None
         self.enabled = auth is not None and bool(getattr(s, "accounts", True)) and s.signing != "ephemeral"
         dev_email = clean_email(getattr(s, "dev_password_email", ""))
         self.dev_email = dev_email if self.enabled and dev_email and dev_email.endswith("@example.invalid") else None
@@ -654,6 +660,9 @@ class Accounts:
         ``bird_forget`` runs FIRST, while the person still exists in auth.users: it reads their address (the API
         allowlist row) and their wallet (the anonymous closure row of 0006) before the Auth cascade removes them.
         The cascade then removes whatever a failed ``bird_forget`` left."""
+        # The account's private machines go BEFORE its rows: after the cascade nobody knows them any more, and a
+        # machine would keep the person's files until the provider's own idle timeout.
+        self._destroy_machines(member)
         try:
             self.auth.rpc("bird_forget", {"uid": member.id}, timeout=AUTH_TIMEOUT_S)
         except AuthError:
@@ -662,6 +671,27 @@ class Accounts:
             return False
         self.forget_member(member.id)
         return True
+
+    def _destroy_machines(self, member: Member) -> None:
+        """Best effort and bounded: a provider that does not answer never blocks the deletion of the account (its
+        own idle timeout then takes the machine). Nothing is built when no fleet is configured."""
+        try:
+            manager = self.machines
+            if manager is None:
+                from . import atelier_turn
+
+                manager = atelier_turn.manager_for(self._settings)
+            if manager is None:
+                return
+            done: list[int] = []
+            worker = threading.Thread(target=lambda: done.append(manager.destroy_account("user:" + member.id)),
+                                      name="bird-account-machines", daemon=True)
+            worker.start()
+            worker.join(MACHINES_DELETE_S)
+            print(json.dumps({"event": "auth", "step": "delete_machines", "ok": bool(done),
+                              "n": done[0] if done else None}), flush=True)
+        except Exception:  # noqa: BLE001 - the account is deleted whatever the fleet answers
+            pass
 
 
 User = Member  # the name other modules use (Bird AI Studio, shared deliverables…)

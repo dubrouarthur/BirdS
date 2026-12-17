@@ -74,7 +74,8 @@ def test_provider_payload_has_fixed_ceiling_and_preserves_standard_isolation_and
     regular = manager(None)
     max_vm = manager(MAX)
     assert max_vm.cap == regular.cap == 2 and max_vm.fleet_cap == regular.fleet_cap == 40
-    assert max_vm.pool == 0 and regular.pool == 2
+    assert max_vm.pool == 0 and regular.pool == 0  # no warm pool unless BIRD_ATELIER_POOL asks for one
+    assert manager(MAX, BIRD_ATELIER_POOL="2").pool == 0 and manager(None, BIRD_ATELIER_POOL="2").pool == 2
     assert max_vm.idle_min == regular.idle_min and max_vm.driver.cpu == regular.driver.cpu
     assert max_vm.driver.memory_gb == 8 and regular.driver.memory_gb == 4
     spec = max_vm._spec("a" * 64, "b" * 32, policy.BUILTIN["atelier"])
@@ -92,7 +93,8 @@ def _machines():
     driver, db = lifecycle.FakeDriver(), store.MemoryStore()
 
     def build(resources):
-        manager = workshop.build(SETTINGS, env=ENV, db=db, driver=driver, resources=resources, health=driver.health)
+        manager = workshop.build(SETTINGS, env={**ENV, "BIRD_ATELIER_POOL": "2"}, db=db, driver=driver,
+                                 resources=resources, health=driver.health)  # the warm pool is asked for: off by default
         manager.runner_env["RUNNER_BIRD_RELAY"] = "1"
         return manager
 

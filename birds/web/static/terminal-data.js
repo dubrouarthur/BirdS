@@ -153,7 +153,8 @@ export function bgOf(w, turn) {
   return { id: w.bg.id, status, exit, out: String(out || ""), ms: Number.isFinite(Number(ms)) ? Number(ms) : null };
 }
 
-/** How a run ended, from its card: "running" | "stopped" | "failed" (no result) | "timeout" | "syntax" (not run:
+/** How a run ended, from its card: "running" | "stopped" | "failed" (no result) | "lost" (sent, reply lost) |
+ *  "timeout" | "quota" (stopped by the hour's computing time, not by its own limit) | "syntax" (not run:
  *  the harness found a syntax error before sending it) | "error" | "ok"; a background task: "bg" while it runs,
  *  "bgstopped" once stopped, else as a run. */
 export function runState(w, turn) {
@@ -164,15 +165,16 @@ export function runState(w, turn) {
     if (bg.status === "timed_out") return "timeout";
     return bg.exit ? "error" : networkDenied(w) ? "networkDenied" : "ok";
   }
+  if (w.lost === true && w.live === "failed") return "lost";
   if (w.live) return w.live;
-  if (w.timed_out) return "timeout";
+  if (w.timed_out) return w.quota === "session_run" ? "quota" : "timeout";
   if (w.checked === "syntax") return "syntax";
   return Number(w.exit_code) !== 0 ? "error" : networkDenied(w) ? "networkDenied" : "ok";
 }
 
 // A pipeline can exit zero even when its first command could not reach a host.
 export function networkDenied(w) {
-  return w?.blocked === true || (Array.isArray(w?.egress) && w.egress.some((e) => Number(e?.denied) > 0));
+  return w?.blocked === true || w?.net_refused === true || (Array.isArray(w?.egress) && w.egress.some((e) => Number(e?.denied) > 0));
 }
 
 /** The kinds of failure the harness tells apart (birds/harness/pyfix.py Diag.kind): known ones only. */

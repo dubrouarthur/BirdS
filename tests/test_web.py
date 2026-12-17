@@ -1491,7 +1491,9 @@ def test_static_payload_budget():
     # measured 4482923.
     # The welcome as a small card about the chat (no drawing, no examples; 16/12/2026) and the tour's ring and
     # card: -9692 bytes over the didactic version (4474868). Measured 4465176 on its own branch, 4473313 merged.
-    assert total < 4473913, f"static payload is {total} bytes"
+    # Sandbox states said from harness facts: private sandbox still starting, hour's computing time used up,
+    # reply lost, network refused without a gate, and their bilingual labels (+0.8 kB). Merged: 4474048.
+    assert total < 4474648, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

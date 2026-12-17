@@ -23,6 +23,9 @@ class RunnerLease:
     session: str = field(repr=False)
     acquire: Callable[[], Any] = field(repr=False)
     runner_kind: str | None = None
+    # Told when a call to the leased machine got no answer: the next ``acquire`` checks it again (once) instead of
+    # handing the same dead address for the rest of the request. Never replays the failed call.
+    doubt: Callable[[], None] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass

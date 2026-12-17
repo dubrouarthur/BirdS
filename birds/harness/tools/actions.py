@@ -617,6 +617,12 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
         ctx._runner_top = None  # a failed or interrupted command might still have written a file
         got = runner.execute(cfg, code if send is None else send, kind=kind, timeout=wall, session=session,
                              client=client, on_output=tell)  # fmt: skip
+    except runner.RunnerLost as e:
+        # Sent, reply lost: the attempt is recorded (the card says so, with the route the server chose), and the
+        # model is told the command may have run. Never replayed here.
+        card = {**terminal_card(code, {}, [], lang, runner_kind=runner.kind_of(cfg)), "live": "failed", "lost": True}
+        ctx.step_info = {"runner": {"remote": True, "lost": True}, "widget": card}
+        raise ToolError(str(e)) from None
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
     if send is not None:  # the wrapper's line, out of what the card, the model and pyfix read
@@ -625,7 +631,22 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     if got.get("timed_out"):
         card = terminal_card(code, got, [], lang, runner_kind=runner.kind_of(cfg))
         ctx.step_info = {"runner": {"remote": True}, "widget": card}
-        raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
+        if got.get("quota") == "session_run":
+            # Stopped by what was left of the hour's computing time (the runner says so), not because it was slow:
+            # the model must not rewrite or retry a program that had no time to run.
+            card["quota"] = "session_run"
+            had = got.get("limit_s")
+            after = f" after {float(had):g} s" if isinstance(had, (int, float)) and not isinstance(had, bool) else ""
+            raise ToolError(f"stopped{after}: {runner.QUOTA_HOUR}. The program was not too slow: do not rewrite or "
+                            "retry it now")
+        limit = got.get("limit_s") if isinstance(got.get("limit_s"), (int, float)) else wall
+        if kind == "shell":
+            raise ToolError(f"the command ran longer than {limit:g} s and was stopped. Nothing can be typed into it "
+                            "(no keyboard input), so a command that waits for an answer, opens an editor or a pager, "
+                            "or serves forever never ends: do not run the same line again. Give its input on the "
+                            "command line (flags, a here-document, `yes |`), make it shorter, or start a server as a "
+                            "background task when that tool is offered")
+        raise ToolError(f"the code ran longer than {limit:g} s and was stopped")
     n_out, n_err = _out_caps(cfg)
     out = str(got.get("stdout") or "")[-n_out:]
     if got.get("exit_code"):
@@ -641,6 +662,9 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     files = [str(f["name"])[:80] for f in listing if f.get("changed")][:12]
     back = _runner_back(cfg, ctx, session, listing, client, failed=bool(got.get("exit_code")), complete=complete)
     card = terminal_card(code, got, files, lang, runner_kind=runner.kind_of(cfg))
+    refused = _net_refused(got, code, kind)
+    if refused:
+        card["net_refused"] = True  # the console says « Accès réseau refusé », never a plain « Terminé »
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
     if send is not None and (said := pystate.card(getattr(ctx, "_py_state", None))):
@@ -667,7 +691,8 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     if problems := getattr(ctx, "_runner_book_errors", None):
         notes.append("Workbooks NOT delivered: " + ", ".join(problems[:8]) + ". Do not announce them. "
                      "If the user asked for a workbook, fix it and save the complete result under a final filename.")
-    notes += _workbench_notes(ctx, got, code, kind)
+    notes += _workbench_notes(ctx, got, code, kind, no_network=refused)
+    notes += _where_note(ctx, cfg)
     if card["images"]:
         # the model does not see them: it says what its code plotted, never how the picture looks (nothing invented)
         notes.append("The user sees these pictures under your answer: " + ", ".join(i["name"] for i in card["images"])
@@ -681,7 +706,55 @@ _INSTALL = re.compile(r"\b(?:pip3?|python3?\s+-m\s+pip|uv\s+pip)\s+install\b|\b(
 _TEMP_PATH = re.compile(r"(?<![\w./])/(?:tmp|var/tmp|dev/shm)(?![\w.-])|\b(?:tempfile|mktemp|TMPDIR)\b")
 
 
-def _workbench_notes(ctx, got: dict, code: str, kind: str) -> list[str]:
+# A command that reaches for the Internet on a machine whose runner says « network: isolated » (no packages gate).
+# Evidence only: the runner's own statement, plus what the tools printed or the network client the line launched.
+_NET_FAILED = re.compile(r"Could not resolve host|unable to resolve host|Temporary failure in name resolution|"
+                         r"Name or service not known|Network is unreachable|\bgetaddrinfo\b|\bENOTFOUND\b|"
+                         r"\bEAI_AGAIN\b|No matching distribution found|Could not find a version that satisfies", re.I)
+# at a command position only (the start, after « ; », « && », « | », « ( », a new line): « echo curl » is not one
+_NET_CLIENT = re.compile(r"(?:^|[;&|(`\n]|\$\()\s*(?:curl|wget|git\s+(?:clone|fetch|pull|push|ls-remote))\s")
+_NET_LOOPBACK = re.compile(r"\b(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0)\b|\[::1\]")
+_NET_REMOTE = re.compile(r"https?://(?!localhost\b|127\.|0\.0\.0\.0|\[::1\])|\bgit@|\bssh://")
+
+
+def _net_refused(got: dict, code: str, kind: str) -> bool:
+    """True when this run tried the Internet on a machine without any (the runner's own « network: isolated », gate
+    closed): a name that did not resolve in what it printed, or a download client in the command line itself (a
+    « curl -s … | head » ends with exit code zero and prints nothing). A call to the machine's own loopback (the dev
+    server a task started) is not a refusal."""
+    if got.get("network") != "isolated" or got.get("packages"):
+        return False
+    from birds.harness import pyfix
+
+    said = f"{str(got.get('stderr') or '')[-2000:]}\n{str(got.get('stdout') or '')[-2000:]}"
+    if _NET_FAILED.search(said) or pyfix._NETWORK.search(said):
+        return True
+    if kind != "shell" or not _NET_CLIENT.search(code or ""):
+        return False
+    return bool(_NET_REMOTE.search(code)) or not _NET_LOOPBACK.search(code)
+
+
+WHERE_NOTE = {
+    "private": "Where this ran (a fact from Bird's server, valid for this call): Bird's private sandbox (« Sandbox "
+               "privée » in French), a virtual machine reserved for this account. If the user asks where the code ran, "
+               "say exactly that; never describe it as the user's own computer or as a shared service.",
+    "shared": "Where this ran (a fact from Bird's server, valid for this call): Bird's public sandbox (« Sandbox "
+              "publique » in French), a shared service where each conversation runs isolated. If the user asks where "
+              "the code ran, say exactly that; never describe it as a private machine or as the user's own computer.",
+}
+
+
+def _where_note(ctx, cfg) -> list[str]:
+    """Which sandbox really ran this call, from the route the server chose (runner.kind_of), told to the model once
+    per request and again whenever it changes. Never inferred from output, and nothing is said when it is unknown."""
+    kind = runner.kind_of(cfg)
+    if kind not in WHERE_NOTE or getattr(ctx, "_runner_told_where", None) == kind:
+        return []
+    ctx._runner_told_where = kind
+    return [WHERE_NOTE[kind]]
+
+
+def _workbench_notes(ctx, got: dict, code: str, kind: str, *, no_network: bool = False) -> list[str]:
     """What the model must know of the computer it works on (v5), from the runner's own result: files written in
     subfolders (a project) are not handed over one by one; the package registries are reachable through the runner's
     gate, or there is no network at all; what the gate refused; a session cut off for abuse."""
@@ -719,6 +792,12 @@ def _workbench_notes(ctx, got: dict, code: str, kind: str) -> list[str]:
         notes.append("This remote computer has no network: nothing can be installed. Use what is already there (Python: "
                      "numpy, pandas, matplotlib, scipy, scikit-learn, openpyxl, python-docx, reportlab, pytest…; Node.js, "
                      "npm, TypeScript; gcc, make) or tell the user that this library is not available.")  # fmt: skip
+    if no_network and not got.get("blocked"):
+        notes.append("The command DID run, in Bird's sandbox, which has no Internet access here: nothing was downloaded "
+                     "or fetched. Even exit code zero does not confirm a download; check the actual data before using "
+                     "it. Do not try other addresses or tools from the console. Use Bird's web tools if they are "
+                     "offered, or the conversation's files, and tell the user plainly. Never conclude that there is no "
+                     "sandbox.")  # fmt: skip
     return notes
 
 

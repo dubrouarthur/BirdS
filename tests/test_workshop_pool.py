@@ -412,9 +412,10 @@ def test_build_reads_the_pool_and_memory_settings():
     env = {"BIRD_ATELIER": "1", "BIRD_ATELIER_RAILWAY_TOKEN": "t", "BIRD_ATELIER_CHECKPOINT": "golden",
            "BIRD_ATELIER_RAILWAY_ENVIRONMENT": "7c63619a-f7e4-4c9e-8883-63dd4fafd923"}
     m = workshop.build(s, env=env, db=db)
-    assert m.pool == 2 and m.cap == 2 and m.fleet_cap == 40 and m.driver.memory_gb == 4.0
-    m = workshop.build(s, env={**env, "BIRD_ATELIER_POOL": "0", "BIRD_ATELIER_MEMORY_GB": "64"}, db=db)
-    assert m.pool == 0 and m.driver.memory_gb == 8.0  # the plan's maximum
+    # no warm pool unless it is asked for: nothing refills one without a scheduled reap (scripts/atelier_reap.py)
+    assert m.pool == 0 and m.cap == 2 and m.fleet_cap == 40 and m.driver.memory_gb == 4.0
+    m = workshop.build(s, env={**env, "BIRD_ATELIER_POOL": "2", "BIRD_ATELIER_MEMORY_GB": "64"}, db=db)
+    assert m.pool == 2 and m.driver.memory_gb == 8.0  # the plan's maximum
     assert workshop.RUNNER_ENV["RUNNER_MEM_MB"] == "1536" and workshop.RUNNER_ENV["RUNNER_CONCURRENCY"] == "2"
     # two runs at their ceiling and their memory /tmp stay under what a 4 GB machine lets programs hold (≈ 3.9 GB)
     assert 2 * (1536 + 128) < 0.85 * railway.DEFAULT_MEMORY_GB * 1000

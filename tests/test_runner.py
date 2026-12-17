@@ -1,6 +1,7 @@
 """Bird Runner (deploy/runner/runner.py) and its client (birds/harness/runner.py): the remote computer of
 run_python. The service is started for real on a local port; nothing here needs a network."""
 
+import contextlib
 import errno
 import importlib.util
 import json
@@ -119,6 +120,27 @@ def service():
         yield running
 
 
+def _seed_as_session_user(module):
+    """Started as root, the runner gives each session its own uid (production's configuration), while a test seeds
+    the session's folder as root: hand those files to the session's user before each run, as an upload would. The
+    tests then pass whoever runs them, and as root they exercise the per-session uids for real."""
+    if os.geteuid() != 0 or not getattr(module, "PER_UID", False):
+        return
+    real = module.execute
+
+    def execute(session, *args, **kwargs):
+        folder = module.session_dir(session)
+        ids = module.ids_for(folder)
+        if ids:
+            for path in folder.rglob("*"):
+                with contextlib.suppress(OSError):
+                    if path.lstat().st_uid == 0:
+                        os.lchown(path, *ids)
+        return real(session, *args, **kwargs)
+
+    module.execute = execute
+
+
 @pytest.fixture
 def machine():
     """The real runner, in-process to control launch order and inject disk errors."""
@@ -128,6 +150,7 @@ def machine():
         module = importlib.util.module_from_spec(spec)
         with patch.dict(os.environ, {"PATH": os.environ.get("PATH", ""), "RUNNER_WORK": str(work)}, clear=True):
             spec.loader.exec_module(module)
+        _seed_as_session_user(module)
         yield module
     finally:
         shutil.rmtree(work, ignore_errors=True)
