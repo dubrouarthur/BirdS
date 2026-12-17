@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -181,7 +182,8 @@ def test_a_bird_account_is_required(site):
     site.account = identity.ANONYMOUS
     c = site.client
     assert c.get(API + "config").json() == {"enabled": True, "signed": False}
-    assert c.get(API + "vercel/oauth/start", follow_redirects=False).status_code == 401
+    page = c.get(API + "vercel/oauth/start", follow_redirects=False)  # said on the tab's own page, never raw JSON
+    assert page.status_code == 200 and 'data-error="account"' in page.text and "set-cookie" not in {k.lower() for k in page.headers if "bird_vc_oauth=" in page.headers[k] and "Max-Age=600" in page.headers[k]}
     for path, body in [("prepare", {"project": pid}), ("run", {"project": pid, "confirm": "x"}),
                        ("unpublish", {"project": pid, "confirm": "x"}), ("vercel/disconnect", {"confirm": True})]:
         r = c.post(API + path, json=body)
@@ -334,7 +336,7 @@ def test_publish_a_static_app_with_the_signed_card_real_steps_and_birds_own_chec
     assert st["behind"] == 0 and st["publication"]["url"] == "https://ma-page.vercel.app"
     assert "prj_" not in json.dumps(st) and "dpl_" not in json.dumps(st)
     apps = c.get(API + "config").json()["vercel"]["apps"]
-    assert [(a["name"], a["state"], a["version"]) for a in apps] == [("ma-page", "live", 1)]
+    assert [(a["name"], a["state"], a["host"]) for a in apps] == [("ma-page", "live", "ma-page.vercel.app")]
 
 
 def test_a_stale_card_is_refused_and_nothing_is_sent(site):
@@ -484,15 +486,13 @@ def test_a_page_that_does_not_answer_is_never_called_online(site, what, code, st
     assert app_row["state"] == "unverified"
 
 
-@pytest.mark.parametrize("what, step, code", [("scope", "project", "vercel_scope"), ("upload", "upload", "vercel_upload"),
-                                              ("deploy", "deploy", "vercel_refused"), ("build", "deploy", "vercel_build")])
+@pytest.mark.parametrize("what, step, code", [("upload", "upload", "vercel_upload"), ("deploy", "deploy", "vercel_refused"),
+                                              ("build", "deploy", "vercel_build"), ("alias", "deploy", "vercel_alias")])
 def test_a_refusal_names_its_step_keeps_the_previous_version_and_never_quotes_vercel(site, what, step, code):
     connect(site)
     pid = project(site)
     publish(site, pid)
     site.client.post("/api/code/project/commit", json={"project": pid, "files": [{"path": "index.html", "text": PAGE + "<p>v2</p>"}]})
-    if what == "scope":  # the project is gone and creating one is refused
-        site.fake.projects.clear()
     site.fake.fail.add(what)
     card = site.client.post(API + "prepare", json={"project": pid}).json()
     r, events = run(site, {"project": pid, "confirm": card["confirm"]})
@@ -648,3 +648,209 @@ def test_a_new_version_a_rollback_and_taking_the_app_offline(site):
     # and it can go online again
     _, events = publish(site, pid)
     assert events[-1]["done"] is True
+
+
+# ---------------------------------------------------------------- review of lot 1 and 2
+
+
+def test_ready_is_not_online_until_the_address_is_assigned(site, monkeypatch):
+    connect(site)
+    pid = project(site)
+    site.fake.alias_polls = 3  # READY three polls before the production address serves the new files
+    publish(site, pid)
+    site.client.post("/api/code/project/commit", json={"project": pid, "files": [{"path": "index.html", "text": PAGE + "<p>v2</p>"}]})
+    _, events = publish(site, pid)
+    assert events[-1]["done"] is True and events[-1]["exact"] is True  # the new page, not the previous one
+    polls = [c for c in site.fake.calls if "/v13/deployments/" in c[1]]
+    assert len(polls) >= 2 * (site.fake.polls_before_ready + 3 - 1)
+    ready = {"readyState": "READY", "alias": ["ma-page.vercel.app"]}
+    assert pv._deployment("dpl_1", {**ready, "aliasAssigned": False})["assigned"] is False
+    assert pv._deployment("dpl_1", {**ready, "aliasAssigned": 1766000000000})["assigned"] is True
+    assert pv._deployment("dpl_1", ready)["assigned"] is True and pv._deployment("dpl_1", {"readyState": "READY"})["assigned"] is False
+
+
+def test_the_files_are_served_as_they_are_whatever_the_tree_looks_like(site):
+    connect(site)
+    files = [{"path": "index.html", "text": PAGE}, {"path": "public/logo.txt", "text": "x"},
+             {"path": "package.json", "text": '{"scripts":{"build":"echo no"}}'}]
+    pid = project(site, files)
+    publish(site, pid)
+    assert site.fake.settings_seen == [{"framework": None, "buildCommand": "", "installCommand": "", "outputDirectory": "."}]
+    assert pv.needs_pinning(["a/public/x", "index.html"]) is False and pv.needs_pinning(["vercel.json"]) is True
+    # Vercel refuses the pinned settings: such a tree is not published at all rather than served differently
+    site.fake.refuse_pinned = True
+    site.client.post("/api/code/project/commit", json={"project": pid, "files": [{"path": "index.html", "text": PAGE + "2"}]})
+    card = site.client.post(API + "prepare", json={"project": pid}).json()
+    _, events = run(site, {"project": pid, "confirm": card["confirm"]})
+    assert events[-1]["error"]["code"] == "vercel_settings" and site.store.meta(pid)["publish"]["current"] == 1
+    # a plain tree goes through with the documented minimal settings
+    plain = project(site)
+    _, events = publish(site, plain, name="simple")
+    assert events[-1]["done"] is True and site.fake.settings_seen[-1] == {"framework": None}
+
+
+def test_another_vercel_connection_never_reports_offline_and_never_updates_in_silence(site):
+    connect(site)
+    pid = project(site)
+    publish(site, pid)
+    assert site.store.meta(pid)["publish"]["inst"] == publish_web.hashlib.sha256(fk.INSTALL.encode()).hexdigest()[:16]
+    # the person reconnects another Vercel account: same Bird project, another installation
+    m = site.store.meta(pid)
+    m["publish"]["inst"] = "0" * 16
+    site.store.write_meta(pid, m)
+    c = site.client
+    r = c.post(API + "prepare", json={"project": pid, "action": "unpublish", "lang": "fr"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "other_connection" and "autre connexion" in r.json()["detail"]["message"]
+    assert site.store.meta(pid)["publish"]["state"] == "live" and site.fake.projects  # nothing said offline, nothing deleted
+    card = c.post(API + "prepare", json={"project": pid, "name": "ailleurs"}).json()
+    assert card["mode"] == "new" and card["other"] is True and card["address_final"] is False
+
+
+def test_an_update_whose_project_is_gone_stops_and_the_next_card_is_a_new_publication(site):
+    connect(site)
+    pid = project(site)
+    publish(site, pid)
+    site.client.post("/api/code/project/commit", json={"project": pid, "files": [{"path": "index.html", "text": PAGE + "2"}]})
+    card = site.client.post(API + "prepare", json={"project": pid}).json()
+    site.fake.projects.clear()
+    _, events = run(site, {"project": pid, "confirm": card["confirm"]})
+    assert events[-1]["error"]["code"] == "vercel_gone" and site.fake.projects == {}  # no project created in silence
+    assert site.store.meta(pid)["publish"]["state"] == "offline"
+    assert site.client.post(API + "prepare", json={"project": pid}).json()["mode"] == "new"
+
+
+def test_a_first_publication_that_fails_after_the_project_exists_is_retried_as_an_update(site, monkeypatch):
+    connect(site)
+    pid = project(site)
+    site.fake.fail.add("upload")
+    card = site.client.post(API + "prepare", json={"project": pid}).json()
+    _, events = run(site, {"project": pid, "confirm": card["confirm"]})
+    assert events[-1]["error"]["code"] == "vercel_upload" and len(site.fake.projects) == 1
+    pub = site.store.meta(pid)["publish"]
+    assert pub["state"] == "pending" and pub["project"] in site.fake.projects
+    status = site.client.post(API + "status", json={"project": pid}).json()
+    assert status["publication"]["state"] == "pending" and status["publication"]["url"] is None
+    # it holds its place in the limit
+    monkeypatch.setenv("BIRD_PUBLISH_LIMIT", "1")
+    other = project(site)
+    r = site.client.post(API + "prepare", json={"project": other, "name": "autre"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "limit_apps"
+    # the retry updates the project Bird created: no second project, no « name taken » by ourselves
+    site.fake.fail.clear()
+    card = site.client.post(API + "prepare", json={"project": pid}).json()
+    assert card["mode"] == "update" and card["address_final"] is False
+    _, events = run(site, {"project": pid, "confirm": card["confirm"]})
+    assert events[-1]["done"] is True and len(site.fake.projects) == 1
+    # and a project that never went online can be removed
+    off = site.client.post(API + "prepare", json={"project": pid, "action": "unpublish"}).json()
+    assert site.client.post(API + "unpublish", json={"project": pid, "action": "unpublish", "confirm": off["confirm"]}).status_code == 200
+
+
+def test_the_limit_counts_what_is_not_offline_and_is_checked_again_at_the_run(site, monkeypatch):
+    connect(site)
+    monkeypatch.setenv("BIRD_PUBLISH_LIMIT", "1")
+    a, b = project(site), project(site)
+    card_a = site.client.post(API + "prepare", json={"project": a, "name": "un"}).json()
+    card_b = site.client.post(API + "prepare", json={"project": b, "name": "deux"}).json()  # two cards side by side
+    site.fake.fail.add("verify")
+    _, events = run(site, {"project": a, "name": "un", "confirm": card_a["confirm"]})
+    assert site.store.meta(a)["publish"]["state"] == "unverified"  # not « live », and it counts
+    r = site.client.post(API + "run", json={"project": b, "name": "deux", "confirm": card_b["confirm"]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "limit_apps" and len(site.fake.projects) == 1
+    # the place is given back after a refusal: the same project can be tried again
+    r = site.client.post(API + "run", json={"project": b, "name": "deux", "confirm": card_b["confirm"]})
+    assert r.json()["detail"]["code"] == "limit_apps"
+
+
+def test_a_disconnect_during_a_publication_is_not_undone_by_its_end(site, monkeypatch):
+    connect(site)
+    pid = project(site)
+    card = site.client.post(API + "prepare", json={"project": pid}).json()
+    real = pv.verify
+
+    def leave_meanwhile(*a, **k):  # « Déconnecter » lands while the page is being checked
+        site.cfg.store.call("delete", ADA.user_id, {"id": pv.RECORD_ID})
+        return real(*a, **k)
+
+    monkeypatch.setattr(pv, "verify", leave_meanwhile)
+    _, events = run(site, {"project": pid, "confirm": card["confirm"]})
+    assert events[-1]["done"] is True
+    assert site.cfg.store.call("list", ADA.user_id, {})["connectors"] == []
+    assert site.client.get(API + "config").json()["vercel"] == {"connected": False}
+
+
+def test_the_app_list_stays_small_enough_for_its_column(site):
+    connect(site)
+    rec = {"id": pv.RECORD_ID, "url": pv.RECORD_URL, "label": "Vercel", "auth": {"kind": "oauth"}, "tools": [],
+           "about": {"team": "ines-martin", "apps": [{"k": f"k{i}", "name": "n" * 52, "host": "h" * 60 + ".vercel.app",
+                                                     "state": "offline", "title": "t" * 80} for i in range(39)]}}  # fmt: skip
+    sealed = site.cfg.store.call("secrets", ADA.user_id, {"ids": [pv.RECORD_ID]})["secrets"][pv.RECORD_ID]
+    site.cfg.store.call("save", ADA.user_id, {"connector": rec, "token_sealed": sealed})
+    pid = project(site)
+    publish(site, pid)
+    about = next(r for r in site.cfg.store.call("list", ADA.user_id, {})["connectors"] if r["id"] == pv.RECORD_ID)["about"]
+    assert len(json.dumps(about, ensure_ascii=False).encode()) <= publish_web.ABOUT_BYTES
+    assert about["apps"][0]["state"] == "live" and set(about["apps"][0]) == {"k", "name", "host", "state", "title"}
+
+
+def test_a_busy_token_endpoint_is_not_an_expired_connection_and_a_refused_grant_is(site):
+    connect(site)
+    pid = project(site)
+    card = site.client.post(API + "prepare", json={"project": pid}).json()
+    site.fake.fail.add("token_busy")
+    r = site.client.post(API + "run", json={"project": pid, "confirm": card["confirm"]})
+    assert r.status_code == 502 and r.json()["detail"]["code"] == "vercel_unreachable"
+    site.fake.fail = {"token"}  # the installation was removed at Vercel (invalid_grant): the install-time token is not tried
+    site.fake.auth.clear()
+    r = site.client.post(API + "run", json={"project": pid, "confirm": card["confirm"]})
+    assert r.status_code == 401 and r.json()["detail"]["code"] == "vercel_lost"
+    assert "Bearer " + fk.TOKEN not in site.fake.auth
+    site.fake.fail.clear()
+    r, events = run(site, {"project": pid, "confirm": card["confirm"]})  # and the place was given back each time
+    assert events[-1]["done"] is True
+
+
+def test_a_403_asks_for_all_projects_only_when_the_installation_is_limited_to_some(site):
+    connect(site)
+    pid = project(site)
+    site.fake.fail.add("scope")
+    card = site.client.post(API + "prepare", json={"project": pid, "lang": "fr"}).json()
+    _, events = run(site, {"project": pid, "confirm": card["confirm"], "lang": "fr"})
+    err = events[-1]["error"]  # the person allowed every project: Bird does not tell them to do it again
+    assert err["code"] == "vercel_forbidden" and err["step"] == "project" and "Tous les projets" not in err["message"]
+    assert site.fake.projects == {} and "publish" not in site.store.meta(pid)
+    site.fake.selection = "selected"
+    card = site.client.post(API + "prepare", json={"project": pid, "lang": "fr"}).json()
+    _, events = run(site, {"project": pid, "confirm": card["confirm"], "lang": "fr"})
+    assert events[-1]["error"]["code"] == "vercel_scope" and "Tous les projets" in events[-1]["error"]["message"]
+    assert not any(fk.TOKEN in json.dumps(e) or "secret detail" in json.dumps(e) for e in events)
+
+
+def test_only_birds_own_page_starts_a_connection_and_refusals_are_localized(site):
+    c = site.client
+    r = c.get(API + "vercel/oauth/start", headers={"Sec-Fetch-Site": "cross-site"}, follow_redirects=False)
+    assert r.status_code == 200 and 'data-error="origin"' in r.text and "location" not in r.headers
+    assert c.get(API + "vercel/oauth/start", headers={"Sec-Fetch-Site": "same-origin"}, follow_redirects=False).status_code == 302
+    r = c.post(API + "status", json={"project": "cp_" + "f" * 32, "lang": "fr"})
+    assert r.status_code == 404 and r.json()["detail"]["message"] == "Ce projet est introuvable."
+    r = c.post(API + "vercel/disconnect", json={"lang": "en"})
+    assert r.status_code == 422 and r.json()["detail"]["message"] == "Confirm first."
+    for code in ("not_found", "rate_limited", "confirm_required", "other_connection", "vercel_gone", "vercel_alias", "vercel_settings"):
+        assert publish_web.MESSAGES[code]["fr"] != publish_web.MESSAGES[code]["en"]
+
+
+def test_the_vercel_record_is_outside_the_twenty_connectors_both_ways(site):
+    def mcp(i):
+        return {"connector": {"id": f"c{i}", "label": "x", "url": "https://mcp.example.org", "auth": {"kind": "none"}, "tools": []}}
+
+    for i in range(19):
+        site.cfg.store.call("save", ADA.user_id, mcp(i))
+    connect(site)
+    site.cfg.store.call("save", ADA.user_id, mcp(19))  # the twentieth connector is still accepted with Vercel connected
+    site.client.post(API + "vercel/disconnect", json={"confirm": True})
+    connect(site)  # and Vercel still connects with twenty connectors
+    assert site.client.get(API + "config").json()["vercel"]["connected"] is True
+    with pytest.raises(Exception, match="limit_connectors"):
+        site.cfg.store.call("save", ADA.user_id, mcp(20))
+    sql = (Path(__file__).resolve().parents[1] / "deploy/supabase/migrations/20261217100000_publish_quota.sql").read_text()
+    assert "'publish-vercel', 'publish-supabase'" in sql and "c.id <> all(v_free)) >= 20" in sql

@@ -5,7 +5,7 @@
 // Loaded on first use. Every third-party page opens in a tab the person asked for; this page only talks to Bird.
 // Nothing here comes from the model: every value shown is a server answer, set as text.
 
-import { announce, copyText, h, icon, state, t } from "./core.js";
+import { announce, copyText, h, icon, state, t, toast } from "./core.js";
 import { dialogShell } from "./conversation.js";
 import { githubAccess, startGithub } from "./github-access.js";
 import * as pd from "./canvas-publish-data.js";
@@ -18,6 +18,7 @@ sheet("canvas-publish.css");
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
 const VERCEL_KEY = "bird.publish.vercel"; // written by the landing page of the tab that connected (publish-done.js)
 const listeners = new Set(); // (project, status) after anything changed online
+let origin = null; // the chip or the chat card the dialog was opened from
 
 export const onPublished = (fn) => (listeners.add(fn), () => listeners.delete(fn));
 const tell = (project, status) => listeners.forEach((fn) => { try { fn(project, status); } catch { /* a listener never breaks the dialog */ } });
@@ -32,7 +33,9 @@ async function api(ctx, path, body, { raw = false, method = "POST" } = {}) {
   if (!r.ok) {
     let detail = {};
     try { detail = (await r.json()).detail || {}; } catch { /* not JSON */ }
-    const err = new Error(detail.message || `HTTP ${r.status}`);
+    // only a sentence the server wrote for this person is shown (a code and its message); anything else is ours
+    if (typeof detail.code !== "string" || typeof detail.message !== "string") detail = {};
+    const err = new Error(detail.message || t("pub.err"));
     Object.assign(err, { code: detail.code || `http_${r.status}`, status: r.status, detail });
     throw err;
   }
@@ -54,7 +57,14 @@ function shell(title) {
   dialog.setAttribute("aria-labelledby", "pb-title");
   dialog.removeAttribute("aria-label");
   dialog.append(h("header", { class: "cx-dialog-head" }, heading, closeBtn(dialog)), body);
-  dialog.returnTo = document.activeElement;
+  const from = document.activeElement;
+  origin = from?.closest?.(".cv-pubslot, .cv-pubstrip") || origin;
+  dialog.returnTo = from;
+  // a publication redraws the chip that opened the dialog: the focus goes back to the button that replaced it
+  dialog.addEventListener("close", () => {
+    if ((from?.isConnected && from !== document.body) || document.querySelector("dialog[open]")) return;
+    ((origin?.isConnected ? origin : document.querySelector(".cv-pubslot"))?.querySelector("button, a"))?.focus();
+  });
   document.body.append(dialog);
   dialog.showModal();
   return { dialog, body, title: (text) => (heading.textContent = text) };
@@ -79,7 +89,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       let got = {};
       try { got = JSON.parse(e.newValue); } catch { /* ignore */ }
       flow.waiting = "";
-      flow.note = got.error ? { line: "vercel", kind: got.error === "declined" ? "declined" : "lost" } : null;
+      flow.note = got.error ? { line: "vercel", kind: pd.noteOf(got.error) } : null;
       refresh();
     }
     if (e.key === "bird.github.connected" && e.newValue) {
@@ -185,7 +195,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
           first ||= btn;
         }
         if (l.waiting) li.append(h("p", { class: "pb-wait", role: "status", text: t("pub.l1.wait") }));
-        if (flow.note?.line === "vercel" && !l.waiting) li.append(h("p", { class: "pb-wait is-bad", role: "alert", text: t(flow.note.kind === "declined" ? "pub.declined" : "pub.lost") }));
+        if (flow.note?.line === "vercel" && !l.waiting) li.append(h("p", { class: "pb-wait is-bad", role: "alert", text: t({ declined: "pub.declined", lost: "pub.lost" }[flow.note.kind] || "pub.unlinked") }));
       } else if (l.done) {
         const box = h("input", { type: "checkbox", checked: flow.keep, "data-k": "pub-github-keep", onchange: (e) => (flow.keep = e.target.checked) });
         text.append(h("span", { class: "pb-state" }, h("span", { class: "pb-ok", text: t("pub.connected") }), l.login ? ` · ${l.login}` : ""),
@@ -290,27 +300,34 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
     } else if (code?.error) {
       rows.push(row("pub.card.code", h("span", { class: "pb-bad", text: code.error })));
     }
+    rows.push(row("pub.m.where", card.team ? t("pub.card.where.v", { team: card.team }) : t("pub.card.where.plain"), card.other && h("small", { class: "pb-bad", text: t("pub.card.other") })));
     rows.push(row("pub.card.cost", t("pub.card.cost.v"), " ", ext(t("pub.terms"), pd.TERMS), h("small", { text: t("pub.card.cost.sub") })));
     const tick = (value, label) => {
       const box = h("input", { type: "checkbox", value, "data-k": `pub-ack-${value}`, onchange: sync });
       ticks.push(box);
       return h("label", { class: "pb-check" }, box, h("span", { text: label }));
     };
-    const fileList = (items) => h("ul", { class: "pb-warn-list" }, items.slice(0, 8).map((x) => h("li", null, h("code", { text: x.path }))));
+    const more = (n) => (n > 0 ? t(n === 1 ? "pub.more.one" : "pub.more", { n }) : "");
+    const fileList = (items) => {
+      const { shown, rest } = pd.cut(items, 8);
+      return h("ul", { class: "pb-warn-list" }, shown.map((x) => h("li", null, h("code", { text: x.path }))), rest > 0 && h("li", { text: more(rest) }));
+    };
+    const hid = pd.cut(card.hidden, 4);
     const warns = [];
     if (card.blocked?.length) {
       const supa = card.blocked.some((b) => b.why === "supabase_secret");
-      warns.push(h("div", { class: "pb-warn is-block", role: "alert" }, h("p", { class: "pb-warn-title" }, icon("alert"), h("span", { text: t(supa ? "pub.blocked.supabase" : "pub.blocked") })), fileList(card.blocked)));
+      warns.push(h("div", { class: "pb-warn is-block", role: "alert" }, h("p", { class: "pb-warn-title" }, icon("alert"), h("span", { text: t(supa ? "pub.blocked.supabase" : card.blocked.length > 1 ? "pub.blocked.n" : "pub.blocked") })), fileList(card.blocked)));
     }
+    const execs = t(card.report?.executables?.length === 1 ? "pub.execs.one" : "pub.execs");
     if (card.report?.executables?.length)
-      warns.push(h("div", { class: "pb-warn", role: "group", "aria-label": t("pub.execs") }, h("p", { class: "pb-warn-title" }, icon("alert"), h("span", { text: t("pub.execs") })), fileList(card.report.executables), tick("executables", t("pub.execs.ack"))));
+      warns.push(h("div", { class: "pb-warn", role: "group", "aria-label": execs }, h("p", { class: "pb-warn-title" }, icon("alert"), h("span", { text: execs })), fileList(card.report.executables), tick("executables", t("pub.execs.ack"))));
     const status = h("p", { class: "pb-note", role: "status" });
     const cancel = h("button", { type: "button", class: "btn btn-outline", "data-k": "pub-cancel", text: t("pub.cancel"), onclick: () => dialog.close() });
     publish.addEventListener("click", () => !publish.disabled && run(want, card, code?.card ? code : null, acks()));
     sync();
     put(body, 
       h("dl", { class: "pb-card" }, rows),
-      card.hidden?.length > 0 && h("p", { class: "pb-valid", text: t("pub.card.hidden", { list: card.hidden.slice(0, 4).join(", ") }) }),
+      card.hidden?.length > 0 && h("p", { class: "pb-valid", text: t("pub.card.hidden", { list: [...hid.shown, more(hid.rest)].filter(Boolean).join(", ") }) }),
       ...warns,
       h("p", { class: "pb-valid", text: t("pub.card.valid") }),
       status,
@@ -351,7 +368,7 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
         if (done) break;
       }
     } catch (e) {
-      if (!dialog.open) return;
+      if (!dialog.open) return toast(e.detail?.message || t("pub.err"), "error"); // closed meanwhile: said on the page
       if (e.code === "confirm_stale" || e.code === "confirm_invalid") return stale(e.detail?.message || t("pub.stale"));
       if (e.code === "vercel_lost") {
         flow.note = { line: "vercel", kind: "lost" };
@@ -361,7 +378,10 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       end = { error: { message: e.detail?.message || t("pub.err"), code: e.code } };
     }
     if (end?.publication) tell(ctx.project, { publication: end.publication, behind: 0 });
-    if (!end?.done) return failed(end?.error || { message: t("pub.err") }, end?.publication, list);
+    if (!end?.done) {
+      const error = typeof end?.error?.message === "string" ? end.error : { message: t("pub.err") };
+      return dialog.open ? failed(error, end?.publication, list) : toast(error.message, "error");
+    }
     let saved = null;
     if (code) {
       steps = pd.applyEvent(steps, { step: "github", state: "run" });
@@ -376,7 +396,10 @@ export async function openPublish(ctx, { head = "", card = false } = {}) {
       }
       draw();
     }
-    if (dialog.open) done(end.publication, saved, list);
+    if (dialog.open) return done(end.publication, saved, list);
+    // the dialog was closed while publishing: the outcome is said on the page, with the address
+    toast(t("pub.toast.done", { host: end.publication.host }), "info", { action: { label: t("pub.manage"), run: () => openManage(ctx) } });
+    if (saved?.error) toast(t("pub.code.failed", { why: saved.error }), "error");
   }
 
   function stale(text) {

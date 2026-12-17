@@ -903,7 +903,10 @@ def test_static_payload_budget():
     publish = {STATIC_DIR / n for n in ("canvas-publish.js", "canvas-publish-data.js", "canvas-publish-chip.js",
                                         "canvas-publish.css", "publish-settings.js", "publish-done.js", "publish-done.css",
                                         "canvas-publish-manage.js")}  # « Gérer »: versions, rollback, take offline
-    assert sum(p.stat().st_size for p in publish) < 86_000
+    # review of 17/12/2026 (+7.2 kB): the access really granted and the Vercel team on the card, a way back after
+    # « Déconnecter », the compact chip (glyph + count), the landing page in Bird's language and theme with its six
+    # outcomes, « et N autres », the toast of a publication whose dialog was closed. Measured 90185.
+    assert sum(p.stat().st_size for p in publish) < 90_800
     assert not {p.name for p in publish} & set(assets.ENGINE)  # none is in the first screen's graph
     revisions |= publish
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -173,8 +174,17 @@ def _oauth(http, egress, form: dict, *, need_token: bool = True) -> dict:
                                headers={"Content-Type": "application/x-www-form-urlencoded"})  # fmt: skip
     got = _json(body)
     tok = got.get("access_token")
+    if status == 429:
+        raise VercelError("rate", status)
+    if status >= 500:
+        raise VercelError("unreachable", status)
     if status != 200 or got.get("error"):
-        raise VercelError("exchange", status)
+        e = VercelError("exchange", status)
+        e.word = str(got.get("error") or "")[:40] if isinstance(got.get("error"), str) else ""
+        # for the operator: which grant was refused and Vercel's error word; never a code, a secret or a token
+        logging.getLogger("birds.publish").warning("publish: Vercel token endpoint refused grant=%s: %s %s",
+                                                   form.get("grant_type") or "code", status, re.sub(r"[^a-z_]", "", e.word))  # fmt: skip
+        raise e
     if tok is None and not need_token:
         return got
     if not isinstance(tok, str) or not _TOKEN.match(tok):
@@ -205,8 +215,15 @@ def fresh_token(cfg: dict, record: dict, http, egress) -> str:
                                     "client_id": cfg["id"], "client_secret": cfg["secret"]})  # fmt: skip
         return got["access_token"]
     except VercelError as e:
-        if e.code in ("egress", "unreachable"):
+        # A busy or unreachable token endpoint is said as such, never as an expired connection. A grant Vercel
+        # refuses for this installation (``invalid_grant``) means the installation is gone: « lost », and the token
+        # kept at install is not tried. Any other refusal (an integration that issues no short-lived token, an
+        # error word the documentation does not list) lets the kept token serve; if that one has expired, Vercel
+        # answers 401 and the person is asked to reconnect.
+        if e.code != "exchange":
             raise
+        if getattr(e, "word", "") == "invalid_grant":
+            raise VercelError("lost", 401) from None
     kept = record.get("a")
     if not isinstance(kept, str) or not _TOKEN.match(kept):
         raise VercelError("lost", 401)
@@ -263,10 +280,10 @@ class Vercel:
             return got
         err = got.get("error") if isinstance(got.get("error"), dict) else {}
         code = str(err.get("code") or "")[:60]
-        if status == 401 or (status == 403 and code in ("forbidden", "invalid_token", "not_authorized")):
-            raise VercelError("lost" if status == 401 else "scope", status)
+        if status == 401:
+            raise VercelError("lost", status)
         if status == 403:
-            raise VercelError("scope", status)
+            raise VercelError("scope", status)  # why is not known here: publish_web asks the installation (selection)
         if status == 404:
             raise VercelError("not_found", status)
         if status == 409 or code in ("conflict", "project_name_taken", "name_already_exists"):
@@ -349,29 +366,56 @@ class Vercel:
         """Doc: POST /v13/deployments (« Create a new deployment »): files referenced by SHA after upload, the
         production target, no framework and no build. ``skipAutoDetectionConfirmation`` avoids the 400 that asks to
         confirm a detected framework."""
-        got = self._call("POST", "/v13/deployments", query={"skipAutoDetectionConfirmation": "1", "forceNew": "1"},
-                         body={"name": project["name"], "project": project["id"], "target": "production",
-                               "files": files, "projectSettings": {"framework": None}},
-                         ok=(200, 201), timeout=60.0)  # fmt: skip
+        def send(settings: dict) -> dict:
+            return self._call("POST", "/v13/deployments", query={"skipAutoDetectionConfirmation": "1", "forceNew": "1"},
+                              body={"name": project["name"], "project": project["id"], "target": "production",
+                                    "files": files, "projectSettings": settings},
+                              ok=(200, 201), timeout=60.0)  # fmt: skip
+
+        try:
+            got = send(STATIC_SETTINGS)
+        except VercelError as e:
+            if e.status != 400:
+                raise
+            # Vercel refused the pinned settings (not verified live): the plain « no framework » form is only safe
+            # for a tree Vercel would serve as it is; otherwise the publication stops rather than serve other files.
+            if needs_pinning([f["file"] for f in files]):
+                raise VercelError("settings", 400) from None
+            got = send({"framework": None})
         did = got.get("id")
         if not isinstance(did, str) or not _ID.match(did):
             raise VercelError("refused")
-        return {"id": did, "state": _state(got), "aliases": _aliases(got), "url": got.get("url")}
+        return _deployment(did, got)
 
     def deployment(self, did: str) -> dict:
-        got = self._call("GET", f"/v13/deployments/{quote(did, safe='')}")
-        return {"id": did, "state": _state(got), "aliases": _aliases(got), "url": got.get("url")}
+        return _deployment(did, self._call("GET", f"/v13/deployments/{quote(did, safe='')}"))
 
     def wait(self, dep: dict, *, limit: float = DEPLOY_WAIT_S) -> dict:
+        """Until the build is READY **and** its aliases are assigned (doc: ``aliasAssigned``; READY alone does not
+        mean the production address serves it). ``aliasError`` or a failed build: an error, never « En ligne »."""
         end = time.monotonic() + limit
-        while dep["state"] not in ("READY", "ERROR", "CANCELED"):
+        while True:
+            if dep["state"] in ("ERROR", "CANCELED"):
+                raise VercelError("build")
+            if dep.get("alias_error"):
+                raise VercelError("alias")
+            if dep["state"] == "READY" and dep.get("assigned"):
+                return dep
             if time.monotonic() >= end:
                 raise VercelError("slow")
             _pause(POLL_S)
             dep = self.deployment(dep["id"])
-        if dep["state"] != "READY":
-            raise VercelError("build")
-        return dep
+
+    def selection(self, installation_id: str) -> str:
+        """Which projects the person let the integration reach: ``"all"``, ``"selected"``, or ``""`` when Vercel
+        does not say. Doc: GET /v1/integrations/configuration/{id} (« Retrieve an integration configuration »,
+        field ``projectSelection``). Read only to word a refusal truthfully."""
+        try:
+            got = self._call("GET", f"/v1/integrations/configuration/{quote(installation_id, safe='')}")
+        except VercelError:
+            return ""
+        word = got.get("projectSelection")
+        return word if word in ("all", "selected") else ""
 
     def remove_installation(self, installation_id: str) -> bool:
         """« Déconnecter »: Bird's access to the team is removed at Vercel too (best effort: the sealed record is
@@ -381,6 +425,26 @@ class Vercel:
         except VercelError:
             return False
         return True
+
+
+# What makes Vercel serve the uploaded files as they are: no framework, no install, no build, the root as the
+# output (otherwise a ``public/`` folder or a package.json « build » script changes what is served). Doc: project
+# settings overrides (vercel.json buildCommand / outputDirectory); the empty-string form is not verified live.
+STATIC_SETTINGS = {"framework": None, "buildCommand": "", "installCommand": "", "outputDirectory": "."}
+
+
+def needs_pinning(paths) -> bool:
+    """A tree Vercel's defaults would not serve as it is: a ``public/`` folder, a package.json, its own vercel.json."""
+    return any(p in ("package.json", "vercel.json") or p.startswith("public/") for p in paths)
+
+
+def _deployment(did: str, got: dict) -> dict:
+    aliases = _aliases(got)
+    # ``aliasAssigned`` (a boolean, or the time it happened) says the production address serves this deployment; an
+    # answer without the field at all is read from the alias list, and Bird's own check of the page then decides.
+    assigned = bool(got["aliasAssigned"]) if "aliasAssigned" in got else bool(aliases)
+    return {"id": did, "state": _state(got), "aliases": aliases, "url": got.get("url"),
+            "assigned": assigned, "alias_error": isinstance(got.get("aliasError"), dict)}  # fmt: skip
 
 
 def _state(got: dict) -> str:
@@ -413,6 +477,7 @@ def verify(host: str, expected: bytes, http, egress, *, tries: int = VERIFY_TRIE
     if not _DOMAIN.match(host or ""):
         return {"ok": False, "why": "address"}
     why = "unreachable"
+    seen_other = False
     for i in range(max(1, tries)):
         if i:
             _pause(1.5)
@@ -426,8 +491,13 @@ def verify(host: str, expected: bytes, http, egress, *, tries: int = VERIFY_TRIE
             continue
         ctype = str(headers.get("content-type") or "").lower()
         if status == 200 and "html" in ctype and body.strip():
+            if body != expected and i + 1 < max(1, tries):
+                seen_other = True  # the previous version may still be the one served: look again
+                continue
             return {"ok": True, "exact": body == expected, "status": 200}
         why = "protected" if status in (401, 403) or 300 <= status < 400 else "not_found" if status == 404 else "status"
         if why == "protected":
             break
+    if seen_other and why == "unreachable":
+        return {"ok": True, "exact": False, "status": 200}
     return {"ok": False, "why": why}

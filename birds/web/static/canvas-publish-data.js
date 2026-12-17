@@ -30,7 +30,8 @@ export const PUB_STRINGS = {
     "pub.m.account": "Connexion à Vercel",
     "pub.m.dis": "Déconnecter Vercel",
     "pub.m.dis.what": "Bird perd l'accès à votre compte Vercel. Ce qui est en ligne le reste.",
-    "pub.m.dis.gone": "Vercel est déconnecté. Reconnectez-le depuis « Publier » pour mettre à jour cette app.",
+    "pub.m.dis.gone": "Vercel est déconnecté. Ce qui est en ligne le reste. Reconnectez Vercel pour mettre à jour ou retirer cette app.",
+    "pub.m.reconnect": "Reconnecter Vercel",
     "pub.c.live": "En ligne",
     "pub.c.behind": "En ligne · {n} versions de retard",
     "pub.c.behind.one": "En ligne · 1 version de retard",
@@ -70,6 +71,7 @@ export const PUB_STRINGS = {
     "pub.declined": "Connexion annulée. Rien n'a été modifié.",
     "pub.retry": "Réessayer",
     "pub.lost": "La connexion a expiré.",
+    "pub.unlinked": "La connexion à Vercel n'a pas abouti. Rien n'a été modifié.",
     "pub.reconnect": "Reconnecter",
     "pub.scope.open": "Ouvrir Vercel",
     "pub.foot.what": "Ce que Bird voit, ce qui peut coûter",
@@ -79,7 +81,7 @@ export const PUB_STRINGS = {
     "pub.fact.cost": "Peut coûter",
     "pub.fact.cost.v": "Sur votre compte, jamais via Bird : ce qui dépasse l'offre gratuite de Vercel, selon leurs conditions.",
     "pub.fact.sees": "Ce que Bird voit",
-    "pub.fact.sees.v": "La liste de vos projets chez Vercel. Bird n'agit que lorsque vous cliquez sur Publier, et ne montre jamais vos clés, ni à vous ni au modèle.",
+    "pub.fact.sees.v": "Vous autorisez Bird à créer et modifier des projets et des mises en ligne dans le compte ou l'espace Vercel que vous choisissez. Bird ne touche qu'aux apps qu'il a publiées, et seulement quand vous cliquez sur Publier, Revenir ou Retirer. Vos clés ne sont jamais montrées, ni à vous ni au modèle.",
     "pub.continue": "Continuer",
     "pub.cancel": "Annuler",
     "pub.card": "Ce qui sera publié",
@@ -104,15 +106,22 @@ export const PUB_STRINGS = {
     "pub.vis.private": "privé",
     "pub.vis.public": "public",
     "pub.vis.existing": "existant",
+    "pub.card.where.v": "Votre compte Vercel · espace {team}",
+    "pub.card.where.plain": "Votre compte Vercel",
+    "pub.card.other": "Cette app a été publiée avec une autre connexion Vercel. Elle sera publiée ici comme une nouvelle app ; l'ancienne adresse reste en ligne sur l'autre compte.",
     "pub.card.cost": "Coût",
     "pub.card.cost.v": "Gratuit sur l'offre gratuite de Vercel, selon leurs conditions.",
     "pub.card.cost.sub": "Rien n'est facturé par Bird.",
     "pub.card.valid": "Carte valable 10 minutes.",
     "pub.card.hidden": "Restent chez vous, non publiés : {list}",
     "pub.blocked": "Ce fichier semble contenir une clé. Publier la rendrait lisible par tous : retirez-la pour publier.",
-    "pub.blocked.supabase": "Ce fichier contient une clé secrète Supabase. Retirez-la pour publier.",
-    "pub.blocked.ask": "Demander à Bird de la retirer",
+    "pub.blocked.n": "Ces fichiers semblent contenir une clé. Publier les rendrait lisibles par tous : retirez-les pour publier.",
+    "pub.blocked.supabase": "Une clé secrète Supabase se trouve dans ces fichiers. Retirez-la pour publier.",
+    "pub.more": "et {n} autres",
+    "pub.more.one": "et 1 autre",
     "pub.execs": "Ces fichiers sont des programmes. Vos visiteurs pourraient les télécharger.",
+    "pub.execs.one": "Ce fichier est un programme. Vos visiteurs pourraient le télécharger.",
+    "pub.toast.done": "{host} est en ligne.",
     "pub.execs.ack": "J'ai vérifié, publier quand même",
     "pub.go": "Publier",
     "pub.go.next": "Publier la nouvelle version",
@@ -141,8 +150,8 @@ export const PUB_STRINGS = {
     "pub.chip": "Publier",
     "pub.chip.tip": "Mettre cette app en ligne, à une adresse à partager.",
     "pub.chip.live": "En ligne",
-    "pub.chip.behind": "{n} modifications à publier",
-    "pub.chip.behind.one": "1 modification à publier",
+    "pub.chip.behind": "{n} versions à publier",
+    "pub.chip.behind.one": "1 version à publier",
     "pub.chip.unverified": "Publication à vérifier",
     "pub.chip.offline": "Publier",
   },
@@ -172,7 +181,8 @@ export const PUB_STRINGS = {
     "pub.m.account": "Vercel connection",
     "pub.m.dis": "Disconnect Vercel",
     "pub.m.dis.what": "Bird loses access to your Vercel account. What is online stays online.",
-    "pub.m.dis.gone": "Vercel is disconnected. Reconnect it from “Publish” to update this app.",
+    "pub.m.dis.gone": "Vercel is disconnected. What is online stays online. Reconnect Vercel to update this app or take it offline.",
+    "pub.m.reconnect": "Reconnect Vercel",
     "pub.c.live": "Online",
     "pub.c.behind": "Online · {n} versions behind",
     "pub.c.behind.one": "Online · 1 version behind",
@@ -212,6 +222,7 @@ export const PUB_STRINGS = {
     "pub.declined": "Connection cancelled. Nothing was changed.",
     "pub.retry": "Try again",
     "pub.lost": "The connection has expired.",
+    "pub.unlinked": "The connection to Vercel did not finish. Nothing was changed.",
     "pub.reconnect": "Reconnect",
     "pub.scope.open": "Open Vercel",
     "pub.foot.what": "What Bird sees, what can cost",
@@ -221,7 +232,7 @@ export const PUB_STRINGS = {
     "pub.fact.cost": "May cost",
     "pub.fact.cost.v": "On your account, never through Bird: whatever goes beyond Vercel's free plan, under their terms.",
     "pub.fact.sees": "What Bird sees",
-    "pub.fact.sees.v": "The list of your projects at Vercel. Bird acts only when you click Publish, and never shows your keys, to you or to the model.",
+    "pub.fact.sees.v": "You allow Bird to create and change projects and deployments in the Vercel account or team you choose. Bird only touches the apps it published, and only when you click Publish, Go back or Take offline. Your keys are never shown, to you or to the model.",
     "pub.continue": "Continue",
     "pub.cancel": "Cancel",
     "pub.card": "What will be published",
@@ -246,15 +257,22 @@ export const PUB_STRINGS = {
     "pub.vis.private": "Private",
     "pub.vis.public": "Public",
     "pub.vis.existing": "Existing",
+    "pub.card.where.v": "Your Vercel account · team {team}",
+    "pub.card.where.plain": "Your Vercel account",
+    "pub.card.other": "This app was published with another Vercel connection. It will be published here as a new app; the previous address stays online on the other account.",
     "pub.card.cost": "Cost",
     "pub.card.cost.v": "Free on Vercel's free plan, under their terms.",
     "pub.card.cost.sub": "Bird bills nothing.",
     "pub.card.valid": "Card valid for 10 minutes.",
     "pub.card.hidden": "Stay with you, not published: {list}",
     "pub.blocked": "This file seems to contain a key. Publishing would make it readable by anyone: remove it to publish.",
-    "pub.blocked.supabase": "This file contains a Supabase secret key. Remove it to publish.",
-    "pub.blocked.ask": "Ask Bird to remove it",
+    "pub.blocked.n": "These files seem to contain a key. Publishing would make them readable by anyone: remove them to publish.",
+    "pub.blocked.supabase": "A Supabase secret key is in these files. Remove it to publish.",
+    "pub.more": "and {n} more",
+    "pub.more.one": "and 1 more",
     "pub.execs": "These files are programs. Your visitors could download them.",
+    "pub.execs.one": "This file is a program. Your visitors could download it.",
+    "pub.toast.done": "{host} is live.",
     "pub.execs.ack": "I checked, publish anyway",
     "pub.go": "Publish",
     "pub.go.next": "Publish the new version",
@@ -283,8 +301,8 @@ export const PUB_STRINGS = {
     "pub.chip": "Publish",
     "pub.chip.tip": "Put this app online, at an address you can share.",
     "pub.chip.live": "Live",
-    "pub.chip.behind": "{n} changes to publish",
-    "pub.chip.behind.one": "1 change to publish",
+    "pub.chip.behind": "{n} versions to publish",
+    "pub.chip.behind.one": "1 version to publish",
     "pub.chip.unverified": "Publication to check",
     "pub.chip.offline": "Publish",
   },
@@ -293,11 +311,21 @@ export const PUB_STRINGS = {
 /** The canvas chip from a project's status (POST /api/publish/status): what it says and whether it calls to act. */
 export function chipOf(status) {
   const pub = status?.publication;
-  if (!pub || pub.state === "offline") return { kind: "publish", key: "pub.chip", n: 0 };
+  // « pending »: a first publication that did not finish (nothing is online yet), so the button still says « Publier »
+  if (!pub || pub.state === "offline" || pub.state === "pending") return { kind: "publish", key: "pub.chip", n: 0 };
   if (pub.state === "unverified") return { kind: "unverified", key: "pub.chip.unverified", n: 0 };
   const n = Number(status.behind) || 0;
   if (n > 0) return { kind: "behind", key: n === 1 ? "pub.chip.behind.one" : "pub.chip.behind", n };
   return { kind: "live", key: "pub.chip.live", n: 0 };
+}
+
+/** What the tab that connected said (publish-done.js): cancelled, a link that expired, or anything else. */
+export const noteOf = (error) => (error === "declined" ? "declined" : error === "state" ? "lost" : "failed");
+
+/** A list cut for display: what is shown and how many are not (so the card says « et 5 autres », never less). */
+export function cut(items, max) {
+  const all = Array.isArray(items) ? items : [];
+  return { shown: all.slice(0, max), rest: Math.max(0, all.length - max) };
 }
 
 /** A project name Vercel accepts, as the server checks it (publish_vercel.valid_slug). */

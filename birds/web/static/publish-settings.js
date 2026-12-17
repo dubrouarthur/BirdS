@@ -24,7 +24,10 @@ export function publishSettings(headers) {
       headers: { ...headers(), ...(payload ? { "Content-Type": "application/json" } : {}) },
       ...(payload ? { body: JSON.stringify({ lang: lang(), ...payload }) } : {}),
     });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail?.message || t("pub.set.err"));
+    if (!r.ok) {
+      const d = (await r.json().catch(() => ({}))).detail;
+      throw new Error(typeof d?.code === "string" && typeof d.message === "string" ? d.message : t("pub.set.err"));
+    }
     return r.json();
   };
   const say = (text) => { live.textContent = text; announce(text); };
@@ -79,6 +82,7 @@ export function publishSettings(headers) {
             box.querySelector('[data-k="pub-set-connect"]')?.focus();
           } catch (err) {
             draw(cfg, err.message);
+            box.querySelector('[data-k="pub-set-off"]')?.focus();
           }
         } });
       const no = h("button", { type: "button", class: "btn btn-outline btn-small", "data-k": "pub-set-off-no", text: t("pub.cancel"),

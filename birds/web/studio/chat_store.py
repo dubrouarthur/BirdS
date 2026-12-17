@@ -108,7 +108,8 @@ class MemoryStore:
                 c = args["connector"]
                 if c["id"] in PERSONAL_IDS.values():
                     raise StoreError("bad_request")
-                if c["id"] not in box and len(box.keys() - PERSONAL_IDS.values()) >= MAX_CONNECTORS:
+                free = {*PERSONAL_IDS.values(), *PUBLISH_IDS}  # not MCP connectors: outside the 20, both ways
+                if c["id"] not in box and c["id"] not in free and len(box.keys() - free) >= MAX_CONNECTORS:
                     raise StoreError("limit_connectors")
                 old = box.get(c["id"]) or {}
                 box[c["id"]] = {**copy.deepcopy(c), "token_sealed": args.get("token_sealed"),
