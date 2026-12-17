@@ -183,10 +183,10 @@ test("the actions follow what the files are: a photo, a PDF, an archive… (file
   assert.deepEqual(keys(["IMG_2041.jpeg"]), ["describe", "ocr", "shrink", "imgpdf"]);
   assert.deepEqual(keys(["IMG_2041.jpeg"], false), ["describe"]);
   // a PDF; two of them: « Fusionner » leads; a Word file; a CSV
-  assert.deepEqual(keys(["cv.pdf"]), ["summary", "pdfimg", "pdfsmall", "mail"]);
-  assert.deepEqual(keys(["cv.pdf"], false), ["summary", "mail"]);
+  assert.deepEqual(keys(["cv.pdf"]), ["summary", "translate", "pdfimg", "pdfsmall"]);
+  assert.deepEqual(keys(["cv.pdf"], false), ["summary", "translate", "mail"]);
   assert.equal(keys(["a.pdf", "b.pdf"])[0], "merge");
-  assert.deepEqual(keys(["note.docx"]), ["summary", "topdf", "deck", "mail"]);
+  assert.deepEqual(keys(["note.docx"]), ["summary", "translate", "topdf", "deck"]);
   assert.deepEqual(keys(["ventes.csv"]), ["sheet", "toxlsx", "summary", "deck"]);
   assert.deepEqual(keys(["ventes.xlsx"], false), ["sheet", "summary", "deck"]);
   // several kinds: each kind's first action, then « Zipper »; four at most
@@ -209,6 +209,36 @@ test("the actions follow what the files are: a photo, a PDF, an archive… (file
     for (const key of ["unpack", "tables", "topdf", "inspect", "describe", "ocr", "shrink", "imgpdf", "pdfimg",
       "pdfsmall", "toxlsx", "tocsv", "merge", "zip"])
       assert.ok(has(lang, `qa.${key}`) && has(lang, `qa.${key}.doc`), `${lang} ${key}`);
+  }
+});
+
+test("« Traduire »: second for a PDF, a Word or a PowerPoint file; the request waits with the language selected", async () => {
+  const { template } = await import("../../birds/web/static/quick-actions.js");
+  const row = (names, runner = true) => docActions(names, { runner });
+  for (const name of ["contrat.pdf", "Rapport.DOCX", "plan.pptx"]) {
+    for (const runner of [true, false]) {
+      const got = row([name], runner);
+      assert.equal(got[1].key, "translate", `${name} ${runner}`);
+      assert.equal(got[0].key, "summary", name);
+      assert.ok(got.length <= 4, name);
+      assert.ok(got[1].fill && !got[1].runner, "no remote computer needed, never sent at once");
+    }
+  }
+  // not where Bird has no copy in the same format to give: pictures, archives, databases, tables, old formats, text
+  for (const name of ["a.png", "a.zip", "a.db", "a.csv", "a.xlsx", "a.odt", "a.doc", "a.txt", "a.md"])
+    assert.ok(!row([name]).some((a) => a.key === "translate"), name);
+  // « ce document »: one file only
+  for (const names of [["a.pdf", "b.pdf"], ["a.pdf", "b.docx"], ["a.docx", "note.txt"], ["a.pdf", "b.png"]])
+    assert.ok(!row(names).some((a) => a.key === "translate"), names.join());
+  const expected = { fr: ["Traduire", "Traduis ce document en anglais.", "anglais"], en: ["Translate", "Translate this document into French.", "French"] };
+  for (const lang of ["fr", "en"]) {
+    const [title, text, sel] = expected[lang];
+    assert.equal(STRINGS[lang]["qa.translate"], title);
+    const tpl = template("translate", T[lang], { withDoc: true });
+    assert.equal(tpl.text, text);
+    assert.equal(tpl.text.slice(tpl.from, tpl.to), sel, `${lang}: the language is selected`);
+    assert.ok(!tpl.send);
+    assert.ok(has(lang, "qa.fills"), lang);
   }
 });
 

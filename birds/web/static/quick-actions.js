@@ -160,17 +160,24 @@ export const kindOf = (name) => (KINDS.find(([, re]) => re.test(String(name || "
 
 // What Bird does with a file of each kind, the likeliest first. `runner`: the action is a job or a command of
 // Bird's remote computer (file_job, run_command), offered only where that computer is (/api/health). The others
-// are a reading. Keys are i18n `qa.<key>` (title) and `qa.<key>.doc` (the request sent as it is).
+// are a reading. Keys are i18n `qa.<key>` (title) and `qa.<key>.doc` (the request sent as it is, or put in the
+// message box when the action has `fill`).
 const A = (key, icon, runner = false) => ({ key, icon, runner });
+// « Traduire »: a copy of the one PDF, Word or PowerPoint file in another language, its layout kept
+// (birds/web/translate_turn.py; no remote computer needed). `fill`: the request waits in the message box with the
+// language selected (`qa.translate.doc.sel`), since only the person knows the language they want. `single`: one
+// file only, the request says « ce document ». Second in its row; the row keeps its four (the last one leaves).
+const TRANSLATE = { ...A("translate", "translate"), fill: true, single: true };
 const FILE_ACTIONS = {
   archive: [A("unpack", "run_command", true), A("inspect", "run_command", true)],
   database: [A("tables", "run_command", true), A("inspect", "run_command", true)],
   oldoffice: [A("topdf", "file_job", true), A("inspect", "run_command", true)],
   image: [A("describe", "read_image"), A("ocr", "file_job", true), A("shrink", "file_job", true), A("imgpdf", "file_job", true)],
-  pdf: [A("summary", "summarize"), A("pdfimg", "file_job", true), A("pdfsmall", "file_job", true), A("mail", "draft_email")],
+  pdf: [A("summary", "summarize"), TRANSLATE, A("pdfimg", "file_job", true), A("pdfsmall", "file_job", true), A("mail", "draft_email")],
   table: [A("sheet", "make_sheet"), A("toxlsx", "file_job", true), A("summary", "summarize"), A("deck", "make_slides")],
   workbook: [A("sheet", "make_sheet"), A("tocsv", "file_job", true), A("summary", "summarize"), A("deck", "make_slides")],
-  office: [A("summary", "summarize"), A("topdf", "file_job", true), A("deck", "make_slides"), A("mail", "draft_email")],  // plain text next to a file of another kind (alone, the ordinary document actions apply: docActions)
+  office: [A("summary", "summarize"), TRANSLATE, A("topdf", "file_job", true), A("deck", "make_slides"), A("mail", "draft_email")],
+  // plain text next to a file of another kind (alone, the ordinary document actions apply: docActions)
   text: [A("summary", "summarize"), A("mail", "draft_email"), A("deck", "make_slides")],
 };
 const MERGE = A("merge", "file_job", true);
@@ -187,7 +194,8 @@ export function fileActions(names = [], { runner = false } = {}) {
   const kinds = names.map(kindOf);
   const own = [...new Set(kinds)].sort((a, b) => (a === "text") - (b === "text")); // plain text last
   if (!own.some((k) => k !== "text")) return null;
-  const lists = own.map((k) => FILE_ACTIONS[k].filter((a) => runner || !a.runner));
+  const fits = (a) => (runner || !a.runner) && !(a.single && names.length > 1);
+  const lists = own.map((k) => FILE_ACTIONS[k].filter(fits));
   const out = [];
   const add = (a) => a && !out.some((x) => x.key === a.key) && out.push(a);
   if (runner && kinds.filter((k) => k === "pdf").length > 1) add(MERGE);

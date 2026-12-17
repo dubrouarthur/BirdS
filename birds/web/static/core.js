@@ -270,6 +270,9 @@ const ICONS = {
     '<rect x="3" y="4" width="14" height="9" rx="1.200"/><path d="M10 13v3.500M7 16.500h6"/>',
   // « Résumer »: the text shortening, line after line (not the page of « Document »)
   summarize: '<path d="M4 5.500h12M4 9.500h9M4 13.500h5.500"/>',
+  // « Traduire »: one script beside another (a character, then a Latin A)
+  translate:
+    '<path d="M3 5.500h7.500M6.800 3.500v2M9 5.500c-.600 2.800-2.500 5-5.500 6.300M5 8c1 1.700 2.400 2.900 4.200 3.600M10.500 16.500l3-7.500 3 7.500M11.600 14h3.800"/>',
   make_document:
     '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M8 9h4.500M8 11.500h4.500M8 14h3"/>',
   make_sheet:

@@ -2141,6 +2141,18 @@ function syncHome() {
   $("dock").classList.toggle("is-first", first);
 }
 
+/** A document action that needs a word from the person (« Traduire »: the language): its request waits in the
+ * message box, that word selected; Enter sends it as it is. */
+function fillDocAction(key) {
+  const el = input();
+  const tpl = qa.template(key, t, { withDoc: true });
+  el.value = tpl.text;
+  autosize();
+  updateComposer();
+  el.focus();
+  el.setSelectionRange(tpl.from, tpl.to);
+}
+
 function renderEmpty() {
   const empty = $("empty");
   const turns = state.conv?.turns || [];
@@ -2166,8 +2178,8 @@ function renderEmpty() {
             type: "button",
             "data-example": `doc.${a.key}`,
             title: t(`qa.${a.key}.doc`),
-            "aria-label": `${t(`qa.${a.key}`)} — ${t("qa.sends", { text: t(`qa.${a.key}.doc`) })}`,
-            onclick: () => send(t(`qa.${a.key}.doc`)),
+            "aria-label": `${t(`qa.${a.key}`)} — ${t(a.fill ? "qa.fills" : "qa.sends", { text: t(`qa.${a.key}.doc`) })}`,
+            onclick: () => (a.fill ? fillDocAction(a.key) : send(t(`qa.${a.key}.doc`))),
           },
           h("span", { class: "chip-icon" }, icon(a.icon)),
           h(
