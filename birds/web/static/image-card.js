@@ -521,7 +521,7 @@ export function imageParts(w, turn, root, opts = {}) {
         h(
           "details",
           { class: "image-details" },
-          h("summary", { text: it("details") }),
+          h("summary", { "data-act": "image-details", text: it("details") }),
           h("p", { class: "image-prompt", lang: "en", text: w.prompt || "" }),
           w.negative && h("p", { class: "image-prompt-meta muted", text: `${it("negative")} : ${w.negative}` }),
           h(

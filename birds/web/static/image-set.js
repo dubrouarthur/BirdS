@@ -42,6 +42,17 @@ function watchZoom() {
   vv.addEventListener("resize", () => document.querySelectorAll(".image-set").forEach(markZoom));
 }
 
+/** The control of `slide` with this data-act or, when it is folded away there (in a closed « Description », in the
+ *  hidden list of versions: it cannot take the focus), the one that unfolds it. */
+function twin(slide, act) {
+  const el = act && [...slide.querySelectorAll("[data-act]")].find((b) => b.getAttribute("data-act") === act);
+  for (let p = el?.parentNode; p && p !== slide; p = p.parentNode) {
+    if (p.tagName === "DETAILS" && !p.open) return p.querySelector("summary");
+    if (p.hidden) return [...slide.querySelectorAll("[aria-controls]")].find((b) => b.getAttribute("aria-controls") === p.id) || null;
+  }
+  return el || null;
+}
+
 export function renderImageSet(set, turn) {
   const items = set.items;
   const n = items.length;
@@ -129,12 +140,13 @@ export function renderImageSet(set, turn) {
       void slide.offsetWidth; // the same direction twice still plays
       slide.setAttribute("data-enter", at > from ? "next" : "prev");
     }
-    // the focus never stays in a slide that hides: the same control of the new one, or the arrow
+    // the focus never stays in a slide that hides, nor drops to the page: the same control of the new slide, or what
+    // unfolds it there (a closed « Description », hidden versions), else the arrow
     if (thumbs.includes(focus) && how === "key") t.focus();
     else if (focus && slides[from].contains(focus)) {
-      const act = focus.getAttribute?.("data-act");
-      const same = act && [...slide.querySelectorAll("[data-act]")].find((b) => b.getAttribute("data-act") === act);
-      (same || (at === n - 1 ? prev : next)).focus();
+      const to = twin(slide, focus.getAttribute?.("data-act"));
+      to?.focus();
+      if (!to || document.activeElement !== to) (at === n - 1 ? prev : next).focus();
     }
   }
 

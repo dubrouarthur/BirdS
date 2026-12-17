@@ -97,7 +97,7 @@ test("the card: a region, one slide group per picture, the first shown with its 
   for (const s of slides) {
     assert.equal(s.children[0].className, "image-figure");
     assert.match(s.querySelector(".image-caption").textContent, /Image générée par IA · modèle birdimage · via Hugging Face Inference Providers · licence Apache-2.0/);
-    assert.deepEqual(s.querySelectorAll("[data-act]").map((b) => b.getAttribute("data-act")).filter((a) => !/chip|copy/.test(a)),
+    assert.deepEqual(s.querySelectorAll("[data-act]").map((b) => b.getAttribute("data-act")).filter((a) => !/chip|copy|details/.test(a)),
       ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom"]);
   }
   assert.equal(el.querySelector(".image-set-count").textContent, "1 / 3");
@@ -151,6 +151,45 @@ test("arrows, thumbnails and keys move one picture at a time, announce it, and s
   // modifiers and fields are left alone
   el.dispatch("keydown", { key: "ArrowRight", altKey: true, target: next });
   assert.equal(shown(), 1);
+});
+
+test("a key from a folded control: the focus goes to what unfolds it on the new slide, never to the page", () => {
+  // three pictures in their version 2, version 1 in the history: each slide has « Versions précédentes »
+  const v2 = (w) => ({ ...w, version: 2, file: w.file.replace("-v1", "-v2"), history: [{ version: 1, file: w.file, title: w.title }] });
+  const ws = [A, B, C];
+  const el = draw({ answer: { widgets: ws.map(v2) }, files: ws.flatMap((w) => [w.file, v2(w).file].map((name) => ({ name, mime: "image/jpeg", size: 4, data: B64 }))) });
+  const slides = el.querySelectorAll(".image-slide");
+  const [next] = acts(el, "image-next");
+  // « Copier la description » in slide 1's open « Description »; slide 2's is closed: its summary takes the focus
+  slides[0].querySelector("details").open = true;
+  const copy = acts(slides[0], "image-copy")[0];
+  copy.focus();
+  key(el, "ArrowRight", copy);
+  const summary = slides[1].querySelector("summary");
+  assert.equal(document.activeElement, summary);
+  assert.equal(summary.getAttribute("data-act"), "image-details");
+  // the summary has its twin on the next slide; an open « Description » there gives its own « Copier la description »
+  key(el, "ArrowRight", summary);
+  assert.equal(document.activeElement, slides[2].querySelector("summary"));
+  key(el, "ArrowLeft", slides[2].querySelector("summary"));
+  slides[2].querySelector("details").open = true;
+  acts(slides[1], "image-copy")[0].focus();
+  key(el, "ArrowRight", document.activeElement);
+  assert.equal(document.activeElement, acts(slides[2], "image-copy")[0]);
+  // « Reprendre la v1 » in slide 2's open versions; slide 3's list is hidden (the tiny DOM does not reflect the
+  // attribute: set as the browser has it): its « Versions précédentes » takes the focus
+  key(el, "ArrowLeft", document.activeElement);
+  slides[2].querySelector(".image-versions").hidden = true;
+  const restore = acts(slides[1], "image-restore")[0];
+  restore.focus();
+  key(el, "ArrowRight", restore);
+  assert.equal(document.activeElement, acts(slides[2], "image-versions")[0]);
+  // a twin that does not take the focus: the arrow, never the page
+  acts(slides[1], "image-download")[0].focus = () => {};
+  acts(slides[2], "image-download")[0].focus();
+  key(el, "ArrowLeft", document.activeElement);
+  assert.equal(slides.findIndex((s) => s.classList.contains("is-current")), 1);
+  assert.equal(document.activeElement, next);
 });
 
 test("a swipe on the picture moves; a short or vertical move does not", () => {

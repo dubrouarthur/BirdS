@@ -133,7 +133,7 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
   assert.match(texts(el), /Version 2/);
   assert.match(texts(el.querySelector(".image-caption")), /Image générée par IA · modèle birdimage · via Hugging Face/);
   assert.doesNotMatch(texts(el), /qwen/i);
-  assert.deepEqual(acts(el).filter((a) => !/chip|restore|copy/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom", "image-versions"]);
+  assert.deepEqual(acts(el).filter((a) => !/chip|restore|copy|details/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom", "image-versions"]);
   // Suggestions open the review dialog on exactly this file. No unbound send.
   asked.length = 0;
   el.querySelectorAll("[data-act]").find((b) => b.getAttribute("data-act") === "image-regen").click();
@@ -164,7 +164,7 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
 test("a first version has no versions button, and nothing reads « null »", () => {
   const first = { ...W, version: 1, file: "bird-image-0a1b2c3d-v1.jpg", history: [] };
   const el = renderImage(first, turnOf(first.file));
-  assert.deepEqual(acts(el).filter((a) => !/chip|copy/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom"]);
+  assert.deepEqual(acts(el).filter((a) => !/chip|copy|details/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom"]);
   assert.doesNotMatch(texts(el), /null|undefined/);
   assert.doesNotMatch(texts(el), /Version 1/);
 });
