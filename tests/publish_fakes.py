@@ -41,7 +41,6 @@ class FakeVercel:
         self.protected = False
         self.alias_polls = 1  # polls where the build is READY and the address not assigned yet
         self.selection = "all"  # what the person chose at install: "all" or "selected" projects
-        self.no_sso = False  # the account may not set the protection through an integration
         self.refuse_pinned = False  # Vercel answers 400 to the pinned project settings
         self.settings_seen: list[dict] = []
         self.no_long_token = False  # an integration set to short-lived tokens only
@@ -123,9 +122,9 @@ class FakeVercel:
     def _create(self, body: dict) -> httpx.Response:
         if "scope" in self.fail:
             return self._err(403, "forbidden")
-        if self.no_sso and "ssoProtection" in body:
+        if "ssoProtection" in body:  # as Vercel: « Integrations cannot modify Vercel Authentication settings »
             return self._err(403, "forbidden")
-        assert body["framework"] is None and body.get("ssoProtection") is None
+        assert body["framework"] is None
         name = body["name"]
         if any(p["name"] == name for p in self.projects.values()):
             return self._err(409, "conflict")
