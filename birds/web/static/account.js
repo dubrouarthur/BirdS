@@ -554,7 +554,7 @@ function render(q, scope) {
   if (wall.dataset.sig !== sig) {
     wall.dataset.sig = sig;
     const focused = wall.contains(document.activeElement) ? document.activeElement.id : "";
-    wall.replaceChildren(...(show ? wallCard(scope) : []));
+    wall.replaceChildren(...(show ? wallCard(scope).filter(Boolean) : [])); // a null child prints « null »
     if (focused) $(focused)?.focus({ preventScroll: true });
   }
   const later = wall.querySelector(".acct-later span");

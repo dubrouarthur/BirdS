@@ -4906,6 +4906,24 @@ class Agent:
                             messages.append({"role": "tool", "content": why})
                             gen += 1
                             continue
+                    unticked = [str(t.get("text") or "") for t in getattr(ctx, "todos", None) or []
+                                if t.get("status") != "done"]
+                    if (af and unticked and run.stop_reason == "answer" and "todo:unticked" not in run.notes
+                            and getattr(cfg, "canvas_sink", None) is None and not content.rstrip().endswith("?")
+                            and not deliveries.Batch(run.steps).evidence(ctx.files, expected).missing
+                            and time.monotonic() < deadline - 20):  # fmt: skip
+                        # the model's checklist still unticked beside its answer (production 18/12/2026: « Partiellement
+                        # fait : Construire la présentation PowerPoint manque » under the delivered deck); a missing
+                        # file has its own reminder above. Said once: the model ticks its list or says what is left
+                        run.notes.append("todo:unticked")
+                        spare = max(spare, gen + 3 - cfg.max_steps)
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": agentfirst.todo_left_note(unticked, run.lang)})
+                        gen += 1
+                        continue
                     if (
                         (rinfo.get("cut") or run.think_cut)
                         and run.stop_reason == "answer"

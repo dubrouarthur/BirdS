@@ -495,6 +495,38 @@ def test_todo_write_reads_the_model_s_own_wording(stubs, tmp_path):
     assert args["todos"][0]["status"] == "done" and fixed
 
 
+def test_a_checklist_left_unticked_beside_the_answer_goes_back_once(stubs, tmp_path):
+    """Production 18/12/2026: the deck was delivered, the model's own list still had « Construire la présentation
+    PowerPoint » in progress, and the page said « Partiellement fait : … manque ». Told once, the model ticks it."""
+    plans = []
+    texts = [call("todo_write", todos=[{"text": "Chercher les faits", "status": "done"},
+                                       {"text": "Écrire la synthèse", "status": "in_progress"}]),
+             "Voici la synthèse : trois points clés.",
+             call("todo_write", todos=[{"text": "Chercher les faits", "status": "done"},
+                                       {"text": "Écrire la synthèse", "status": "done"}]),
+             "Voici la synthèse : trois points clés."]  # fmt: skip
+    agent, llm = agent_for(texts, tmp_path, hooks=Hooks(on_plan=plans.append))
+    run = agent.run("cherche puis écris une synthèse", lang="fr")
+    assert run.stop_reason == "answer" and run.answer.startswith("Voici la synthèse")
+    assert "todo:unticked" in run.notes
+    note = llm.prompts[2]["messages"][-1]["content"]
+    assert "« Écrire la synthèse »" in note and "todo_write" in note
+    assert run.plan and run.plan["final"] and run.plan["done"] == run.plan["total"] == 2
+    assert plans[-1]["done"] == 2
+
+
+@pytest.mark.parametrize("texts", [
+    [call("todo_write", todos=[{"text": "Chercher", "status": "done"}, {"text": "Écrire", "status": "done"}]),
+     "Voici la synthèse."],
+    [call("todo_write", todos=[{"text": "Chercher", "status": "done"}, {"text": "Écrire", "status": "pending"}]),
+     "Quel ton voulez-vous pour la synthèse ?"],
+])
+def test_a_ticked_checklist_or_a_question_ends_the_turn_at_once(stubs, tmp_path, texts):
+    agent, llm = agent_for(list(texts), tmp_path)
+    run = agent.run("cherche puis écris une synthèse", lang="fr")
+    assert run.stop_reason == "answer" and "todo:unticked" not in run.notes and len(llm.prompts) == 2
+
+
 def test_write_file_refuses_an_empty_or_placeholder_file(stubs, tmp_path):
     assert agentfirst.empty_file("   ", "écris un fichier") == agentfirst.EMPTY_FILE
     assert agentfirst.empty_file("TODO", "écris un fichier") == agentfirst.HOLDER_FILE

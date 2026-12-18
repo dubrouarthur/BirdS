@@ -238,6 +238,7 @@ async function journey(browser, cfg) {
   check(await page.evaluate(() => !document.getElementById("quota-card") || document.getElementById("quota-card").hidden), "no limit card over the message box");
   check(await page.evaluate(() => !document.querySelector("dialog[open]")), "no dialog open");
   const words = await wall.innerText();
+  check(!/\bnull\b/.test(words), "no « null » printed on the card (production, 18/12/2026)");
   check(words.includes(T.title), `« ${T.title} »`);
   if (s.mobile) {
     // a phone: one line of what the account gives, no list, no mark: the buttons are on the first screen

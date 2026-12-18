@@ -201,6 +201,21 @@ GO_ON = {
     "en": "Your last reply was empty. Go on: call the next tool, or answer the person.",
 }
 
+# The model's own checklist left unticked beside a finished answer: the page then says « Partiellement fait :
+# Construire la présentation PowerPoint manque » under the delivered deck (production, 18/12/2026). Said once before
+# the end, like the canvas work loop's GATE_TODO (qwen-code: one successful step is not the end of the task).
+TODO_LEFT = {
+    "fr": "Ta liste de tâches indique encore : {items}. Mets-la à jour (todo_write) : coche ce qui est fait ; s'il "
+          "reste vraiment quelque chose, termine-le ou dis-le. Puis redonne ta réponse en entier.",
+    "en": "Your to-do list still shows: {items}. Update it (todo_write): tick what is done; if something is really "
+          "left, finish it or say so. Then give your whole answer again.",
+}
+
+
+def todo_left_note(items: list[str], lang: str) -> str:
+    quoted = [f"« {i} »" if lang != "en" else f"\"{i}\"" for i in items[:5]]
+    return TODO_LEFT["en" if lang == "en" else "fr"].format(items="; ".join(quoted))
+
 FAILURE = {
     "fr": ("Erreur ({code}) : {what} {cause}. Si un autre outil peut donner cette information (une autre source "
            "officielle, la recherche web, une page à lire), essaie-le ; sinon dis-le en une phrase. N'invente "
