@@ -3446,9 +3446,7 @@ function syncStatusLine(ms = modelState()) {
       activeMode() !== "local" &&
       h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
     "";
-  // The same outage can be reported while a user is focused on Check
-  // or between pointerdown and click. Keep the live controls in that case.
-  const next = [
+  line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(checkedDown === state.health ? "status.still" : confirmedPause() ? "status.paused"
       : loadingSelection() ? "top.status.pending"
@@ -3464,9 +3462,7 @@ function syncStatusLine(ms = modelState()) {
     (!loadingSelection() && serverDown() && h("button", { class: "link", type: "button", text: t("status.off.more"),
       onclick: () => openPause(false) })) || "",
     (!loadingSelection() && (ms === "down" || ms === "off") && localLink()) || "",
-  ].filter(Boolean);
-  if (line.childNodes.length !== next.length || next.some((node, i) => !node.isEqualNode(line.childNodes[i])))
-    line.replaceChildren(...next);
+  );
 }
 
 let pauseUI;

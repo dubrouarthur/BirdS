@@ -14,10 +14,7 @@ from types import SimpleNamespace
 VERSION = "0.1.2"
 HF_ROUTER = "https://router.huggingface.co/v1"
 GUIDE = """You are Bird, a coding agent working in an isolated project. Solve the request in the workspace.
-Inspect the relevant inputs. Break hard tasks into tiny executable experiments. Use the first few actions
-to build a working baseline. Write incremental, complete files. Prefer project_read for inspection.
-For algorithmic tasks, compare with a simple independent reference on small generated cases before scaling up.
-For a bug fix, reproduce the bug before editing, then run that same observation against the patched version.
+Inspect relevant files first. Work in short cycles. Make a minimal working change early and improve it.
 Before finishing, compare the actual artifact with each constraint in the request. Look for an input that
 would disprove your solution. Test it. Verify the saved file itself, not just an in-memory draft.
 Use small tool calls. Do not spend the entire output on planning. Use the tools to implement the requested artifact at the exact location.
@@ -177,40 +174,11 @@ def run(a):
 def main(name,a):
     if name=='head':return {}
     if name=='git_receipt':
-        # Read-only receipt. Only the host may specify a literal, project-relative path.
-        # Repo data, branch names and file contents never go into diagnostics.
+        # Read only. No path, command, ref name or flags come from the agent.
         def git(*args):
             return subprocess.check_output(
                 ['git','--no-optional-locks','-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null',*args],
                 timeout=4,stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        def scope(base,oid,contract):
-            # Compare regular committed blobs. An unrelated change, deletion,
-            # symlink or permission-only change does not deliver file content.
-            path=contract['path']
-            def entry(commit):
-                raw=git('--literal-pathspecs','ls-tree','-z','--full-tree',commit,'--',path)
-                if not raw:return None,None
-                info,actual=raw.rstrip(b'\0').split(b'\t',1)
-                if actual!=path.encode():raise ValueError('unexpected path')
-                mode,kind,digest=info.split()
-                return mode,digest.decode('ascii')
-            old_mode,before=entry(base)
-            mode,blob=entry(oid)
-            if mode not in (b'100644',b'100755') or blob==before:return 'absent'
-            if contract.get('only'):
-                # An exclusion also hides descendants of a former directory.
-                if old_mode==b'040000':return 'extra'
-                # The path is never interpreted as an option, pattern or ref.
-                try:
-                    git('diff-tree','--quiet','--no-ext-diff','--no-textconv','--no-renames',
-                        '--ignore-submodules=none','-r',base,oid,'--',':(top,exclude,literal)'+path)
-                except subprocess.CalledProcessError as e:
-                    if e.returncode==1:return 'extra'
-                    raise
-            if 'contains' in contract:
-                if int(git('cat-file','-s',blob))>1024*1024:return 'unknown'
-                if contract['contains'].encode() not in git('cat-file','blob',blob):return 'content'
-            return 'ok'
         try:
             oid=git('rev-parse','--verify','HEAD^{commit}').decode().strip()
             branch=git('branch','--show-current').decode().strip()
@@ -226,8 +194,7 @@ def main(name,a):
             rows=refs.splitlines()
             if len(rows)>1024:return dict(status='unknown')
             branches={hashlib.sha256(k).hexdigest():v.decode('ascii') for k,v in (row.rsplit(b' ',1) for row in rows)}
-            scope_status=scope(base,oid,a['contract']) if base and a.get('contract') else None
-            return dict(status='dirty' if dirty else 'clean',oid=oid,branch=branch,changed=changed,scope=scope_status,
+            return dict(status='dirty' if dirty else 'clean',oid=oid,branch=branch,changed=changed,
                         branches=branches,ref=hashlib.sha256(branch.encode()).hexdigest())
         except (OSError,ValueError,subprocess.SubprocessError):return dict(status='unknown')
 
@@ -592,52 +559,6 @@ def commit_requested(task):
         r"|committ?e (?:les|tes|tout)\b)", text))
 
 
-def _git_contract(value):
-    """Validate a host-supplied single-file postcondition, never a permission to write."""
-    if not isinstance(value, dict) or set(value) - {"path", "only", "contains"}:
-        raise ValueError("Invalid Git delivery contract.")
-    path = value.get("path")
-    if (not isinstance(path, str) or not path.isprintable() or len(path.encode()) > 1024
-            or "\\" in path or re.match(r"^[A-Za-z]:", path)
-            or any(part.lower() in {"", ".", "..", ".git"} for part in path.split("/"))):
-        raise ValueError("Expected a literal repository-relative Git path.")
-    if not isinstance(value.get("only", False), bool):
-        raise ValueError("Expected a boolean only flag.")
-    if "contains" in value:
-        text = value["contains"]
-        if not isinstance(text, str) or not text.strip() or len(text.encode()) > 4096:
-            raise ValueError("Expected a non-empty UTF-8 literal of at most 4096 bytes.")
-    return dict(value)
-
-
-def git_target(task):
-    """Recognize a narrow imperative form only. Otherwise rely on an explicit contract."""
-    if not commit_requested(task):
-        return None
-    match = re.fullmatch(
-        r"\s*(?:please +)?(?:create|write|edit|update|modify|change|crée|écris|modifie|mets à jour) +"
-        r"(?P<only>(?:only|just|uniquement|seulement) +)?"
-        r"(?P<file>(?:(?:the |a |le |un )?(?:file|fichier) +)?)"
-        r"(?:(?P<q>[`\x22'])(?P<quoted>[^\r\n`\x22']+)(?P=q)|(?P<plain>[\w.-][\w./-]*?))"
-        r"(?: +(?:containing|contenant) +(?P<lq>[`\x22'])(?P<literal>[^\r\n`\x22']+)(?P=lq))?"
-        r"(?:[.;,] +| +(?:and|then|et|puis) +)"
-        r"(?:please +)?(?:commit(?: +(?:it|your changes|the changes|everything))?|crée un commit|"
-        r"committ?e (?:tes|les) changements)[.!]?\s*", task, re.I,
-    )
-    if not match:
-        return None
-    path = (match["plain"] or match["quoted"]).removeprefix("./")
-    if not match["file"] and not ("/" in path or re.search(r"\.\w+$", path)):
-        return None
-    value = {"path": path, "only": bool(match["only"])}
-    if match["literal"] is not None:
-        value["contains"] = match["literal"]
-    try:
-        return _git_contract(value)
-    except ValueError:
-        return None
-
-
 def office_target(task):
     """Recognize only explicit requests to create one simple Office file in the project root."""
     verb = r"(?:create|generate|produce|write|crée|créer|génère|générer|produis|rédige)"
@@ -657,15 +578,12 @@ def office_target(task):
 
 def session(task, *, model, effort, transport, prefix, trajectory=None, max_steps=40, max_output_tokens=8192,
             context_window=65536, seconds=1200, verbose=False, external_limits=False, review_checkpoints=False,
-            delivery_checkpoints=False, git_contract=None):
+            delivery_checkpoints=False):
     from birds.canvas import work, work_evidence
     from birds.harness.agent import Agent
     from birds.harness.config import Config
     from birds.standalone_trace import Trajectory
 
-    if git_contract is not None and not commit_requested(task):
-        raise ValueError("A delivery check requires an explicit request to commit.")
-    contract = _git_contract(git_contract) if git_contract is not None else git_target(task)
     records = Trajectory(trajectory, task, model) if trajectory else []
     project = Project(prefix, records)
     tools = project.tools()
@@ -676,10 +594,7 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
         from birds.harness import guard
 
         try:
-            args = {"base": base} if base else {}
-            if base and contract:
-                args["contract"] = contract
-            return project.rpc("git_receipt", args)
+            return project.rpc("git_receipt", {"base": base} if base else {})
         except guard.ToolError:
             return {"status": "unknown"}
 
@@ -703,12 +618,6 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
                 return "The starting branch changed. Report this and do not reset or rewrite history."
         if current["status"] == "dirty":
             return "Working tree changes remain outside the commit. Review their scope."
-        if contract and current.get("scope") != "ok":
-            return {
-                "absent": "The requested regular file has no committed content change.",
-                "extra": "The committed diff includes additional paths. Report this without resetting or rewriting history.",
-                "content": "The committed file lacks the required literal.",
-            }.get(current.get("scope"), "Cannot verify the requested Git file contract.")
         return ""
 
 
@@ -767,13 +676,6 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
                                                                "delivery_checkpoints": delivery_checkpoints})
     try:
         guide = GUIDE
-        if re.search(r"\.(?:docx|xlsx|pptx)\b", task, re.I):
-            guide += ("\nFor Office files, save the whole editable document before any checks. "
-                      "Review the saved file page by page against the request in its original language. "
-                      "Preserve exact quoted text, numbers and reading order. Prefer native page backgrounds, "
-                      "text styles, tables and chart properties. Check the actual data behind charts. "
-                      "When a check fails, repair the saved document without dropping unrelated content. "
-                      "Keep any helper scripts out of the requested deliverables.")
         if track_commit:
             guide += ("\nThe user requested a Git commit. Verify the starting branch. If a separate branch is "
                       "requested, create it before editing. Treat the first coherent, tested change as a "
