@@ -28,13 +28,19 @@ Sur six exemples d’édition du terminal, les six contenus finaux sont corrects
 
 Le superviseur externe distingue une observation nouvelle d’une opération seulement proposée. Une nouvelle version effectivement écrite peut réarmer l’avertissement deux fois. Les protections contre les boucles, les refus et les plafonds de commande restent actifs. L’activation exige le profil externe, sans incidence sur le profil du chat ordinaire.
 
-| Quatre tâches de Terminal-Bench 2.1, essais locaux sur Qwen4‑35B‑A3B | 26 | 27 |
-|---|---:|---:|
-| Réussites | 1/4 | 3/4 |
-| Coût total observé en USD | 0,03129 | 0,03062 |
-| Durée moyenne en secondes | 217,8 | 195,3 |
-| Appels par tâche | 20 | 25 |
+Trois tentatives sur chacune des quatre mêmes tâches de Terminal-Bench 2.1, avec Qwen4‑35B‑A3B en effort élevé.
 
-Les gains observés concernent SQLite et SPARQL. Le cas d’annulation asynchrone échoue des deux côtés. Une tentative par tâche ne permet pas de conclure à un effet causal ou de se classer. [Résultats et protocole](https://github.com/dubrouarthur/Bird-Harness/blob/main/bench/campaign/classic.md).
+| Mesure locale | 26 | 27 |
+|---|---:|---:|
+| Annulation de tâches asynchrones | 3/3 | 2/3 |
+| Planning sous contraintes | 3/3 | 3/3 |
+| SPARQL | 1/3 | 2/3 |
+| SQLite | 2/3 | 3/3 |
+| Total | 9/12 | 10/12 |
+| Coût total observé en USD | 0,14005 | 0,10283 |
+| Durée moyenne en secondes | 201,6 | 155,9 |
+| Appels au modèle | 301 | 291 |
+
+Le premier passage corrigé donne 2/4 puis 3/4. Le vérificateur hors ligne avait omis la copie d’un fichier de test avant l’évaluation de l’annulation asynchrone. Les 24 répertoires figés ont été vérifiés à nouveau. L’écart total est d’une réussite, avec un recul sur les tâches asynchrones. Le panel couvre quatre tâches déjà vues sur les 195 du protocole complet. [Essais individuels, graphique et limites](https://github.com/dubrouarthur/Bird-Harness/blob/main/bench/campaign/repetitions.md).
 
 Contrôle de la version 26 en production avec le compte de recette Premium et un fichier Python synthétique. Le chat a utilisé l’outil d’édition, créé une version et modifié uniquement la deuxième de deux occurrences identiques. La comparaison après réouverture est exacte. Le flux ne confirme pas l’affichage des numéros bruts. Projet de test retiré et session fermée.

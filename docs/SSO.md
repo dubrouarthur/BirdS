@@ -219,7 +219,7 @@ correspond à un administrateur. Les boutons publics restent identiques.
 
 Le script interactif `.venv/bin/python -I scripts/bird_qa_login.py`
 effectue un essai sur www.askbird.io avec une boîte dédiée autorisée.
-Chaque connexion demande un code éphémère remis à cette boîte par Supabase
+Par défaut, le script demande un code éphémère remis à cette boîte par Supabase
 ou la valeur du paramètre `token` du lien de vérification de ce même projet.
 N’envoyez jamais la preuve dans un chat, dans une URL Bird ou en argument
 du processus. Un lien est à usage unique. Ne le suivez pas en parallèle.
@@ -245,3 +245,13 @@ La session reste celle de la recette : 20 minutes au plus, sans renouvellement, 
 Le mot de passe se pose sur le seul utilisateur de test, dans Supabase Auth ; il n’est jamais dans le dépôt,
 dans une variable du déploiement ou dans un journal. Fermer la fenêtre ferme aussi cette entrée.
 Tests : `tests/test_bird_qa_login.py`.
+
+
+#### Client de recette
+
+Dans un terminal interactif, lancer `.venv/bin/python -I scripts/bird_qa_login.py --password`.
+Ne saisissez aucun identifiant dans la commande ou son historique.
+Le client demande l’adresse dédiée puis le mot de passe en saisie masquée. Le drapeau
+ne prend aucune valeur. Aucun lien par e-mail ne sera envoyé, même en cas d’échec.
+La vérification de l’identité, du cookie et de la déconnexion est identique à celle du parcours par code.
+La commande ne crée ni compte ni fenêtre de connexion. Une erreur 404 peut indiquer une fenêtre fermée.

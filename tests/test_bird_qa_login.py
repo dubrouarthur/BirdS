@@ -309,3 +309,78 @@ def test_password_for_the_test_mailbox_only_inside_the_timed_window(case):
                 assert not seen  # the auth service is never asked outside the window or for another mailbox
         if case != "ok":
             assert "bird_s" not in c.cookies
+
+
+@pytest.mark.parametrize("case", ["ok", "mismatch", "expired", "rejected", "empty", "large", "mixed", "other", "redirect", "error"])
+def test_operator_password_client_keeps_identity_and_never_resends(case):
+    email = "test+bird-qa@example.org"
+    address = "other@example.org" if case == "other" else email
+    secret = {"large": "x" * 513, "empty": ""}.get(case, "  test-only non-secret  ")
+    calls = []
+
+    def serve(r):
+        calls.append(r.url.path)
+        assert r.url.host == "www.askbird.io"
+        if r.url.path == "/api/auth/qa/password":
+            assert r.method == "POST"
+            assert json.loads(r.content) == {"email": email, "password": secret}
+            if case in {"expired", "rejected", "redirect"}:
+                return httpx.Response({"expired": 404, "rejected": 401, "redirect": 307}[case],
+                                      headers={"location": "https://example.org/"}, json={"detail": secret})
+            cookie = "bird_s=example; HttpOnly; Secure; Path=/api"
+            return httpx.Response(200, json={"account": {"email": email}}, headers={"Set-Cookie": cookie})
+        if r.url.path == "/api/auth/logout":
+            return httpx.Response(200, json={"ok": True}, headers={"Set-Cookie": "bird_s=; Max-Age=0; Path=/api"})
+        assert r.url.path == "/api/auth/me"
+        account = {"email": "other@example.org" if case == "mismatch" else email}
+        return httpx.Response(200, json={"account": account if "bird_s" in r.headers.get("cookie", "") else None})
+
+    def enter():
+        with qa_session(address, lambda: secret, transport=httpx.MockTransport(serve),
+                        password=True, already_sent=case == "mixed"):
+            if case == "error":
+                raise ArithmeticError
+            assert case == "ok"
+
+    if case == "ok":
+        enter()
+    else:
+        with pytest.raises(ArithmeticError if case == "error" else ProbeError) as err:
+            enter()
+        if secret:
+            assert secret not in str(err.value)
+    if case in {"empty", "large", "mixed", "other"}:
+        assert calls == []
+    elif case in {"expired", "rejected", "redirect"}:
+        assert calls == ["/api/auth/qa/password"]
+    else:
+        assert calls[:3] == ["/api/auth/qa/password", "/api/auth/me", "/api/auth/logout"]
+        if case != "mismatch":
+            assert calls[3:] == ["/api/auth/me"]
+
+
+def test_hidden_input_fails_closed(monkeypatch):
+    import warnings
+
+    from scripts import bird_qa_login as cli
+
+    def insecure(_):
+        warnings.warn("unsafe echo", cli.getpass.GetPassWarning, stacklevel=2)
+        pytest.fail("unmasked prompt reached")
+
+    monkeypatch.setattr(cli.getpass, "getpass", insecure)
+    with pytest.raises(ProbeError, match="secure interactive"):
+        cli._masked("password")
+
+
+@pytest.mark.parametrize("flag", ["--password", "--password=", "--pass="])
+def test_bad_password_arguments_are_not_echoed(flag, capsys):
+    from scripts import bird_qa_login as cli
+
+    parser = cli._QAParser(allow_abbrev=False)
+    parser.add_argument("--password", action="store_true")
+    value = "synthetic-only"
+    with pytest.raises(SystemExit) as exc:
+        parser.parse_args([flag, value] if flag == "--password" else [flag + value])
+    assert exc.value.code == 2
+    assert value not in capsys.readouterr().err

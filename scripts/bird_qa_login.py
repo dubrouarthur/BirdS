@@ -1,6 +1,6 @@
-"""Operator-run Bird test session. No private login API, stored identity or token file.
+"""Operator-run Bird test session. No stored identity or token file.
 
-Use a dedicated address containing +bird-qa and a one-time email code. Imports
+Use a dedicated address containing +bird-qa and a one-time code or a password in the timed QA window. Imports
 for live probes use qa_session(address, read_code) as a context manager. Never
 log the client, request, response or headers. No real account in offline CI.
 """
@@ -12,6 +12,7 @@ import re
 import secrets
 import ssl
 import sys
+import warnings
 from collections.abc import Callable
 from contextlib import contextmanager
 
@@ -45,23 +46,36 @@ def _host_only(request):
 
 
 @contextmanager
-def qa_session(address: str, read_code: Callable[[], str], *, transport=None, already_sent=False):
+def qa_session(address: str, read_code: Callable[[], str], *, transport=None, already_sent=False, password=False):
     """One user-initiated login, no resend, always close the session after verification."""
+    if not isinstance(password, bool) or (password and already_sent):
+        raise ProbeError("choose a single QA login method")
     address = address.strip().lower()
     if not _ADDRESS.fullmatch(address):
         raise ProbeError("dedicated QA email required")
     with httpx.Client(base_url=ORIGIN, headers={"Origin": ORIGIN}, timeout=45, transport=transport,
                       trust_env=False, verify=ssl.create_default_context(), follow_redirects=False,
                       event_hooks={"request": [_host_only]}) as client:
-        if not already_sent and _call(client, "start", {"email": address}).get("ok") is not True:
-            raise ProbeError("start")
-        code = read_code().strip()
-        if not re.fullmatch(r"(?:[0-9]{6,10}|[a-f0-9]{56})", code):
-            raise ProbeError("code format")
         signed_in = False
         try:
-            verified = _call(client, "verify", {"email": address, "code": code})
-            del code
+            if password:
+                # The callback supplies the secret only at use time. Never fall back
+                # to sending mail or creating an account on a failed password.
+                secret = read_code()
+                if not isinstance(secret, str) or not 1 <= len(secret) <= 512:
+                    raise ProbeError("password format")
+                try:
+                    verified = _call(client, "qa/password", {"email": address, "password": secret})
+                finally:
+                    del secret
+            else:
+                if not already_sent and _call(client, "start", {"email": address}).get("ok") is not True:
+                    raise ProbeError("start")
+                code = read_code().strip()
+                if not re.fullmatch(r"(?:[0-9]{6,10}|[a-f0-9]{56})", code):
+                    raise ProbeError("code format")
+                verified = _call(client, "verify", {"email": address, "code": code})
+                del code
             cookies = [c for c in client.cookies.jar if c.name == "bird_s"]
             if len(cookies) != 1 or not (cookies[0].secure and cookies[0].path == "/api"
                                         and cookies[0].has_nonstandard_attr("HttpOnly")
@@ -160,14 +174,31 @@ def sandbox_probe(client):
             raise ProbeError("cleanup not confirmed")
 
 
+class _QAParser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse echoes malformed arguments, which may contain a pasted password.
+        self.exit(2, "Use --password or --sandbox without values. Enter credentials at the prompts only.\n")
+
+
+def _masked(prompt):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt)
+        except (getpass.GetPassWarning, EOFError, OSError):
+            raise ProbeError("secure interactive input unavailable") from None
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = _QAParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--sandbox", action="store_true", help="Create, verify and remove one Premium QA project")
+    parser.add_argument("--password", action="store_true", help="Prompt for the QA password without sending email")
     args = parser.parse_args()
     if not sys.stdin.isatty():
         raise SystemExit("Interactive terminal required")
     try:
-        with qa_session(getpass.getpass("QA email: "), lambda: getpass.getpass("One-time code: ")) as client:
+        prompt = "QA password: " if args.password else "One-time code: "
+        with qa_session(_masked("QA email: "), lambda: _masked(prompt), password=args.password) as client:
             print("Bird QA login verified")
             if args.sandbox:
                 sandbox_probe(client)
