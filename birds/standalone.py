@@ -133,7 +133,10 @@ def _save(a):
     return dict(output='Wrote %s (%d bytes)'%(a['path'],size))
 
 def run(a):
-    p=subprocess.Popen(['/bin/sh','-c',a['command']],cwd=target(a.get('directory') or '.'),
+    # Match the shared runner. Avoid generating stale bytecode across same-size
+    # repairs saved within the same timestamp second. Explicit shell overrides work.
+    env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1')
+    p=subprocess.Popen(['/bin/sh','-c',a['command']],cwd=target(a.get('directory') or '.'),env=env,
         stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
     data=bytearray()
     omitted=0

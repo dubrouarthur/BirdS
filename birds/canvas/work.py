@@ -1916,6 +1916,22 @@ class Loop:
                     if review := work_evidence.review(self.project, mem, lang, gen, policy.max_steps):
                         messages.append({"role": "user", "content": harness_note(review)})
                 guidance = delivery_note(left_n)
+                # Long inspections after a save can silently crowd out checks and delivery.
+                # Offer one brief reminder inside the normal generation, without copying text.
+                reading = False
+                if (not mem.get("read_checkpoint") and len(run.steps) >= 6 and mem["files"]
+                        and not (self.extra.get("page") or run.flagged or policy.tainted or policy.ask_runs
+                                 or mem.get("steer_pending") or mem.get("resuming_empty") or mem["partial"])
+                        and left_n >= 2 and policy.ran < policy.execs and "project_run" in self.tools
+                        and all(step.tool == "project_read" and not step.error and step.decision == "allow"
+                                for step in run.steps[-6:])):
+                    reading = mem["read_checkpoint"] = True
+                    guidance = (guidance + " " + (
+                        "Après ces lectures, vérifie la modification enregistrée avec un cas qui pourrait échouer. "
+                        "Si une exigence manque, corrige-la avant de conclure."
+                        if lang == "fr" else
+                        "After these reads, check the saved change with a case that could fail. "
+                        "Address any missing requirement before finishing.")).strip()
                 # A trusted host can inspect the repository without asking the model to spend
                 # another shell action. Never run a commit, replay a command or waive a limit.
                 check = getattr(self, "live", {}).get("git_check")
@@ -1923,6 +1939,9 @@ class Loop:
                         and not mem.get("steer_pending") and not mem.get("resuming_empty")):
                     remaining = min(policy.execs - policy.ran, left_n)
                     milestone = "final" if remaining <= 6 else "early" if remaining <= 12 or gen >= 24 else ""
+                    if (reading and mem.get("runs_idle", 0) < policy.runs_idle[1]
+                            and (not milestone or mem.get("git_" + milestone))):
+                        milestone = "inspection"
                     if milestone and remaining >= 2 and not mem.get("git_" + milestone):
                         mem["git_" + milestone] = True
                         if notice := check():
@@ -2299,6 +2318,18 @@ class Loop:
                         continue
                     grade = 0 if streak == REPEAT_AT[0] else 1 if streak == REPEAT_AT[1] else None
                 looks = (tool.kind == "exec" or name == "check_page") and not c.get("gate")
+                last_suite = (
+                    looks and policy.runs_idle == (5, 8) and mem["runs_idle"] in (7, 8)
+                    and name == "project_run" and tool.origin == "project" and mem["files"]
+                    and not mem.get("reserved_suite") and policy.end_gates > 0
+                    and not (policy.tainted or policy.ask_runs or run.flagged or policy.capped(tool))
+                    and not policy.confirm(tool, args) and work_evidence.final_suite(self.project, args, head)
+                )
+                if last_suite and mem["runs_idle"] == policy.runs_idle[1]:
+                    # The model already requested this exact check. Spend an existing execution
+                    # slot once per turn, with the usual permissions, quota, timeout and metering.
+                    mem["reserved_suite"] = True
+                    looks = False
                 if looks and mem["runs_idle"] >= policy.runs_idle[1]:
                     queue.pop(0)
                     pre.pop(id(c), None)
@@ -2463,6 +2494,15 @@ class Loop:
                     mem["runs_idle"] += 1
                     if mem["runs_idle"] == policy.runs_idle[0]:
                         result += RUNS_NOTE.format(n=mem["runs_idle"])
+                if (last_suite and not mem.get("git_handoff_slot") and not step.error
+                        and step.decision == "allow" and not (run.flagged or policy.tainted or policy.ask_runs)
+                        and callable(self.live.get("git_check")) and policy.ran < policy.execs
+                        and self.project.get("last_run") is not previous_receipt
+                        and work_evidence.current_test(self.project, head)):
+                    # A first green suite is progress. Leave one ordinary action for the
+                    # requested delivery, still subject to all limits and permissions.
+                    mem["git_handoff_slot"] = True
+                    mem["runs_idle"] -= 1
                 # ---- an over-long result keeps its head and its tail; the whole text stays readable by pages
                 cap = result_cap()
                 if len(result) > cap:
@@ -2563,7 +2603,19 @@ class Loop:
                 if mem["nudged"]:
                     return finish("no_progress", wrap_up("no_progress"), "idle")
                 mem["nudged"], mem["idle"] = True, 0
-                messages.append({"role": "user", "content": harness_note(NUDGE[lang])})
+                # Reuse the single normal warning on a stalled delivery. The host can only
+                # inspect Git. It cannot authorize or schedule a commit.
+                message = NUDGE[lang]
+                check = getattr(self, "live", {}).get("git_check")
+                if (callable(check) and not mem.get("git_stall") and mem["files"] and not budget_left()
+                        and not (self.extra.get("page") or run.flagged or policy.tainted or policy.ask_runs
+                                 or mem.get("steer_pending") or mem.get("resuming_empty") or mem["partial"]
+                                 or (box and box.waiting()) or (hooks.cancel and hooks.cancel.is_set()))
+                        and policy.ran < policy.execs and mem["runs_idle"] < policy.runs_idle[1]):
+                    mem["git_stall"] = True
+                    if notice := check():
+                        message += " " + notice + " Verify the diff and follow the user's Git instructions."
+                messages.append({"role": "user", "content": harness_note(message)})
 
     def _state_lines(self, mem: dict, lang: str) -> str:
         """What the harness itself knows of the turn, for the handoff note: the files it changed, the to-do list,
@@ -2733,6 +2785,21 @@ class Loop:
             return None
         lang = self.lang if self.lang in LANGS else "fr"
         left = [t["text"] for t in self.project.get("todos") or [] if t.get("status") != "done"]
+        # If the first attempted handoff was premature, allow exactly one more
+        # read-only Git receipt after a real repair and a fresh, positive test.
+        check = getattr(self, "live", {}).get("git_check")
+        can_review = (callable(check) and not (self.policy.tainted or self.policy.ask_runs)
+                      and self.policy.ran < self.policy.execs and "project_run" in self.tools
+                      and mem.get("runs_idle", 0) < self.policy.runs_idle[1])
+        if (can_review and "git_review_head" in mem and not mem.get("git_after_repair")
+                and not self.extra.get("page") and self.project.get("made")
+                and (current := self.head() if callable(self.head) else self.project.get("head"))
+                and current == self.project["made"][-1] and current != mem["git_review_head"]
+                and work_evidence.current_test(self.project, current)):
+            mem["git_after_repair"] = mem["git_notice"] = True
+            if notice := check():
+                return "note", notice + (" Check the diff against the request and follow the user's Git instructions. "
+                                         "Never stage unrelated files or claim a commit without evidence.")
         if mem["gates"] >= self.policy.end_gates:
             # One read-only check after the last repair, never a repeated command or a new
             # repair allowance. Keep the hard time, step, tool and cancellation limits above.
@@ -2751,11 +2818,17 @@ class Loop:
             return None
         # Only a trusted host can supply a read-only receipt. Never serialize the callback or
         # replay the generating command. An inconclusive receipt is reported by the host.
-        check = getattr(self, "live", {}).get("git_check")
-        if (callable(check) and not mem.get("git_notice") and not (self.policy.tainted or self.policy.ask_runs)
-                and self.policy.ran < self.policy.execs and (notice := check())):
-            mem["git_notice"] = True
-            return "note", notice + " Verify the diff against the request. Do not claim a commit without evidence."
+        if can_review and not mem.get("git_notice"):
+            current = self.head() if callable(self.head) else self.project.get("head")
+            mem.setdefault("git_review_head", current)
+            latest = self.project.get("last_run") or {}
+            # Fix the failure first. A passing probe cannot retire a failed test.
+            if (not work_evidence.summary(self.project, current, lang)
+                    and not work_evidence.diagnostic(self.project, lang)
+                    and not (latest and (not latest.get("ok") or latest.get("unverified")))
+                    and (notice := check())):
+                mem["git_notice"] = True
+                return "note", notice + " Verify the diff against the request. Do not claim a commit without evidence."
         receipt = getattr(self, "live", {}).get("delivery_check")
         if (callable(receipt) and not mem.get("delivery_notice")
                 and not (self.policy.tainted or self.policy.ask_runs)

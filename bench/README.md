@@ -74,3 +74,21 @@ Le moteur interprète les bilans de Jest, Vitest et Cargo. Dans l’Atelier, l�
 Pour rejouer les 36 cas, utiliser le même fichier de test de la série 29 dans chaque copie, puis lancer `python -m pytest -q tests/test_atelier_turn.py -k test_atelier_zero_exit_needs`. La machine et les résultats des commandes sont simulés. Le traitement des événements est celui de l’application. Les quatre contrôles supplémentaires de concurrence et de changement de version sont exclus de ce tableau.
 
 Aucune dépense HF dans cette série. Ces mesures portent sur les décisions du harnais. Le dernier essai du modèle reste celui de la série 27. Aucun classement officiel ne peut être déduit de ces résultats.
+
+## Série 30 · Garder une dernière vérification après les inspections
+
+Lorsqu’une révision enregistrée reste sans test après huit inspections, le moteur commun peut encore traiter une première demande explicite de test reconnue, dans les limites existantes. Il signale les longues séries de lectures et donne la priorité aux échecs de tests à résoudre. Le mode autonome tient aussi compte de la demande de commit après une correction vérifiée et évite de produire du bytecode Python périmé lors de réécritures rapides.
+
+| Mesure locale | 29 | 30 |
+|---|---:|---:|
+| Contrôles précédents du moteur commun | 66/66 | 66/66 |
+| Scénarios Git et Python du mode autonome | 8/34 | 34/34 |
+| Commits demandés et réalisés | 4/24 | 24/24 |
+| Commits réalisés malgré une interdiction | 0/8 | 0/8 |
+| Tours simulés sur le panel Git | 236 | 260 |
+
+[Graphique, données par cas et reproduction](https://github.com/dubrouarthur/Bird-Harness/blob/0169d01e44efd7fae1d9b83aaad2c7166b2e74e6/bench/campaign/delivery/README.md). Les commandes Git et Python sont réelles sur un petit projet local. Le modèle suit un script. Le harnais ne crée aucun commit de lui-même. La hausse de 10,2 % des tours simulés ne mesure ni les jetons ni le coût réel de Qwen.
+
+L’adaptateur web utilise son propre historique de projet. Ses sept contrôles séparés passent avec un vrai dépôt Git local et un exécuteur simulé. Ils vérifient la dernière exécution et son refus sans écriture, avec demande de confirmation, quota atteint, politique personnalisée, vérifications finales désactivées ou version déjà testée. Pour les rejouer, utiliser `python -m pytest -q tests/test_web_final_suite.py`.
+
+Aucune dépense HF dans cette série. La dernière mesure locale sur Qwen4‑35B‑A3B reste celle de la série 27 avec 10 réussites sur 12 contre 9 sur 12 en série 26. Le panel communautaire de 411 essais est estimé à environ 35 USD, au-delà du plafond de la campagne. Aucun rang officiel.

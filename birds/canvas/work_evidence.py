@@ -299,6 +299,17 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
         row["status"] = "empty"
     else:
         row["status"] = "ok"
+        # Additional evidence only for a bounded reminder, never for a permission.
+        # Keep a boolean, never a copy of the test output or a path.
+        if not wrapper:
+            text = _COLOR.sub("", output[-8192:]).replace("\r\n", "\n")
+            runner = row["runner"]
+            if (_positive_summary(runner, text)
+                    or (runner == "node --test" and re.search(r"(?m)^ℹ pass [1-9]\d{0,8}$", text)
+                        and not _NEGATIVE.search(text))
+                    or (runner.endswith("unittest") and _UNIT_RUN.search(text)
+                        and re.search(r"(?m)^OK$", text) and not _NEGATIVE.search(text))):
+                row["confirmed_summary"] = True
     if not wrapper and replayable(receipt):
         row.update(command=cmd, directory=cwd)
 
@@ -306,6 +317,31 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
 def pending(project: dict, head) -> list[dict]:
     rows = (project.get("check_evidence") or {}).values()
     return [row for row in rows if row["status"] != "ok" or row["head"] != head]
+
+
+def current_test(project: dict, head) -> bool:
+    """A positive summary on this revision and no conflicting or unresolved evidence."""
+    last = project.get("last_run") or {}
+    return bool(head and head == project.get("head") and head == last.get("head")
+                and last.get("complete") is True and last.get("ok") is True
+                and type(last.get("exit")) is int and last["exit"] == 0
+                and not any(last.get(k) for k in ("unverified", "background", "timed_out", "empty_suite", "suite_issue"))
+                and not project.get("check_overflow") and not pending(project, head)
+                and not project.get("script_diagnostic")
+                and any(r.get("confirmed_summary") is True for r in (project.get("check_evidence") or {}).values()))
+
+
+def final_suite(project: dict, args: dict, head) -> bool:
+    """Reserve one slot for a requested literal suite, never a shell chain or a repeated check."""
+    cmd = args.get("command")
+    cwd = args.get("directory") or ""
+    if (not head or head != project.get("head") or not project.get("made")
+            or project["made"][-1] != head or args.get("background") or project.get("check_overflow")
+            or not isinstance(cwd, str) or not isinstance(cmd, str) or not _literal(cmd, cwd)
+            or not re.fullmatch(r"(?:(?:python3? -m )?(?:pytest|unittest)|node --test)(?: .*)?", cmd)):
+        return False
+    # A previous attempt at this revision, even if inconclusive, already had its turn.
+    return not any(row.get("head") == head for row in (project.get("check_evidence") or {}).values())
 
 
 def retry(project: dict, head, *, subdirectories: bool) -> dict | None:
