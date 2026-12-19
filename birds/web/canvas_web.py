@@ -3642,7 +3642,11 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
     + "window,n,{value:undefined,configurable:false,writable:false})}catch(e){}});"
     + "try{navigator.sendBeacon=function(){return false}}catch(e){}"
     // no network here (connect-src 'none'): fetch fails at once with a message the page can show, not a CSP error
-    + "window.fetch=function(u){var t=String(u&&u.url||u).slice(0,160);s('info','fetch: '+t+' (aperçu sans réseau)');"
+    + "var publicData=window.__birdPublicData;delete window.__birdPublicData;"
+    + "window.fetch=function(u,o){var k=String(u&&u.url||u);"
+    + "if(publicData&&publicData.has(k)&&String((o&&o.method)||(u&&u.method)||'GET').toUpperCase()==='GET')"
+    + "return Promise.resolve(new Response(publicData.get(k),{headers:{'Content-Type':'application/json'}}));"
+    + "var t=k.slice(0,160);s('info','fetch: '+t+' (aperçu sans réseau)');"
     + "return Promise.reject(new TypeError('Aperçu sans réseau : '+t))};"
     // a picture cannot load here (img-src data: blob:): an online one (src, srcset, <picture>) or a file the page
     // does not carry becomes a placeholder that says why, in the page's language, instead of a broken icon
@@ -3698,7 +3702,19 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
         + encodeURIComponent(JSON.stringify({ id: String(F.id || "").slice(0, 80), text: String(F.text || "").slice(0, 120) }))
         + "')))</scr" + "ipt>";
     }
+    // Values come only from the parent after an explicit click. Never embed JSON text in executable HTML.
+    var snapshots = new Map();
+    if (Array.isArray(e.data.snapshots)) e.data.snapshots.slice(0, 8).forEach(function (item, i) {
+      if (!item || typeof item.url !== "string") return;
+      if (item.kind === "json" && typeof item.text === "string") snapshots.set(item.url, item.text);
+      if (item.kind === "image" && typeof item.src === "string" && item.src.startsWith("data:image/webp;base64,")) {
+        var bin = atob(item.src.split(",")[1]), bytes = Uint8Array.from(bin, function (c) {return c.charCodeAt(0)});
+        var photo = URL.createObjectURL(new Blob([bytes], {type:"image/webp"}));
+        H = H.split("bird-public:" + i).join(photo);
+      }
+    });
     document.open();
+    if (snapshots.size) window.__birdPublicData = snapshots;
     // Install capture before project scripts, but after a doctype so it cannot force quirks mode.
     document.write("<!doctype html>" + CAP + FS + H);
     document.close();
@@ -3710,6 +3726,10 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
 
 def make_router(settings, guard_request, check_access, resolve_mode, fetch_client) -> APIRouter:
     router = APIRouter()
+
+    from birds.web import preview_resources
+
+    preview_resources.install(router, settings, guard_request, check_access, fetch_client)
 
     @router.post("/api/canvas/export")
     def canvas_export(body: ExportIn, request: Request):

@@ -160,3 +160,42 @@ La version 31 redemandait parfois de vérifier un fichier après une simple lect
 | Commandes simulées du chat | 36 | 36 |
 
 Les 18 contre-exemples du terminal sont inchangés. Le [protocole et les observations](https://github.com/dubrouarthur/Bird-Harness/tree/b98380cef82c80844dd3aa7a0d8fd1af3ee3eb8e/bench/campaign/git-review) portent sur le comportement du harnais. Cette correction isolée ne reprend pas les candidats expérimentaux 32 et 33.
+
+### Itération 33 · douze tâches et trois essais chacune
+
+**Sur 12 tâches et trois essais chacune, le candidat Bird 33 réussit 24/36 en local.** Sur les six tâches communes, le résultat passe de 17/18 à 15/18. Le coût par essai évolue de -15,0 %, le nombre d’appels de -41,0 % et la durée moyenne de -20,8 %. Les six tâches ajoutées obtiennent 9/18. Bird n’a pas de rang officiel.
+
+Le candidat 33 reste hors production car il résout moins d’essais sur les six tâches communes. La version distribuée reprend la série 31 avec un [correctif Git indépendant](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/git-review/README.md). Ce correctif n’entre pas dans les mesures du candidat 33.
+
+| Mesure locale | 32 · communes | 33 · communes | 33 · ajouts | 33 · total |
+|---|---:|---:|---:|---:|
+| Essais réussis | 17/18 | 15/18 | 9/18 | 24/36 |
+| Tâches réussies trois fois | 5 | 4 | 2 | 6 |
+| Tâches réussies au moins une fois | 6 | 6 | 4 | 10 |
+| USD au total | 0,23658 | 0,20111 | 0,57675 | 0,77786 |
+| USD par essai | 0,01314 | 0,01117 | 0,03204 | 0,02161 |
+| USD par réussite | 0,01392 | 0,01341 | 0,06408 | 0,03241 |
+| Appels au modèle | 615 | 363 | 760 | 1 123 |
+| Jetons en entrée | 7 652 528 | 3 190 680 | 9 770 128 | 12 960 808 |
+| Jetons en sortie | 527 502 | 539 073 | 1 557 239 | 2 096 312 |
+| Secondes par essai | 191,5 | 151,7 | 396,3 | 274,0 |
+| Délais atteints | 1 | 0 | 0 | 0 |
+| Arrêts pour budget | 0 | 1 | 4 | 5 |
+| Indice local 70/30 | 95,50 | 91,76 | — | — |
+
+**Fichiers à l’arrêt.** Le vérificateur de fichiers accepte 25/36 instantanés. La note principale conserve 24/36 réussites selon la règle locale fixée avant le test. Les arrêts pour budget ou délai comptent comme des échecs, y compris lorsque les fichiers passent. Cas concernés par cet écart — `sqlite-db-truncate` (essai 2). Le champ `frozen_verdict` du [relevé par tentative](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/proposals.csv) permet de refaire le calcul.
+
+Sur un scénario contrôlé, après modification du fichier, le moteur pouvait rejouer à 60 secondes un test demandé avec un délai de 3 ou de 150 secondes. Le candidat signale le contrôle à reprendre et garde son statut ouvert. L’agent peut demander explicitement un nouveau contrôle. Le moteur ne confond plus une relance au délai par défaut avec la demande initiale.
+
+| [Contrôle des délais](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/deadline_probe.py) | [Version distribuée 31](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/deadlines31.csv) | [Candidat 33](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/deadlines33.csv) |
+|---|---:|---:|
+| Décisions conformes | 16/32 | 32/32 |
+| Commandes réellement exécutées | 64 | 56 |
+| Tours de modèle simulés | 128 | 144 |
+| Vérifications encore ouvertes à la remise | 0 | 8 |
+
+Ces 32 scénarios fixent la réussite ou l’échec du premier test, le dossier, le délai et la réponse après rappel. Les huit contrôles ouverts correspondent à des réponses simulées sans revalidation explicite. Les fichiers et les processus Python sont réels. Aucune attente artificielle de 150 secondes ni inférence n’est nécessaire. Le changement évite huit relances et coûte seize tours simulés. Le [contrôle des sélections pytest](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/six_tasks/selection/README.md) passe également de 8 à 36 décisions correctes sur 36 entre 31 et 33.
+
+Les conditions de mesure sont locales. Le temps par tentative exclut la préparation de la sandbox. Le coût provient du routeur Hugging Face. Le proxy du classement utilise d’autres tarifs. Les 75 autres tâches de Terminal-Bench et les 108 tâches de DeepSWE restent à couvrir. Le panel de 24 prévoit 72 nouvelles tentatives et comporte douze tâches DeepSWE dont les environnements restent à valider.
+
+[Résultats et protocole](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/README.md) · [Courbes par benchmark](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/trends/README.md) · [Graphique](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/progress.svg) · [36 tentatives](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/trials.csv) · [25 harnais publics](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/twelve/references/resources.md) · [Préparation du prochain palier](https://github.com/dubrouarthur/Bird-Harness/blob/4844e1034f24e02dd191d15e114f46e48d530a36/bench/campaign/next24/README.md)

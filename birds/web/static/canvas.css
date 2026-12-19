@@ -1671,3 +1671,14 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
 @media (max-width: 400px) {
   .cv-tabs:has(.cv-devices) .cv-gitchip {display: none}
 }
+
+.cv-resources { container: publicreads / inline-size; font-size: .85rem; border-block-start: 1px solid var(--line); }
+.cv-resources summary { cursor: pointer; font-weight: 600; padding-block: 12px; }
+.cv-resource-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 6px; }
+.cv-resource-url { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; font-family: var(--mono); }
+.cv-resource-row [role=status]:empty { display: none; }
+@media (pointer:coarse) { .cv-resource-row .btn { min-block-size: 44px; } }
+@container publicreads (max-width: 500px) {
+  .cv-resource-url { flex-basis: 100%; }
+  .cv-resource-row + .cv-resource-row { border-block-start: 1px solid var(--line); }
+}

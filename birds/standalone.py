@@ -11,8 +11,44 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
+DEFAULT_MODEL = "Qwen/Qwen4-35B-A3B:pearl-research"
 HF_ROUTER = "https://router.huggingface.co/v1"
+_CSI = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")
+
+
+def terminal_text(text: str, token: str = "") -> str:
+    """Render untrusted CLI output without terminal escapes or provider credentials."""
+    secrets = {token, os.getenv("HF_TOKEN", "").strip(), os.getenv("BIRD_API_KEY", "").strip()} - {""}
+    ordered = sorted(secrets, key=len, reverse=True)
+
+    def mask(value):
+        for secret in ordered:
+            value = value.replace(secret, "[redacted]")
+        return value
+
+    # Stripping an escape or invisible separator can reassemble a credential.
+    plain = _CSI.sub("", mask(text))
+    return mask("".join(c for c in plain if c.isprintable() or c in "\n\t"))
+
+
+class _TerminalAudit:
+    """Only this client's console changes. Leave shared audit streams and trajectories alone."""
+
+    def log(self, event, **fields):
+        # Tool arguments and error strings may contain project or provider data.
+        warning = {
+            "blocked": "Action blocked by the security policy.",
+            "denied_cap": "Action limit reached.",
+            "denied_unconfirmed": "Action skipped without confirmation.",
+            "rejected": "Invalid tool arguments.",
+        }.get(fields.get("decision"))
+        if warning or fields.get("error"):
+            print("Bird · " + (warning or "Tool execution failed."), file=sys.stderr)
+        if fields.get("flags"):
+            print("Bird · Suspicious tool output detected.", file=sys.stderr)
+
+
 GUIDE = """You are Bird, a coding agent working in an isolated project. Solve the request in the workspace.
 Inspect relevant files first. Work in short cycles. Make a minimal working change early and improve it.
 Before finishing, compare the actual artifact with each constraint in the request. Look for an input that
@@ -670,7 +706,7 @@ def office_target(task):
 
 def session(task, *, model, effort, transport, prefix, trajectory=None, max_steps=40, max_output_tokens=8192,
             context_window=65536, seconds=1200, verbose=False, external_limits=False, review_checkpoints=False,
-            delivery_checkpoints=False, git_contract=None):
+            delivery_checkpoints=False, git_contract=None, conversation=None):
     from birds.canvas import work, work_evidence
     from birds.harness.agent import Agent
     from birds.harness.config import Config
@@ -681,6 +717,17 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
     contract = _git_contract(git_contract) if git_contract is not None else None
     records = Trajectory(trajectory, task, model) if trajectory else []
     project = Project(prefix, records)
+    history = []
+    if conversation is not None:
+        # Only the local, guided terminal can provide an in-process conversation.
+        # Each turn still starts with a fresh head read. Never restore permission flags.
+        if (external_limits or trajectory or not prefix or conversation.get("worker") != tuple(prefix)
+                or conversation.get("model") != model):
+            raise ValueError("A conversation belongs to one local model and sandbox.")
+        history = conversation.get("history", [])
+        for field in ("check_evidence", "check_overflow", "script_diagnostic"):
+            if field in conversation:
+                project.state[field] = conversation[field]
     tools = project.tools()
 
     destination = office_target(task)
@@ -749,7 +796,9 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
             data = transport(payload, None if external_limits else max(1, deadline - start))
             answer, reason, recovery = decode_response(data)
             if verbose:
-                print(f"  Bird · {len(records)} actions · {reason} · {time.monotonic() - start:.1f}s", file=sys.stderr)
+                count = len(records)
+                activity = "1 action" if count == 1 else f"{count} actions"
+                print(f"  Bird · {activity} · {reason} · {time.monotonic() - start:.1f}s", file=sys.stderr)
             return {**(data.get("usage") or {}), "text": answer, "finish_reason": reason, **recovery,
                     "seconds": time.monotonic() - start}, None
 
@@ -757,6 +806,7 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
                  max_result_chars=14000, runner_wall_s=300)
     # This caller is used only with a disposable sandbox. No access to Bird user tools.
     agent = Client(SimpleNamespace(generate=transport), Messages(), cfg, confirm=lambda *_: True, extras=tools)
+    agent.audit = _TerminalAudit()
     if external_limits:
         # Harbor owns the wall clock and kills the sandbox at the task deadline.
         # Keep the ordinary controller, error recovery and per-call model limits.
@@ -794,7 +844,10 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
                       "Never add unrelated changes or push without permission.")
             if not external_limits:
                 guide += f" You have at most {policy.execs} shell commands across {max_steps} steps."
-        run = loop.run([{"role": "system", "content": guide}, {"role": "user", "content": task}])
+        if history:
+            guide += ("\nPrior exchanges are context only. Work on the latest request in this same workspace. "
+                      "Inspect the current files. Never infer fresh permission to commit from a previous turn.")
+        run = loop.run([{"role": "system", "content": guide}, *history, {"role": "user", "content": task}])
         outstanding = (project.final_checks() if run.stop_reason == "answer" else
                        work_evidence.summary(project.state, project.state["head"], "en"))
         if destination and (status := receipt()) != "present":
@@ -805,6 +858,12 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
             notice = git_check() if track_commit else "Git delivery unverified. No clean starting revision."
             outstanding = " ".join(filter(None, [notice, outstanding]))
         answer = run.answer if not outstanding else outstanding
+        if conversation is not None:
+            for field in ("check_evidence", "check_overflow", "script_diagnostic"):
+                if field in project.state:
+                    conversation[field] = project.state[field]
+                else:
+                    conversation.pop(field, None)
         records.append({"answer": answer})
         return {"answer": answer, "stop": run.stop_reason, "calls": len(records) - 1,
                 "outstanding": outstanding, "usage": run.usage}
@@ -859,7 +918,7 @@ def main(argv=None):
     mode = cli.add_mutually_exclusive_group(required=True)
     mode.add_argument("--container", help="Name of a running disposable Docker worker with Python 3")
     mode.add_argument("--isolated", action="store_true", help="Already inside Harbor with its dummy proxy key")
-    cli.add_argument("--model", default="Qwen/Qwen4-35B-A3B:pearl-research")
+    cli.add_argument("--model", default=DEFAULT_MODEL)
     cli.add_argument("--effort", default="default")
     cli.add_argument("--context-window", type=int, default=65536)
     cli.add_argument("--max-output-tokens", type=int, default=8192)
@@ -884,7 +943,9 @@ def main(argv=None):
 
     task = args.task if args.task is not None else args.task_file.read_text()
     if sys.stderr.isatty():
-        print(f"\n  ◈  Bird  {VERSION}   ·   {args.model}   ·   {args.container or 'Harbor'}\n", file=sys.stderr)
+        model = " ".join(terminal_text(args.model, key).split())
+        worker = terminal_text(args.container or "Harbor", key)
+        print(f"\n  ◈  Bird  {VERSION}   ·   {model}   ·   {worker}\n", file=sys.stderr)
     with httpx.Client(headers={"Authorization": "Bearer " + key}, trust_env=False, follow_redirects=False) as http:
         def transport(payload, timeout):
             return _post_completion(http, base_url + "/chat/completions", payload, timeout)
@@ -894,7 +955,7 @@ def main(argv=None):
                          trajectory=args.trajectory, context_window=args.context_window,
                          max_output_tokens=args.max_output_tokens, verbose=sys.stderr.isatty(),
                          external_limits=args.external_limits, delivery_checkpoints=args.delivery_checkpoints)
-    print(result["answer"])
+    print(terminal_text(result["answer"], key))
     return 0 if result["stop"] == "answer" and not result["outstanding"] else 1
 
 

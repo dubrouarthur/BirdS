@@ -93,7 +93,15 @@ def test_the_4b_prompts_schemas_and_budgets_are_byte_identical():
         import canvas_4b_fingerprint as fp
     finally:
         sys.path.pop(0)
-    assert fp.digest() == fp.BASELINE
+    found = fp.items()
+    assert fp.digest(found) == fp.BASELINE
+    # Keep the older invariant independently. Check the exact published advice first, then
+    # prove that every other byte still matches the previous production baseline.
+    advice = ("\n(Optional presentation approach, subject to the supplied evidence and instructions. "
+              "Show a user’s problem, then the product in use. Keep demonstrated outcomes separate from assumptions.)")
+    key = "render.turn_message.deck.en.Make a 10-sl"
+    assert found[key].endswith(advice)
+    assert fp.digest({**found, key: found[key].removesuffix(advice)}) == fp.PRE_DIRECTION_BASELINE
 
 
 def test_enabled_from_capabilities_never_the_name(monkeypatch):

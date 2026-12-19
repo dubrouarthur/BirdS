@@ -27,6 +27,7 @@ import { flowSvg, parseFlow } from "./canvas-flow.js";
 import { cleanQuery, missingPictures } from "./canvas-pictures.js";
 import * as sheet from "./canvas-sheet.js";
 import * as cc from "./canvas-code.js";
+import { previewResources, resourcePicker } from "./canvas-resources.js";
 import { GLOBAL_SPEC, VENDOR_BASE } from "./canvas-vendor.js";
 import { THREE_FILES } from "./vendor/three/manifest.js";
 import * as cm from "./canvas-media.js";
@@ -39,7 +40,7 @@ import { branchMoves } from "./canvas-branch.js";
 import { autoCanvas, excelTwin, interruptedCode } from "./conversation-data.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
-import { autoGit, chipOf } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
+import { autoGit, chipOf, sameFiles } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
 import { publishChip, publishStrip } from "./canvas-publish-chip.js"; // « Publier » (empty until set up)
 import { diffBlocks } from "./canvas-docdiff.js";
 import { ariaKeys, isMac, keyLabel, outline, panelCommand, shortcutGroups, withKeys } from "./canvas-shortcuts.js";
@@ -761,6 +762,9 @@ export function onEvent(c, turn, ev) {
   if (ev.phase === "deliver") return deliver(c, ev);
   const s = store(c);
   let a = s.list[ev.aid];
+  // A replayed final event belongs to the original turn, even after another version was saved.
+  if (ev.phase === "final" && ev.doc?.kind === "code" && turn.canvasMade?.aid === ev.aid &&
+      a?.versions.some(v => v.n === turn.canvasMade.n)) return false;
   if (ev.phase === "stream" && ev.doc?.kind === "code") {
     const project = projectOf(ev);
     if (turn.canvasMade?.aid === ev.aid || (project && a?.project?.id && project.id !== a.project.id)) return false;
@@ -836,18 +840,26 @@ export function onEvent(c, turn, ev) {
     a.changedCode = prev && ev.doc.kind === "code" ? cc.firstAdded(prev, ev.doc) : null;
     // Bind the existing project for follow-ups without committing its files again.
     const bind = projectOf(ev);
+    const linked = bind && (!a.project || a.project.id === bind.id);
     if (bind) {
-      if (!a.project || a.project.id === bind.id) a.project = bind;
+      if (linked) a.project = a.project?.auto ? { ...bind, auto: true } : bind;
       gitQuiet = true; // the project already holds this version, including a recovered commit
     }
     try {
-      pushVersion(
+      const { v } = pushVersion(
         a,
         ev.doc,
         ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
         Array.isArray(ev.changes) ? ev.changes : null,
         { owner: c },
       );
+      // A revision belongs to the final snapshot, never to its draft or a later project refresh.
+      // Refuse conflicting file contents for a previously seen revision.
+      if (linked && a.kind === "code" && ev.doc.kind === "code" && /^[0-9a-f]{40}$/.test(bind.head)) {
+        const files = cc.filesOf(v.doc);
+        if (a.versions.every(old => old.sha !== bind.head || sameFiles(cc.filesOf(old.doc), files)))
+          v.sha = bind.head;
+      }
     } finally {
       if (bind) gitQuiet = false;
     }
@@ -899,12 +911,13 @@ export function restoreVersion(a, n, c = conv) {
     } finally {
       gitQuiet = false;
     }
-    const v = a.versions.at(-1);
+    const v = a.versions.at(-1), projectId = a.project.id;
     autoProject.queue(a.aid, () =>
       loadGit()
-        .then((m) => m.restoreTo(gitCtx(a, c), old.sha))
+        .then((m) => a.project?.id === projectId && m.restoreTo(gitCtx(a, c), old.sha))
         .then((got) => {
-          if (got?.state?.head) v.sha = got.state.head;
+          if (got?.state?.project === projectId && a.project?.id === projectId && /^[0-9a-f]{40}$/.test(got.state.head))
+            v.sha = got.state.head;
           handlers.save(c);
         }),
     );
@@ -1682,6 +1695,11 @@ export function close(refocus = true) {
   if (!panel || panel.hidden) return;
   if (sizing) sizeEnd({}); // closed mid-drag: no overlay, no pointer capture left behind
   view.stage?.querySelector(".cv-coding")?.remove();
+  if (view.webReads) {
+    for (const request of view.webReads.pending.values()) request.abort();
+    view.webReads = null;
+    view.stageHtml = null;
+  }
   panel.hidden = true;
   hideSelBar();
   if (sheetFull) leaveSheetFull();
@@ -6657,9 +6675,10 @@ function previewPane(a, doc, lang, files, open) {
   }
   // Keep the last complete page visible while its replacement is streaming.
   const done = a.draft && !a.draftWhole ? a.versions[a.cur]?.doc || null : doc;
+  const reads = previewResources(view, a.draft ? null : done, files);
   const b = done?.kind === "code" || done?.code
     ? cc.bundle(done, {
-        assets: codeAssets(done, a.aid),
+        assets: new Map([...codeAssets(done, a.aid), ...reads.images]),
         page: view.page?.aid === a.aid ? view.page.name : null, // a page of the site a link led to
         missing: (name) => t("cv.missing", { name }),
         notes: {
@@ -6672,6 +6691,7 @@ function previewPane(a, doc, lang, files, open) {
     : { previewable: false, html: "" };
   view.pending = {
     html: b.previewable ? b.html : "",
+    snapshots: reads.payload,
     files,
     writing: a.draft ? open || entry?.name || "" : "",
     building: !!a.draft,
@@ -6694,8 +6714,20 @@ function previewPane(a, doc, lang, files, open) {
       : "",
     h("p", {
       class: "cv-muted cv-sandbox",
-      text: t("cv.sandbox"),
+      text: reads.payload.length
+        ? (state.prefs.lang === "en" ? "Isolated preview with your selected public data. No direct internet access."
+          : "Aperçu isolé avec les données publiques choisies. Aucun accès direct à Internet.")
+        : t("cv.sandbox"),
       "data-k": "sandbox-note",
+    }),
+    resourcePicker(reads, {
+      h, en: state.prefs.lang === "en", headers: () => handlers.headers(),
+      active: () => view.webReads === reads.ctx && view.aid === a.aid && !a.draft && current(a) === done,
+      redraw: (index) => {
+        view.stageHtml = null;
+        render();
+        panel.querySelector(`[data-k="resource-${index}"]`)?.focus({ preventScroll: true });
+      },
     }),
     consoleBox(),
   );
@@ -6781,6 +6813,7 @@ function syncStage() {
     st.querySelector(".cv-viewport").append(frame);
     view.frames.set(frame, {
       html: p.html,
+      snapshots: p.snapshots,
       focus: takeFocus(art(view.aid)),
       vendor: p.vendor,
       vendorGlobal: p.vendorGlobal,
@@ -6970,7 +7003,7 @@ async function sendRender(frame, win, meta) {
   // Switching tabs or versions can detach an iframe while its libraries load.
   if (!frame.isConnected || frame.contentWindow !== win || view.frames?.get(frame) !== meta) return;
   win.postMessage(
-    { bird: "render", html: meta.html, focus: meta.focus || null, libs },
+    { bird: "render", html: meta.html, focus: meta.focus || null, libs, snapshots: meta.snapshots },
     "*",
   );
 }

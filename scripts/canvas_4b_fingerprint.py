@@ -26,7 +26,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # Recomputed on the unmodified mobile release 2005e31. Compared to 01b2f3d
 # (d596ed5a…), only birds.canvas.turn.CODE_PATCH changed in 5c54b8a, to preserve
 # linked styles and scripts when editing a website. All 134 other items match.
-BASELINE = "9133eaeb4520b339e4d70cf373f1523afab5641e4bade3b257d3cb5def4c8468"
+PRE_DIRECTION_BASELINE = "9133eaeb4520b339e4d70cf373f1523afab5641e4bade3b257d3cb5def4c8468"
+# Production 31b317be, reproduced on df7e3878. The only change in 135 entries is the optional
+# investor-deck direction in turn_message. The test verifies both generations of the fingerprint.
+BASELINE = "4bb8f05fdc924eff6ee5e0d08afa042cb49e11f4c75a63ea563a6f959cfa3367"
 
 MODULES = ("birds.canvas.turn", "birds.canvas.progressive", "birds.canvas.patch", "birds.canvas.docops",
            "birds.canvas.templates", "birds.canvas.pictures", "birds.canvas.layouts")  # fmt: skip

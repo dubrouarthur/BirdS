@@ -517,6 +517,28 @@ def project_ref(extra: dict, repo) -> dict:
     return {"id": token, "head": repo.ref(), "branch": repo.head_branch(), "name": name}
 
 
+def _final_project(extra: dict, repo, doc: dict, expected: str | None = None) -> dict | None:
+    """Bind the final snapshot to a restorable commit only when every displayed source matches its tree."""
+    from birds.canvas import gitrepo
+
+    if not bound():
+        return None
+    ref = project_ref(extra, repo)
+    head = ref["head"]
+    if head and (not expected or head == expected):
+        tree = repo.read_tree(repo.commit_of(head).tree)
+        files = codefiles.files_of(doc)
+        for f in files:
+            mode, oid = tree.get(f["name"], (None, None))
+            if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) or oid != gitrepo.object_sha("blob", f["text"].encode()):
+                break
+        else:
+            if files:
+                return ref
+    # Keep the association without inventing a revision or sending the canvas back as a new commit.
+    return {**ref, "head": None}
+
+
 CHECK_DESC = ("Open the project's page (its HTML entry with the stylesheets and scripts it links) in a real browser "
               "at 360 and 1280 px, like the preview, then play your acceptance checks in it. Reports: whether it "
               "renders, its JavaScript errors with file and line, errors after a click on each button, sideways "
@@ -2209,7 +2231,7 @@ def finish_new(run, loop, repo, ctx, lang: str, files=None):
             except (GitError, OSError):
                 pass
     p = turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or turn.new_aid()), version=1)
-    ref = project_ref(extra, repo) if bound() else None
+    ref = _final_project(extra, repo, doc)
     canvas_web.emit_doc(ctx, p, doc, "final", lang, label=("Création" if lang != "en" else "Created"), project=ref)
     run.canvas = {"aid": p.aid, "version": 1, "doc": doc, **({"project": ref} if ref else {}),
                   "repairs": ["work loop: new project, page read from the repository"], "raw": ""}  # fmt: skip
@@ -2445,8 +2467,8 @@ def _finish(run, loop, ctx, lang: str):
     p = turn.Plan(mode="patch", kind="code", aid=str(extra.get("aid") or turn.new_aid()),
                   version=int(extra.get("version") or 1))  # fmt: skip
     doc = edited or _patch_doc(extra, after)
-    # a page with no project yet (seeded this turn) is bound to it where projects are kept: later turns work in it
-    ref = project_ref(extra, repo) if extra.get("seeded") and bound() else None
+    # Follow-ups are already committed too. Pin the exact tree used by page_files, not a later refresh.
+    ref = _final_project(extra, repo, doc, head)
     canvas_web.emit_doc(ctx, p, doc, "final", lang, label=str(extra.get("words") or "")[:80], changes=changes,
                         project=ref)  # fmt: skip
     version = p.version + 1

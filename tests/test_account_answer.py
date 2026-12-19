@@ -147,3 +147,31 @@ def test_rotation_preserves_sealed_project_title_flags_and_account_owner():
     row = cfg.store.call("get", user.id, {"id": "c1"})
     assert row["key_id"] == "v2" and row["pin"] == 600 and row["arch"] == 610 and row["att"] == "image"
     assert crypto.open_(cfg.ring, "v2", crypto.unb64(row["meta"]), uid=user.id, kind="meta", rid="c1") == metadata
+
+
+def test_detached_canvas_keeps_commit_for_each_revision_and_replays_idempotently():
+    conv = pending()
+    project = {"id": "cp_" + "1" * 32, "head": "a" * 40, "branch": "main"}
+    event = {**CANVAS, "project": project}
+    reply = {**ANSWER, "canvas": REF}
+    assert account_answer.complete(conv, TID, frames(event, reply, END, DONE), 10)
+    art = conv["canvas"]["list"][AID]
+    conv["turns"][-1].update(pending()["turns"][-1])
+    assert account_answer.complete(conv, TID, frames(event, reply, END, DONE), 11)
+    assert [v["sha"] for v in art["versions"]] == ["a" * 40]
+    conv["turns"][-1] = pending()["turns"][-1]
+    edit = {**event, "base": 1, "doc": {**DOC, "code": {"lang": "html", "text": "Suite"}},
+            "project": {**project, "head": "b" * 40}}
+    assert account_answer.complete(conv, TID, frames(edit, reply, END, DONE), 12)
+    assert [v["sha"] for v in art["versions"]] == ["a" * 40, "b" * 40]
+    conv["turns"][-1].update(pending()["turns"][-1])
+    assert not account_answer.complete(conv, TID, frames({**edit, "project": project}, reply, END, DONE), 13)
+
+
+@pytest.mark.parametrize("head", [None, "bad", "a" * 41, ["b" * 40]])
+def test_detached_invalid_revision_is_never_restorable(head):
+    conv = pending()
+    event = {**CANVAS, "project": {"id": "cp_" + "1" * 32, "head": head}}
+    assert account_answer.complete(conv, TID, frames(event, {**ANSWER, "canvas": REF}, END, DONE), 10)
+    art = conv["canvas"]["list"][AID]
+    assert "sha" not in art["versions"][0] and not art["project"].get("head")

@@ -57,11 +57,23 @@ def _canvas(conv, turn, ref, event, media, now):
         turn["canvasMade"] = {"aid": aid, "n": n, "base": base}
     project = event.get("project")
     if project:
-        if not re.fullmatch(r"cp_[0-9a-f]{32}", project["id"]):
+        if (doc["kind"] != "code" or not isinstance(project, dict)
+                or not re.fullmatch(r"cp_[0-9a-f]{32}", str(project.get("id") or ""))):
             return False
-        if art.get("project") and art["project"]["id"] != project["id"]:
+        previous = art.get("project") or {}
+        if previous and previous.get("id") != project["id"]:
             return False
-        art["project"] = _pick(project, ("id", "head", "branch", "name"))
+        linked = _pick(project, ("id", "branch", "name"))
+        if previous.get("auto"):
+            linked["auto"] = True
+        head = project.get("head")
+        if isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head):
+            if versions[-1].get("sha") not in (None, head):
+                return False
+            if any(v.get("sha") == head and v["doc"].get("code") != doc.get("code") for v in versions[:-1]):
+                return False
+            linked["head"] = versions[-1]["sha"] = head
+        art["project"] = linked
     if event.get("open") is not False and (not state.get("active") or state["active"] == aid):
         state["active"] = aid
     for batch in media:
