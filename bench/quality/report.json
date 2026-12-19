@@ -1,0 +1,134 @@
+{
+  "scope": "external_harness_trials",
+  "setup": "qwen4-pearl-high-office2",
+  "weight": 70,
+  "eligible": true,
+  "reasons": [],
+  "candidates": {
+    "adaptive": {
+      "n_trials": 24,
+      "n_missing": 0,
+      "n_scored": 24,
+      "n_pass": 13,
+      "n_fail": 11,
+      "n_infra": 0,
+      "n_cancelled": 0,
+      "n_unpriced": 0,
+      "n_zero_cost": 0,
+      "cost_usd": 0.069474996,
+      "cost_per_trial": 0.0028947915,
+      "cost_per_solve": 0.005344230461538461,
+      "complete": true,
+      "families": {
+        "slides": {
+          "tasks": 4,
+          "complete_tasks": 4,
+          "rate": 0.6666666666666666,
+          "pass^3": 0.5,
+          "pass@3": 0.75
+        },
+        "word": {
+          "tasks": 4,
+          "complete_tasks": 4,
+          "rate": 0.4166666666666667,
+          "pass^3": 0.0,
+          "pass@3": 0.75
+        }
+      },
+      "macro": 0.5416666666666666,
+      "pass^3": 0.25,
+      "pass@3": 0.75,
+      "overall": 89.85086749771096,
+      "overall_ci95": [
+        72.387119760682,
+        97.034406747705
+      ],
+      "macro_ci95": [
+        0.291666666667,
+        0.75
+      ],
+      "agent_s_per_trial": 32.865808333333334,
+      "model_s_per_trial": 27.645535909708315,
+      "calls_per_trial": 11.083333333333334,
+      "input_tokens_per_trial": 50832.208333333336,
+      "output_tokens_per_trial": 7087.375,
+      "tokens_per_trial": 57919.583333333336,
+      "performance": 92.85714285714286,
+      "economy": 82.8362249923699
+    },
+    "base": {
+      "n_trials": 24,
+      "n_missing": 0,
+      "n_scored": 24,
+      "n_pass": 14,
+      "n_fail": 10,
+      "n_infra": 0,
+      "n_cancelled": 0,
+      "n_unpriced": 0,
+      "n_zero_cost": 0,
+      "cost_usd": 0.057550463999999996,
+      "cost_per_trial": 0.002397936,
+      "cost_per_solve": 0.004110747428571428,
+      "complete": true,
+      "families": {
+        "slides": {
+          "tasks": 4,
+          "complete_tasks": 4,
+          "rate": 0.6666666666666666,
+          "pass^3": 0.5,
+          "pass@3": 1.0
+        },
+        "word": {
+          "tasks": 4,
+          "complete_tasks": 4,
+          "rate": 0.5,
+          "pass^3": 0.25,
+          "pass@3": 0.75
+        }
+      },
+      "macro": 0.5833333333333333,
+      "pass^3": 0.375,
+      "pass@3": 0.875,
+      "overall": 100.0,
+      "overall_ci95": [
+        83.529411764706,
+        100.0
+      ],
+      "macro_ci95": [
+        0.333333333333,
+        0.833333333333
+      ],
+      "agent_s_per_trial": 35.674616666666665,
+      "model_s_per_trial": 29.93481258329166,
+      "calls_per_trial": 9.291666666666666,
+      "input_tokens_per_trial": 34280.75,
+      "output_tokens_per_trial": 5804.166666666667,
+      "tokens_per_trial": 40084.916666666664,
+      "performance": 100.0,
+      "economy": 100.0
+    }
+  },
+  "bootstrap": {
+    "seed": 173,
+    "draws": 2000,
+    "unit": "paired_tasks_within_family"
+  },
+  "comparisons": [
+    {
+      "left": "adaptive",
+      "right": "base",
+      "macro_delta": -0.04166666666666663,
+      "macro_delta_ci95": [
+        -0.20833333333300003,
+        0.125
+      ],
+      "macro_includes_zero": true,
+      "overall_delta": -10.149132502289035,
+      "overall_delta_ci95": [
+        -27.612880239317995,
+        10.419097198097997
+      ],
+      "overall_includes_zero": true
+    }
+  ]
+}

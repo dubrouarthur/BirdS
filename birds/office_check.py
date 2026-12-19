@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import stat
 import warnings
@@ -54,7 +55,80 @@ def _merged_cells(xml: bytes) -> int:
     return cells
 
 
-def _check(data: bytes, ext: str, sheets: list[str], charts: int) -> tuple[str, str] | None:
+def _chart_populated(chart) -> bool:
+    # Inspect literal/cached values only, never follow formulas or allocate by ptCount.
+    ns = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+
+    def points(container):
+        indexes = set()
+        for source in (f"{ns}numLit", f"{ns}numRef/{ns}numCache"):
+            for point in container.iterfind(f"{source}/{ns}pt"):
+                value = point.findtext(ns + "v") or ""
+                idx = point.get("idx", "")
+                try:
+                    if idx.isdecimal() and math.isfinite(float(value)):
+                        indexes.add(idx)
+                except ValueError:
+                    continue
+        return indexes
+
+    series = chart.element.findall(f"{ns}chart/{ns}plotArea/*/{ns}ser")
+    for item in series:
+        values = item.find(ns + "val")
+        if values is not None:
+            if not points(values):
+                return False
+            continue
+        x, y = item.find(ns + "xVal"), item.find(ns + "yVal")
+        if x is None or y is None or not points(x).intersection(points(y)):
+            return False
+    return bool(series)
+
+
+def _deck_issue(data: bytes, slides: int | None, charts: int):
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    pages = Presentation(BytesIO(data)).slides
+    if slides is not None and len(pages) != slides:
+        return "incomplete", "The slide count differs from the requested count."
+    if charts:
+        found = set()
+        for page in pages:
+            stack = list(page.shapes)
+            while stack:
+                shape = stack.pop()
+                if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                    stack.extend(shape.shapes)
+                elif shape.has_chart and _chart_populated(shape.chart):
+                    found.add(shape.chart.part.partname)
+                    if len(found) >= charts:
+                        return None
+        return "incomplete", "Too few native charts with populated numeric series."
+    return None
+
+
+def _table_count(data: bytes) -> int:
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    table, text = qn("w:tbl"), qn("w:t")
+    total = 0
+    for node in Document(BytesIO(data)).element.body.iter(table):
+        # A nested table contributes its own text once, never to its container.
+        stack = list(node.iterfind(qn("w:tr") + "/" + qn("w:tc")))
+        while stack:
+            child = stack.pop()
+            if child.tag == text and (child.text or "").replace("\u200b", "").replace("\ufeff", "").strip():
+                total += 1
+                break
+            if child.tag != table:
+                stack.extend(child)
+    return total
+
+
+def _check(data: bytes, ext: str, sheets: list[str], charts: int,
+           slides: int | None = None, tables: int = 0) -> tuple[str, str] | None:
     check_zip(data)
     descriptor = "customXml/birdDeck.xml" if ext == "pptx" else doccode.PART
     policy = "refused", "The package contains a disallowed part or relationship."
@@ -90,17 +164,28 @@ def _check(data: bytes, ext: str, sheets: list[str], charts: int) -> tuple[str, 
         manifest["sheets"] = manifest.get("sheets", []) + [{"name": name} for name in sheets]
         manifest["charts"] = max(manifest.get("charts", 0), charts)
     meta = {"slides": len(manifest.get("slides", []))} if ext == "pptx" else {}
-    return office_evidence.content_issue(data, ext, manifest, meta, unplanned_deck=descriptor not in names)
+    issue = office_evidence.content_issue(data, ext, manifest, meta, unplanned_deck=descriptor not in names)
+    if issue is None:
+        if ext == "pptx" and (slides is not None or charts):
+            return _deck_issue(data, slides, charts)
+        if ext == "docx" and tables and _table_count(data) < tables:
+            return "incomplete", "Too few native body tables containing text."
+    return issue
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = _Parser(prog="bird-check", description=__doc__, allow_abbrev=False)
     parser.add_argument("file", type=Path, help="Local XLSX, DOCX or PPTX file, up to 20 MiB")
     parser.add_argument("--sheet", action="append", default=[], help="Required worksheet name (repeatable, XLSX only)")
-    parser.add_argument("--charts", type=int, help="Minimum native charts with a series (XLSX only)")
+    parser.add_argument("--charts", type=int, help="Minimum native charts (XLSX series or PPTX series with numeric data)")
+    parser.add_argument("--slides", type=int, help="Exact number of slides (PPTX only)")
+    parser.add_argument("--tables", type=int, help="Minimum native body tables containing text (DOCX only)")
     args = parser.parse_args(argv)
     ext = args.file.suffix[1:].lower()
-    if (ext not in _MAIN or (ext != "xlsx" and (args.sheet or args.charts is not None))
+    if (ext not in _MAIN or (ext != "xlsx" and args.sheet)
+            or (args.charts is not None and ext not in {"xlsx", "pptx"})
+            or (args.slides is not None and (ext != "pptx" or not 1 <= args.slides <= 1000))
+            or (args.tables is not None and (ext != "docx" or not 0 <= args.tables <= 1000))
             or len(args.sheet) > 128 or any(not s.strip() or len(s) > 31 for s in args.sheet)
             or not 0 <= (args.charts or 0) <= 1000):
         parser.error("invalid request")
@@ -108,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         # Library warnings can include cell contents. Never print parser exceptions.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            issue = _check(_read(args.file), ext, args.sheet, args.charts or 0)
+            issue = _check(_read(args.file), ext, args.sheet, args.charts or 0, args.slides, args.tables or 0)
     except ImportError:
         issue = "dependency", "Install Bird's Office dependencies."
     except Exception:
