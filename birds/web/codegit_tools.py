@@ -1476,6 +1476,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
 
         return run
 
+    # The work loop already derives an absent subject from the files that actually changed.
+    # Keep subjects mandatory for moves and deletions.
     msg = MESSAGE
     path_s = {"type": "string", "maxLength": gitrepo.MAX_PATH}
     labels_of = {t.name: (t.label, t.info.get("title", "")) for t in base}
@@ -1512,11 +1514,11 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                      "old": {"type": "string", "minLength": 1, "maxLength": 20_000},
                      "new": {"type": "string", "maxLength": 60_000}, "replace_all": {"type": "boolean"},
                      "line": {"type": "integer", "minimum": 1}}}},
-             "message": msg}, ["path", "edits", "message"], run_edit, "write",
+             "message": msg}, ["path", "edits"], run_edit, "write",
              ("Modifier et enregistrer", "Change and save"), ("Modifier (commit)", "Change (commit)")),
         tool("project_write", {"path": path_s, "content": {"type": "string", "maxLength": WRITE_MAX}, "message": msg,
                                "append": {"type": "boolean"}},
-             ["path", "content", "message"], run_write, "write",
+             ["path", "content"], run_write, "write",
              ("Écrire un fichier", "Write a file"), ("Écrire (commit)", "Write (commit)")),
         tool("project_delete", {"paths": {"type": "array", "minItems": 1, "maxItems": DELETE_MAX, "items": path_s},
                                 "message": msg}, ["paths", "message"], run_delete, "write",

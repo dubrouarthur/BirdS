@@ -378,10 +378,22 @@ def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False
 
     kept, fenced = [], False
     unverified = False
+    result_list = False
     for line in text.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         elif not fenced:
+            # A terminal calculation is not evidence that the displayed controls worked.
+            # Keep expected values and caveats, without a success heading or checkmarks.
+            if unconfirmed_page:
+                label = line.strip(" #*✅_✓✔:").casefold()
+                if label in ("testé", "testée", "tests réussis", "vérifié", "tested", "verified", "tests passed"):
+                    unverified = result_list = True
+                    continue
+                if result_list and re.match(r"^\s*(?:[-*+] |\d+[.)] )", line):
+                    line = re.sub(r"\s*(?:✅|✓|✔)\ufe0f?\s*$", "", line)
+                elif line.strip():
+                    result_list = False
             body = line.lstrip(" #*✅-")
             # A denied edit may be followed by another stock verdict on the same line.
             while body:

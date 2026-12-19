@@ -414,7 +414,8 @@ def test_a_schema_error_names_the_argument_and_shows_a_valid_call(project, tmp_p
     example = json.loads(out.split("A valid call: project_edit ", 1)[1].split("\n", 1)[0])
     tool = loop.tools["project_edit"]
     assert extras.validate(tool, example)[1] is None  # the example shown is itself a valid call
-    assert "Required arguments: path (string), edits (array), message (string)." in out
+    assert "Required arguments: path (string), edits (array)." in out
+    assert tool.parameters["required"] == ["path", "edits"] and "message" in tool.parameters["properties"]
     for name, ex in codegit_tools.EXAMPLES.items():  # every example validates against its tool's schema
         t = tools_of(store, token).get(name)
         assert t is None or extras.validate(t, ex)[1] is None, name

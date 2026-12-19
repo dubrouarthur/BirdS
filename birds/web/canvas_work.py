@@ -773,9 +773,14 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         inconclusive = None
         session = rn.session_of(agent.cfg, ctx)
         visual_edit = bool(extra and extra.get("visual_edit"))
+        # After a render timeout, prioritize both viewport measurements and the original
+        # interactions. Never relax a requested visual review or reuse a reduced receipt.
+        lean_retry = bool(head and receipt.get("head") == head and not visual_edit and playable
+                          and (receipt.get("card") or {}).get("timed_out") is True
+                          and not (receipt.get("card") or {}).get("rendered"))
         budget = ctx if callable(getattr(ctx, "seconds_left", None)) and hasattr(ctx, "cancel") else None
         stamp = None
-        if (routine and head and stated and not visual_edit and not pending and not blocked and not rewritten_keys
+        if (routine and head and stated and not lean_retry and not visual_edit and not pending and not blocked and not rewritten_keys
                 and not getattr(agent.cfg, "runner_lease", None) and rn.configured(agent.cfg)):
             # Compare the actual page too: another writer could move the ref during the read.
             # The digest stays in this segment, never in the project, a log or a signed checkpoint.
@@ -794,7 +799,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 return ("Not rerun. The preceding browser check passed every one of these scenarios on this "
                         "same revision. Count it once.")
         c = pagecheck.check(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), session=session,
-                            shots=sees or visual_edit, ctx=budget)  # fmt: skip
+                            shots=False if lean_retry else sees or visual_edit, ctx=budget,
+                            **({"shot": 0} if lean_retry else {}))  # fmt: skip
         last.clear()
         last["pagecheck"] = c.card(lang)
         # A retry without measurements cannot clear an earlier exception. Keep its provenance
