@@ -114,3 +114,34 @@ Le moteur commun suit les tests lancés après un changement de dossier simple, 
 Le test du chat est séparé. Pour le reproduire, utiliser le fichier de cette révision dans les deux copies et lancer `python -m pytest -q tests/test_web_scoped_checks.py`. Six cas avec deux outils et deux langues sollicitent la boucle réelle, Git et le traitement de la réponse finale. Le modèle et les réponses du Runner sont simulés. Les quatre cas de correction valide restent au vert. Les vingt autres imposent de signaler la vérification manquante.
 
 Aucune dépense HF dans cette série. Ces mesures ciblent des erreurs connues. Le dernier essai local Qwen4‑35B‑A3B reste celui de la série 27 avec 10/12 contre 9/12 en série 26. Aucun rang sur Harness Hub. Les 411 essais communautaires estimés à 35 USD dépassent le budget autorisé.
+
+## Série 32 · Mesure expérimentale, sans changement du moteur distribué
+
+Bird reste sur le moteur de la série 31. Le candidat expérimental 32 obtient **17/18** en local sous Qwen4‑35B‑A3B avec effort élevé, pour 0,23658 USD d’inférence. Les deux nouvelles tâches de journaux apportent 6/6. Leur ajout est séparé du suivi des quatre tâches communes.
+
+| Quatre mêmes tâches de Terminal-Bench 2.1, trois tentatives chacune | 27 | 32 |
+|---|---:|---:|
+| Essais réussis | 10/12 | 11/12 |
+| Coût total en USD | 0,10283 | 0,21588 |
+| Appels au modèle | 291 | 576 |
+| Secondes par tentative | 155,9 | 265,9 |
+| Indice relatif 70 % résolution et 30 % coût, sur ces deux versions | 93,64 | 84,29 |
+
+Le gain vient de SPARQL. L’annulation de tâches asynchrones concentre 272 appels sur 576 et reste en échec une fois sur trois. Cet échec est compté après la limite de 900 secondes. Les conditions locales diffèrent du classement officiel, auquel Bird n’a pas de rang. Le coût augmente, l’indice baisse. Le candidat est retenu pour analyse et reste hors production.
+
+[Graphique, mesures par tentative et limites](https://github.com/dubrouarthur/Bird-Harness/blob/c801abcd5f756702fcfc1cd450194ae34cad1072/bench/campaign/six_tasks/README.md) · [Plan de doublement jusqu’à 195 tâches](https://github.com/dubrouarthur/Bird-Harness/blob/c801abcd5f756702fcfc1cd450194ae34cad1072/bench/campaign/doubling.md). Trois essais par tâche, soit 585 pour Qwen, avant toute comparaison complète. Le prochain palier de 12 tâches et 36 essais conserve les six premières. Le lot communautaire officiel de 411 essais sur trois autres modèles dépasse le budget de la campagne.
+
+### Correctif 32p en cours de validation, non déployé
+
+Lorsqu’une sélection de pytest omet des tests précédemment en échec, le code de sortie peut rester à zéro. Bird distingue maintenant cette omission d’un échec actuel. Le rappel reste ouvert après un autre test ciblé et après un succès dans un autre sous-projet. Une exécution complète, concluante et de même périmètre peut lever l’avis. Une sortie silencieuse peut masquer entièrement le premier avertissement.
+
+| Mesure locale | Série 31 | Correctif 32p |
+|---|---:|---:|
+| Décisions sur 40 commandes réelles de pytest combinées en 36 scénarios | 8/36 | 36/36 |
+| Atelier, scénarios avec exécuteur simulé | 16/68 | 68/68 |
+| Anciennes vérifications du moteur, de Git et des suites | 166/166 | 166/166 |
+| Commandes dans 160 séquences simulées par interface | 297 | 297 |
+
+Dans ces 160 séquences sans les options de cache, les résultats du client autonome restent identiques. L’Atelier corrige 18 affirmations de réussite injustifiées sans autre changement de verdict. Sur cinq autres rapports de tests réels, la révision expérimentale 32 confondait deux lignes imprimées par un test avec le message de pytest. La révision 32p lève ces deux fausses alertes. Voir les [contrôles et les données de sélection](https://github.com/dubrouarthur/Bird-Harness/blob/c801abcd5f756702fcfc1cd450194ae34cad1072/bench/campaign/six_tasks/selection/README.md).
+
+Ces contrôles ne mesurent pas la qualité du modèle. La série 32p n’a pas fait l’objet d’un essai Qwen en production.
