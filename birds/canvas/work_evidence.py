@@ -275,3 +275,24 @@ def review(project: dict, mem: dict, lang: str, step: int, limit: int) -> str:
         if fr else
         "Review the saved deliverable from the recipient's perspective. Try a boundary case against the actual "
         "file. After a fix, repeat the check. Once the requirements hold, finish instead of polishing further.")
+
+
+def restart_goal(lang: str, changed: bool) -> str:
+    """A distinct next objective without quoting or replaying untrusted tool data."""
+    if lang == "fr":
+        goal = ("Garde les changements. Vérifie une propriété du résultat sur un seul exemple." if changed else
+                "Isole un exemple minimal qui distingue deux hypothèses. Diffère l’optimisation.")
+        return goal + (" Commence par cet essai avec un outil autorisé. Respecte la lecture seule. "
+                       "Si aucun essai sûr n’est possible, indique le point précis qui bloque.")
+    goal = ("Keep existing changes. Test one property of the saved result on a single example." if changed else
+            "Pick a tiny input that distinguishes two hypotheses. Defer optimization.")
+    return goal + (" Start with one permitted tool call to check only that example. Honor read-only requests. "
+                   "If no safe experiment is possible, identify the exact blocker.")
+
+
+def reserve_goal(lang: str, left: int) -> str:
+    if lang == "fr":
+        return (f"Commandes restantes au maximum — {left}. Utilise la lecture de fichiers pour consulter le code. "
+                "Garde une commande pour tester la version livrée, même après une correction.")
+    return (f"At most {left} shell commands remain. Use file reads to inspect code. "
+            "Reserve a command for testing the delivered version, including after a repair.")
