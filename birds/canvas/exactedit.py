@@ -192,6 +192,9 @@ def _many(lines: list[str], spans: list[tuple[int, int]], idx: int, count: int, 
     where = ", ".join(str(a + 1) for a, _ in spans[:8]) + (", …" if count > 8 else "")
     shown = "\n...\n".join(numbered(lines, max(0, a - 1), min(len(lines), b + 1)) for a, b in spans[:MANY_SHOWN])
     first = spans[0][0] + 1
+    if line and sum(a <= line - 1 < b for a, b in spans) > 1:
+        return EditError(f"edit {idx}: `old` matches {count} {what} (lines {where}): "
+                         f"Multiple matches cover line {line}. Quote a longer unique `old`. No change was saved.")
     miss = f" No match covers line {line}." if line else ""
     return EditError(
         f"edit {idx}: `old` matches {count} {what} (lines {where}):{miss}\n{shown}\n"
@@ -230,6 +233,10 @@ def _find(text: str, lines: list[str], old: str, idx: int, replace_all: bool, li
         one = _pick(spans, line)
         if one is not None:
             return [one]
+        # A supplied line selects a repeated occurrence. Never silently choose a different
+        # line on the strength of the whole-line heuristic when this selector is stale.
+        if line is not None:
+            raise _many(lines, [(s.start, s.end) for s in spans], idx, count, "times", line)
         # `old` is a whole line (or whole lines) of the file in exactly one place, its other occurrences are parts
         # of longer lines: that place is the one quoted (« x = 1 » against « max = 10 »). Counted with the
         # indentation set aside: « x = 1 » at the top and « ····x = 1 » in a function are two whole lines, and

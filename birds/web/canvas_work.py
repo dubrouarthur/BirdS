@@ -1941,17 +1941,21 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
     fr = lang != "en"
     out = []
     last = project.get("last_run") or {}
+    outstanding = work_evidence.summary(project, head, lang)
     if last:
         cmd = " ".join(str(last.get("command") or "").split())[:80]
         stale = bool(head) and last.get("head") != head
-        if last.get("unverified"):
+        if reason := work_evidence.suite_notice(last, lang):
+            said = f"`{cmd}` — {reason}"
+        elif last.get("unverified"):
             said = "Dernière commande, résultat indisponible" if fr else "Last command, no result available"
         elif last.get("ok"):
             said = f"Commande lancée : `{cmd}`, terminée sans erreur" if fr else f"Command run: `{cmd}`, ended without error"
         else:
             state = ("délai dépassé" if fr else "timed out") if last.get("timed_out") else f"exit {last.get('exit')}"
             said = f"Dernière commande : `{cmd}` échoue ({state})" if fr else f"Last command: `{cmd}` fails ({state})"
-        out.append(said + ((" (sur une version antérieure)" if fr else " (on an earlier version)") if stale else "") + ".")
+        if not (reason and reason in outstanding):
+            out.append(said + ((" (sur une version antérieure)" if fr else " (on an earlier version)") if stale else "") + ".")
     elif commands:
         # Atelier only retains a status per finished shell step. The command, its output and the exact file
         # revision it ran against are private to the VM. Never call this a test of the final version.
@@ -1966,7 +1970,7 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         else:
             out.append(f"{n} commande{s} terminée{s} sans erreur dans l’Atelier."
                        if fr else f"{n} command{s} completed without errors in Atelier.")
-    if outstanding := work_evidence.summary(project, head, lang):
+    if outstanding:
         out.append(outstanding)
     pg = project.get("last_page") or {}
     prior_js = pg.get("prior_js") and head and pg.get("head") == head

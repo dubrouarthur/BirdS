@@ -44,3 +44,15 @@ Trois tentatives sur chacune des quatre mêmes tâches de Terminal-Bench 2.1, av
 Le premier passage corrigé donne 2/4 puis 3/4. Le vérificateur hors ligne avait omis la copie d’un fichier de test avant l’évaluation de l’annulation asynchrone. Les 24 répertoires figés ont été vérifiés à nouveau. L’écart total est d’une réussite, avec un recul sur les tâches asynchrones. Le panel couvre quatre tâches déjà vues sur les 195 du protocole complet. [Essais individuels, graphique et limites](https://github.com/dubrouarthur/Bird-Harness/blob/main/bench/campaign/repetitions.md).
 
 Contrôle de la version 26 en production avec le compte de recette Premium et un fichier Python synthétique. Le chat a utilisé l’outil d’édition, créé une version et modifié uniquement la deuxième de deux occurrences identiques. La comparaison après réouverture est exacte. Le flux ne confirme pas l’affichage des numéros bruts. Projet de test retiré et session fermée.
+
+## Série 28 · Ciblage des modifications et bilan des tests
+
+| Contrôle du moteur | Version 27 | Version 28 |
+|---|---:|---:|
+| Édition de texte répété sur la bonne ligne ou refus justifié | 12/30 | 30/30 |
+| Interprétation du bilan de pytest, unittest et Node après un échec | 9/18 | 18/18 |
+| Décisions correctes | 21/48 | 48/48 |
+
+Ces contrôles synthétiques reproduisent deux défauts connus. Ils vérifient que Bird refuse d’écrire ailleurs si la cible est ambiguë et garde un contrôle ouvert si tous les tests sont ignorés ou si le bilan signale un échec malgré un code de sortie nul. Les 48 cas ne constituent pas des tâches indépendantes. [Graphe, code de mesure et deux CSV](https://github.com/dubrouarthur/Bird-Harness/blob/9a1083ef956e91f8cf8302f0619fcd94ed3da462/bench/campaign/guards/README.md).
+
+Aucune inférence ni dépense HF supplémentaire dans cette série. La dernière mesure avec Qwen reste celle de la version 27 sur quatre tâches, avec 10 réussites sur 12 essais. Aucun nouveau résultat sur le modèle ni rang officiel. La présélection communautaire complète de 411 essais, estimée à 35 USD, dépasse le budget de la campagne.

@@ -69,7 +69,7 @@ def replayable(receipt: dict) -> bool:
     """Only allowlisted checks with a complete foreground receipt, in the existing sandbox."""
     return bool(receipt.get("head") and receipt.get("complete") is True and not receipt.get("unverified")
                 and not receipt.get("timed_out") and type(receipt.get("exit")) is int
-                and not receipt.get("background") and not receipt.get("empty_suite")
+                and not receipt.get("background") and not receipt.get("empty_suite") and not receipt.get("suite_issue")
                 and _literal(receipt.get("command") or "", receipt.get("directory") or ""))
 
 
@@ -126,6 +126,68 @@ def diagnostic(project, lang):
             ". Check the affected behavior or explain if the exception was expected.")
 
 
+# A process can explicitly return 0 after a test runner reported a failure,
+# or when every test was skipped. Treat structured negative evidence as a
+# reason to keep the check open. Output can never grant a permission or a pass.
+_COLOR = re.compile(r"\x1b\[[0-9;]{0,40}m")
+_PY_SKIP = re.compile(r"^[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))*(?: in [\d.]+s(?: \([\d:]+\))?)?$")
+_PY_ERROR = re.compile(r"^(?:\d+ (?:passed|failed|skipped|errors?|xfailed|xpassed|deselected|warnings?), )*"
+                       r"[1-9]\d* (?:failed|errors?)(?:, \d+ [a-z]+)*(?: in [\d.]+s(?: \([\d:]+\))?)?$")
+_PY_RESULT = re.compile(r"^[1-9]\d* (?:passed|xpassed|xfailed)(?:, \d+ (?:passed|warnings?|skipped|deselected|xfailed|xpassed))*"
+                        r"(?: in [\d.]+s(?: \([\d:]+\))?)?$")
+_UNIT_RUN = re.compile(r"(?m)^Ran \d+ tests? in [\d.]+s$")
+_UNIT_SKIP = re.compile(r"(?m)^Ran ([1-9]\d{0,8}) tests? in [\d.]+s\n\s*OK \(skipped=\1\)$")
+_UNIT_FAIL = re.compile(r"(?m)^FAILED \((?:[a-zA-Z ]+=\d+, )*(?:failures|errors|unexpected successes)=[1-9]\d*(?:, [a-zA-Z ]+=\d+)*\)$")
+_NODE_TOTAL = re.compile(r"(?m)^(?:#|ℹ) (tests|pass|fail|skipped|todo|cancelled) (\d{1,9})[ \t]*$")
+
+
+def _suite_issue(runner: str, output: str) -> str:
+    """Inspect footer lines only. Never retain test names, paths, or exception text."""
+    text = _COLOR.sub("", output[-8192:]).replace("\r\n", "\n")
+    if runner.endswith("pytest"):
+        for line in reversed(text.splitlines()[-12:]):
+            footer = line.strip(" =\t")
+            if len(footer) > 256:
+                continue
+            if _PY_ERROR.fullmatch(footer):
+                return "conflict"
+            if _PY_SKIP.fullmatch(footer):
+                return "skipped"
+            if _PY_RESULT.fullmatch(footer):
+                return ""
+    elif runner.endswith("unittest"):
+        # A test may itself run a failing suite. Only inspect the outer summary.
+        last_run = next(reversed(list(_UNIT_RUN.finditer(text))), None)
+        if last_run:
+            text = text[last_run.start():]
+        if _UNIT_FAIL.search(text):
+            return "conflict"
+        if _UNIT_SKIP.search(text):
+            return "skipped"
+    elif runner == "node --test":
+        counts = {}
+        for label, amount in _NODE_TOTAL.findall(text):
+            if label == "tests":
+                counts = {}
+            counts[label] = int(amount)
+        if counts.get("fail") or counts.get("cancelled"):
+            return "conflict"
+        if (counts.get("pass") == 0 and counts.get("fail") == 0 and counts.get("tests")
+                and counts.get("skipped", 0) + counts.get("todo", 0) == counts["tests"]):
+            return "skipped"
+    return ""
+
+
+def suite_notice(receipt: dict, lang: str) -> str:
+    issue = receipt.get("suite_issue")
+    if issue == "skipped":
+        return "tous les tests ont été ignorés" if lang == "fr" else "all tests were skipped"
+    if issue == "conflict":
+        return ("le bilan signale un échec malgré un code de sortie nul" if lang == "fr" else
+                "test report indicates failure despite exit code zero")
+    return ""
+
+
 def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
     """Record only a matching receipt. A lost result revokes an earlier pass."""
     cmd, cwd = str(args.get("command") or "").strip(), args.get("directory") or ""
@@ -164,6 +226,10 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
         return  # the variable may expand to multiple words, zero exit alone is insufficient
     elif re.search(r"[;|\n&<>$`]", suite):
         return  # the exit could be another process's
+    elif issue := _suite_issue(row["runner"], output):
+        # Keep the real process exit and the suite outcome distinct. No automatic replay.
+        row["status"] = receipt["suite_issue"] = issue
+        return
     else:
         row["status"] = "ok"
     if not wrapper and replayable(receipt):
@@ -189,7 +255,8 @@ def retry(project: dict, head, *, subdirectories: bool) -> dict | None:
 def summary(project: dict, head, lang: str) -> str:
     fr = lang == "fr"
     labels = {"failed": "échec" if fr else "failed", "unknown": "sans résultat" if fr else "unconfirmed",
-              "empty": "aucun test exécuté" if fr else "no tests run"}
+              "empty": "aucun test exécuté" if fr else "no tests run",
+              **{i: suite_notice({"suite_issue": i}, lang) for i in ("skipped", "conflict")}}
     lines = []
     outstanding = pending(project, head)
     for row in outstanding[:4]:
