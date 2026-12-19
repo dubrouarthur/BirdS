@@ -749,6 +749,9 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
         policy.execs = max(policy.execs, min(48, max_steps))
     if track_commit:
         live["git_check"] = git_check
+    if external_limits is True:
+        # Host-only capability. Never inferred from task text, tool arguments or a restored session.
+        live["external_validation"] = True
     loop = work.Loop(agent, {t.name: t for t in tools}, policy, "en", False, project.state,
                      head=lambda: project.state["head"], live=live,
                      extra={"review_checkpoints": review_checkpoints,

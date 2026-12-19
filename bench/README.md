@@ -23,3 +23,18 @@ Les changements expérimentaux de consignes, de répétition et de génération 
 Le terminal et le canevas web calculent les numéros de ligne après toutes les modifications du lot. Les suppressions indiquent la ligne d’origine. Un aperçu long est explicitement tronqué. Le terminal accepte le numéro d’origine pour lever une ambiguïté. La publication ne modifie ni la détection des demandes Git ni les limites de génération.
 
 Sur six exemples d’édition du terminal, les six contenus finaux sont corrects avant et après. Les repères attendus passent de 2/6 à 6/6. Lors des deux refus, le texte voisin est reproduit dans deux cas avant et aucun après. Ces contrôles ne mesurent pas la résolution de tâches par le modèle. Voir les [preuves de l’édition autonome](https://github.com/dubrouarthur/Bird-Harness/tree/main/bench/campaign/edits) et l’[audit indépendant du score documentaire](https://github.com/dubrouarthur/Bird-Harness/tree/main/bench/quality/audit).
+
+### Exécutions supervisées, itération 27
+
+Le superviseur externe distingue une observation nouvelle d’une opération seulement proposée. Une nouvelle version effectivement écrite peut réarmer l’avertissement deux fois. Les protections contre les boucles, les refus et les plafonds de commande restent actifs. L’activation exige le profil externe, sans incidence sur le profil du chat ordinaire.
+
+| Quatre tâches de Terminal-Bench 2.1, essais locaux sur Qwen4‑35B‑A3B | 26 | 27 |
+|---|---:|---:|
+| Réussites | 1/4 | 3/4 |
+| Coût total observé en USD | 0,03129 | 0,03062 |
+| Durée moyenne en secondes | 217,8 | 195,3 |
+| Appels par tâche | 20 | 25 |
+
+Les gains observés concernent SQLite et SPARQL. Le cas d’annulation asynchrone échoue des deux côtés. Une tentative par tâche ne permet pas de conclure à un effet causal ou de se classer. [Résultats et protocole](https://github.com/dubrouarthur/Bird-Harness/blob/main/bench/campaign/classic.md).
+
+Contrôle de la version 26 en production avec le compte de recette Premium et un fichier Python synthétique. Le chat a utilisé l’outil d’édition, créé une version et modifié uniquement la deuxième de deux occurrences identiques. La comparaison après réouverture est exacte. Le flux ne confirme pas l’affichage des numéros bruts. Projet de test retiré et session fermée.

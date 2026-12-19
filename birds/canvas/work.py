@@ -1244,6 +1244,10 @@ class Loop:
 
         focus = self.extra.get("focus_long_runs") is True
 
+        def validating():
+            return (self.live.get("external_validation") is True and not self.extra.get("page")
+                    and not (policy.ask_runs or policy.tainted or run.flagged))
+
         def render_prompt(tok, rows, tools, think):
             if focus and not (policy.tainted or policy.ask_runs or run.flagged):
                 rows = work_focus.project(rows, mem, gen, cached=bool(mem.get("focus_cached")))
@@ -2155,7 +2159,9 @@ class Loop:
                 queue = copy.deepcopy(calls)  # compacting model history must never modify queued writes
                 pre_notes = list(pre_notes) + [[] for _ in range(len(queue) - len(pre_notes))]
                 progress = False
-                for c in queue:
+                # In the isolated evaluation client count observations below. A novel
+                # proposal that gets refused before execution must not reset the clock.
+                for c in (() if validating() else queue):
                     tgt = _target(c["name"], c.get("arguments") or {})
                     if tgt not in mem["targets"]:
                         mem["targets"].append(tgt)
@@ -2391,6 +2397,22 @@ class Loop:
                     mem["tool_errors"] = {k: v for k, v in mem["tool_errors"].items() if not k.startswith(name + ":")}
                     mem["error_heads"] = {k: v for k, v in mem["error_heads"].items() if not k.startswith(name + ":")}
                 digest = _digest(result)
+                if (validating() and tool.origin == "project" and not step.error
+                        and step.decision in ("allow", "confirmed") and not c.get("gate")):
+                    # Count changed page content, including a re-read after a real edit.
+                    # Identical pages, cosmetic timeout changes and denied calls buy no time.
+                    observation = ""
+                    if name == "project_read":
+                        observation = "read:" + _digest(str(args.get("path"))) + ":" + digest
+                    if name == "project_run":
+                        receipt = self.project.get("last_run") or {}
+                        if (receipt is not previous_receipt and receipt.get("complete") is True
+                                and not (receipt.get("timed_out") or receipt.get("unverified")
+                                         or receipt.get("background"))):
+                            observation = _effect_key(name, args) + ":" + str(head)
+                    if observation and observation not in mem["targets"]:
+                        mem["targets"].append(observation)
+                        mem["idle"] = 0
                 failures = 0
                 if (name == "project_run" and step.decision in ("allow", "confirmed")
                         and self.project.get("last_run") is not previous_receipt):
@@ -2487,6 +2509,12 @@ class Loop:
                     if name in ("project_edit", "project_write") and path:
                         supersede(path)
                     wrote_now = True
+                    if (validating() and mem["nudged"] and mem.get("rearmed", 0) < 2
+                            and head and self.project.get("head") != head
+                            and len(self.project.get("made") or []) > made_n):
+                        # A real saved change earns a fresh warning, bounded over the entire task.
+                        mem["nudged"] = False
+                        mem["rearmed"] = mem.get("rearmed", 0) + 1
                     mem["runs_idle"], mem["wrote_at"] = 0, gen
                     for p in ([path] if path else [str(x) for x in (args.get("paths") or [])] or [str(args.get("to") or "")]):
                         if p:
