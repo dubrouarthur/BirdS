@@ -958,3 +958,63 @@ def test_empty_suite_after_a_long_header_is_retained_without_forwarding_the_outp
     assert bool(run.report.get("atelier_incomplete")) is empty and (claim in run.answer) is not empty
     exposed = str([events, run.steps, run.answer, run.report])
     assert "private-output" not in exposed and "empty_suite" not in exposed and summary not in exposed
+
+
+@pytest.mark.parametrize("lang,claim", [("fr", "Tous les tests unitaires passent."), ("en", "All unit tests passed.")])
+@pytest.mark.parametrize("command,unresolved,passing", [
+    ("pytest -q", "1 skipped in 0.02s", "1 passed in 0.02s"),
+    ("python3 -m unittest", "Ran 2 tests in 0.03s\n\nOK (skipped=2)", "Ran 2 tests in 0.03s\n\nOK"),
+    ("node --test", "# tests 3\n# pass 2\n# fail 1\n# skipped 0", "# tests 3\n# pass 3\n# fail 0\n# skipped 0"),
+])
+@pytest.mark.parametrize("long_header", [False, True])
+@pytest.mark.parametrize("ending", ["alone", "unrelated", "retry"])
+def test_atelier_zero_exit_needs_a_healthy_same_scope_retry(
+        scenario, capsys, lang, claim, command, unresolved, passing, long_header, ending):
+    args, _, _, ws = scenario
+    events = []
+    args["ctx"].emit = events.append
+    shell = "run_shell_command"
+    target = {"command": command, "directory": "private-suite-scope"}
+    header = ("row " * engine.PREVIEW if long_header else "") + "private-suite-output\n"
+    assert (len(header) > engine.PREVIEW) is long_header
+    # Successful shell steps intentionally carry no explicit status line in the private CLI.
+    actions = [(shell, target, False)]
+    outputs = {0: header + unresolved}
+    if ending != "alone":
+        actions.extend([(shell, {**target, "directory": "private-other-scope"}, False),
+                        (shell, {"command": "npm test", "directory": target["directory"]}, False)])
+        outputs.update({1: header + passing, 2: "1 passed"})
+    if ending == "retry":
+        actions.append((shell, {**target, "timeout": 30000}, False))
+        outputs[3] = header + passing
+    _stream(ws, actions, claim + " Notes.", outputs=outputs)
+    run, _ = turn.drive(**{**args, "lang": lang})
+    captured = capsys.readouterr()
+    exposed = str([events, run.steps, run.answer, run.report, captured.out, captured.err])
+    for needle in ("private-suite-", "private-other-scope", "suite_issue", "empty_suite", unresolved, passing):
+        assert needle not in exposed
+    assert len(run.steps) == len(actions)
+    assert (claim in run.answer) is (ending == "retry")
+    assert bool(run.report.get("atelier_incomplete")) is (ending != "retry")
+    assert run.answer.endswith("Notes.")
+
+
+@pytest.mark.parametrize("reason", ["skipped", "conflict"])
+@pytest.mark.parametrize("stale", [False, True])
+def test_inflight_or_stale_pass_does_not_clear_new_suite_issue(reason, stale):
+    checks = turn._Checks()
+    shell = {"tool": "run_shell_command", "arguments": {"command": "node --test"}}
+    checks.observe(dict(shell, index=0, status="running"))
+    if not stale:
+        checks.observe(dict(shell, index=1, status="running"))
+    checks.observe(dict(shell, index=0, status="done", info={"work": {"exit": 0, "suite_issue": reason}}))
+    if stale:
+        checks.observe(dict(shell, index=1, status="running"))
+        checks.observe(dict(index=2, tool="edit", status="done"))
+    checks.observe(dict(shell, index=1, status="done", info={"work": {"exit": 0}}))
+    assert checks.unresolved_suite and not checks.empty_suite
+    assert "Tests to verify" in checks.notice("en")
+    assert "Tests à vérifier" in checks.notice("fr")
+    checks.observe(dict(shell, index=3, status="running"))
+    checks.observe(dict(shell, index=3, status="done", info={"work": {"exit": 0}}))
+    assert checks.ran_tests and not checks.unresolved_suite

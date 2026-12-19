@@ -282,7 +282,7 @@ def _call_id(value) -> str:
 _EXIT = re.compile(r"^(?:Command exited with code|Exit Code):[ \t]*(-?\d{1,5})\s*$", re.M)
 _EMPTY_SUITE = re.compile(
     r"(?:\b(?:ran 0 tests|no test(?:s| files) (?:found|ran|to run)|collected 0 items|0 passing|"
-    r"tests: 0 total)|(?:#|ℹ) tests 0)\b", re.I)
+    r"tests:[ \t]+0 total)|(?:#|ℹ) tests 0)\b", re.I)
 
 
 def empty_suite(text: str) -> bool:
@@ -517,6 +517,13 @@ class Mapper:
                                   "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh",
                                  runner_kind="private" if exit_code is not None or got["timed_out"] else None)  # fmt: skip
             info.update(runner={"remote": True}, work={"kind": "run", "ok": not failed, "exit": exit_code})
+            if self.on_tool_start is not None and not failed and exit_code == 0:
+                # The shortened, whitespace-normalized preview can lose the entire footer.
+                # Only a fixed reason code is passed to the private turn observer.
+                from birds.canvas.work_evidence import command_issue
+
+                if issue := command_issue(args.get("command"), text):
+                    info["work"]["suite_issue"] = issue
             if self.on_tool_start is not None and not failed and len(compact) > PREVIEW:
                 # The private Atelier adapter strips work metadata before publishing the step. Never
                 # extend its excerpt with the terminal's tail, which can include private project data.

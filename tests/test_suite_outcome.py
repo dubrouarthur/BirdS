@@ -103,3 +103,41 @@ def test_real_runner_exit_zero_can_mean_every_test_was_skipped(tmp_path, runner)
     report = subprocess.run(argv, cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, timeout=30, check=True).stdout
     assert record({}, cmd, report).get("suite_issue") == "skipped"
+
+
+@pytest.mark.parametrize(("cmd", "report", "outcome"), [
+    ("npx jest", "Test Suites: 1 failed, 1 passed, 2 total\nTests:       2 passed, 2 total", "conflict"),
+    ("npm test", "Test Suites: 1 failed, 1 total\nTests:       0 total", "conflict"),
+    ("jest", "Tests:       1 skipped, 1 todo, 2 total", "skipped"),
+    ("pnpm exec vitest run", "Test Files  1 failed | 1 passed (2)\nTests  1 passed (1)", "conflict"),
+    ("npm run test:unit", "Tests  3 passed (3)\nErrors  1 error", "conflict"),
+    ("vitest run", "Tests  2 skipped | 1 todo (3)", "skipped"),
+    ("cargo test", "test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out;", "skipped"),
+    ("cargo test", "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s",
+     "conflict"),
+])
+def test_additional_runner_summaries(cmd, report, outcome):
+    data = {}
+    last = record(data, cmd, report)
+    assert last["suite_issue"] == outcome
+    assert evidence.pending(data, "rev")[0]["status"] == outcome
+    assert evidence.retry(data, "revised", subdirectories=True) is None
+    assert evidence.command_issue("cd app && " + cmd, report) == outcome
+    assert not evidence.command_issue("echo " + cmd, report)
+    assert not evidence.command_issue(cmd + " || true", report)
+
+
+@pytest.mark.parametrize(("cmd", "report"), [
+    ("jest", "Tests:       1 skipped, 1 passed, 2 total"),
+    ("jest", "Tests:       1 skipped, 2 total"),
+    ("jest", "Tests:       1 skipped, 1 skipped, 2 total"),
+    ("jest", "Heading Tests: 2 failed, 2 total"),
+    ("pnpm exec vitest run", "Tests  2 passed | 1 todo (3)"),
+    ("pnpm test", "Errors occur when: 1 error"),
+    ("cargo test", "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;\n"
+                   "test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out;"),
+    ("python -m unittest", "Tests:       1 skipped, 1 total"),
+])
+def test_additional_runner_summaries_do_not_block_other_output(cmd, report):
+    assert not record({}, cmd, report).get("suite_issue")
+    assert not evidence.command_issue(cmd, report)

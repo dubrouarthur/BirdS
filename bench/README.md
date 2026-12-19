@@ -56,3 +56,21 @@ Contrôle de la version 26 en production avec le compte de recette Premium et un
 Ces contrôles synthétiques reproduisent deux défauts connus. Ils vérifient que Bird refuse d’écrire ailleurs si la cible est ambiguë et garde un contrôle ouvert si tous les tests sont ignorés ou si le bilan signale un échec malgré un code de sortie nul. Les 48 cas ne constituent pas des tâches indépendantes. [Graphe, code de mesure et deux CSV](https://github.com/dubrouarthur/Bird-Harness/blob/9a1083ef956e91f8cf8302f0619fcd94ed3da462/bench/campaign/guards/README.md).
 
 Aucune inférence ni dépense HF supplémentaire dans cette série. La dernière mesure avec Qwen reste celle de la version 27 sur quatre tâches, avec 10 réussites sur 12 essais. Aucun nouveau résultat sur le modèle ni rang officiel. La présélection communautaire complète de 411 essais, estimée à 35 USD, dépasse le budget de la campagne.
+
+## Série 29 · Vérifications dans l’Atelier et le moteur commun
+
+Le moteur interprète les bilans de Jest, Vitest et Cargo. Dans l’Atelier, l’analyse porte sur la fin du texte avant la réduction de l’aperçu à une seule ligne. Seule la catégorie du problème sert à préparer le message. Un succès dans un autre dossier ou une commande déjà en vol ne peut pas effacer l’alerte.
+
+| Panel fixe pour les deux versions | Version 28 | Version 29 |
+|---|---:|---:|
+| Moteur commun, 48 cas antérieurs | 48/48 | 48/48 |
+| Moteur commun, 8 bilans Jest et Vitest enregistrés | 6/8 | 8/8 |
+| Moteur commun, 10 bilans construits dont Cargo | 2/10 | 10/10 |
+| Total du moteur commun | 56/66 | 66/66 |
+| Adaptateur Atelier, simulations séparées | 12/36 | 36/36 |
+
+[Graphique, sorties et protocole des contrôles communs](https://github.com/dubrouarthur/Bird-Harness/blob/b7dc6d59511a523ce47bfea648b75be8d07668b6/bench/campaign/guards/runners.md). Les contrôles Atelier combinent trois outils avec deux langues, deux longueurs de sortie et trois suites possibles après un résultat non concluant. Les 12 cas de reprise valide réussissaient déjà. Les 24 autres pouvaient annoncer à tort la réussite. Le test vérifie aussi l’absence de contenu privé dans les événements à transmettre au client.
+
+Pour rejouer les 36 cas, utiliser le même fichier de test de la série 29 dans chaque copie, puis lancer `python -m pytest -q tests/test_atelier_turn.py -k test_atelier_zero_exit_needs`. La machine et les résultats des commandes sont simulés. Le traitement des événements est celui de l’application. Les quatre contrôles supplémentaires de concurrence et de changement de version sont exclus de ce tableau.
+
+Aucune dépense HF dans cette série. Ces mesures portent sur les décisions du harnais. Le dernier essai du modèle reste celui de la série 27. Aucun classement officiel ne peut être déduit de ces résultats.

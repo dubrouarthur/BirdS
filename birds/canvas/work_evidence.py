@@ -45,7 +45,7 @@ _DISCOVERY = re.compile(r"(?:^|\s)(?:--(?:version|help|collect-?only|co|fixtures
                         r"showConfig|listTests|list|dry-run|no-run|if-present)|-[hV])(?=\s|$)")
 # Same negative evidence as the separate Qwen CLI path, without importing its runtime.
 _EMPTY = re.compile(r"(?:\b(?:ran 0 tests|no test(?:s| files) (?:found|ran|to run)|collected 0 items|"
-                    r"0 passing|tests: 0 total)|(?:#|ℹ) tests 0)\b", re.I)
+                    r"0 passing|tests:[ \t]+0 total)|(?:#|ℹ) tests 0)\b", re.I)
 
 # Only literal test invocations in the isolated project runner. Preserve an optional
 # literal diagnostic prefix. No interpolations, writes, arbitrary scripts, custom
@@ -141,6 +141,53 @@ _UNIT_FAIL = re.compile(r"(?m)^FAILED \((?:[a-zA-Z ]+=\d+, )*(?:failures|errors|
 _NODE_TOTAL = re.compile(r"(?m)^(?:#|ℹ) (tests|pass|fail|skipped|todo|cancelled) (\d{1,9})[ \t]*$")
 
 
+_JS_COUNTS = re.compile(r"(\d{1,9}) (passed|failed|skipped|todo|pending|errors?|obsolete)")
+_JEST_TOTAL = re.compile(r"(Test Suites|Tests|Snapshots):\s+(.+?, )?(\d{1,9}) total")
+_VITEST_TOTAL = re.compile(r"(Test Files|Tests)\s+(.+?) \((\d{1,9})\)")
+_RUST_TOTAL = re.compile(r"test result: (ok|FAILED)\. (\d{1,9}) passed; (\d{1,9}) failed; (\d{1,9}) ignored;"
+                        r" \d+ measured; \d+ filtered out;(?: finished in [\d.]+s)?")
+
+
+def _other_issue(runner: str, text: str) -> str:
+    """Conservative footer checks for common JS runners and Rust test binaries."""
+    rust = runner == "cargo test"
+    if not rust and not (runner.endswith(("jest", "vitest")) or runner.startswith(("npm ", "yarn ", "pnpm ", "bun "))):
+        return ""
+    skipped = passed = 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        if len(line) > 320:
+            continue
+        if rust:
+            # Cargo runs multiple binaries. A final empty doctest is not an empty project.
+            row = _RUST_TOTAL.fullmatch(line)
+            if row:
+                if row[1] == "FAILED" or int(row[3]):
+                    return "conflict"
+                passed += int(row[2])
+                skipped += int(row[4])
+            continue
+        if re.fullmatch(r"Errors\s+[1-9]\d{0,8} errors?", line):
+            return "conflict"
+        row = _JEST_TOTAL.fullmatch(line) or _VITEST_TOTAL.fullmatch(line)
+        if not row or not row[2]:
+            continue
+        parts = re.split(r"\s*[,|]\s*", row[2].removesuffix(", "))
+        counts = {}
+        for part in parts:
+            match = _JS_COUNTS.fullmatch(part)
+            if not match or match[2] in counts:
+                break
+            counts[match[2]] = int(match[1])
+        else:
+            if counts.get("failed") or counts.get("error") or counts.get("errors"):
+                return "conflict"
+            if row[1] == "Tests" and sum(counts.values()) == int(row[3]):
+                passed += counts.get("passed", 0)
+                skipped += sum(counts.get(k, 0) for k in ("skipped", "todo", "pending"))
+    return "skipped" if skipped and not passed else ""
+
+
 def _suite_issue(runner: str, output: str) -> str:
     """Inspect footer lines only. Never retain test names, paths, or exception text."""
     text = _COLOR.sub("", output[-8192:]).replace("\r\n", "\n")
@@ -175,7 +222,27 @@ def _suite_issue(runner: str, output: str) -> str:
         if (counts.get("pass") == 0 and counts.get("fail") == 0 and counts.get("tests")
                 and counts.get("skipped", 0) + counts.get("todo", 0) == counts["tests"]):
             return "skipped"
+    else:
+        return _other_issue(runner, text)
     return ""
+
+
+def command_issue(command: str, output: str) -> str:
+    """Classify only negative reports from the final suite, before a UI clips its output.
+
+    The caller must independently verify a successful, foreground test invocation.
+    Never interpret a shell string as authorization to run or retry anything.
+    """
+    if not isinstance(command, str) or len(command) > 20_000:
+        return ""
+    suite = command.strip().rstrip(";").rsplit("&&", 1)[-1].strip()
+    wrapper = _ENV.match(suite)
+    if wrapper:
+        suite = suite[wrapper.end():]
+    match = _SUITE.match(suite)
+    if not match or _DISCOVERY.search(suite) or re.search(r"[;|\n&<>`]", suite):
+        return ""
+    return _suite_issue(" ".join(match["runner"].split()), output)
 
 
 def suite_notice(receipt: dict, lang: str) -> str:
@@ -220,8 +287,6 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
         return  # shell syntax can replace or hide the suite's exit status
     if receipt["exit"] or not receipt.get("ok"):
         row["status"] = "failed"
-    elif receipt.get("empty_suite") or _EMPTY.search(output):
-        row["status"] = "empty"
     elif wrapper and "$" in wrapper[0] and not _positive_summary(row["runner"], output):
         return  # the variable may expand to multiple words, zero exit alone is insufficient
     elif re.search(r"[;|\n&<>$`]", suite):
@@ -230,6 +295,8 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
         # Keep the real process exit and the suite outcome distinct. No automatic replay.
         row["status"] = receipt["suite_issue"] = issue
         return
+    elif receipt.get("empty_suite") or _EMPTY.search(output):
+        row["status"] = "empty"
     else:
         row["status"] = "ok"
     if not wrapper and replayable(receipt):

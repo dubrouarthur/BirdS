@@ -47,7 +47,7 @@ class _Checks:
         self._plans = {}
         self._foreground = {}
         self._revision = 0
-        self._empty_suites = {}
+        self._suite_issues = {}
         self._shell_edits = set()
         self.flow = []  # Turn-local only; consumed on the final snapshot.
         self._ambiguous = []  # One boolean per flow. No additional copy of typed inputs.
@@ -61,7 +61,26 @@ class _Checks:
 
     @property
     def empty_suite(self):
-        return bool(self._empty_suites)
+        return any(reason == "empty" for _, reason in self._suite_issues.values())
+
+    @property
+    def unresolved_suite(self):
+        return bool(self._suite_issues)
+
+    def suite_notice(self, lang):
+        from birds.canvas import work_evidence
+
+        reasons = {reason for _, reason in self._suite_issues.values()}
+        notes = []
+        if "empty" in reasons:
+            notes.append("Au moins une commande de test n’a exécuté aucun test." if lang != "en" else
+                         "At least one test command ran no tests.")
+        for reason in ("skipped", "conflict"):
+            if reason in reasons:
+                label = "Tests à vérifier" if lang != "en" else "Tests to verify"
+                detail = work_evidence.suite_notice({"suite_issue": reason}, "en" if lang == "en" else "fr")
+                notes.append(f"{label} — {detail}.")
+        return " ".join(notes)
 
     @staticmethod
     def _key(event, *, complete=False):
@@ -131,11 +150,11 @@ class _Checks:
                 if changes:
                     self._shell_edits.add(i)
                 if runs or tests:
-                    self._foreground[i] = runs, tests, self._revision, self._empty_suites.get(key)
+                    self._foreground[i] = runs, tests, self._revision, self._suite_issues.get(key)
             return
         key, prior = self.pending.pop(i, ((tool, i), None))
         work = (event.get("info") or {}).get("work") or {}
-        runs, tests, revision, prior_empty = self._foreground.pop(i, (False, None, None, None))
+        runs, tests, revision, prior_issue = self._foreground.pop(i, (False, None, None, None))
         current = revision == self._revision and not event.get("code")
         can_verify = (runs and current and type(work.get("exit")) is int and work["exit"] == 0
                       and work.get("ok", True) is True)
@@ -174,11 +193,14 @@ class _Checks:
                 # Suite identity includes the working directory. Running a different suite or completing
                 # one already in flight cannot undo an empty discovery, even after an intervening edit.
                 empty = work["empty_suite"] if "empty_suite" in work else engine.empty_suite(event.get("preview") or "")
-                if empty:
-                    self._empty_suites[key] = i
+                reason = work.get("suite_issue")
+                if empty or reason in ("skipped", "conflict"):
+                    # Match both the suite and its generation. A different or already-running pass
+                    # cannot settle a new problem in this directory.
+                    self._suite_issues[key] = i, reason if reason in ("skipped", "conflict") else "empty"
                     can_verify = self.ran_tests = self.ran_command = False
-                elif prior_empty is not None and self._empty_suites.get(key) == prior_empty:
-                    del self._empty_suites[key]
+                elif prior_issue is not None and self._suite_issues.get(key) == prior_issue:
+                    del self._suite_issues[key]
             elif tests and revision == self._revision:
                 # A masked retry cannot borrow an earlier successful suite's exit status.
                 self.ran_tests = self.ran_command = False
@@ -187,7 +209,7 @@ class _Checks:
             # A success already in flight at the time of failure is not a retry.
             # A bare legacy "done" can acknowledge a retry, but is never evidence of tests passing.
             retry = tests is None or can_verify or (runs and current and "info" not in event)
-            if prior and retry and self.failures.get(key) == prior and key not in self._empty_suites:
+            if prior and retry and self.failures.get(key) == prior and key not in self._suite_issues:
                 del self.failures[key]
                 self.recovered = True
         if i in self._plans:
@@ -246,9 +268,9 @@ class _Checks:
             lines.append("Le résultat d’une action reste inconnu." if fr else "An action returned no result.")
         if denied:
             lines.append("Une action n’a pas été autorisée." if fr else "An action was not authorized.")
-        if self.empty_suite and lines:
-            lines.append("Une commande de test n’a exécuté aucun test." if fr else "A test command ran no tests.")
-        if self.recovered and not lines and not self.empty_suite:
+        if self.unresolved_suite:
+            lines.append(self.suite_notice(lang))
+        if self.recovered and not lines:
             lines.append("Les étapes en échec ont réussi après un nouvel essai." if fr else
                          "Previously failed steps succeeded on retry.")
         return " ".join(lines)
@@ -1114,11 +1136,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         # that differ from the machine in resend, including server-side page splits.
         # Only the later browser check can still cover this exact Git tree.
         changed_at_save = bool(result.saved and result.saved.resend)
-        if result.ok and checks.empty_suite and not (issue or save_note or reason):
+        if result.ok and checks.unresolved_suite and not (issue or save_note or reason):
             reason = "unverified"
-            warning = ("Au moins une commande de test n’a exécuté aucun test." if lang != "en" else
-                       "At least one test command ran no tests.")
-            notice = " ".join(filter(None, (notice, warning)))
         if result.ok and not (issue or save_note or reason) and (not checks.ran_tests or changed_at_save):
             reviewed = _without_verdict(run.answer, unsaved=False, only_unverified=True,
                                         page_checked=bool(page and page["checked"]),
