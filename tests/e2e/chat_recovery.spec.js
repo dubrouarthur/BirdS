@@ -149,8 +149,26 @@ async function popup(browser, lang, status) {
   assert.equal(await dialog.getAttribute("aria-labelledby"), "bp-title");
   assert.ok(await play.evaluate(el => el === document.activeElement));
   await page.keyboard.press("Escape");
-  c.status = "ready";
-  await page.locator("#model-status [data-check-model]").click();
+  const check = page.locator("#model-status [data-check-model]");
+  await check.focus();
+  // Refresh the catalogue with the identical outage. The focused control
+  // must survive while the status and the available actions stay the same.
+  const probe = page.waitForResponse("**/api/health");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await (await probe).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await check.evaluate(el => el === document.activeElement), "background refresh lost Check focus");
+  // A scheduled health probe can otherwise remove the button before click.
+  // Keep the mock offline until a real click starts or joins a health check.
+  let release;
+  c.hold = new Promise(resolve => { release = resolve; });
+  try {
+    await check.click();
+    c.status = "ready";
+  } finally {
+    c.hold = null;
+    release();
+  }
   await page.locator("#model-status").waitFor({ state: "hidden" });
   await page.fill("#composer-input", "Message à envoyer");
   assert.equal(c.posts.length, 0);

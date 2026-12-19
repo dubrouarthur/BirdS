@@ -2681,6 +2681,13 @@ class Loop:
         cfg = self.agent.cfg
         wall = float(getattr(cfg, "runner_wall_s", 0) or 0) or float(getattr(cfg, "python_wall_s", 30) or 30)
         want = args.get("timeout_s")
+        if "timeout_s" not in args and getattr(tool, "name", "") == "project_run":
+            # Use the worker's declared default, not its largest allowed explicit timeout.
+            # Only the host sets tool metadata. Other runners keep their conservative bound.
+            metadata = getattr(tool, "info", None)
+            default = metadata.get("run_default_s") if isinstance(metadata, dict) else None
+            if type(default) is int and default > 0:
+                want = default
         if isinstance(want, int | float) and not isinstance(want, bool):
             wall = max(5.0, min(float(want), wall))
         return wall + 10.0

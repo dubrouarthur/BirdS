@@ -8,21 +8,26 @@ const fast = "bird-35b-fast";
 const caps = { images: "native", context_tokens: 163840, effort: true, thinking: true, tools: true };
 
 async function checkLevel(menu, expected) {
-  const level = menu.locator('[data-act="reasoning"] .md-level');
-  assert.equal((await level.innerText()).trim(), expected);
-  const geometry = await level.evaluate(el => {
+  // A health refresh can replace all rows between Playwright calls. Inspect
+  // the current label and geometry together, starting from the stable dialog.
+  const geometry = await menu.evaluate(dialog => {
+    const labels = dialog.querySelectorAll('[data-act="reasoning"] .md-level');
+    if (labels.length !== 1) throw new Error("Expected one reasoning label");
+    const el = labels[0];
     const text = document.createRange();
     text.selectNodeContents(el.firstChild);
     const label = text.getBoundingClientRect();
     const arrow = el.querySelector(".icon").getBoundingClientRect();
     const row = el.closest("button").getBoundingClientRect();
     return {
+      label: el.innerText.trim(),
+      visible: label.width > 0 && label.height > 0 && arrow.width > 0 && arrow.height > 0,
       lines: text.getClientRects().length,
       fits: label.left >= row.left && label.right <= arrow.left + 1 && arrow.right <= row.right,
       aligned: Math.abs((label.top + label.bottom - arrow.top - arrow.bottom) / 2) < 3,
     };
   });
-  assert.deepEqual(geometry, { lines: 1, fits: true, aligned: true }, expected);
+  assert.deepEqual(geometry, { label: expected, visible: true, lines: 1, fits: true, aligned: true }, expected);
 }
 
 async function check(browser, width, lang, paused, choice) {

@@ -174,11 +174,40 @@ def run(a):
 def main(name,a):
     if name=='head':return {}
     if name=='git_receipt':
-        # Read only. No path, command, ref name or flags come from the agent.
+        # Read-only receipt. Only the host may specify a literal, project-relative path.
+        # Repo data, branch names and file contents never go into diagnostics.
         def git(*args):
             return subprocess.check_output(
                 ['git','--no-optional-locks','-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null',*args],
                 timeout=4,stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        def scope(base,oid,contract):
+            # Compare regular committed blobs. An unrelated change, deletion,
+            # symlink or permission-only change does not deliver file content.
+            path=contract['path']
+            def entry(commit):
+                raw=git('--literal-pathspecs','ls-tree','-z','--full-tree',commit,'--',path)
+                if not raw:return None,None
+                info,actual=raw.rstrip(b'\0').split(b'\t',1)
+                if actual!=path.encode():raise ValueError('unexpected path')
+                mode,kind,digest=info.split()
+                return mode,digest.decode('ascii')
+            old_mode,before=entry(base)
+            mode,blob=entry(oid)
+            if mode not in (b'100644',b'100755') or blob==before:return 'absent'
+            if contract.get('only'):
+                # An exclusion also hides descendants of a former directory.
+                if old_mode==b'040000':return 'extra'
+                # The path is never interpreted as an option, pattern or ref.
+                try:
+                    git('diff-tree','--quiet','--no-ext-diff','--no-textconv','--no-renames',
+                        '--ignore-submodules=none','-r',base,oid,'--',':(top,exclude,literal)'+path)
+                except subprocess.CalledProcessError as e:
+                    if e.returncode==1:return 'extra'
+                    raise
+            if 'contains' in contract:
+                if int(git('cat-file','-s',blob))>1024*1024:return 'unknown'
+                if contract['contains'].encode() not in git('cat-file','blob',blob):return 'content'
+            return 'ok'
         try:
             oid=git('rev-parse','--verify','HEAD^{commit}').decode().strip()
             branch=git('branch','--show-current').decode().strip()
@@ -194,7 +223,8 @@ def main(name,a):
             rows=refs.splitlines()
             if len(rows)>1024:return dict(status='unknown')
             branches={hashlib.sha256(k).hexdigest():v.decode('ascii') for k,v in (row.rsplit(b' ',1) for row in rows)}
-            return dict(status='dirty' if dirty else 'clean',oid=oid,branch=branch,changed=changed,
+            scope_status=scope(base,oid,a['contract']) if base and a.get('contract') else None
+            return dict(status='dirty' if dirty else 'clean',oid=oid,branch=branch,changed=changed,scope=scope_status,
                         branches=branches,ref=hashlib.sha256(branch.encode()).hexdigest())
         except (OSError,ValueError,subprocess.SubprocessError):return dict(status='unknown')
 
@@ -359,7 +389,7 @@ class Project:
             name = spec["function"]["name"]
             items.append(ExtraTool(name, spec, lambda args, n=name: self.execute(n, args), risk=risk,
                                    label=name, origin="project", read_only=risk == "read", sandboxed=True,
-                                   info={"atelier": True}))
+                                   info={"atelier": True, **({"run_default_s": 60} if name == "project_run" else {})}))
         return items
 
 
@@ -559,6 +589,24 @@ def commit_requested(task):
         r"|committ?e (?:les|tes|tout)\b)", text))
 
 
+def _git_contract(value):
+    """Validate a host-supplied single-file postcondition, never a permission to write."""
+    if not isinstance(value, dict) or set(value) - {"path", "only", "contains"}:
+        raise ValueError("Invalid Git delivery contract.")
+    path = value.get("path")
+    if (not isinstance(path, str) or not path.isprintable() or len(path.encode()) > 1024
+            or "\\" in path or re.match(r"^[A-Za-z]:", path)
+            or any(part.lower() in {"", ".", "..", ".git"} for part in path.split("/"))):
+        raise ValueError("Expected a literal repository-relative Git path.")
+    if not isinstance(value.get("only", False), bool):
+        raise ValueError("Expected a boolean only flag.")
+    if "contains" in value:
+        text = value["contains"]
+        if not isinstance(text, str) or not text.strip() or len(text.encode()) > 4096:
+            raise ValueError("Expected a non-empty UTF-8 literal of at most 4096 bytes.")
+    return dict(value)
+
+
 def office_target(task):
     """Recognize only explicit requests to create one simple Office file in the project root."""
     verb = r"(?:create|generate|produce|write|crée|créer|génère|générer|produis|rédige)"
@@ -578,12 +626,15 @@ def office_target(task):
 
 def session(task, *, model, effort, transport, prefix, trajectory=None, max_steps=40, max_output_tokens=8192,
             context_window=65536, seconds=1200, verbose=False, external_limits=False, review_checkpoints=False,
-            delivery_checkpoints=False):
+            delivery_checkpoints=False, git_contract=None):
     from birds.canvas import work, work_evidence
     from birds.harness.agent import Agent
     from birds.harness.config import Config
     from birds.standalone_trace import Trajectory
 
+    if git_contract is not None and not commit_requested(task):
+        raise ValueError("A delivery check requires an explicit request to commit.")
+    contract = _git_contract(git_contract) if git_contract is not None else None
     records = Trajectory(trajectory, task, model) if trajectory else []
     project = Project(prefix, records)
     tools = project.tools()
@@ -594,7 +645,10 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
         from birds.harness import guard
 
         try:
-            return project.rpc("git_receipt", {"base": base} if base else {})
+            args = {"base": base} if base else {}
+            if base and contract:
+                args["contract"] = contract
+            return project.rpc("git_receipt", args)
         except guard.ToolError:
             return {"status": "unknown"}
 
@@ -618,6 +672,12 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
                 return "The starting branch changed. Report this and do not reset or rewrite history."
         if current["status"] == "dirty":
             return "Working tree changes remain outside the commit. Review their scope."
+        if contract and current.get("scope") != "ok":
+            return {
+                "absent": "The requested regular file has no committed content change.",
+                "extra": "The committed diff includes additional paths. Report this without resetting or rewriting history.",
+                "content": "The committed file lacks the required literal.",
+            }.get(current.get("scope"), "Cannot verify the requested Git file contract.")
         return ""
 
 
