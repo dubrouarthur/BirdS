@@ -1,0 +1,175 @@
+#!/usr/bin/python3 -I
+"""Atelier session only. Convert two project-relative files without shell interpolation or downloads."""
+import errno
+import json
+import os
+import re
+import resource
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+LIMIT = 2_000_000  # project file limit (birds.canvas.gitrepo)
+TIMEOUT = 250  # leave time for the 300-second caller to recover the result
+PATH = "/usr/local/bin:/usr/bin:/bin"
+TEXT = {"md": "markdown-raw_tex-raw_html", "html": "html", "htm": "html", "rst": "rst", "txt": "plain"}
+OFFICE = ({"docx", "odt"}, {"xlsx", "ods", "csv"}, {"pptx", "odp"})
+IMAGE = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png", "webp": "webp", "gif": "gif"}
+AUDIO = {"mp3", "wav", "ogg", "m4a"}
+VIDEO = {"webm", "mkv", "mp4", "mov"}
+
+
+class Refused(Exception):
+    pass
+
+
+def project_file(name):
+    parts = name.split("/")
+    if (len(name) > 240 or len(parts) > 16 or re.search(r'[\x00-\x1f\x7f\\:*?"<>|]', name)
+            or any(p.lower() in ("", ".", "..", ".git") or p.strip() != p for p in parts)):
+        raise Refused("Use two relative project paths.")
+    path = Path(name)
+    if any(p.is_symlink() for p in (path, *path.parents)) or not path.parent.is_dir():
+        raise Refused("Use existing project directories without symlinks.")
+    return path
+
+
+def isolate():
+    # Keep the runner's filesystem and process jail. Also deny network sockets even
+    # when this particular session has web access. Local LibreOffice IPC uses AF_UNIX.
+    import ctypes as c
+    import socket
+
+    class Match(c.Structure):
+        _fields_ = [("arg", c.c_uint), ("op", c.c_uint), ("a", c.c_uint64), ("b", c.c_uint64)]
+
+    sec = c.CDLL("libseccomp.so.2")
+    sec.seccomp_init.restype = c.c_void_p
+    ctx = c.c_void_p(sec.seccomp_init(0x7fff0000))  # SCMP_ACT_ALLOW
+    nr = sec.seccomp_syscall_resolve_name(b"socket")
+    if not ctx or nr < 0:
+        raise Refused("Offline isolation unavailable.")
+    match = Match(0, 1, socket.AF_UNIX, 0)  # SCMP_CMP_NE
+    if sec.seccomp_rule_add_array(ctx, 0x50000 | errno.EPERM, nr, 1, c.byref(match)) or sec.seccomp_load(ctx):
+        raise Refused("Offline isolation unavailable.")
+    sec.seccomp_release(ctx)
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    maximum = min([16_000_000] + [n for n in (soft, hard) if n != resource.RLIM_INFINITY])
+    resource.setrlimit(resource.RLIMIT_FSIZE, (maximum, maximum))
+
+
+def valid(path, ext):
+    if not path.is_file() or path.is_symlink() or not 0 < path.stat().st_size <= LIMIT:
+        return False
+    data = path.read_bytes()
+    if ext in TEXT or ext == "csv":
+        return b"\0" not in data and bool(data.decode().strip())
+    if ext in {"docx", "xlsx", "pptx", "odt", "ods", "odp"}:
+        part = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
+        with zipfile.ZipFile(path) as archive:
+            return (part.get(ext, "content.xml") in archive.namelist()
+                    and sum(i.file_size for i in archive.infolist()) <= 50_000_000 and not archive.testzip())
+    if ext == "pdf":
+        return data.startswith(b"%PDF-") and b"%%EOF" in data[-1024:]
+    if ext in {"mp4", "mov", "m4a"}:
+        return data[4:8] == b"ftyp"
+    if ext in {"webp", "wav"}:
+        return data[:4] == b"RIFF" and data[8:12] == (b"WEBP" if ext == "webp" else b"WAVE")
+    magic = {"png": b"\x89PNG\r\n\x1a\n", "jpeg": b"\xff\xd8\xff", "jpg": b"\xff\xd8\xff", "gif": b"GIF8",
+             "mp3": (b"ID3", b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"), "ogg": b"OggS",
+             "mkv": b"\x1aE\xdf\xa3", "webm": b"\x1aE\xdf\xa3"}
+    return data.startswith(magic[ext])
+
+
+def convert(root, src, dst, deadline):
+    env = {"HOME": str(root), "TMPDIR": str(root), "PATH": PATH, "LANG": "C.UTF-8", "SAL_USE_VCLPLUGIN": "svp"}
+
+    def run(name, *args):
+        program = shutil.which(name, path=PATH)
+        if not program:
+            raise Refused(name + " unavailable on this machine.")
+        with subprocess.Popen([program, *args], env=env, cwd=root, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True) as proc:
+            try:
+                status = proc.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                raise Refused("Conversion timed out.") from None
+        if status:
+            raise Refused(name + " could not convert this input.")
+        return name
+
+    source, output = "input." + src, "result." + dst
+    if src in TEXT and dst in TEXT:
+        tool = run("pandoc", "--sandbox", "-f", TEXT[src] if src != "txt" else TEXT["md"], "-t", TEXT[dst], source, "-o", output)
+    elif src in IMAGE and dst in IMAGE:
+        run("magick" if shutil.which("magick", path=PATH) else "convert", "-limit", "area", "32MP",
+            IMAGE[src] + ":" + source + "[0]", "-strip", IMAGE[dst] + ":" + output)
+        tool = "imagemagick"
+    elif (src in AUDIO | VIDEO and dst in AUDIO) or (src in VIDEO and dst in VIDEO):
+        tool = run("ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                   "-format_whitelist", "wav,mp3,ogg,mov,matroska,webm", "-i", source,
+                   "-map_metadata", "-1", "-threads", "2", output)
+    elif src == "pdf" and dst == "txt":
+        tool = run("pdftotext", "-layout", source, output)
+    elif ((src in TEXT and dst in {"pdf", "docx", "odt"})
+          or any(src in family and (dst in family or dst == "pdf") for family in OFFICE)):
+        if src in TEXT:
+            run("pandoc", "--sandbox", "-f", TEXT[src] if src != "txt" else TEXT["md"], "-t", "html", source, "-o", "report.html")
+            source = "report.html"
+            if re.search(rb"<(?:img|object|iframe|link|style|script|embed|video|audio)\b|url\s*\(",
+                         (root / source).read_bytes(), re.I):
+                raise Refused("Use self-contained text without linked resources.")
+        fmt = "csv:Text - txt - csv (StarCalc):44,34,76" if dst == "csv" else dst
+        run("libreoffice" if shutil.which("libreoffice", path=PATH) else "soffice",
+            "-env:UserInstallation=" + (root / "profile").as_uri(), "--headless", "--norestore",
+            "--convert-to", fmt, "--outdir", ".", source)
+        output = Path(source).stem + "." + dst
+        tool = "libreoffice"
+    else:
+        raise Refused("Unsupported conversion.")
+    return tool, root / output
+
+
+def main(args):
+    if len(args) != 2:
+        raise Refused("Usage: bird-convert SOURCE OUTPUT")
+    source, output = map(project_file, args)
+    src, dst = (path.suffix[1:].lower() for path in (source, output))
+    if not src or not dst or src == dst or (output.exists() and output.samefile(source)):
+        raise Refused("Use two different formats.")
+    if not source.is_file() or not 0 < source.stat().st_size <= LIMIT:
+        raise Refused("Missing, empty or oversized project file.")
+    start = time.monotonic()
+    isolate()
+    with tempfile.TemporaryDirectory(dir=output.parent.resolve(), prefix=".bird-convert-") as directory:
+        root = Path(directory)
+        with os.fdopen(os.open(source, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise Refused("Use a regular file.")
+            data = stream.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise Refused("Project file too large.")
+        (root / ("input." + src)).write_bytes(data)
+        tool, result = convert(root, src, dst, start + TIMEOUT)
+        if not valid(result, dst):
+            raise Refused("Missing, invalid or oversized conversion result.")
+        os.replace(result, output)
+    return {"ok": True, "tool": tool, "ms": round(1000 * (time.monotonic() - start))}
+
+
+if __name__ == "__main__":
+    try:
+        info = main(sys.argv[1:])
+    except Refused as exc:
+        info = {"ok": False, "error": str(exc)}
+    except Exception:
+        info = {"ok": False, "error": "Could not safely convert this project file."}
+    print("BIRD-CONVERT " + json.dumps(info))
+    sys.exit(0 if info["ok"] else 1)

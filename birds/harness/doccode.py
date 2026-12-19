@@ -538,6 +538,18 @@ def _pct_precision(request: str, previous: dict) -> int:
     return {"0": 0, "zéro": 0, "zero": 0, "deux": 2, "two": 2, "2": 2}.get(match[1], 1)
 
 
+def _check_workbook(data, manifest):
+    from birds.harness import workbook_evidence
+
+    try:
+        issue = workbook_evidence.issue(data, manifest)
+    except Exception:  # noqa: BLE001 - do not expose parser details to the model
+        issue = ("unreadable", "The saved workbook could not be verified.")
+    if issue:
+        raise guard.ToolError(f"No file was delivered. {issue[1]} Correct the workbook, keep the requested "
+                              "sheets and charts and call make_excel again with Book.save() as the final step.")
+
+
 def run(agent, args: dict, run_, ctx, kind: str) -> str:
     from birds.harness import docrender, officetools, runner
 
@@ -579,6 +591,7 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     if not code.strip():
         raise guard.ToolError(f"give the {k['what']}'s script in `code`")
     if kind == "xlsx" and base is not None and code.strip() == base[3].strip() and not args.get("pdf"):
+        _check_workbook(base[5], base[4])
         return _show_again(ctx, base)  # « ajoute une ligne Total » to a workbook that has one: shown as it is
     if kind == "docx" and base is None and not edits and not st["runs"]:
         code = deckcode.finish_draft(ctx, code, word=True)
@@ -646,6 +659,7 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         raise guard.ToolError(f"the script ran but no {k['what']} came out (" + "; ".join(bad or [
             f"no {k['manifest']}"])[:300] + "): end the script with save()")  # fmt: skip
     if kind == "xlsx":
+        _check_workbook(data, manifest)
         manifest["pct_precision"] = precision
     risky = package_problems(data, kind)
     if risky:

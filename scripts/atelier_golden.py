@@ -105,10 +105,10 @@ def web_tar() -> bytes:
 
 def toolbox_tar() -> bytes:
     """``deploy/atelier/toolbox`` as a tar, reproducible (the commands keep their mode)."""
-    if not (TOOLBOX / "install.sh").is_file():
-        # never an empty archive: a checkpoint named « -toolbox » without its commands would be handed to accounts
-        raise SystemExit("deploy/atelier/toolbox is missing from this checkout (it was never committed): --toolbox "
-                         "and --engine need it. Run from the working copy that holds it, and commit the folder.")
+    needed = ("install.sh", "check.py", "bird-shot.cjs", "bird-convert")
+    missing = [name for name in needed if not (TOOLBOX / name).is_file() or (TOOLBOX / name).is_symlink()]
+    if missing:
+        raise SystemExit("Incomplete deploy/atelier/toolbox, missing required sources: " + ", ".join(missing))
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for f in sorted(TOOLBOX.rglob("*")):
@@ -219,6 +219,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     a.toolbox = a.toolbox or a.engine
     a.chromium = a.chromium or a.toolbox
+    # Assemble before allocating a billable machine and reuse the exact bytes for upload.
+    toolbox = toolbox_tar() if a.toolbox else None
     import httpx
 
     drv = railway.RailwayDriver(os.environ.get(railway.TOKEN_VAR) or "proxy-injected", a.environment, region=a.region,
@@ -246,7 +248,7 @@ def main(argv=None) -> int:
             upload(drv, sid, "/opt/bird-runner/web.tar", web_tar())
             run(drv, sid, "cd /opt/bird-runner && tar -xf web.tar && rm web.tar")
         if a.toolbox:
-            upload(drv, sid, "/opt/bird-atelier/toolbox.tar", toolbox_tar())
+            upload(drv, sid, "/opt/bird-atelier/toolbox.tar", toolbox)
             run(drv, sid, "rm -rf /opt/bird-atelier/toolbox && mkdir -p /opt/bird-atelier/toolbox && cd /opt/bird-atelier/toolbox "
                           "&& tar -xf ../toolbox.tar && rm ../toolbox.tar")  # fmt: skip
         out["copy_s"] = round(time.monotonic() - t, 1)

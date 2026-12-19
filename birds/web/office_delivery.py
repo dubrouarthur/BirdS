@@ -17,6 +17,7 @@ from birds.engine import catalog, execute, store
 from birds.envs import public_web
 from birds.harness import guard
 from birds.harness.agent import Step
+from birds.harness.office_evidence import content_issue as _content_issue
 from birds.harness.tools.files import read_sources
 
 _NATIVE = {"make_deck": ("pptx", "deck"), "make_word": ("docx", "document"), "make_excel": ("xlsx", "workbook")}
@@ -47,50 +48,6 @@ def missing_pdf(tool, info, text, lang):
     return note + newline + checks
 
 
-def _content_issue(data, ext, manifest, meta, lang="en") -> tuple[str, str] | None:
-    """Opening an Office package does not prove its body is populated. Ignore headers, notes and previews."""
-    fr = lang == "fr"
-
-    def populated(root):
-        for node in root.iter():
-            if not isinstance(node.tag, str):
-                continue
-            tag = node.tag.rsplit("}", 1)[-1]
-            if tag == "t" and (node.text or "").replace("\u200b", "").replace("\ufeff", "").strip():
-                return True
-            if tag in {"blip", "imagedata", "chart", "custGeom", "cxnSp", "relIds"}:
-                return True  # A photo, chart or diagram can be the whole content.
-        return False
-
-    if ext == "docx":
-        from docx import Document
-
-        if not populated(Document(BytesIO(data)).element.body):
-            return "empty", "Le corps du document est vide." if fr else "The document body is empty."
-    elif ext == "pptx":
-        from pptx import Presentation
-
-        slides = Presentation(BytesIO(data)).slides
-        body = [populated(slide.element) for slide in slides]
-        if not any(body):
-            return "empty", "Toutes les diapositives sont vides." if fr else "All slides are empty."
-        planned = manifest.get("slides") or []
-        n = len(slides)
-        if n != len(planned):
-            plural = "s" if n > 1 else ""
-            return "incomplete", (f"Le fichier contient {n} diapositive{plural} au lieu de {len(planned)}."
-                                  if fr else f"The file contains {n} slide{plural} instead of {len(planned)}.")
-        if n != meta.get("slides"):
-            return "incomplete", ("Le nombre de diapositives diffère du nombre annoncé."
-                                  if fr else "The slide count differs from the reported count.")
-        # A deliberately blank separator is fine. A missing slide with a declared title is not.
-        for i, (present, slide) in enumerate(zip(body, planned, strict=True), 1):
-            if not present and slide.get("title"):
-                return "incomplete", (f"La diapositive {i} est vide malgré son titre annoncé."
-                                      if fr else f"Slide {i} is empty despite its planned title.")
-    return None
-
-
 def preview_digest(tool, data, meta, preview):
     """Bind the action, checks, ordered pages and captions to the download inside the sealed call record."""
     digest = hashlib.sha256(hashlib.sha256(data).digest())
@@ -118,8 +75,10 @@ def draft_issue(tool, info, files, workspace, lang) -> tuple[str, str] | None:
         data = (workspace / path).read_bytes()
         officemap.check_zip(data)
         manifest = {}
-        if ext == "pptx":
-            embedded = deckcode.embedded(data)
+        if ext in ("pptx", "xlsx"):
+            from birds.harness import doccode
+
+            embedded = (deckcode if ext == "pptx" else doccode).embedded(data)
             if not embedded:
                 raise ValueError
             manifest = embedded[1]
@@ -324,7 +283,7 @@ def _read(db, row):
             continue
         # A draft refused by the MCP content check remains available to its writer for revision.
         # Verify it independently and retain the precise issue, never the download or its PDF.
-        refused = (rec["status"] == "error" and tool in ("make_word", "make_deck")
+        refused = (rec["status"] == "error" and tool in _NATIVE
                    and step.get("error") in ("office_empty", "office_incomplete"))
         if ((not refused and (rec["status"] != "done" or step.get("error")))
                 or step["decision"] not in ("allow", "confirmed")):

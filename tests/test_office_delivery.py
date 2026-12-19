@@ -72,13 +72,24 @@ def _write(ctx, tool, render, pdf, content, base=None, seconds=1):
         return deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, defects, base, seconds)
     elif tool == "make_excel":
         wb = Workbook()
-        wb.active.append(["Ville", "Loyer"])
-        wb.active.append(["Paris", 28])
+        manifest = {"title": "Loyers"}
+        if content == "empty":
+            wb.active["A1"] = " \u200b\xa0"
+            wb.active["C5"].number_format = "0.00"
+            wb.create_sheet("private").sheet_state = "hidden"
+            wb["private"]["A1"] = "Invisible"
+        else:
+            wb.active.append(["Ville", "Loyer"])
+            wb.active.append(["Paris", 28])
+        if content == "missing_sheet":
+            manifest["sheets"] = [{"name": "Sheet"}, {"name": "private"}]
+        if content == "missing_chart":
+            manifest["charts"] = 1
         wb.save(raw)
         rendered = docrender.Rendered(pdf=b"%PDF-1.6\n%%EOF" if pdf else b"")
         if content == "rendered":
             rendered = docrender.Rendered(images, pages=1)
-        return doccode._deliver(ctx, "xlsx", "private script", raw.getvalue(), {"title": "Loyers"},
+        return doccode._deliver(ctx, "xlsx", "private script", raw.getvalue(), manifest,
                                 rendered, [], base, 1, [], pdf)
     else:
         doc = Document()
@@ -157,6 +168,57 @@ def test_native_workbook_rebuilds_an_excerpt_without_claiming_a_render(turn):
     assert not run.steps[0].info["workbook"]["rendered"]
 
 
+@pytest.mark.parametrize("value", [0, False, "=SUM(1,2)", "Paris"])
+def test_workbook_evidence_keeps_single_cells_without_a_formula_cache(value):
+    wb = Workbook()
+    wb.active["A1"] = value
+    data = BytesIO()
+    wb.save(data)
+    assert office_delivery._content_issue(data.getvalue(), "xlsx", {}, {}) is None
+
+
+def test_native_chart_must_be_on_the_declared_sheet_and_have_a_series():
+    from openpyxl.chart import BarChart, Reference
+
+    from birds.harness import guard
+
+    wb = Workbook()
+    source = wb.active
+    source["A1"], source["A2"] = 20, 30
+    source.sheet_state = "hidden"
+    dashboard = wb.create_sheet("Dashboard")
+    chart = BarChart()
+    dashboard.add_chart(chart, "A1")
+
+    def saved():
+        data = BytesIO()
+        wb.save(data)
+        return data.getvalue()
+
+    manifest = {"charts": 1, "sheets": [{"name": "Dashboard", "blocks": [{"kind": "chart"}]}]}
+    with pytest.raises(guard.ToolError, match="declared chart is missing"):
+        doccode._check_workbook(saved(), manifest)
+    chart.add_data(Reference(source, min_col=1, min_row=1, max_row=2))
+    data = saved()
+    doccode._check_workbook(data, manifest)
+    assert office_delivery._content_issue(data, "xlsx", manifest, {}) is None
+    manifest["sheets"][0]["name"] = source.title
+    with pytest.raises(guard.ToolError, match="declared chart is missing"):
+        doccode._check_workbook(data, manifest)
+
+
+def test_workbook_with_a_visible_picture_is_not_empty():
+    from openpyxl.drawing.image import Image as Picture
+
+    wb = Workbook()
+    png = BytesIO()
+    Image.new("RGB", (18, 12), "orange").save(png, "PNG")
+    wb.active.add_image(Picture(png), "B2")
+    data = BytesIO()
+    wb.save(data)
+    assert office_delivery._content_issue(data.getvalue(), "xlsx", {}, {}) is None
+
+
 @pytest.mark.parametrize("repair", [True, False])
 def test_last_writer_result_per_format_drives_all_notices(turn, repair):
     from birds.web import office_turn
@@ -182,6 +244,8 @@ def test_last_writer_result_per_format_drives_all_notices(turn, repair):
 
 @pytest.mark.parametrize(("writer", "content", "issue"), [
     ("make_word", "empty", "empty"), ("make_deck", "empty", "empty"),
+    ("make_excel", "empty", "empty"), ("make_excel", "missing_sheet", "incomplete"),
+    ("make_excel", "missing_chart", "incomplete"),
     ("make_deck", "incomplete", "incomplete"), ("make_deck", "title_missing", "incomplete"),
 ])
 def test_unusable_package_cannot_hide_a_valid_peer_or_publish_its_own_pdf(turn, writer, content, issue):
@@ -463,6 +527,9 @@ def writer(turn, monkeypatch):
 
 @pytest.mark.parametrize(("tool", "content", "name", "detail", "issue"), [
     ("make_word", "empty", "paris.docx", "corps du document est vide", "empty"),
+    ("make_excel", "empty", "loyers.xlsx", "feuilles visibles sont vides", "empty"),
+    ("make_excel", "missing_sheet", "loyers.xlsx", "feuille annoncée manque", "incomplete"),
+    ("make_excel", "missing_chart", "loyers.xlsx", "graphique annoncé manque", "incomplete"),
     ("make_deck", "empty", "ville.pptx", "diapositives sont vides", "empty"),
     ("make_deck", "incomplete", "ville.pptx", "1 diapositive au lieu de 2", "incomplete"),
     ("make_deck", "title_missing", "ville.pptx", "diapositive 2 est vide", "incomplete"),

@@ -56,7 +56,7 @@ import time
 from collections.abc import Callable
 
 from birds.canvas import code as codefiles
-from birds.canvas import turn
+from birds.canvas import turn, work_evidence
 from birds.canvas import work as workmod
 from birds.canvas.gitrepo import GitError
 
@@ -1896,6 +1896,8 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         else:
             out.append(f"{n} commande{s} terminée{s} sans erreur dans l’Atelier."
                        if fr else f"{n} command{s} completed without errors in Atelier.")
+    if outstanding := work_evidence.summary(project, head, lang):
+        out.append(outstanding)
     pg = project.get("last_page") or {}
     prior_js = pg.get("prior_js") and head and pg.get("head") == head
     if pg.get("checked"):
@@ -1970,7 +1972,7 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         if prior_js:
             status = "Dernier contrôle du navigateur indisponible" if fr else "Latest browser check unavailable"
         out.append(status + (f" ({why})." if why else "."))
-    elif not last and not commands:
+    elif not last and not commands and not project.get("check_evidence"):
         out.append("Non vérifié : aucun test ni programme lancé." if fr else "Not verified: no test or program was run.")
     if prior_js:
         out.append("Une erreur JavaScript a été observée sur cette version. Sa correction reste à vérifier." if fr else
@@ -2022,7 +2024,7 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
     commands = [s for s in getattr(run, "steps", None) or [] if s.tool == "run_shell_command"]
     if changed and base is None and head == saved and not interleaved and not ch:
         lines.append("Aucune page à vérifier dans la version finale." if fr else "No page to verify in the final version.")
-    elif changed or project.get("last_run") or project.get("last_page") or commands:
+    elif changed or project.get("last_run") or project.get("last_page") or project.get("check_evidence") or commands:
         lines.extend(verified_lines(project, head, lang, page, checker, commands=commands))
     left = [t["text"] for t in project.get("todos") or [] if t.get("status") != "done"]
     if left:
@@ -2280,6 +2282,10 @@ def _finish(run, loop, ctx, lang: str):
             head = repo.ref()
             sources.update({f["name"]: f["text"] for f in codefiles.files_of(doc)})
     text = _no_memo((run.answer or "").strip())
+    if text and work_evidence.summary(project, head, lang):
+        from .atelier_turn import _without_verdict
+
+        text = _without_verdict(text, unsaved=False, only_unverified=True)
     # The conventional code loop can exhaust its repair rounds as well. A success
     # sentence must not contradict a failed, partial or outdated browser receipt.
     # Reuse Atelier's bilingual filter so explanations and code examples survive.

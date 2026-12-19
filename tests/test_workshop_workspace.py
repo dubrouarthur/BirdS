@@ -246,14 +246,7 @@ def machine():
 
 TOOLBOX = ROOT / "deploy/atelier/toolbox"
 TOOLBOX_COMMANDS = ("bird-convert", "bird-shot.cjs")
-# deploy/atelier/toolbox (the commands baked into the private machine's image: scripts/atelier_golden.py --toolbox)
-# was never committed: no commit of the history adds it, nothing ignores it, and scripts/atelier_golden.py reads it
-# from the repository. It is NOT an artefact kept outside on purpose, so its absence stays a failure
-# (test_the_toolbox_sources_are_in_the_repository and the two tests that run its commands); the tests that never
-# needed it no longer fail with it.
-TOOLBOX_MISSING = ("deploy/atelier/toolbox/{names} is missing from the repository: the private machine's toolbox "
-                   "cannot be rebuilt or tested from a checkout. Commit the folder from the working copy that built "
-                   "the golden checkpoint (after checking it holds no secret).")
+TOOLBOX_MISSING = "Missing workspace command sources in deploy/atelier/toolbox/{names}."
 
 
 def _toolbox_missing() -> list[str]:
@@ -498,3 +491,15 @@ def test_harvest_tolerates_dropped_reads_and_commits_the_project_once(project):
     assert len(repo.log()) == 2 and ws.stats["commits"] == 1
     assert [route for route, _ in rec.seen] == ["/v1/exec"] + ["/v1/file"] * 4
     assert rec.seen[1] == rec.seen[2] and rec.seen[3] == rec.seen[4]
+
+
+@pytest.mark.parametrize("flag", ["--toolbox", "--engine"])
+def test_missing_image_sources_stop_before_machine_allocation(tmp_path, monkeypatch, flag):
+    from scripts import atelier_golden as golden
+
+    for source in TOOLBOX_COMMANDS:
+        (tmp_path / source).write_text("fixture")
+    monkeypatch.setattr(golden, "TOOLBOX", tmp_path)
+    monkeypatch.setattr(golden.railway, "RailwayDriver", lambda *a, **k: pytest.fail("unexpected machine allocation"))
+    with pytest.raises(SystemExit, match=r"install[.]sh, check[.]py"):
+        golden.main([flag])

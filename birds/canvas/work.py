@@ -14,8 +14,8 @@ The model decides every step (native tool calls through ``parse_output``, the sa
   project's head is part of the key). The same error three times stops the work and hands it back (« stuck »);
   generations that neither change nor read anything new get one nudge, then the work stops.
 - **The end gate**: the turn does not end « done » while the last run failed (the model is told, at most
-  ``end_gates`` times); after edits newer than the last successful run, the harness runs that command again itself
-  and the result decides. When the budget is spent the answer says so; the model's claim is never trusted.
+  ``end_gates`` times). Track test outcomes by command and directory, independently of the most recent probe.
+  After edits, automatically retry only eligible checks. An interrupted or arbitrary command is never replayed.
 
 The loop's mechanics are ported from qwen-code (QwenLM/qwen-code, Apache-2.0, ``packages/core/src``; owner,
 11/12/2026: « prends clairement qwen-code, c'est un super projet »), rewritten in Python for Bird's harness:
@@ -53,6 +53,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+
+from birds.canvas import work_evidence
 
 LANGS = ("fr", "en")
 
@@ -1602,6 +1604,11 @@ class Loop:
                                   "runs_refused": mem["runs_refused"], "extended": policy.extended,
                                   "stop_detail": mem.get("stop_detail") or "",
                                   "max_steps": policy.max_steps}  # fmt: skip
+            if self.project.get("check_evidence"):
+                # The launcher can report an incomplete check without exposing any command or test output.
+                head = self.project.get("head")
+                run.report["work"]["open_checks"] = (len(work_evidence.pending(self.project, head))
+                                                     + int(bool(self.project.get("check_overflow"))))
             return run
 
         def remember_effects():
@@ -1622,6 +1629,8 @@ class Loop:
 
         def prepare_recovery():
             remember_effects()
+            if self.project.get("made"):
+                mem["artifact_reminder_head"] = self.project.get("head")
             note = CONTINUE[lang] if mem["partial"] else reflexion.resume_note(lang, page=False)
             messages.append({"role": "user", "content": harness_note(note)})
 
@@ -1721,6 +1730,7 @@ class Loop:
         unproven_page = repeated_call = None
         repeated_batches = 0
         context_retries = 0
+        retry_output = max_out
         while True:
             if hooks.cancel is not None and hooks.cancel.is_set():
                 return finish("stopped", content)
@@ -1765,6 +1775,11 @@ class Loop:
                 if reserve_page():
                     continue
                 left_n = policy.max_steps - gen
+                if (self.extra.get("review_checkpoints") and "project_run" in self.tools
+                        and not self.extra.get("page") and not policy.tainted and not policy.ask_runs
+                        and not mem.get("resuming_empty")):
+                    if review := work_evidence.review(self.project, mem, lang, gen, policy.max_steps):
+                        messages.append({"role": "user", "content": harness_note(review)})
                 if gen and mem.get("steps_told") != left_n and (
                         left_n == STEPS_LAST < policy.max_steps // 2
                         or (left_n == policy.max_steps // 2 and policy.max_steps >= 16 and not policy.extended)):
@@ -1782,6 +1797,7 @@ class Loop:
                 handoffs = mem["compact"]["n"]
                 with compaction.progress(hooks.on_status) as mark:
                     prompt, room = fit(think, mark)
+                room = min(room, retry_output)
                 if window and room < OUT_MIN:
                     if reserve_page(context_full=True):
                         continue
@@ -1795,16 +1811,31 @@ class Loop:
                 except EndpointError as e:
                     if e.kind in ("context_full", "context_too_long") and context_retries < MAX_CONTEXT_RETRIES:
                         gap_chars = context_gap(e, prompt, room + MARGIN)
-                        if gap_chars:
+                        measured = all(type(n) is int and 0 < n <= 10**9
+                                       for n in (e.context, e.input_tokens))
+                        if measured:
                             window = min(window or e.context, e.context)
                             mem["context_limit"], mem["measured_at"] = window, gen
                             mem["cpt"] = round(min(4.5, max(1.5, len(prompt) / e.input_tokens)), 3)
+                            # A large requested reply alone may have caused the rejection.
+                            # Keep the actual tool results intact when a smaller reply fits.
+                            spare = window - e.input_tokens - MARGIN
+                            if OUT_MIN <= spare < room:
+                                retry_output = spare
+                                context_retries += 1
+                                run.shrunk += 1
+                                continue
                             short = room_for(prompt) < room
                         else:
                             short = window and cpt() > 1.5
                             if short:  # no counts from the endpoint: retain the conservative estimate
                                 mem["cpt"] = round(max(1.5, cpt() * 0.8), 3)
-                        if shrink_messages(messages, turn_at, gap_chars=gap_chars, thinking=think) or short:
+                        changed = shrink_messages(messages, turn_at, gap_chars=gap_chars, thinking=think)
+                        if not changed and short and not measured and room_for(prompt) >= room:
+                            # Never submit the identical rejected request when counts are absent.
+                            retry_output = max(OUT_MIN, room // 2)
+                            short = retry_output < room
+                        if changed or short:
                             context_retries += 1
                             run.shrunk += 1
                             continue
@@ -1825,6 +1856,7 @@ class Loop:
                     except Exception:  # noqa: BLE001 - at worst the model reads the file again
                         pass
                 context_retries = 0
+                retry_output = max_out
                 mem["consecutive_timeouts"] = mem["short_segments"] = 0
                 mem.pop("plain", None)
                 fresh = False
@@ -1953,7 +1985,7 @@ class Loop:
                         # the harness runs the last check again itself (a command, or the page in the browser)
                         call = {"name": "project_run", "arguments": {"command": gate[1]}} if gate[0] == "rerun" \
                             else {"name": "check_page", "arguments": {}}  # fmt: skip
-                        if gate[0] == "rerun" and (directory := self.project["last_run"].get("directory")):
+                        if gate[0] == "rerun" and (directory := mem.pop("retry_directory", "")):
                             call["arguments"]["directory"] = directory
                         queue = [{**call, "gate": True}]
                         pre_notes = [[]]
@@ -2035,6 +2067,9 @@ class Loop:
                 if (mem.get("resume_effects") and forced is None and not c.get("gate")
                         and _effect_key(name, args) in mem["resume_effects"]):
                     queue.pop(0)
+                    if tool.kind == "write":
+                        # This refusal already asks for review of this exact saved revision.
+                        mem["artifact_reminder_head"] = self.project.get("head")
                     if tool.kind == "exec" or name == "check_page":
                         mem["runs_refused"] += 1
                     messages.append({"role": "tool", "content": (
@@ -2141,6 +2176,7 @@ class Loop:
                 at = len(run.steps)
                 self.live["on_output"] = (
                     (lambda data, i=at, n=name: hooks.on_step_output(i, n, data)) if hooks.on_step_output else None)
+                previous_receipt = self.project.get("last_run")
                 step, result = extras.call(agent, run_tool, args, gen - 1, run, ctx, forced, pre_notes=fixes)
                 fresh = False
                 self.live["on_output"] = None
@@ -2198,6 +2234,9 @@ class Loop:
                     mem["error_heads"] = {k: v for k, v in mem["error_heads"].items() if not k.startswith(name + ":")}
                 digest = _digest(result)
                 failures = 0
+                if (name == "project_run" and step.decision in ("allow", "confirmed")
+                        and self.project.get("last_run") is not previous_receipt):
+                    work_evidence.observe(self.project, args, self.project.get("last_run") or {}, result)
                 if name == "project_run" and not step.error:
                     last = self.project.get("last_run") or {}
                     failures = command_failure_count(mem["errors"], last, args)
@@ -2365,6 +2404,10 @@ class Loop:
                            and last.get("error") else ""))  # fmt: skip
         else:
             rows.append("- Aucune commande lancée pour l'instant." if fr else "- No command run so far.")
+        if pending := work_evidence.summary(project, head, lang):
+            rows.append("- " + pending)
+        if diagnostic := work_evidence.diagnostic(project, lang):
+            rows.append("- " + diagnostic)
         page = project.get("last_page") or {}
         if head and page.get("head") == head and page.get("prior_js"):
             rows.append("- " + PRIOR_JS[lang].format(error=page["prior_js"]))
@@ -2505,6 +2548,7 @@ class Loop:
             return None
         last = self.project.get("last_run") or {}
         head = self.head() if callable(self.head) else self.project.get("head")
+        mem.pop("retry_directory", None)
         # Older suspended segments kept only the first 300 characters. Such a prefix can be a valid
         # but entirely different command. An interrupted run may also have had side effects already.
         incomplete = not last.get("complete") and len(last.get("command") or "") == 300
@@ -2513,6 +2557,7 @@ class Loop:
         if last.get("unverified") or (last.get("head") != head and (incomplete or missing_dir)):
             if not mem.get("unverified_told"):
                 mem["unverified_told"] = True
+                mem["artifact_reminder_head"] = head
                 return "note", GATE_UNVERIFIED[lang]
             last = {}
         if last and not last.get("ok"):
@@ -2527,10 +2572,22 @@ class Loop:
                     return "check", ""
                 state = "timeout" if last.get("timed_out") else f"exit {last.get('exit')}"
                 return "note", GATE_FAILED[lang].format(cmd=last.get("command", "")[:120], state=state)
-            if "project_run" in self.tools:  # changed since it failed: the harness checks again
-                return "rerun", str(last.get("command") or "")
-        if last and last.get("ok") and last.get("head") != head and "project_run" in self.tools and not _successful_probe(last):
-            return "rerun", str(last.get("command") or "")
+        # A passing probe (e.g. pwd) does not discharge a failed suite. Revalidate
+        # a known test on a changed revision only, with the original working directory.
+        # Leave at least one check for the current page. In ask-before-run mode
+        # offer a reminder instead of creating a new command on the user's behalf.
+        browser_due = (self.extra.get("page") and "check_page" in self.tools
+                       and (self.project.get("last_page") or {}).get("head") != head)
+        if ("project_run" in self.tools and last and not self.policy.ask_runs and not self.policy.tainted
+                and not (browser_due and mem["gates"] + 1 >= self.policy.end_gates)):
+            atelier = bool(getattr(self.tools["project_run"], "info", {}).get("atelier"))
+            replay = work_evidence.retry(self.project, head, subdirectories=atelier)
+            if (not replay and head and last.get("head") != head and not self.project.get("check_evidence")
+                    and work_evidence.replayable(last)):
+                replay = last
+            if replay:
+                mem["retry_directory"] = replay.get("directory") or ""
+                return "rerun", replay["command"]
         if self.project.get("web_missing") and self.project.get("head") == head:
             missing = self.project["web_missing"]
             if mem.get("web_retry") != missing:
@@ -2548,6 +2605,37 @@ class Loop:
             if (page.get("checked") and not page.get("ok") and page is not unproven_page
                     and not page.get("incomplete")):
                 return "note", GATE_PAGE[lang].format(problems="; ".join(page.get("problems") or [])[:600] or "?")
+        if pending := work_evidence.summary(self.project, head, lang):
+            if mem.get("test_notice") != (notice := _digest(str(head) + pending)):
+                mem["test_notice"] = notice
+                return "note", pending + (
+                    " Corrige la cause et relance les tests concernés, ou indique ce qui reste à vérifier."
+                    if lang == "fr" else
+                    " Fix the cause and run the affected tests, or state what remains unverified.")
+        # A command chain may exit zero after a Python exception. Ask once,
+        # without re-executing an arbitrary script or overriding suite evidence.
+        if (not pending and "project_run" in self.tools and not self.extra.get("page")
+                and not (self.policy.ask_runs or self.policy.tainted) and not left
+                and (diagnostic := work_evidence.diagnostic(self.project, lang))):
+            stamp = _digest(str(self.project["script_diagnostic"]))
+            if mem.get("script_notice") != stamp:
+                mem["script_notice"] = stamp
+                mem["artifact_reminder_head"] = head
+                return "note", diagnostic
+        # A file-producing command checks its inputs, not necessarily its output.
+        # Offer one independent check of the actual saved artifact, never a blind replay.
+        if (head and self.project.get("made") and "project_run" in self.tools
+                and not (self.policy.ask_runs or self.policy.tainted or self.extra.get("page"))
+                and not pending and not mem.get("artifact_notice") and not left
+                and mem.get("artifact_reminder_head") != head
+                and (not last or last.get("head") != head or work_evidence.probe(last))):
+            mem["artifact_notice"] = True
+            return "note", (
+                "Le résultat enregistré reste à vérifier. Relis-le et teste une contrainte qui pourrait échouer. "
+                "Si le contrôle est impossible, précise cette limite."
+                if lang == "fr" else
+                "The saved result needs an independent check. Reopen it and test one observable constraint "
+                "that could fail. If this is impossible, report that limitation.")
         if left and not mem.get("todo_told"):
             mem["todo_told"] = True
             return "note", GATE_TODO[lang].format(items="; ".join(left[:5]))
@@ -2649,10 +2737,12 @@ def check_line(project: dict, lang: str) -> str:
         if last.get("unverified"):
             out = f"Résultat indisponible pour `{cmd}`." if fr else f"Result unavailable for `{cmd}`."
         elif last.get("ok"):
-            out = f"Vérifié : `{cmd}` passe." if fr else f"Checked: `{cmd}` passes."
+            out = f"Commande `{cmd}` terminée sans erreur." if fr else f"Command `{cmd}` ended without error."
         else:
             state = ("délai dépassé" if fr else "timed out") if last.get("timed_out") else f"exit {last.get('exit')}"
             out = f"Dernière vérification : `{cmd}` échoue ({state})." if fr else f"Last check: `{cmd}` fails ({state})."
+    if outstanding := work_evidence.summary(project, project.get("head"), lang):
+        out = (out + "\n" if out else "") + outstanding
     page = project.get("last_page") or {}
     if page.get("checked"):
         n = len(page.get("problems") or [])
