@@ -111,6 +111,36 @@ class Receipts:
         return {"id": case.id, "node": case.node, "status": status, "variants": len(variants)}
 
 
+def scorecard(results, total, exit_code):
+    """Equal weight per named case within a suite, regardless of parametrization."""
+    groups = {}
+    seen = set()
+    for row in results:
+        case = row["id"]
+        if case in seen or row["status"] not in ("passed", "failed", "incomplete"):
+            raise ValueError(f"Invalid receipt for {case}")
+        seen.add(case)
+        group = groups.setdefault(case.split(".")[0], Counter())
+        group[row["status"]] += 1
+    if not groups or len(seen) > total:
+        raise ValueError("Invalid sample size")
+    suites = {}
+    rates = []
+    for name, group in sorted(groups.items()):
+        n = sum(group.values())
+        rate = 100 * group["passed"] / n
+        rates.append(rate)
+        suites[name] = {"cases": n, "passed": group["passed"], "failed": group["failed"],
+                        "incomplete": group["incomplete"], "percent": round(rate, 2)}
+    # A missing receipt is never silently discarded, and a partial run has no overall score.
+    complete = (len(seen) == total and exit_code in (0, 1)
+                and not any(g["incomplete"] for g in suites.values())
+                and bool(exit_code) == any(g["failed"] for g in suites.values()))
+    return {"scope": "offline_regression", "suites": suites,
+            "macro_percent": round(sum(rates) / len(rates), 2) if complete else None,
+            "unresolved": [r["id"] for r in results if r["status"] != "passed"]}
+
+
 def run(cases, total):
     import pytest
 
@@ -128,6 +158,7 @@ def run(cases, total):
     results = [receipts.result(case) for case in cases]
     counts = Counter(r["status"] for r in results)
     return {"schema": 1, "mode": "offline", "catalog_size": total, "selected": len(cases),
+            "scorecard": scorecard(results, total, int(code)),
             "pytest_exit": int(code), "ok": code == 0 and counts["passed"] == len(cases),
             "counts": {key: counts[key] for key in ("passed", "failed", "incomplete")}, "results": results}
 
@@ -166,6 +197,13 @@ def main(argv=None):
     for result in report["results"]:
         print(f"{result['status']:10} {result['id']} ({result['variants']} collected)")
     print(f"Bird Benchmark · offline · {len(cases)} of {len(all_cases)} selected · {report['counts']}")
+    scores = report["scorecard"]
+    for name, row in scores["suites"].items():
+        print(f"{name:16} {row['passed']}/{row['cases']} ({row['percent']:.2f}%) · {row['incomplete']} incomplete")
+    if scores["macro_percent"] is not None:
+        print(f"Offline regression · macro across suites {scores['macro_percent']:.2f}%")
+    else:
+        print("Partial or incomplete run. No global score.")
     if args.json:
         with args.json.open("x", encoding="utf-8") as stream:
             json.dump(report, stream, ensure_ascii=False, indent=2)

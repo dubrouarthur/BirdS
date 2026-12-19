@@ -121,8 +121,10 @@ export function browserVerdict(c) {
     const {total, passed, pending, rewritten = 0, omitted = 0, reason} = c.scenarios;
     if (![total, passed, pending, rewritten, omitted].every(n => Number.isSafeInteger(n) && n >= 0) ||
         passed + pending > total || rewritten > total) return "incomplete";
-    if (passed + pending < total || rewritten) return "issues";
-    if (pending || omitted || reason === "timeout" || reason === "no_results") return "incomplete";
+    if (passed + pending < total) return "issues";
+    // A changed suite leaves earlier failures unresolved. No current flow
+    // failed just because its predecessor still needs an exact replay.
+    if (pending || omitted || rewritten || reason === "timeout" || reason === "no_results") return "incomplete";
     if (!total) return "display";
   } else if (c.render_only === true) return "display";
   if (c.status === "verified" && ["unavailable", "skipped"].includes(c.review_state)) return "browser";

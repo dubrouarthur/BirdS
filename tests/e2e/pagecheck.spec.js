@@ -119,6 +119,9 @@ async function check(browser, previews, lang, width) {
     .filter(a => a.animationName === "fx-turn").map(a => a.finished)));
   await shot("activity");
   if (mobile) {
+    assert.ok(await page.locator("#conversation, .turn-bird, .turn-bird .actions-row")
+      .evaluateAll(rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1)),
+      `The toolbar must fit the answer and thread at ${width}px`);
     const boxes = await page.locator(".turn-bird .actions-row button:visible").evaluateAll(buttons =>
       buttons.map(button => {
         const { x, y, width, height } = button.getBoundingClientRect();

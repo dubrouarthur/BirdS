@@ -99,8 +99,12 @@ async function noScroll(page, label, problems) {
       problems.push(`${name}: pageerror ${e.message}`),
     );
     await page.goto(URL, { waitUntil: "networkidle" });
-    await page.waitForTimeout(1200);
-    await page.keyboard.press("Escape").catch(() => {});
+    // The first visit requires explicit acceptance. Escape leaves the welcome open.
+    const start = page.locator('#welcome[open][data-accept="due"] #welcome-start');
+    await start.waitFor();
+    await page.keyboard.press("Escape");
+    if (opts.hasTouch) await start.tap(); else await start.press("Enter");
+    await page.locator("#welcome").waitFor({ state: "hidden" });
     for (const p of PROMPTS) await send(page, p);
     // « Rédige le compte rendu » opens the document canvas (w1-canvas); on a phone it is a modal sheet
     if (await page.locator("#canvas").isVisible())

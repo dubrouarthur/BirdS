@@ -1,0 +1,14 @@
+{
+  "pptx": [
+    "pptx-report",
+    "pptx-fr"
+  ],
+  "docx": [
+    "docx-report",
+    "docx-fr"
+  ],
+  "xlsx": [
+    "xlsx-report",
+    "xlsx-fr"
+  ]
+}

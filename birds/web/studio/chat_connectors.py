@@ -265,6 +265,8 @@ def hint(words: str, tools: list[ExtraTool], n: int) -> list[str]:
         text = _words(" ".join([t.info.get("tool", "").replace("_", " "), t.info.get("title", ""),
                                 (t.schema.get("function") or {}).get("description", "")]))  # fmt: skip
         score = 3 * len(server & said) + len(text & said) + (0.5 if t.read_only else 0)
+        if t.info.get("github") and t.read_only and not t.info.get("suspicious"):
+            score += mcp_github.interest(t.info.get("tool", ""), words)
         scored.append((-score, i, t.name))
     scored.sort()
     return [name for s, _, name in scored if s < 0][:n]
@@ -354,7 +356,8 @@ def attach(items: list[dict], *, owner: str, key: bytes, policy: mcp.Policy, wor
                 name = runner.model_name(slug, t["name"], taken)
                 title = t["title"] or t["name"]
                 every.append(ExtraTool(
-                    name=name, schema=mcp.model_schema(name, t), run=runner._caller(client, t["name"], sent.get(id(client), ())),
+                    name=name, schema=mcp.model_schema(name, t),
+                    **runner._callbacks(client, t["name"], sent.get(id(client), ())),
                     read_only=t["read_only"] and not t.get("suspicious"), label=f"{title} · {rec['label']}",
                     origin=f"mcp:{rec['label']}",
                     info={"server": rec["label"], "tool": t["name"], "title": title, "connector": rec["id"], "chat": True,

@@ -309,7 +309,7 @@ def _sent(headers: dict | None) -> tuple[str, ...]:
     return tuple(values + [v[7:] for v in values if v.startswith("Bearer ") and len(v) >= 15])
 
 
-def _caller(client: mcp.McpClient, original: str, secrets: tuple[str, ...] = ()):
+def _caller(client: mcp.McpClient, original: str, secrets: tuple[str, ...] = (), *, preview=None):
     """The tool's ``run``. ``secrets``: the credentials sent to this server; a server that echoes one back (in a
     result or in an error) never puts it in front of the model, nor in the page."""
 
@@ -320,13 +320,45 @@ def _caller(client: mcp.McpClient, original: str, secrets: tuple[str, ...] = ())
 
     def run(args: dict) -> str:
         try:
-            return scrub(mcp.render_result(client.call_tool(original, args)))
+            result = client.call_tool(original, args)
+            if preview is None:
+                return scrub(mcp.render_result(result))
+            # The normal 6k cut can split JSON in the first patch. Build only the eight
+            # metadata rows before that cut. The model still gets the bounded tool text.
+            preview.view = None
+            full = scrub(mcp.render_result(result, limit=mcp.MAX_BYTES))
+            if len(full) > mcp.MAX_RESULT_CHARS:
+                view = mcp_github.view(original, full)
+                if view:
+                    # Check decoded fields as well: JSON escapes can split an echoed credential.
+                    preview.view = guard.redact(view)
+                    for row in preview.view["rows"]:
+                        for key, value in row.items():
+                            if isinstance(value, str):
+                                row[key] = scrub(value)
+                    preview.view["source"] = scrub(preview.view["source"])
+                return guard.truncate(full, mcp.MAX_RESULT_CHARS - len("\n[truncated]"))
+            return full
         except mcp.McpError as e:
             if secrets and e.detail and scrub(e.detail) != e.detail:
                 raise mcp.McpError(e.code, scrub(e.detail)) from None
             raise
 
     return run
+
+
+def _callbacks(client, original, secrets):
+    if not mcp_github.is_github(client.url) or original not in mcp_github.PREFERRED:
+        return {"run": _caller(client, original, secrets)}
+    preview = threading.local()
+
+    def after():
+        view = getattr(preview, "view", None)
+        preview.view = None
+        return {"view": view} if view else {}
+
+    return {"run": _caller(client, original, secrets, preview=preview), "after": after}
+
 
 LIST_DEADLINE_S = 12.0  # one deadline for all of a turn's servers, listed side by side (not 12 s each)
 
@@ -432,7 +464,7 @@ def attach(payload: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_fa
                     ExtraTool(
                         name=mname,
                         schema=mcp.model_schema(mname, t),
-                        run=_caller(client, name, sent.get(id(client), ())),
+                        **_callbacks(client, name, sent.get(id(client), ())),
                         read_only=t["read_only"] and not t.get("suspicious"),
                         label=f"{title} · {srv['label']}",
                         origin=f"mcp:{srv['label']}",

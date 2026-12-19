@@ -565,8 +565,27 @@ def _stored_checks(token: str) -> list[dict]:
 
 
 def _check_key(check: dict) -> str:
-    """One check as played (its steps, its expectation, its page), whatever its name."""
-    return json.dumps({k: check.get(k) for k in ("steps", "expect", "page")}, sort_keys=True, ensure_ascii=False)
+    """A desktop pass cannot settle a phone failure. Keep legacy desktop and action keys stable."""
+    fields = ("steps", "expect", "page", "at") if check.get("at") else ("steps", "expect", "page")
+    return json.dumps({k: check.get(k) for k in fields}, sort_keys=True, ensure_ascii=False)
+
+
+def _omitted_names(saved, checks, missing, fr):
+    """Short labels only. Never copy a typed value, markup, address or credential to a card."""
+    from birds.harness import guard
+
+    typed = {" ".join(step["text"].split()).casefold() for row in [*saved, *checks]
+             for step in row["steps"] if step.get("text")}
+    names = []
+    for i, row in enumerate(saved, 1):
+        if _check_key(row) not in missing:
+            continue
+        name = " ".join(row["name"].split())
+        if (not name.isprintable() or re.search(r"[<>@`]|://", name) or guard.redact(name) != name
+                or any(value and value in name.casefold() for value in typed)):
+            name = f"Parcours {i}" if fr else f"Check {i}"
+        names.append(name if len(name) <= 60 else name[:59] + "…")
+    return names
 
 
 def _action_key(check: dict, entry: str) -> str:
@@ -699,6 +718,14 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         start = base() if base is not None else head
         inspecting = base is not None and head == start
         scope = {"head": head, "branch": repo.head_branch(), "entry": doc["code"]["entry"]}
+        receipt = st.get("last_page") or {}
+        if why := workmod.browser_retry_stop(receipt, head, args):
+            last["replay_blocked"] = True
+            return "Not rerun. " + why
+        # The browser must load the same entry before it can even read a different scenario.
+        # Count consecutive outages only. Never preserve checks, URLs or browser data here.
+        streak = receipt.get("technical_failures") if head and receipt.get("head") == head else None
+        failures = 1 + (streak if streak in (1, 2) else 0)
         if "page_checks" not in st:
             st["page_checks"], st["checks_pending"] = _saved_suite(token, {**scope, "head": start})
         # A narrower run is useful for diagnosis, but must not replace the suite the end gate
@@ -720,6 +747,13 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         # the signed turn, never in the project. A corrected revision gets another chance.
         uncertain = st.get("uncertain_actions") or {}
         blocked = set(uncertain.get("keys") or []) if uncertain.get("head") == head else set()
+        # A focused passing diagnostic is useful once. Repeating substitutes will never test
+        # the failed behavior. Spend the next permitted check on the saved suite instead.
+        replay = bool(head and receipt.get("head") == head and receipt.get("replay_pending")
+                      and pending and not inspecting and not blocked)
+        if replay and pending - {_check_key(c) for c in checks}:
+            checks = saved
+            stated = []
         actions = [_action_key(c, scope["entry"]) for c in checks]
         skip = {i for i, action in enumerate(actions) if action in blocked}
         if blocked and (not stated or len(skip) == len(checks)):
@@ -728,7 +762,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                     "Report the missing evidence, or check a different interaction. Do not infer a defect.")
         playable = [c for i, c in enumerate(checks) if i not in skip]
         now = {_check_key(x) for x in checks}
-        omitted = [x["name"] for x in saved if _check_key(x) in (pending - now)]
+        omitted = _omitted_names(saved, checks, pending - now, fr)
         rewritten_keys = set(st.get("checks_rewritten") or []) | ((set(st.get("checks_failed") or []) | pending) - now)
         hosted = live is not None and atelier_visual.hosted_review(agent)
         sees = hosted or canvas_web.page_sees(agent)
@@ -770,6 +804,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             prior = _prior_js(st.get("last_page") or {}, scope)
         evidence = {"entry": scope["entry"], **({"prior_js": prior} if prior else {})}
         if not c.checked:
+            evidence["technical_failures"] = failures
+            if replay:
+                evidence["replay_pending"] = receipt["replay_pending"]
             if pending and not inspecting and repo.ref() == head:
                 _keep_checks(token, saved, st["checks_pending"], scope)
             st["last_page"] = {"checked": False, "ok": False, "head": head, "problems": [], "reason": c.reason,
@@ -861,6 +898,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         failed = acc.failures() if acc.ran else []
         if stated and not omitted and (acc.ran or not pending):
             st["page_checks"] = stated
+        old_pending = pending.copy()
         if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
             # a phone check this runner cannot play has no verdict either way: neither lost nor settled
             finished_checks = [(_check_key(k), o) for k, o in zip(checks, acc.outcomes, strict=False)
@@ -877,8 +915,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 # A focused run can expose another failure. Keep the originals first, then
                 # new failures, then passing controls, up to the runner's bound.
                 known = {_check_key(c): c for c in [*saved, *checks]}
-                replay = sorted(known, key=lambda k: k not in pending)
-                st["page_checks"] = [known[k] for k in replay[:STORED_CHECKS]]
+                prioritized = sorted(known, key=lambda k: k not in pending)
+                st["page_checks"] = [known[k] for k in prioritized[:STORED_CHECKS]]
         # Indices into the saved suite avoid another copy of the user's typed inputs.
         st["checks_pending"] = [i for i, c in enumerate(st.get("page_checks") or []) if _check_key(c) in pending]
         if (acc.ran or pending) and st["page_checks"] and repo.ref() == head:
@@ -887,12 +925,13 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         rewritten = min(len(rewritten_keys), len(acc.played)) if acc.ran else 0
         # asked once more by the gate, like any other problem; never of a turn that changed no file (a question
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
-        owed = [NO_CHECKS] if can and not checks and not inspecting else []
+        outage = not c.complete and not c.rendered and not c.problems(include_gaps=False)
+        owed = [NO_CHECKS] if can and not checks and not inspecting and not outage else []
         if omitted and not inspecting and not blocked:
             owed.append("Failed checks not replayed: " + ", ".join(omitted) + ". A different check cannot prove a fix. "
                         "Run check_page without arguments to replay the original checks. "
                         "If the requirement changed or the check was wrong, report the gap. Do not undo a requested change.")
-        ok = c.ok and not defects and not failed and not owed and not kind_hints
+        ok = c.ok and not defects and not failed and not owed and not kind_hints and (not pending or inspecting)
         # A clean render says nothing about a button's effect. Keep the same receipt for the tool,
         # the saved report and the final card. A timeout alone must never trigger a code rewrite.
         card = c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())
@@ -905,6 +944,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 card["scenarios"]["reason"] = acc.reason
             if omitted:
                 card["scenarios"]["omitted"] = len(omitted)
+                card["scenarios"]["omitted_names"] = omitted
+            if replay and acc.ran and any(k in old_pending and o.ran for k, o in finished_checks):
+                card["scenarios"]["replayed"] = True
             if rewritten:
                 card["scenarios"]["rewritten"] = rewritten
             if passed != len(checks) or rewritten:
@@ -930,8 +972,21 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                                       **({"omitted": omitted} if omitted else {})},
                            "browser_ok": bool(c.ok and not defects),
                            "card": card, **evidence}  # fmt: skip
+        if (head and omitted and not inspecting and not blocked and c.ok and not defects
+                and acc.ran and passed == len(checks) and not failed):
+            st["last_page"]["replay_pending"] = workmod.browser_suite_id(checks)
+        if replay and st["last_page"]["ok"] and card["status"] == "verified":
+            st["last_page"]["recovered_suite"] = receipt["replay_pending"]
+        if replay and old_pending & pending:
+            if acc.ran and not blocked and any(k in old_pending and o.ran and not o.passed and not o.vacuous
+                                                for k, o in finished_checks):
+                st["last_page"]["replay_exhausted"] = True
+            elif not blocked:
+                st["last_page"]["replay_pending"] = receipt["replay_pending"]
         if gaps and not repairs:
             st["last_page"]["incomplete"] = True
+            if outage or (c.ok and not acc.outcomes and acc.reason in ("timeout", "no_results")):
+                st["last_page"]["technical_failures"] = failures
         if blocked and not repairs:
             st["last_page"]["coverage"] = (
                 "Certaines actions ont pu démarrer sans résultat confirmé." if fr else
@@ -976,7 +1031,11 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             text += "\n" + acc.lines()
             if defer:
                 text += " Fix the startup error first, then call check_page without arguments to run the saved checks."
-            if failed and not blocked:
+            if replay:
+                text += "\nThis call prioritized the original failed checks. Only the scenarios listed above were tested."
+            if st["last_page"].get("replay_exhausted"):
+                text += "\n" + workmod.BROWSER_REPLAY_FAILED
+            elif failed and not blocked:
                 text += "\n" + ON_FAILED
             if omitted and not inspecting:
                 text += ("\nEarlier failures not replayed: " + ", ".join(omitted) + ". Report them as unverified."
@@ -1003,7 +1062,12 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
     def wrap(args: dict) -> str:
         last.clear()
         try:
-            return run(args)
+            message = run(args)
+            page = st.get("last_page") or {}
+            if (last.get("pagecheck") and page.get("technical_failures") in (2, 3)
+                    and workmod.browser_retry_stop(page, page.get("head"), {})):
+                message += "\n" + workmod.BROWSER_UNAVAILABLE
+            return message
         except guard.ToolError:
             raise
         except Exception as e:  # noqa: BLE001 - a check that breaks is said, never the end of the work

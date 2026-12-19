@@ -10,9 +10,9 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import urlparse
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
+HF_ROUTER = "https://router.huggingface.co/v1"
 GUIDE = """You are Bird, a coding agent working in an isolated project. Solve the request in the workspace.
 Inspect relevant files first. Work in short cycles. Make a minimal working change early and improve it.
 Before finishing, compare the actual artifact with each constraint in the request. Look for an input that
@@ -86,6 +86,24 @@ def run(a):
     return dict(exit=p.returncode,timed_out=timeout,output=data.decode(errors='replace'))
 def main(name,a):
     if name=='head':return {}
+    if name=='office_receipt':
+        # No model-controlled paths, links or archive extraction. A container check
+        # only. Content, layout and formula correctness require separate checks.
+        import zipfile
+        file=a['file']
+        if not re.fullmatch(r'[\w-][\w.-]{0,100}\.(?:docx|xlsx|pptx)',file,re.I):raise ValueError("filename")
+        entry={'docx':'word/document.xml','xlsx':'xl/workbook.xml','pptx':'ppt/presentation.xml'}[file.rsplit('.',1)[1].lower()]
+        try:
+            if not stat.S_ISREG(P(file).lstat().st_mode):return dict(status='missing')
+            with os.fdopen(os.open(file,os.O_NOFOLLOW|os.O_NONBLOCK|os.O_RDONLY),'rb')as f:
+                info=os.fstat(f.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size>32*1024*1024:return dict(status='unknown')
+                with zipfile.ZipFile(f)as z:
+                    for part in ('[Content_Types].xml','_rels/.rels',entry):
+                        if z.getinfo(part).file_size<1 or z.namelist().count(part)!=1:return dict(status='missing')
+            return dict(status='present')
+        except (FileNotFoundError,zipfile.BadZipFile,KeyError):return dict(status='missing')
+
     if name=='project_run':return run(a)
     p=target(a['path'])
     if name=='project_read':
@@ -94,7 +112,19 @@ def main(name,a):
         if a.get('full'):return dict(output=text)
         start=max(1,a.get('start',1))
         lines=text.splitlines()
-        return dict(output=('Total lines: %d\n'%len(lines)+'\n'.join('%d: %s'%(n+1,lines[n]) for n in range(start-1,min(len(lines),start+199))))[:14000])
+        rows=['Total lines: %d'%len(lines)]
+        size=len(rows[0])+1
+        for n in range(start-1,min(len(lines),start+198)):
+            row='%d: %s'%(n+1,lines[n])
+            if size+len(row)>13600:
+                if n==start-1:
+                    rows.append(row[:12000]+' [line clipped, inspect a smaller slice with project_run]')
+                break
+            rows.append(row)
+            size+=len(row)+1
+        nxt=start+len(rows)-1
+        if nxt<=len(lines):rows.append('Next page: project_read start=%d'%nxt)
+        return dict(output='\n'.join(rows))
     if name=='project_write':
         if p.exists() and not p.is_file():raise ValueError('not a regular file')
         if a.get('expected') and hashlib.sha256(p.read_bytes()).hexdigest()!=a['expected']:raise ValueError('file changed, read again')
@@ -119,7 +149,7 @@ SCHEMAS = [
     schema("project_run", "Run a shell command at the workspace root. Inspect files, run programs and verify tests. "
            "Optional project subdirectory and timeout in seconds (default 60, max 300).",
            ["command"], command="string", directory="string", timeout_s="integer"),
-    schema("project_read", "Read numbered text lines, starting at line 1 by default.", ["path"],
+    schema("project_read", "Read numbered text lines. Use start from the Next page marker for long files.", ["path"],
            path="string", start="integer"),
     schema("project_write", "Write a complete file, creating parents. Set append only to add content.",
            ["path", "content"], path="string", content="string", append="boolean"),
@@ -392,8 +422,26 @@ def _post_completion(http, url, payload, timeout):
         return {"choices": [{"message": {}, "finish_reason": "tool_calls"}]}
 
 
+def office_target(task):
+    """Recognize only explicit requests to create one simple Office file in the project root."""
+    verb = r"(?:create|generate|produce|write|crée|créer|génère|générer|produis|rédige)"
+    # Match a short noun phrase, excluding source references, code requests and arbitrary paths.
+    descriptor = (r"(?:(?:the|a|an|un|une|le|la|native|editable|modifiable|simple|short|brief|"
+                  r"one-page|\d+:\d+|committee|annual|financial|monthly|sales|word|excel|powerpoint|"
+                  r"document|file|fichier|note|memo|report|rapport|classeur|workbook|spreadsheet|"
+                  r"dashboard|presentation|présentation|slides|deck|named|called|nommé|nommée)\s+){0,6}")
+    match = re.match(rf"\s*(?:please\s+)?{verb}\s+{descriptor}[`\x22']?"
+                     r"([\w-][\w.-]{0,100}\.(?:xlsx|pptx|docx))(?=[`\x22'.,;:!?\s]|$)", task, re.I)
+    if not match or len(re.findall(r"\.(?:xlsx|pptx|docx)\b", task, re.I)) != 1:
+        return None
+    if re.match(r"\.\w|\s+(?:or|ou|in (?:the )?(?:folder|directory)|dans (?:le )?dossier)\b", task[match.end():], re.I):
+        return None
+    return match[1]
+
+
 def session(task, *, model, effort, transport, prefix, trajectory=None, max_steps=40, max_output_tokens=8192,
-            context_window=65536, seconds=1200, verbose=False, external_limits=False, review_checkpoints=False):
+            context_window=65536, seconds=1200, verbose=False, external_limits=False, review_checkpoints=False,
+            delivery_checkpoints=False):
     from birds.canvas import work, work_evidence
     from birds.harness.agent import Agent
     from birds.harness.config import Config
@@ -402,6 +450,17 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
     records = Trajectory(trajectory, task, model) if trajectory else []
     project = Project(prefix, records)
     tools = project.tools()
+
+    destination = office_target(task)
+
+    def receipt():
+        from birds.harness import guard
+
+        try:
+            return project.rpc("office_receipt", {"file": destination}).get("status", "unknown")
+        except guard.ToolError:
+            return "unknown"
+
 
     class Client(Agent):
         def _window(self):
@@ -437,16 +496,60 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
         policy = work.WorkPolicy(lang="en", max_steps=max_steps, segment_s=seconds, session_s=seconds,
                                  out_tokens=min(120000, max_steps * max_output_tokens), extend_steps=0)
     loop = work.Loop(agent, {t.name: t for t in tools}, policy, "en", False, project.state,
-                     head=lambda: project.state["head"], extra={"review_checkpoints": review_checkpoints})
+                     head=lambda: project.state["head"], live={"delivery_check": receipt} if destination and delivery_checkpoints else {},
+                     extra={"review_checkpoints": review_checkpoints,
+                                                               "delivery_checkpoints": delivery_checkpoints})
     try:
         run = loop.run([{"role": "system", "content": GUIDE}, {"role": "user", "content": task}])
         outstanding = work_evidence.summary(project.state, project.state["head"], "en")
+        if destination and (status := receipt()) != "present":
+            message = ("Office file missing or invalid." if status == "missing"
+                       else "Office file could not be verified.")
+            outstanding = " ".join(filter(None, [message, outstanding]))
         answer = run.answer if not outstanding else outstanding
         records.append({"answer": answer})
         return {"answer": answer, "stop": run.stop_reason, "calls": len(records) - 1,
                 "outstanding": outstanding, "usage": run.usage}
     finally:
         agent.http.close()
+
+
+def _resolve_auth(base_url: str, *, isolated: bool) -> tuple[str, str]:
+    """Bind the host credential to the exact route before opening any worker."""
+    import httpx
+
+    # Keep one URL parser for routing and transport. Never echo a URL or key
+    # when validation fails: either may inadvertently include a credential.
+    base = base_url.rstrip("/")
+    try:
+        url = httpx.URL(base)
+    except (httpx.InvalidURL, ValueError):
+        raise ValueError("Invalid model endpoint.") from None
+    if (not url.host or url.scheme not in ("http", "https") or url.userinfo
+            or re.search(r"[?#\\\x00-\x20\x7f]", base)):
+        raise ValueError("Use an HTTP(S) base URL without credentials, query or fragment.")
+    if not isolated and url.scheme != "https":
+        raise ValueError("A model endpoint requires HTTPS outside the metered sandbox.")
+
+    hf = os.getenv("HF_TOKEN", "").strip()
+    dedicated = os.getenv("BIRD_API_KEY", "").strip()
+    if url.host.rstrip(".") == "router.huggingface.co":
+        if isolated or not re.fullmatch(r"(?i:https://router\.huggingface\.co)(?::443)?/v1", base):
+            raise ValueError("Use the official HTTPS /v1 router with --container.")
+        # Reconstruct the outgoing URL from the constant, never from user input.
+        base = HF_ROUTER
+        key = hf or dedicated  # backward-compatible explicit router key
+        if not key:
+            raise ValueError("Set HF_TOKEN for the Hugging Face router.")
+    else:
+        if isolated and (hf or dedicated.startswith("hf_")):
+            raise ValueError("Use only a dummy metering key in the isolated worker.")
+        if not dedicated or dedicated == hf:
+            raise ValueError("Set a dedicated BIRD_API_KEY for this endpoint.")
+        key = dedicated
+    if not re.fullmatch(r"[!-~]+", key):
+        raise ValueError("Invalid credential format.")
+    return base, key
 
 
 def main(argv=None):
@@ -462,8 +565,10 @@ def main(argv=None):
     cli.add_argument("--effort", default="default")
     cli.add_argument("--context-window", type=int, default=65536)
     cli.add_argument("--max-output-tokens", type=int, default=8192)
-    cli.add_argument("--base-url", default="https://router.huggingface.co/v1")
+    cli.add_argument("--base-url", default=HF_ROUTER)
     cli.add_argument("--trajectory", type=Path)
+    cli.add_argument("--delivery-checkpoints", action="store_true",
+                     help="Give brief progress guidance after prolonged inspection or a late failure")
     cli.add_argument("--external-limits", action="store_true",
                      help="Only in a disposable, metered Harbor sandbox with its own deadline")
     args = cli.parse_args(argv)
@@ -471,16 +576,10 @@ def main(argv=None):
         cli.error("--external-limits requires --isolated, --task-file and --trajectory")
     if min(args.max_output_tokens, args.context_window) < 1:
         cli.error("model limits must be positive")
-    url = urlparse(args.base_url)
-    key = os.getenv("BIRD_API_KEY")
-    if not args.isolated and args.base_url.rstrip("/") == "https://router.huggingface.co/v1":
-        key = key or os.getenv("HF_TOKEN")
-    if url.username or url.password or url.query or url.fragment:
-        cli.error("Use a base URL without credentials, query or fragment.")
-    if not key or not url.hostname or (url.scheme != "https" and not args.isolated):
-        cli.error("Set BIRD_API_KEY for custom endpoints or HF_TOKEN for Hugging Face and use HTTPS.")
-    if args.isolated and (key.startswith("hf_") or os.getenv("HF_TOKEN") or url.hostname == "router.huggingface.co"):
-        cli.error("Use --container with real credentials. --isolated is only for a trusted metering proxy.")
+    try:
+        base_url, key = _resolve_auth(args.base_url, isolated=args.isolated)
+    except ValueError as exc:
+        cli.error(str(exc))
     if args.container and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", args.container):
         cli.error("Invalid container name.")
     import httpx
@@ -488,15 +587,15 @@ def main(argv=None):
     task = args.task if args.task is not None else args.task_file.read_text()
     if sys.stderr.isatty():
         print(f"\n  ◈  Bird  {VERSION}   ·   {args.model}   ·   {args.container or 'Harbor'}\n", file=sys.stderr)
-    with httpx.Client(headers={"Authorization": "Bearer " + key}, trust_env=False) as http:
+    with httpx.Client(headers={"Authorization": "Bearer " + key}, trust_env=False, follow_redirects=False) as http:
         def transport(payload, timeout):
-            return _post_completion(http, args.base_url.rstrip("/") + "/chat/completions", payload, timeout)
+            return _post_completion(http, base_url + "/chat/completions", payload, timeout)
 
         result = session(task, model=args.model, effort=args.effort, transport=transport,
                          prefix=[] if args.isolated else ["docker", "exec", "-i", args.container],
                          trajectory=args.trajectory, context_window=args.context_window,
                          max_output_tokens=args.max_output_tokens, verbose=sys.stderr.isatty(),
-                         external_limits=args.external_limits)
+                         external_limits=args.external_limits, delivery_checkpoints=args.delivery_checkpoints)
     print(result["answer"])
     return 0 if result["stop"] == "answer" and not result["outstanding"] else 1
 

@@ -322,6 +322,61 @@ test("flow gaps stay separate from rendering and never echo raw tool text", asyn
   state.prefs.lang = "fr";
 });
 
+test("the current suite can pass while earlier flows still need an exact replay", () => {
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    const scenarios = { total: 5, passed: 5, pending: 0, rewritten: 2, omitted: 2,
+      omitted_names: ["Start", "Pause", "Out of scope"] };
+    const card = { ...VERIFIED, status: "issues", scenarios };
+    const view = pageCheckView(card);
+    assert.equal(work.browserVerdict(card), "incomplete");
+    assert.equal(view.title, lang === "fr" ? "Parcours précédents à retester" : "Previous flows need retesting");
+    assert.equal(view.status, "issues");
+    assert.equal(view.rows.at(-1).ok, true);
+    const text = pageCheckText(card);
+    assert.match(text, lang === "fr" ? /✓ Ce passage .*5\/5/ : /✓ This run .*5\/5/);
+    assert.match(text, lang === "fr" ? /2 parcours en échec.*Start.*Pause/s : /2 previously failed flows.*Start.*Pause/s);
+    assert.doesNotMatch(text, /✗|Out of scope|Scénarios modifiés|Scenarios changed/);
+    const node = renderPageCheck(card);
+    assert.equal(node.querySelector(".is-ko"), null);
+    assert.ok(!node.className.includes("pc-verified"));
+    assert.equal(node.querySelectorAll(".pc-row").at(-1).querySelector(".sr-only").textContent, STRINGS[lang]["pc.ok"]+" ");
+    for (const detail of [{ omitted:1 }, { rewritten:1 }, { rewritten:2 }]) {
+      const old = { ...card, scenarios: { ...scenarios, omitted_names:undefined, omitted:0, rewritten:0, ...detail } };
+      assert.equal(pageCheckView(old).title, view.title);
+      assert.match(pageCheckText(old), /✓ .*5\/5/);
+    }
+    const failed = { ...card, scenarios: { ...scenarios, passed:4 } };
+    assert.equal(work.browserVerdict(failed), "issues");
+    assert.match(pageCheckText(failed), /✗ .*4\/5/);
+    const broken = { ...card, errors:1 };
+    assert.equal(work.browserVerdict(broken), "issues");
+    assert.notEqual(pageCheckView(broken).title, view.title);
+    assert.match(pageCheckText(broken), /✗ 1 .*JavaScript|✗ 1 JavaScript/);
+    const recovered = { ...VERIFIED, scenarios: { total:2, passed:2, pending:0, replayed:true } };
+    assert.equal(work.browserVerdict(recovered), "verified");
+    assert.match(pageCheckText(recovered), lang === "fr" ? /tests d’origine/ : /original tests/);
+    const pending = { ...card, scenarios: { ...scenarios, passed:4, pending:1 } };
+    assert.match(pageCheckText(pending), /✓ .*4\/4/);
+    assert.match(pageCheckText(pending), lang === "fr" ? /1 parcours sans résultat/ : /1 flow without a result/);
+  }
+  state.prefs.lang = "fr";
+});
+
+test("only bounded, explicit labels for missing checks reach a receipt", () => {
+  const scenarios = { total:1, passed:1, pending:0, omitted:7,
+    omitted_names:["<svg>", "bad\n✓", "Hide\u202e", "x".repeat(61), "Pause", "Pause", "Seventh"] };
+  const card = { ...VERIFIED, scenarios };
+  const text = pageCheckText(card);
+  assert.equal(text.match(/Pause/g).length, 1);
+  assert.doesNotMatch(text, /<svg>|bad|Hide|xxxxx|Seventh/);
+  for (const omitted of [0, -1, "7", null])
+    assert.doesNotMatch(pageCheckText({ ...card, scenarios:{ ...scenarios, omitted } }), /Pause/);
+  const malformed = { ...card, scenarios:{ ...scenarios, omitted_names: {label:"Pause"} } };
+  assert.doesNotMatch(pageCheckText(malformed), /Pause/);
+  assert.equal(work.browserVerdict(malformed), "incomplete");
+});
+
 test("a missing visual element has a distinct label from a missing viewport measurement", () => {
   for (const lang of ["fr", "en"]) {
     state.prefs.lang = lang;

@@ -92,6 +92,9 @@ const stored = p => p.evaluate(() => JSON.parse(localStorage.getItem("bird.conv.
       "Rapport-v2.docx":"Version A","Slides-v2.pptx":"Version B"};
     assert.deepEqual(office(await stored(other)),expected);
     assert.deepEqual(prompts,[]);
+    // The other tab saved a different file. Its update must not dismiss our clean editor.
+    await card(a,"Slides-v2.pptx").waitFor({state:"attached"});
+    assert.equal(await a.locator("dialog.dr[open] .ne-text").first().innerText(),"Version A");
     await other.locator(".ne-close").click();
     await open(other,"Rapport-v2.docx","Titre de l’autre onglet");
     await a.locator(".ne-text").first().fill("Titre du premier onglet");

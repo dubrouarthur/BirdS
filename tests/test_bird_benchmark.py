@@ -75,3 +75,18 @@ def test_running_everything_needs_explicit_selection():
     assert exc.value.code == 2
     with pytest.raises(ValueError, match="empty selection"):
         benchmark.run([], 100)
+
+
+def test_macro_does_not_reward_more_variants_or_a_larger_suite():
+    items = [{"id": name, "status": status, "variants": count} for name, status, count in [
+        ("slides.cover", "passed", 1), ("slides.chart", "failed", 1), ("web.open", "passed", 100)]]
+    scores = benchmark.scorecard(items, 3, 1)
+    assert scores["macro_percent"] == 75
+    assert scores["suites"]["slides"]["percent"] == 50
+    assert scores["unresolved"] == ["slides.chart"]
+    assert benchmark.scorecard(items[:1], 3, 0)["macro_percent"] is None
+    assert benchmark.scorecard(items, 3, 2)["macro_percent"] is None
+    with pytest.raises(ValueError):
+        benchmark.scorecard(items + items, 6, 1)
+    items[1]["status"] = "incomplete"
+    assert benchmark.scorecard(items, 3, 0)["macro_percent"] is None

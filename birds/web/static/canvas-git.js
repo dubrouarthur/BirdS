@@ -1,9 +1,4 @@
-// The « Projet » tab of the code canvas (docs/CODE_PROJECTS.md): the project's files as a tree, its history (commit
-// list, the changes of each version, « Restaurer »), its branches, « Importer un projet » and « Publier sur GitHub ».
-// Loaded on first use (canvas.js imports it when the tab is opened, a project is imported or a version is committed).
-// Everything shown comes from the server's answers (the repository), never from the model's text; every string of a
-// project (file names, commit messages, a stranger's repository) is set as text.
-
+// Project files, history and GitHub publishing. Treat repository strings as untrusted text.
 import { announce, b64ToBytes, button, download, h, icon, state, t, toast } from "./core.js";
 import { dialogShell } from "./conversation.js";
 import { githubAccess, startGithub } from "./github-access.js";
@@ -43,8 +38,6 @@ async function api(ctx, path, body, { raw = false } = {}) {
   return raw ? r : r.json();
 }
 
-// ------------------------------------------------------------------ keeping the artifact in step with the repository
-
 function remember(ctx, st, auto = false) {
   const top = st.log?.[0];
   ctx.a.project = {
@@ -52,20 +45,15 @@ function remember(ctx, st, auto = false) {
     head: st.head,
     branch: st.branch,
     name: st.name,
-    // the last commit, shown discreetly by the canvas (canvas-autogit.js chipOf)
     ...(top?.sha === st.head ? { last: { sha: top.sha, subject: String(top.subject || "").slice(0, 160) } } : {}),
-    // made by Bird by itself for a page (canvas-autogit.js): its tools go to the model that codes freely only
     ...(auto || (ctx.a.project?.auto && ctx.a.project.id === st.project) ? { auto: true } : {}),
   };
   ui = { ...empty(ctx.a), st, ...(ui.aid === ctx.a.aid ? {sub:ui.sub, diff:ui.diff} : {}) };
   ctx.save();
-  // the project joins « Connecter un dépôt »'s recent list (repo-picker.js, already loaded with the composer)
   import("./repo-picker.js").then((m) => m.rememberRepo(st)).catch(() => {});
 }
 
-/** The repository for the canvas's current files: its first commit. ``auto``: made by Bird by itself for a page
- *  (canvas-autogit.js), said to screen readers only, and a failure is silent (the page stays a page). The state, or
- *  null when it could not be made. */
+// Automatic first commits fail silently.
 export async function create(ctx, { auto = false } = {}) {
   const files = ctx.files().map((f) => ({ path: f.name, text: f.text }));
   try {
@@ -81,8 +69,7 @@ export async function create(ctx, { auto = false } = {}) {
   }
 }
 
-/** « Annuler », « Restaurer » a version of the canvas whose commit is known: that commit restored (a new commit, the
- *  history keeps everything); the canvas already shows its files. The answer, or null. */
+// Restore as a new commit. The canvas already has the files.
 export async function restoreTo(ctx, sha) {
   const p = ctx.a.project;
   if (!p?.id || !/^[0-9a-f]{40}$/.test(String(sha || ""))) return null;
@@ -100,8 +87,7 @@ export async function restoreTo(ctx, sha) {
   }
 }
 
-/** A new version of the canvas (Bird's or the person's): committed on the branch, the message written by the model
- *  (``words``: the request that made it). Nothing when the files are the repository's already. */
+// Commit the current version if changed.
 export async function sync(ctx, words = "", source = "bird", only = null) {
   const p = ctx.a.project;
   if (!p?.id) return null;
@@ -123,8 +109,7 @@ export async function sync(ctx, words = "", source = "bird", only = null) {
   }
 }
 
-/** After a turn in which the model changed the project with its tools: the state again, and the files open in the
- *  editor read again from the new head (a new canvas version when they changed). */
+// Refresh open files after tool edits.
 export async function refresh(ctx) {
   const p = ctx.a.project;
   const current = gd.refreshGuard(ctx);
@@ -213,9 +198,7 @@ async function reloadOpen(ctx, st, label, current) {
     ctx.setFiles(files, t(label, { subject: st.log?.[0]?.subject || "" }).slice(0, 80), { media: got.media, same, removed, complete });
 }
 
-// ------------------------------------------------------------------ the tab
-
-/** The « Projet » tab's content for the open artifact (``ctx`` from canvas.js). */
+// Project tab.
 export function pane(ctx) {
   const a = ctx.a;
   if (!a.project?.id) return emptyState(ctx);
@@ -664,8 +647,6 @@ async function restore(ctx, st, sha) {
   }
 }
 
-// ------------------------------------------------------------------ dialogs
-
 function show(dialog, focus) {
   dialog.returnTo = document.activeElement;
   document.body.append(dialog);
@@ -682,7 +663,7 @@ function errorLine(form, text) {
   p.textContent = text;
 }
 
-/** « Importer un projet »: a public Git URL, or a .zip / .bundle file. Opens the project in a new code canvas. */
+// Import a URL or archive into a new canvas.
 export function openImport(ctx) {
   const dialog = dialogShell("cg-dialog", t("git.imp.title"));
   const url = h("input", { class: "cg-input", type: "url", inputmode: "url", placeholder: t("git.imp.url.ph"), autocomplete: "off", spellcheck: "false", "data-k": "imp-url", "aria-describedby": "cg-imp-note" });
@@ -815,70 +796,137 @@ export async function openPublish(ctx) {
   await check();
 }
 
-function targetStep(ctx, st, content, me, keep = null) {
-  const mode = keep?.mode || (st.github ? "existing" : "new");
-  const radio = (v, label) =>
-    h("label", { class: "cg-radio" }, h("input", { type: "radio", name: "cg-mode", value: v, checked: mode === v, "data-k": `gh-mode-${v}`, onchange: () => targetStep(ctx, st, content, me, { ...read(), mode: v }) }), h("span", { text: label }));
-  const name = h("input", { class: "cg-input", type: "text", maxlength: "90", value: keep?.repo ?? gd.repoName(st.name), "data-k": "gh-name" });
-  const priv = h("input", { type: "checkbox", checked: keep?.private ?? true, "data-k": "gh-private" });
-  const repoSel = h("select", { class: "cg-input", "data-k": "gh-repo" }, h("option", { value: st.github?.full_name || "", text: st.github?.full_name || t("git.pub.repo.loading") }));
-  const branch = h("input", { class: "cg-input", type: "text", maxlength: "100", value: keep?.branch ?? (st.github?.branch || gd.branchFor(st.log?.[0]?.subject || "")), "data-k": "gh-branch" });
-  const pr = h("input", { type: "checkbox", checked: keep?.pr ?? true, "data-k": "gh-pr" });
-  const base = h("input", { class: "cg-input cg-input-short", type: "text", maxlength: "100", value: keep?.base ?? "main", "aria-label": t("git.pub.pr"), "data-k": "gh-base" });
-  const read = () => ({ mode, repo: mode === "new" ? name.value.trim() : repoSel.value, private: priv.checked, branch: branch.value.trim(), base: base.value.trim() || "main", pr: pr.checked });
-  if (mode === "existing")
-    api(ctx, "/api/code/github/repos", { sealed: me.sealed })
-      .then((got) => {
-        if (!form.isConnected) return;
-        const want = keep?.repo || st.github?.full_name || "";
-        repoSel.replaceChildren(...got.repos.map((r) => h("option", { value: r.full_name, selected: r.full_name === want, text: `${r.full_name}${r.private ? " 🔒" : ""}` })));
-        const r = got.repos.find((x) => x.full_name === repoSel.value);
-        go.disabled = !r;
-        if (r && !keep?.base) base.value = r.default_branch;
-      })
-      .catch((e) => {
-        if (!form.isConnected) return;
-        if (e.status === 401) return me.reconnect();
-        repoSel.replaceChildren(h("option", { value: "", text: t("git.pub.connect.failed") }));
-        go.replaceWith(h("button", { type: "button", class: "btn btn-primary", text: t("git.pub.retry"), onclick: () => targetStep(ctx, st, content, me, read()) }));
-      });
-  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "gh-check", text: t("git.pub.check"), disabled: mode === "existing" });
-  const form = h(
-    "form",
-    {
-      class: "cg-form",
-      onsubmit: async (e) => {
-        e.preventDefault();
-        if (go.disabled) return;
-        go.disabled = true;
-        const want = read();
-        try {
-          const card = await api(ctx, "/api/code/github/prepare", { project: st.project, sealed: me.sealed, ...want });
-          if (form.isConnected) cardStep(ctx, st, content, me, want, card);
-        } catch (err) {
-          if (!form.isConnected) return;
-          if (err.status === 401) return me.reconnect();
-          errorLine(form, err.detail?.message || t("git.pub.connect.failed"));
-          go.disabled = false;
-        }
-      },
-    },
+function targetStep(ctx, st, content, me) {
+  const en = lang() === "en";
+  const label = (text, control, cls = "cg-label") => h("label", { class: cls }, text, control);
+  const input = (key, value, type = "text") => h("input", {
+    class: "cg-input", type, value, required: type !== "search", "data-k": "gh-" + key, maxlength: 100, autocomplete: "off", spellcheck: "false",
+  });
+  const radio = v => label(h("input", { type: "radio", name: "cg-mode", checked: existing === (v === "existing"),
+    "data-k": "gh-mode-" + v, onchange: () => showMode(v === "existing") }), v === "new" ? t("git.pub.new") : t("git.pub.existing"), "cg-radio");
+  let existing = !!st.github, timer, request = 0, review = 0, focusResults;
+  let selected = st.github?.full_name || "";
+  const name = input("name", gd.repoName(st.name));
+  name.maxLength = 90;
+  const priv = h("input", { type: "checkbox", checked: true, "data-k": "gh-private" });
+  const search = input("search", selected.slice(0, 100), "search");
+  const repos = h("select", { class: "cg-input", "data-k": "gh-repo" });
+  const branch = input("branch", st.github?.branch || gd.branchFor(st.log?.[0]?.subject || ""));
+  const pr = h("input", { type: "checkbox", checked: true, "data-k": "gh-pr" });
+  const base = input("base", "");
+  const status = h("p", { class: "cg-note", role: "status" });
+  const retry = h("button", { type: "button", class: "btn btn-outline", text: t("git.pub.retry"), onclick: () => { load(); search.focus(); } });
+  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "gh-check", text: t("git.pub.check") });
+  const fields = h("div", { class: "cg-form" });
+  const form = h("form", { onsubmit: prepare, oninput: sync },
     h("p", { class: "cg-gh-who", text: t("git.pub.as", { login: me.login }) }),
-    h("fieldset", { class: "cg-modes" }, h("legend", { class: "sr-only", text: t("git.pub.title") }), radio("new", t("git.pub.new")), radio("existing", t("git.pub.existing"))),
-    mode === "new"
-      ? [h("label", { class: "cg-label" }, h("span", { text: t("git.pub.name") }), name), h("label", { class: "cg-check" }, priv, h("span", { text: t("git.pub.private") }))]
-      : [
-          h("label", { class: "cg-label" }, h("span", { text: t("git.pub.repo") }), repoSel),
-          h("label", { class: "cg-label" }, h("span", { text: t("git.pub.branch") }), branch),
-          h("div", { class: "cg-check" }, h("label", { class: "cg-check" }, pr, h("span", { text: t("git.pub.pr") })), base),
-        ],
-    h("div", { class: "cx-dialog-acts" }, go),
-  );
-  content.replaceChildren(form);
-  (mode === "new" ? name : repoSel).focus();
+    h("fieldset", { class: "cg-modes" }, h("legend", { class: "sr-only", text: t("git.pub.title") }), radio("new"), radio("existing")),
+    fields, h("div", { class: "cx-dialog-acts" }, go));
+  const open = () => form.closest("dialog")?.open;
+  function sync() {
+    review++;
+    form.querySelector(".cg-error")?.remove();
+    base.disabled = !repos.value;
+    go.disabled = existing && !repos.value;
+  }
+  function showMode(value) {
+    existing = value;
+    fields.replaceChildren(...(existing ? [
+      label(en ? "Search by name or owner/repository" : "Rechercher par nom ou propriétaire/dépôt", search),
+      label(t("git.pub.repo"), repos), status, retry,
+      label(en ? "Branch to publish" : "Branche à publier", branch),
+      label(pr, en ? "Open a pull request" : "Ouvrir une pull request", "cg-check"),
+      label(en ? "Base branch" : "Branche cible", base),
+    ] : [label(t("git.pub.name"), name), label(priv, t("git.pub.private"), "cg-check")]));
+    if (existing && !repos.value) load();
+    sync();
+  }
+  // A custom base belongs only to the repository where it was entered.
+  function choose() {
+    const repo = repos.value;
+    if (repo && (repo !== selected || !base.value)) base.value = repos.selectedOptions[0].dataset.base;
+    if (repo) selected = repo;
+    sync();
+  }
+  repos.onchange = choose;
+  search.oninput = () => load(300);
+  search.onkeydown = e => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    if (!repos.disabled) return repos.focus();
+    if (timer) load();
+    focusResults = request;
+  };
+  function load(delay = 0) {
+    clearTimeout(timer);
+    const id = ++request;
+    const current = () => existing && open() && id === request;
+    repos.replaceChildren();
+    repos.disabled = retry.hidden = true;
+    status.textContent = t("git.pub.repo.loading");
+    sync();
+    timer = setTimeout(async () => {
+      timer = null;
+      if (!current()) return;
+      const query = search.value.trim();
+      try {
+        const got = await api(ctx, "/api/code/github/repos", { sealed: me.sealed, query });
+        if (!current()) return;
+        if (got.login && got.login !== me.login) return me.reconnect();
+        const list = got.repos;
+        const exact = query.includes("/");
+        const want = exact ? query : selected;
+        repos.replaceChildren(...list.map(r => h("option", { value: r.full_name, "data-base": r.default_branch,
+          selected: r.full_name.toLowerCase() === want.toLowerCase(), text: r.full_name + (r.private ? " 🔒" : "") })));
+        if (list.length && (exact || (selected && list.length > 1)) && !repos.querySelector("[selected]"))
+          repos.prepend(h("option", { value: "", selected: true, text: en ? "Choose a repository" : "Choisir un dépôt" }));
+        repos.disabled = !list.length;
+        status.textContent = list.length === 30 ? (en ? "First 30 results" : "30 premiers résultats")
+          : list.length ? (en ? "Repositories found" : "Dépôts trouvés") + " · " + list.length
+          : en ? "No repositories found." : "Aucun dépôt trouvé.";
+        if (focusResults === id && document.activeElement === search) repos.focus();
+        choose();
+      } catch (e) {
+        if (!current()) return;
+        if (e.status === 401) return me.reconnect();
+        status.textContent = t("git.pub.connect.failed");
+        retry.hidden = false;
+      }
+    }, delay);
+  }
+  function edit() {
+    content.replaceChildren(form);
+    sync();
+    (existing ? search : name).focus();
+  }
+  async function prepare(e) {
+    e.preventDefault();
+    if (go.disabled) return;
+    const want = existing ? { mode: "existing", repo: repos.value, branch: branch.value.trim(), base: base.value.trim(), pr: pr.checked }
+      : { mode: "new", repo: name.value.trim(), private: priv.checked };
+    if (want.pr && want.branch === want.base) {
+      errorLine(form, en ? "Choose different branches for the pull request." : "Choisissez deux branches différentes pour la pull request.");
+      return base.focus();
+    }
+    const id = ++review;
+    go.disabled = true;
+    try {
+      const card = await api(ctx, "/api/code/github/prepare", { project: st.project, sealed: me.sealed, ...want });
+      if (!open() || id !== review) return;
+      if (card.login && card.login !== me.login) return me.reconnect();
+      cardStep(ctx, st, content, me, want, card, edit);
+    } catch (err) {
+      if (!open() || id !== review) return;
+      if (err.status === 401) return me.reconnect();
+      errorLine(form, err.detail?.message || t("git.pub.connect.failed"));
+      go.disabled = false;
+    }
+  }
+  showMode(existing);
+  edit();
 }
 
-function cardStep(ctx, st, content, me, want, card) {
+function cardStep(ctx, st, content, me, want, card, edit) {
   const tg = card.target;
   const ticks = [];
   const tickBox = (kind, label) => {
@@ -889,15 +937,16 @@ function cardStep(ctx, st, content, me, want, card) {
   const warnList = (items) => h("ul", { class: "cg-warn-list" }, items.slice(0, 8).map((x) => h("li", null, h("code", { text: x.path }), h("span", { text: ` — ${t(`git.pub.why.${x.why}`)}` }))));
   const rows = [
     [t("git.pub.card.repo"), `${card.full_name}${tg.mode === "new" ? ` (${t("git.pub.card.new", { vis: t(tg.private ? "git.pub.vis.private" : "git.pub.vis.public") })})` : ""}`],
-    [t("git.pub.card.branch"), tg.branch],
+    [t("git.pub.card.branch"), tg.branch + (card.refs ? " · " + (card.refs.branch?.slice(0,7) || t("git.branch.new")) : "")],
     [t("git.pub.card.msg"), card.message],
     [t("git.pub.card.files"), `${t(card.count === 1 ? "git.n.files.one" : "git.n.files", { n: card.count })} · ${size(card.bytes)}`],
   ];
   if (tg.pr) rows.push([t("git.pub.card.pr"), t("git.pub.card.pr.to", { base: tg.base })]);
+  else if (tg.mode === "existing") rows.push([lang() === "en" ? "Base branch" : "Branche de base", tg.base]);
   const sum = gd.sums(card.last_changes);
   const publish = h("button", { type: "button", class: "btn btn-primary", "data-k": "gh-publish", text: t("git.pub.go"), disabled: card.ack.length > 0 });
   const status = h("p", { class: "cg-note", role: "status" });
-  const back = h("button", { type: "button", class: "btn btn-outline", "data-k": "gh-back", text: t("git.pub.back"), onclick: () => targetStep(ctx, st, content, me, want) });
+  const back = h("button", { type: "button", class: "btn btn-outline", "data-k": "gh-back", text: t("git.pub.back"), onclick: edit });
   publish.addEventListener("click", async () => {
     if (publish.disabled || ticks.some((box) => !box.checked)) return;
     for (const control of [publish, back, ...ticks]) control.disabled = true;
@@ -942,6 +991,10 @@ function doneStep(ctx, content, got) {
   const links = [h("a", { class: "btn btn-primary", href: got.url, target: "_blank", rel: "noopener noreferrer", "data-k": "gh-open", text: t("git.pub.open") })];
   if (got.pr?.url) links.push(h("a", { class: "btn btn-outline", href: got.pr.url, target: "_blank", rel: "noopener noreferrer", "data-k": "gh-pr-open", text: t("git.pub.pr.open") }));
   const parts = [h("p", { class: "cg-done", role: "status" }, icon("check"), h("span", { text: t("git.pub.done", { repo: got.full_name, branch: got.branch }) }))];
+  if (got.pr_unconfirmed) {
+    parts.push(h("p", { class: "cg-note", role: "alert", text: t("git.pub.pr.uncertain") }));
+    links.push(h("a", { class: "btn btn-outline", href: got.compare, target: "_blank", rel: "noopener noreferrer", text: t("git.pub.compare") }));
+  }
   if (got.skipped_binary?.length)
     parts.push(h("p", { class: "cg-note", text: t("git.pub.binary", { list: got.skipped_binary.slice(0, 4).join(", ") }) }));
   parts.push(h("div", { class: "cx-dialog-acts" }, ...links));
@@ -950,7 +1003,7 @@ function doneStep(ctx, content, got) {
   links[0].focus();
 }
 
-/** For tests and canvas.js: the state shown, reset when another conversation opens. */
+// Reset for another conversation.
 export function reset() {
   ui = empty();
   diffCache = new Map();

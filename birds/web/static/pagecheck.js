@@ -47,13 +47,20 @@ const labels = {
   renderOnly: ["Affichage testé uniquement", "Display tested only"],
   noFlows: ["Aucun parcours utilisateur vérifié", "No user flows verified"],
   flows: ["Parcours réussis {passed}/{total}", "User flows passed {passed}/{total}"],
+  currentFlows: ["Ce passage · parcours réussis {passed}/{total}", "This run · user flows passed {passed}/{total}"],
+  completedFlows: ["Parcours terminés · {passed}/{total} réussis", "Completed flows · {passed}/{total} passed"],
+  retest: ["Parcours précédents à retester", "Previous flows need retesting"],
+  changed: ["Les tests ont changé depuis le dernier échec.", "The tests have changed since the previous failure."],
+  replayed: ["Ce passage reprend les tests d’origine.", "This run uses the original tests."],
+  flowName: ["« {name} »", "“{name}”"],
   pendingFlows: ["{pending} parcours sans résultat", "{pending} flows without results"],
   pendingOne: ["1 parcours sans résultat", "1 flow without a result"],
   flowTimeout: ["Délai dépassé pendant le test des parcours.", "The user flow check timed out."],
   flowUnknown: ["Des actions ont pu démarrer sans résultat confirmé.", "Some actions may have started without a confirmed result."],
   omitted: ["{n} parcours en échec n’ont pas été retestés.", "{n} previously failed flows were not retested."],
   omittedOne: ["Un parcours en échec n’a pas été retesté.", "One previously failed flow was not retested."],
-  changedFlows: ["Scénarios modifiés après un échec {n}", "Scenarios changed after a failure {n}"],
+  changedFlows: ["{n} parcours modifiés depuis leur échec restent à vérifier dans leur version d’origine.", "{n} changed flows still need their original checks after a previous failure."],
+  changedOne: ["Un parcours a changé depuis son échec. Sa version d’origine reste à vérifier.", "One flow changed after failing. Its original check is still needed."],
   flowIssues: ["Parcours à revoir", "User flows need review"],
   measure: ["Mesure manquante à {widths} px", "Missing measurement at {widths} px"],
   timeout: ["Le délai de vérification a été atteint", "The browser check timed out"],
@@ -90,6 +97,16 @@ const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v
 export const shotLabel = key => key === "1280-after" ? t("pc.after") :
   key.endsWith("-dark") ? fmt(t("pc.shot.dark"), { w: key.split("-")[0] }) : key + " px";
 const defects = new Set(["overflow", "overlap", "contrast", "clipped", "spacing", "readability", "hierarchy", "missing"]);
+
+// Labels are optional on older receipts. Never extract names from tool prompts,
+// selectors, typed inputs or the agent's diagnostic text.
+function omittedLabels(names, count) {
+  if (!Array.isArray(names)) return "";
+  const safe = names.slice(0, Math.min(6, count)).filter(name =>
+    typeof name === "string" && name.length <= 60 && name.trim() &&
+    !/[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)).map(name => name.trim());
+  return [...new Set(safe)].map(name => fmt(t("pc.flowName"), { name })).join(" · ");
+}
 
 export function pageCheckView(w) {
   const status = ["verified", "issues", "unverified"].includes(w?.status) ? w.status : "unverified";
@@ -142,23 +159,36 @@ export function pageCheckView(w) {
     view.title = t("pc.renderOnly");
     view.notes.push(t("pc.noFlows"));
   } else if (w.scenarios) {
-    const { total, passed, pending, rewritten = 0, reason, omitted } = w.scenarios;
-    const valid = [total, passed, pending, rewritten].every(n => Number.isSafeInteger(n) && n >= 0) &&
+    const { total, passed, pending, rewritten = 0, reason, omitted = 0, replayed, omitted_names } = w.scenarios;
+    const valid = [total, passed, pending, rewritten, omitted].every(n => Number.isSafeInteger(n) && n >= 0) &&
       total > 0 && passed + pending <= total && rewritten <= total;
-    const confirmed = valid && passed === total && !rewritten;
-    if (!confirmed || verdict === "incomplete") {
+    const prior = valid && (rewritten > 0 || omitted > 0);
+    if (!valid || passed !== total || prior || verdict === "incomplete") {
       view.status = "issues";
-      if (!partial && !errors) view.title = t(verdict === "incomplete" ? "pc.partial" : "pc.flowIssues");
+      if (!partial && !errors) {
+        if (verdict === "incomplete") {
+          const retest = prior && passed === total && !reason && !w.source_incomplete;
+          view.title = t(retest ? "pc.retest" : "pc.partial");
+        } else if (valid && passed + pending < total) view.title = t("pc.flowIssues");
+      }
     }
     if (valid) {
-      if (pending < total) row(confirmed, fmt(t("pc.flows"), { passed, total }));
+      const completed = total - pending;
+      const flowLabel = pending ? "pc.completedFlows" : prior ? "pc.currentFlows" : "pc.flows";
+      if (completed) row(passed === completed, fmt(t(flowLabel), { passed, total: completed }));
       if (pending) view.notes.push(pending === 1 ? t("pc.pendingOne") : fmt(t("pc.pendingFlows"), { pending }));
-      if (rewritten) view.notes.push(fmt(t("pc.changedFlows"), { n: rewritten }));
+      if (replayed === true && !prior) view.notes.push(t("pc.replayed"));
+      // These counters can describe the same failures. Never add them together.
+      if (rewritten) view.notes.push(omitted ? t("pc.changed") :
+        rewritten === 1 ? t("pc.changedOne") : fmt(t("pc.changedFlows"), { n: rewritten }));
     }
     if (reason === "timeout") view.notes.push(t("pc.flowTimeout"));
     if (reason === "timeout" || reason === "no_results") view.notes.push(t("pc.flowUnknown"));
-    if (Number.isSafeInteger(omitted) && omitted > 0)
+    if (valid && omitted > 0) {
       view.notes.push(omitted === 1 ? t("pc.omittedOne") : fmt(t("pc.omitted"), { n: omitted }));
+      const labels = omittedLabels(omitted_names, omitted);
+      if (labels) view.notes.push(labels);
+    }
   } else if (w.render_only === true) {
     view.notes.push(t("pc.noFlows"));
   }

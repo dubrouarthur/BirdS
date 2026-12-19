@@ -18,14 +18,22 @@ async function shot(locator, name) {
   await locator.screenshot({ path: path.join(process.env.SHOTS, name + ".png") });
 }
 
+// A session cookie does not accept the terms on a new browser.
+// Exercise the actual welcome, without answering any sync prompt.
+async function firstWelcome(page, phone = false) {
+  const start = page.locator('#welcome[open][data-accept="due"] #welcome-start');
+  await start.waitFor();
+  assert.equal(await page.locator("#ws-consent[open]").count(), 0);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("bird.prefs"))?.welcomed === true), false);
+  if (phone) await start.tap(); else await start.press("Enter");
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("bird.prefs"))?.welcomed === true);
+}
+
 async function test(browser, { background = false, handoff = false, phone = false } = {}) {
   const context = await browser.newContext(phone
     ? { locale:"en-US", viewport:{width:360,height:780}, isMobile:true,hasTouch:true,colorScheme:"dark" }
     : { locale: "fr-FR", viewport: { width: 1400, height: 900 } });
-  if (phone) await context.addInitScript(() => {
-    if (window === window.top && location.origin === "https://bird.test")
-      localStorage.setItem("bird.prefs", JSON.stringify({lang:"en",welcomed:true}));
-  });
+  let firstVisit = true;
   context.setDefaultTimeout(7500); // below the fallback poll interval
   const errors = [], forbidden = [], docs = new Map(), resumed = [];
   const user = "alpha@example.test";
@@ -38,7 +46,6 @@ async function test(browser, { background = false, handoff = false, phone = fals
   context.on("page", page => page.on("pageerror", e => errors.push(e.message)));
   await context.addInitScript(() => {
     if (window !== window.top || location.origin !== "https://bird.test") return;
-    // A new device with an existing session has no local welcome flag.
     const original = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       if (new URL(input, location.href).pathname !== "/api/chat") return original(input, init);
@@ -124,7 +131,12 @@ async function test(browser, { background = false, handoff = false, phone = fals
     await page.goto(origin);
     await page.waitForFunction(async () => (await import("/static/workspace.js")).historyOn());
     await page.locator("#history-settings").waitFor({ state:"attached" });
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.locator("body.ready").waitFor();
+    if (firstVisit) {
+      await firstWelcome(page, phone);
+      firstVisit = false;
+    }
+    assert.equal(await page.evaluate(async () => (await import("/static/core.js")).state.prefs.welcomed), true);
     assert.equal(await page.locator("#ws-consent[open], #welcome[open]").count(), 0);
     return page;
   }
@@ -424,6 +436,8 @@ async function extendedDefaults(browser, url) {
     try {
       const b = await device.newPage();
       await b.goto(url);
+      await firstWelcome(b);
+      assert.deepEqual(decisions, []);
       await b.locator("#prj-side-list").getByText(name,{exact:true}).waitFor();
       await b.locator("#conv-list .conv-open").filter({hasText:"Question Rubis"}).first().waitFor();
       await b.click("#history-settings");

@@ -2975,10 +2975,16 @@ details[open] > summary > .chev {
   margin-inline: 6px;
   background: var(--line-strong);
 }
-/* Seven touch targets with local speech. */
+/* Use the column gutters for seven 44px targets, keeping the text inset. */
 @media (pointer: coarse) and (max-width: 375px) {
+  .conversation:has(> .turn),
   .actions-row {
     margin-inline: -10px;
+  }
+  .conversation > .turn {
+    padding-inline: 10px;
+  }
+  .actions-row {
     column-gap: clamp(0px, 20vw - 64px, 4px);
   }
   .actions-row .actions-sep {

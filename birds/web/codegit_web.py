@@ -820,7 +820,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         return gh.Github(token, policy=_policy(), lang=lang, http=http_factory() if http_factory else None)
 
     def gh_fail(e: gh.GithubError) -> HTTPException:
-        return fail(401 if e.code in ("credentials", "unauthorized") else 429 if e.code == "rate"
+        return fail(409 if e.code == "conflict" else 401 if e.code in ("credentials", "unauthorized") else 429 if e.code == "rate"
                     else 502 if e.code not in ("scope", "not_found", "exists", "invalid", "protected")
                     else 422, f"github_{e.code}", e.hint or e.code)  # fmt: skip
 
@@ -931,7 +931,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             target = {"mode": "new", "repo": name, "branch": "main", "base": "main", "private": body.private,
                       "pr": False}  # fmt: skip
         else:
-            if not re.fullmatch(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", body.repo):
+            if not re.fullmatch(_GH_REPO, body.repo) or not body.repo.split("/")[1].strip("."):
                 raise GitError("bad_repo")
             target = {"mode": "existing", "repo": body.repo, "branch": branch, "base": base,
                       "private": None, "pr": bool(body.pr and branch != base)}  # fmt: skip
@@ -957,9 +957,16 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             raise refuse(e, lang) from None
         if len(p["files"]) > gh.MAX_PUSH_FILES or p["report"]["bytes"] > gh.MAX_PUSH_BYTES:
             raise fail(413, "github_too_large", "too many files or bytes for one push")
+        if not p["files"]:
+            raise fail(422, "nothing_to_push", "Aucun fichier texte à envoyer." if lang == "fr" else "No text to push.")
         client = await github(body.sealed, request, lang)
         try:
             me = await asyncio.to_thread(client.me)
+            target = p["target"]
+            refs = None
+            if target["mode"] == "existing":
+                refs = await asyncio.to_thread(client.review_refs, *target["repo"].split("/"),
+                                               target["branch"], target["base"])
         except gh.GithubError as e:
             raise gh_fail(e) from None
         finally:
@@ -969,14 +976,14 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         full = f"{me['login']}/{t['repo']}" if t["mode"] == "new" else t["repo"]
         confirm = tokens.sign({"k": "gh_publish", "p": project_key(body.project), "head": p["head"], "t": t,
                                "login": me["login"], "account": body.sealed == "account",
-                               "full": full, "d": p["digest"], "ack": p["ack"]}, secret, CONFIRM_TTL)  # fmt: skip
+                               "full": full, "refs": refs, "d": p["digest"], "ack": p["ack"]}, secret, CONFIRM_TTL)  # fmt: skip
         last = repo.log(limit=1)
         changes = repo.changes(last[0].parents[0] if last and last[0].parents and repo.has(last[0].parents[0])
                                else None, p["head"])  # fmt: skip
         return {"login": me["login"], "owner": owner, "full_name": full, "target": t, "head": p["head"][:7],
                 "message": p["subject"], "files": p["files"][:200], "count": len(p["files"]),
                 "bytes": p["report"]["bytes"], "report": p["report"], "ack": p["ack"],
-                "last_changes": changes[:30], "confirm": confirm, "expires_in": CONFIRM_TTL}  # fmt: skip
+                "last_changes": changes[:30], "refs": refs, "confirm": confirm, "expires_in": CONFIRM_TTL}  # fmt: skip
 
     @app.post("/api/code/github/publish")
     async def github_publish(body: GhPublishBody, request: Request) -> dict:
@@ -1019,13 +1026,24 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             else:
                 owner, name = t["repo"].split("/", 1)
                 full, branch = t["repo"], t["branch"]
-                out["branch_created"] = client.ensure_branch(owner, name, branch, t["base"])
+                refs = client.review_refs(owner, name, branch, t["base"])
+                if refs != card.get("refs"):
+                    raise fail(409, "confirm_stale", "the remote branch changed, review before pushing")
+                out["branch_created"] = refs["branch"] is None
+                if out["branch_created"]:
+                    client.create_branch(owner, name, branch, t["base"], refs["base"])
             pushed = client.push(owner, name, branch, texts, message)
             out.update(full_name=full, branch=branch, sha=pushed["sha"],
                        url=f"https://github.com/{full}/tree/{branch}", files=len(texts))  # fmt: skip
             if t["pr"]:
                 body_text = ("Publié depuis Bird." if lang == "fr" else "Published from Bird.") + "\n\n" + message
-                out["pr"] = client.open_pr(owner, name, branch, t["base"], message.split("\n", 1)[0], body_text)
+                try:
+                    title = message.split("\n", 1)[0]
+                    out["pr"] = client.open_pr(owner, name, branch, t["base"], title, body_text)
+                except gh.GithubError:
+                    # The commit is durable even if the second operation failed or its receipt was lost.
+                    out["pr_unconfirmed"] = True
+                    out["compare"] = f"https://github.com/{full}/compare/{t['base']}...{branch}"
             return out
 
         try:

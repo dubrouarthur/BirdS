@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from birds.harness import guard
+from birds.harness import guard, mcp_github
 
 PROTOCOL = "2025-06-18"
 CLIENT = {"name": "bird-studio", "version": "1.0"}
@@ -435,7 +435,7 @@ class McpClient:
             cursor = result.get("nextCursor")
             if not isinstance(cursor, str) or not cursor or len(tools) >= MAX_TOOLS:
                 break
-        return tools
+        return mcp_github.ordered(tools) if mcp_github.is_github(self.url) else tools
 
     def call_tool(self, name: str, arguments: dict) -> dict:
         self.initialize()
@@ -573,7 +573,7 @@ def model_schema(model_name: str, tool: dict) -> dict:
     return {"type": "function", "function": {"name": model_name, "description": desc, "parameters": params}}
 
 
-def render_result(result: dict) -> str:
+def render_result(result: dict, *, limit: int = MAX_RESULT_CHARS) -> str:
     """The text the model gets from one ``tools/call`` result (text items, embedded text, structured content)."""
     parts: list[str] = []
     for item in result.get("content") or []:
@@ -593,11 +593,11 @@ def render_result(result: dict) -> str:
         elif kind in ("image", "audio"):
             parts.append(f"[{kind} omitted]")
     if not any(p.strip() for p in parts) and result.get("structuredContent") is not None:
-        parts.append(json.dumps(result["structuredContent"], ensure_ascii=False)[:MAX_RESULT_CHARS])
+        parts.append(json.dumps(result["structuredContent"], ensure_ascii=False)[:limit])
     text = "\n".join(p for p in parts if p).strip() or "(empty result)"
     if result.get("isError") is True:
         raise McpError("tool_error", guard.defang(_short(guard.redact(text), 300)))
-    return guard.truncate(text, MAX_RESULT_CHARS)
+    return guard.truncate(text, limit)
 
 
 # ---------------------------------------------------------------- a short cache of listings (per process)

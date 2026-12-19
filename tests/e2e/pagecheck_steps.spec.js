@@ -22,6 +22,8 @@ const checks = [
   {...base, scenarios:{total:1,passed:0,pending:1}},
   undefined,
   ...["unavailable", "skipped"].map(review_state => ({ ...base, status:"verified", review_state, scenarios:{total:2,passed:2,pending:0} })),
+  {...base, scenarios:{total:5, passed:5, pending:0, rewritten:2, omitted:2,
+    omitted_names:["Start", "Pause "+"x".repeat(54)]}},
 ];
 
 // A project can already have several edits while no planned outcome has been validated.
@@ -65,7 +67,9 @@ async function projectPlan(page,lang,width,final) {
 }
 
 async function check(browser,lang,width) {
-  const page = await browser.newPage({viewport:{width,height:800},locale:lang,serviceWorkers:"block"});
+  const touch = width === 390;
+  const page = await browser.newPage({viewport:{width,height:800},locale:lang,serviceWorkers:"block",
+    hasTouch:touch,colorScheme:width===360 || touch?"dark":"light"});
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror",e=>errors.push(e.message));
@@ -96,7 +100,7 @@ async function check(browser,lang,width) {
     : [/Incomplete check/, /user flows not verified/, /ReferenceError/, /Verified in the browser/];
   expected.push(expected[0],expected[0],lang==="fr"?/Non vérifié dans le navigateur/:/Not verified in the browser/);
   const neutral = lang === "fr" ? /Tests navigateur réussis.*Sans analyse visuelle/ : /Browser tests passed.*No visual review/;
-  expected.push(neutral,neutral);
+  expected.push(neutral,neutral,expected[0]);
   try {
     await page.goto("http://bird.test/",{waitUntil:"networkidle"});
     for (const [i,re] of expected.entries()) {
@@ -105,14 +109,24 @@ async function check(browser,lang,width) {
       const turn = page.locator("#conversation:not(.is-busy) .turn-bird").nth(i);
       await turn.locator(".wk-end").waitFor();
       assert.match(await turn.locator(".wk-end").innerText(),re);
-      await turn.locator("details.steps > summary").first().click();
-      await turn.locator(".wk-check summary").first().click();
-      await turn.locator(".step-box > summary").click();
+      const open = target => i!==9 ? target.click() : touch ? target.tap() : target.press("Enter");
+      await open(turn.locator("details.steps > summary").first());
+      await open(turn.locator(".wk-check summary").first());
+      await open(turn.locator(".step-box > summary"));
       await turn.locator(".pc-detail").filter({hasText:i===6?re:/JavaScript|délai|timed out/}).waitFor();
       assert.doesNotMatch(await turn.textContent(),/Page index.html checked|not_rendered|0\/0|Acceptance checks|Espace mord|A different check|Do not replay|Run check_page|Do not undo/);
       assert.equal(await turn.locator(".step-status .status-done").count(),Number(i===3));
       if (i!==3) assert.equal(await turn.locator(".wk-check .is-good,.wk-end .is-good,.step-done").count(),0);
-      if (i>=7) {
+      if (i===9) {
+        const detail = turn.locator(".pc-detail");
+        await detail.scrollIntoViewIfNeeded();
+        const receipt = await detail.innerText();
+        assert.match(receipt, lang === "fr" ? /Parcours précédents à retester.*✓ Ce passage .*5\/5.*Start.*Pause/s :
+          /Previous flows need retesting.*✓ This run .*5\/5.*Start.*Pause/s);
+        assert.doesNotMatch(receipt,/✗/);
+        assert.ok(await detail.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+      }
+      if (i===7 || i===8) {
         const receipt = await turn.locator(".pc-detail").innerText();
         assert.match(receipt, lang === "fr" ? /Parcours réussis.*2\/2/ : /User flows passed 2\/2/);
         assert.match(receipt, lang === "fr" ? /indisponible|non analysées/ : /unavailable|not reviewed/);
@@ -160,6 +174,6 @@ async function check(browser,lang,width) {
 }
 (async()=>{
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM || undefined});
-  try { for (const pair of [["fr",1366],["en",360],["fr",320]]) await check(browser,...pair); }
+  try { for (const pair of [["fr",1366],["en",360],["fr",320],["fr",390]]) await check(browser,...pair); }
   finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

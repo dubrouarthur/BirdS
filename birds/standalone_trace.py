@@ -82,7 +82,7 @@ class Trajectory:
         self._keys = [os.environ[k] for k in names if os.environ.get(k)]
         self._path = Path(path)
         self._trace = {"schema_version": "ATIF-v1.8", "session_id": str(uuid.uuid4()),
-                       "agent": {"name": "bird", "version": "0.1.1", "model_name": _clean(model, self._keys)},
+                       "agent": {"name": "bird", "version": "0.1.2", "model_name": _clean(model, self._keys)},
                        "steps": [{"step_id": 1, "source": "user", "message": _clean(task, self._keys)}]}
         self._previous = None
         self._closed = False

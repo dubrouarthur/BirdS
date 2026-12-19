@@ -87,7 +87,7 @@ class FakeGithub:
                                                                  "html_url": "https://github.com/ada/site"}]},
             "create_repository": {"full_name": f"ada/{args.get('name')}",
                                   "html_url": f"https://github.com/ada/{args.get('name')}"},
-            "create_branch": {"ref": "refs/heads/x"},
+            "create_branch": {"ref": "refs/heads/" + args.get("branch", ""), "object": {"sha": "a" * 40}},
             "push_files": {"object": {"sha": "a" * 40}},
             "create_pull_request": {"number": 7, "html_url": "https://github.com/ada/site/pull/7"},
             "list_branches": [{"name": "main", "commit": {"sha": "a" * 40}}, {"name": "dev", "commit": {}}, {"x": 1}],
@@ -466,7 +466,7 @@ def test_github_unconfirmed_publication_never_marks_the_project_as_published(tmp
     assert result.status_code == 502 and result.json()["detail"]["code"] == "github_unconfirmed"
     assert ("Aucun fichier envoyé" if new else "Check the branch") in result.json()["detail"]["message"]
     assert TOKEN not in result.text
-    assert [name for name, _ in fake.calls if name != "get_me"] == ([tool] if new else ["create_branch", tool])
+    assert [name for name, _ in fake.calls if name != "get_me"] == ([tool] if new else ["list_branches"] * 2 + ["create_branch", tool])
     assert not store.meta(pid).get("github")
 
 
@@ -508,7 +508,8 @@ def test_publish_to_a_branch_and_open_a_pull_request(tmp_path, monkeypatch):
     assert card["ack"] == [] and card["target"]["pr"] is True
     got = c.post("/api/code/github/publish", json={**req, "confirm": card["confirm"]}).json()
     assert got["pr"] == {"url": "https://github.com/ada/site/pull/7", "number": 7} and got["branch_created"]
-    assert [n for n, _ in fake.calls if n != "get_me"] == ["create_branch", "push_files", "create_pull_request"]
+    assert [n for n, _ in fake.calls if n != "get_me"] == ["list_branches"] * 2 + [
+        "create_branch", "push_files", "create_pull_request"]
     # the project changed after the card: the card no longer applies
     c.post("/api/code/project/commit", json={"project": pid, "files": [{"path": "x.txt", "text": "x"}]})
     r = c.post("/api/code/github/publish", json={**req, "confirm": card["confirm"]})

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="358" viewBox="0 0 920 358" role="img" aria-labelledby="tit desc">
+<title id="tit">Bird document benchmark</title><desc id="desc">The standard configuration passed 17 tasks in 18 attempts. The reminder passed 15 and the package check with one repair opportunity passed 16.</desc>
+<rect width="920" height="358" fill="#f6f7fb" rx="18"/><g font-family="system-ui, sans-serif" fill="#11213e"><text x="32" y="46" font-weight="700" font-size="26">Editable Office files</text><text x="885" y="45" text-anchor="end" font-size="16">Qwen4 35B · 54 trials</text>
+<g fill="#475770" font-size="14" font-weight="600"><text x="32" y="95">CONFIGURATION</text><text x="272" y="95">PASSED · 8 CHECKS PER FILE</text><text x="737" y="95" text-anchor="end">USD / PASS</text><text x="884" y="95" text-anchor="end">INDEX 70/30</text></g>
+<g font-size="18"><text x="32" y="137" font-weight="600">Standard</text><text x="585" y="137" text-anchor="end">17/18</text><text x="737" y="137" text-anchor="end">0.001152</text><text x="884" y="137" font-weight="600" text-anchor="end">100.00</text></g>
+<rect x="272" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="286" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="300" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="314" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="328" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="342" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="356" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="370" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="384" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="398" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="412" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="426" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="440" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="454" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="468" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="482" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="496" y="120" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="510" y="120" rx="3" width="11" height="21" fill="#cfd8e6"/>
+<g font-size="18"><text x="32" y="198" font-weight="600">File check + repair</text><text x="585" y="198" text-anchor="end">16/18</text><text x="737" y="198" text-anchor="end">0.001594</text><text x="884" y="198" font-weight="600" text-anchor="end">88.93</text></g>
+<rect x="272" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="286" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="300" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="314" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="328" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="342" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="356" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="370" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="384" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="398" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="412" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="426" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="440" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="454" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="468" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="482" y="181" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="496" y="181" rx="3" width="11" height="21" fill="#cfd8e6"/>
+<rect x="510" y="181" rx="3" width="11" height="21" fill="#cfd8e6"/>
+<g font-size="18"><text x="32" y="259" font-weight="600">Review reminder</text><text x="585" y="259" text-anchor="end">15/18</text><text x="737" y="259" text-anchor="end">0.001434</text><text x="884" y="259" font-weight="600" text-anchor="end">89.09</text></g>
+<rect x="272" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="286" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="300" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="314" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="328" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="342" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="356" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="370" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="384" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="398" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="412" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="426" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="440" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="454" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="468" y="242" rx="3" width="11" height="21" fill="#185ca1"/>
+<rect x="482" y="242" rx="3" width="11" height="21" fill="#cfd8e6"/>
+<rect x="496" y="242" rx="3" width="11" height="21" fill="#cfd8e6"/>
+<rect x="510" y="242" rx="3" width="11" height="21" fill="#cfd8e6"/>
+<path d="M32 291H884" stroke="#cdd5e2"/><text x="32" y="326" font-size="16">Six tasks × three attempts per configuration. An internal pilot, with two tasks per file format.</text></g></svg>

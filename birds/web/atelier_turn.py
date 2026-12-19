@@ -331,6 +331,7 @@ _PAGE_CLAIM = re.compile(
     r"^(?:(?:j[’']ai |nous avons |i(?:[’']ve| have)? |we(?:[’']ve| have)? )?"
     r"(?:(?:enfin|bien|maintenant|désormais|now|finally)\s+)*"
     r"(?:corrigé|vérifié|réparé|résolu|validé|fixed|verified|repaired|resolved|confirmed|checked)\b|"
+    r"(?:(?:la|the) )?page (?:vérifiée|validée|verified|checked)(?=\s*(?:[.!*✅]|$))|"
     r"(?:[^.!?\x60«»“”\"]{1,110}?\s)?"
     r"(?:(?:est|sont|a été|ont été|c[’']est)\s+(?:(?:bien|désormais|maintenant|enfin|entièrement)\s+)*"
     r"(?:corrigé|réparé|vérifié|résolu|réglé|validé|fonctionnel|opérationnel|prêt)e?s?|"

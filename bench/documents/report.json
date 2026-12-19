@@ -1,0 +1,238 @@
+{
+  "bootstrap": {
+    "draws": 2000,
+    "seed": 173,
+    "unit": "paired_tasks_within_family"
+  },
+  "candidates": {
+    "base": {
+      "agent_s_per_trial": 14.078811111111111,
+      "calls_per_trial": 5.611111111111111,
+      "complete": true,
+      "cost_per_solve": 0.0011524661176470588,
+      "cost_per_trial": 0.0010884402222222222,
+      "cost_usd": 0.019591924,
+      "economy": 100.0,
+      "families": {
+        "docx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 0.5,
+          "rate": 0.8333333333333334,
+          "tasks": 2
+        },
+        "pptx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 1.0,
+          "rate": 1.0,
+          "tasks": 2
+        },
+        "xlsx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 1.0,
+          "rate": 1.0,
+          "tasks": 2
+        }
+      },
+      "input_tokens_per_trial": 10930.833333333334,
+      "macro": 0.9444444444444445,
+      "macro_ci95": [
+        0.888888888889,
+        1.0
+      ],
+      "model_s_per_trial": 10.868823985500057,
+      "n_cancelled": 0,
+      "n_fail": 1,
+      "n_infra": 0,
+      "n_missing": 0,
+      "n_pass": 17,
+      "n_scored": 18,
+      "n_trials": 18,
+      "n_unpriced": 0,
+      "n_zero_cost": 0,
+      "output_tokens_per_trial": 2513.6111111111113,
+      "overall": 100.0,
+      "overall_ci95": [
+        98.054067530005,
+        100.0
+      ],
+      "pass@3": 1.0,
+      "pass^3": 0.8333333333333334,
+      "performance": 100.0,
+      "tokens_per_trial": 13444.444444444445
+    },
+    "receipt": {
+      "agent_s_per_trial": 17.57917777777778,
+      "calls_per_trial": 7.444444444444445,
+      "complete": true,
+      "cost_per_solve": 0.001593856,
+      "cost_per_trial": 0.001416760888888889,
+      "cost_usd": 0.025501696,
+      "economy": 76.825964829947,
+      "families": {
+        "docx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 0.5,
+          "rate": 0.6666666666666666,
+          "tasks": 2
+        },
+        "pptx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 1.0,
+          "rate": 1.0,
+          "tasks": 2
+        },
+        "xlsx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 1.0,
+          "rate": 1.0,
+          "tasks": 2
+        }
+      },
+      "input_tokens_per_trial": 18332.055555555555,
+      "macro": 0.8888888888888888,
+      "macro_ci95": [
+        0.777777777778,
+        1.0
+      ],
+      "model_s_per_trial": 13.976283940278336,
+      "n_cancelled": 0,
+      "n_fail": 2,
+      "n_infra": 0,
+      "n_missing": 0,
+      "n_pass": 16,
+      "n_scored": 18,
+      "n_trials": 18,
+      "n_unpriced": 0,
+      "n_zero_cost": 0,
+      "output_tokens_per_trial": 3128.1111111111113,
+      "overall": 88.93014239016057,
+      "overall_ci95": [
+        81.25955501762,
+        96.262857655264
+      ],
+      "pass@3": 1.0,
+      "pass^3": 0.8333333333333334,
+      "performance": 94.11764705882352,
+      "tokens_per_trial": 21460.166666666668
+    },
+    "review": {
+      "agent_s_per_trial": 15.593222222222222,
+      "calls_per_trial": 6.111111111111111,
+      "complete": true,
+      "cost_per_solve": 0.0014339119999999999,
+      "cost_per_trial": 0.0011949266666666666,
+      "cost_usd": 0.02150868,
+      "economy": 91.08845359175923,
+      "families": {
+        "docx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 0.5,
+          "rate": 0.6666666666666666,
+          "tasks": 2
+        },
+        "pptx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 0.5,
+          "rate": 0.8333333333333334,
+          "tasks": 2
+        },
+        "xlsx": {
+          "complete_tasks": 2,
+          "pass@3": 1.0,
+          "pass^3": 1.0,
+          "rate": 1.0,
+          "tasks": 2
+        }
+      },
+      "input_tokens_per_trial": 14270.111111111111,
+      "macro": 0.8333333333333334,
+      "macro_ci95": [
+        0.666666666667,
+        1.0
+      ],
+      "model_s_per_trial": 12.166981819055662,
+      "n_cancelled": 0,
+      "n_fail": 3,
+      "n_infra": 0,
+      "n_missing": 0,
+      "n_pass": 15,
+      "n_scored": 18,
+      "n_trials": 18,
+      "n_unpriced": 0,
+      "n_zero_cost": 0,
+      "output_tokens_per_trial": 2825.8888888888887,
+      "overall": 89.0912419598807,
+      "overall_ci95": [
+        82.5,
+        94.14335414094401
+      ],
+      "pass@3": 1.0,
+      "pass^3": 0.6666666666666666,
+      "performance": 88.23529411764706,
+      "tokens_per_trial": 17096.0
+    }
+  },
+  "comparisons": [
+    {
+      "left": "base",
+      "macro_delta": 0.05555555555555569,
+      "macro_delta_ci95": [
+        0.0,
+        0.11111111111099999
+      ],
+      "macro_includes_zero": true,
+      "overall_delta": 11.069857609839431,
+      "overall_delta_ci95": [
+        3.737142344736,
+        18.740444982380005
+      ],
+      "overall_includes_zero": false,
+      "right": "receipt"
+    },
+    {
+      "left": "base",
+      "macro_delta": 0.11111111111111116,
+      "macro_delta_ci95": [
+        0.0,
+        0.22222222222199997
+      ],
+      "macro_includes_zero": true,
+      "overall_delta": 10.908758040119295,
+      "overall_delta_ci95": [
+        5.856645859056,
+        16.450448927242
+      ],
+      "overall_includes_zero": false,
+      "right": "review"
+    },
+    {
+      "left": "receipt",
+      "macro_delta": 0.05555555555555547,
+      "macro_delta_ci95": [
+        0.0,
+        0.11111111111099999
+      ],
+      "macro_includes_zero": true,
+      "overall_delta": -0.16109956972013606,
+      "overall_delta_ci95": [
+        -5.786927032685,
+        6.158914524219
+      ],
+      "overall_includes_zero": true,
+      "right": "review"
+    }
+  ],
+  "eligible": true,
+  "reasons": [],
+  "scope": "external_harness_trials",
+  "setup": "qwen4-pearl-high-design-v1",
+  "weight": 70
+}

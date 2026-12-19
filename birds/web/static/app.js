@@ -706,6 +706,19 @@ function otherTabSoon(id) {
     const next = loadConv(id);
     if (!next || next === mine || !(next.updated > mine.updated)) return;
     if (next.turns.some((x) => x.resume || x.pending)) return; // still being written there: its end comes next
+    // A clean Office editor holds the conversation and turn by identity. If
+    // a peer only added immutable revisions, show them without closing it.
+    if (document.querySelector("dialog.dr[open]") && mine.turns.length === next.turns.length &&
+        mine.turns.every((t,i) => t.id === next.turns[i].id && t.role === next.turns[i].role)) {
+      const additions = kept.revisions(mine, next);
+      if (additions.size) {
+        kept.includeRevisions(additions);
+        restoreKept(mine);
+        forgetRendered();
+        renderChat();
+        return;
+      }
+    }
     relinkDocs(next, mine);
     state.conv = next;
     replacedByOtherTab.add(mine);

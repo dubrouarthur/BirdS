@@ -408,3 +408,76 @@ tableur.colonne-taux	tests/test_kpi_data.py::test_generic_annual_value_with_an_e
 tableur.perimetre	tests/test_kpi_data.py::test_annual_location_selected_from_title_with_formatted_area_units	Identifier la série qui correspond au périmètre indiqué dans la feuille
 tableur.serie-ambigue	tests/test_kpi_data.py::test_ambiguous_levels_require_selection_and_annual_sales_keep_their_own_totals	Ne pas attribuer arbitrairement un chiffre à la mauvaise série
 tableur.essai-visiteur	tests/test_kpi_turn.py::test_local_dashboard_restores_guest_trial_without_an_extra_title_call	Restituer la réservation de l’essai invité après un calcul sans modèle
+translate.illustration	tests/test_pdf_illustrated.py::test_spread_translation_preserves_artwork_columns_and_rotated_text	Préserver les illustrations, les colonnes et le texte tourné du PDF traduit
+translate.retour	tests/test_pdf_illustrated.py::test_translated_italic_pdf_can_be_translated_back	Retraduire une brochure en italique dans sa langue de départ
+translate.zone	tests/test_pdf_illustrated.py::test_repair_only_the_block_that_exceeds_its_zone	Corriger uniquement la zone de texte qui déborde
+translate.grand	tests/test_pdf_translation_regroup.py::test_large_chat_pdf_regroups_after_one_model_call	Regrouper les fragments du gros PDF après le premier appel
+translate.lacune	tests/test_pdf_translation_regroup.py::test_regroup_rejects_missing_translations_even_when_other_lines_match	Détecter un fragment oublié dans une page traduite
+translate.signes	tests/test_pdf_translation_delivery.py::test_a_dropped_minus_sign_is_restored_or_the_block_is_not_accepted	Ne pas inverser le signe pendant la traduction
+translate.chiffres	tests/test_pdf_translation_delivery.py::test_a_changed_added_lost_or_swapped_figure_is_still_caught	Détecter la perte ou la permutation des chiffres de la source
+translate.relance	tests/test_pdf_translation_delivery.py::test_three_languages_in_one_request_give_three_named_copies	Livrer trois copies distinctes pour trois langues demandées
+translate.suite	tests/test_pdf_translation_retry.py::test_chat_routes_the_original_once_to_native_translation	Transmettre une seule fois la source au traducteur après une relance
+translate.resume	tests/test_pdf_translation_retry.py::test_missing_target_after_summary_is_clarified_and_scoped_to_one_pdf	Clarifier la langue après un résumé en gardant la bonne source
+codeflow.preuve	tests/test_browser_pending.py::test_repeated_five_of_five_cannot_hide_a_three_of_four_failure	Garder le quatrième parcours défaillant malgré les nouveaux bilans à cinq sur cinq
+codeflow.mobile	tests/test_browser_pending.py::test_desktop_pass_cannot_clear_a_phone_failure_or_expose_typed_text	Distinguer les erreurs sur téléphone des succès sur ordinateur sans exposer la saisie
+codeflow.reprise	tests/test_browser_pending.py::test_substitute_replays_exact_original_and_preserves_receipts_after_resume	Rejouer le parcours initial et garder ses preuves à la reprise
+codeflow.serveur	tests/test_browser_retries.py::test_browser_outage_survives_resume_but_not_a_revision	Reprendre une session après indisponibilité du navigateur et débloquer ensuite une nouvelle version
+codeflow.boucle	tests/test_browser_retries.py::test_model_cannot_spin_by_rewriting_scenarios	Borner les tentatives sans preuve même si le scénario change
+codeflow.action	tests/test_browser_retries.py::test_two_missing_action_receipts_cannot_be_bypassed_by_a_third_action	Éviter la répétition de gestes sans confirmation
+codeflow.lecture	tests/test_standalone_pages.py::test_distinct_pages_remain_in_context	Conserver toutes les pages du fichier pendant huit lectures
+codeflow.coupure	tests/test_standalone_pages.py::test_page_boundaries_report_exact_resume_line	Reprendre sans perdre de ligne quand le contenu dépasse la fenêtre de lecture
+gitflow.commit	tests/test_git_publish_receipts.py::test_new_remote_commit_between_prepare_and_publish_never_writes	Annuler toute écriture si la cible distante change après confirmation
+gitflow.pr	tests/test_git_publish_receipts.py::test_commit_durable_when_pr_fails	Conserver le commit si la demande de fusion échoue
+gitflow.branche	tests/test_git_publish_receipts.py::test_creation_race_or_wrong_ref_stops_the_push	Suspendre l’envoi si la branche reçue ne correspond plus
+gitflow.secret	tests/test_git_publish_receipts.py::test_scan_entire_file_and_non_utf8	Détecter un secret tardif et gérer le contenu non UTF-8
+gitflow.ci	tests/test_mcp_github_reads.py::test_failed_checks_are_not_hidden_after_successes	Garder les contrôles en échec visibles après une série de réussites
+gitflow.volume	tests/test_mcp_github_reads.py::test_preview_survives_large_payload_model_limit_and_secret_masking	Montrer les fichiers modifiés même si la réponse dépasse le contexte
+gitflow.edition	tests/test_mcp_github_reads.py::test_fallback_picker_uses_french_and_english_without_promoting_writes	Privilégier la lecture GitHub en français et anglais
+docquality.ligne	tests/test_bird_document_quality.py::test_row_insertion_preserves_the_gap_then_recalculates_both_views	Insérer une ligne vide puis la renseigner et vérifier après réouverture le total, les libellés, les zéros et les montants négatifs du graphique
+docquality.colonne	tests/test_bird_document_quality.py::test_chart_and_formula_follow_a_renamed_source_after_column_insertion	Insérer une colonne puis renommer la feuille avec une apostrophe et vérifier les références de formule, de série, de catégorie et de titre
+docquality.feuille	tests/test_bird_document_quality.py::test_an_existing_chart_on_the_wrong_sheet_cannot_fulfil_the_contract	Refuser le tableau de bord dont le graphique a été déplacé sur la feuille de données
+docquality.zero	tests/test_bird_document_quality.py::test_hidden_inputs_cannot_mask_an_empty_dashboard_but_zero_is_data	Distinguer un tableau de bord vide avec données masquées d’un indicateur égal à zéro
+docquality.collision	tests/test_bird_document_quality.py::test_label_collision_names_both_regions_then_clears_after_relayout	Identifier les deux légendes superposées puis vérifier que leur déplacement résout le conflit
+docquality.graphique	tests/test_bird_document_quality.py::test_native_chart_keeps_its_live_workbook_and_signed_series	Comparer les valeurs négatives, nulles et positives du graphique PowerPoint à son classeur incorporé après réouverture
+docquality.masquage	tests/test_bird_document_quality.py::test_opaque_panel_hides_a_chart_only_when_painted_last	Détecter un graphique masqué par un rectangle opaque et vérifier sa visibilité après inversion des calques
+docquality.notes	tests/test_bird_document_quality.py::test_notes_alone_do_not_count_as_the_promised_third_slide	Refuser une troisième diapositive réduite à des notes puis vérifier le contenu ajouté
+docquality.sommaire	tests/test_bird_document_quality.py::test_navigation_targets_distinguish_repeated_section_titles	Relier chaque entrée du sommaire Word à son propre signet et à son champ de page malgré des titres répétés
+docquality.tableau	tests/test_bird_document_quality.py::test_long_word_table_has_repeating_headers_intact_rows_and_signed_totals	Conserver les soixante lignes du tableau Word, son en-tête répété et le total signé en euros
+docquality.hierarchie	tests/test_bird_document_quality.py::test_incoherent_heading_hierarchy_never_publishes_a_draft	Empêcher la publication Word si les titres passent directement du niveau un au niveau trois
+docquality.corps	tests/test_bird_document_quality.py::test_footer_and_empty_table_do_not_replace_the_body_of_a_memo	Refuser un mémo limité au pied de page et à un tableau de caractères invisibles puis accepter une cellule renseignée
+agent.six-fichiers	tests/test_agent_call_compaction.py::test_six_files_finish_under_pressure_without_replaying_or_clipping_a_write	Livrer six fichiers malgré la saturation du contexte sans tronquer ni rejouer une écriture
+agent.lot-fragmente	tests/test_agent_call_compaction.py::test_split_native_script_not_treated_as_loop_and_no_incomplete_execution	Distinguer un script natif fragmenté d’une boucle et empêcher toute exécution incomplète
+agent.trente-commandes	tests/test_agent_window_overflow.py::test_thirty_sandbox_commands_keep_room_for_the_next_step	Réserver assez de contexte pour poursuivre après trente commandes en sandbox
+agent.reprise-outil	tests/test_agent_reasoning_resume.py::test_recovery_keeps_native_tool_results_and_does_not_repeat_the_action	Récupérer le résultat d’un outil natif sans répéter son action après une réponse vide
+agent.reprise-segment	tests/test_agent_reasoning_resume.py::test_project_retry_survives_segment_boundary_and_cannot_loop	Conserver la tentative de reprise au changement de segment et arrêter les relances en boucle
+agent.reparation-complete	tests/test_work_loop.py::test_the_loop_reads_edits_runs_fixes_and_runs_again	Lire le projet, modifier le code, diagnostiquer l’échec puis relancer le contrôle après correction
+atelier.ajout-reconnexion	tests/test_project_recovery.py::test_repeated_append_is_not_saved_twice_on_reconnect	Garder un seul exemplaire du texte ajouté à un fichier malgré une déconnexion du modèle
+atelier.annulation-prioritaire	tests/test_project_recovery.py::test_explicit_cancel_takes_priority_over_recovery	Respecter un arrêt explicite même si une reprise automatique est possible
+atelier.revision-distante	tests/test_project_recovery.py::test_cold_worker_reloads_the_published_revision_before_resuming	Recharger la révision publiée avant de reprendre le travail sur une nouvelle instance
+atelier.projet-compacte	tests/test_project_recovery.py::test_published_project_survives_compaction_and_a_spent_segment	Retrouver le projet publié après compactage et épuisement du segment de travail
+atelier.lectures-paralleles	tests/test_work_context_pressure.py::test_failed_handoff_summary_keeps_all_parallel_reads	Conserver toutes les lectures parallèles lorsque le résumé de passation échoue
+atelier.fichier-long	tests/test_work_qwen.py::test_a_long_file_is_written_in_parts_with_append	Construire un fichier long par ajouts successifs en conservant les parties déjà écrites
+chat.projet-long	tests/test_compaction_updates.py::test_api_preserves_project_and_revision_through_both_cuts_and_stop	Reprendre un projet interrompu après deux réductions d’historique en conservant la dernière version du classeur
+chat.consigne-finale	tests/test_compaction_updates.py::test_end_of_long_request_reaches_the_model_and_the_offline_note	Conserver la fin d’une demande longue dans le contexte du modèle et la note hors ligne
+chat.identite-reprise	tests/test_history_replay.py::test_replay_requires_the_same_user_and_a_saved_chat_with_history_still_on	Refuser la relecture du flux après changement de compte, suppression du chat ou désactivation de l’historique
+chat.curseur-redemarrage	tests/test_history_replay.py::test_replay_after_restart_uses_the_same_events_and_cursor	Reprendre le flux sauvegardé au même curseur après redémarrage du serveur
+chat.premiere-sauvegarde	tests/test_history_replay.py::test_last_batch_waits_for_the_first_account_save	Attendre le premier enregistrement de la conversation sur le compte avant de restituer le dernier lot
+chat.deconnexion-arret	tests/test_history_replay.py::test_disconnect_during_generation_and_remote_stop	Distinguer une déconnexion pendant la génération d’une demande d’arrêt à distance
+service.git-instances	tests/test_codegit_store.py::test_a_project_made_on_one_instance_opens_on_another_and_is_cached_by_version	Ouvrir un projet Git sur une deuxième instance avec un cache lié à sa version
+service.git-concurrence	tests/test_codegit_store.py::test_two_instances_committing_at_once_keep_both_commits	Conserver les deux commits lorsque deux instances enregistrent en même temps
+service.git-conflit	tests/test_codegit_store.py::test_a_conflict_on_the_same_file_keeps_both_versions_in_the_history	Retrouver les deux versions dans l’historique lors d’un conflit sur le même fichier
+service.git-branche	tests/test_codegit_store.py::test_a_branch_made_on_one_instance_while_the_other_commits	Créer une branche sur une instance pendant qu’une autre enregistre un commit
+service.git-transfert	tests/test_codegit_store.py::test_an_upload_cut_by_the_network_is_a_store_error_and_the_write_is_undone	Annuler l’écriture locale et signaler l’échec si le transfert du dépôt est interrompu
+service.git-plafond	tests/test_codegit_store.py::test_a_first_send_refused_for_its_size_leaves_nothing_behind_for_a_smaller_retry	Réessayer un premier envoi plus léger après un refus de taille sans laisser de projet fantôme
+web.statistiques-publiques	tests/test_opendata.py::test_official_series_are_drawn_with_their_source_dataset_and_licence	Tracer les séries de l’Insee, d’Eurostat et de la Banque mondiale avec leur source et leur licence
+web.appels-offres	tests/test_opendata.py::test_tenders_scholarly_works_and_a_doi	Consulter les appels d’offres du BOAMP, retrouver des publications sur OpenAlex et vérifier un DOI
+web.commune-adresse	tests/test_opendata.py::test_a_commune_and_a_normalised_address	Retrouver les codes de Roubaix et normaliser une adresse parisienne avec son arrondissement
+web.jours-ouvres	tests/test_opendata.py::test_working_days_between_two_dates_both_ends_counted_holidays_taken_out	Calculer les jours ouvrés d’un intervalle inclusif en retirant le lundi de Pâques
+web.bellecour	tests/test_geo_weak_hit.py::test_find_places_near_bellecour_searches_around_lyon	Chercher des lieux autour de la place Bellecour à Lyon en écartant sa réplique miniature
+web.directive-corrigee	tests/test_research_correction.py::test_turn2_a_redo_rebuilds_the_open_document_as_its_next_version	Transformer une correction de recherche sur les écarts de rémunération en nouvelle version du document ouvert
+office.relecture-manuelle	tests/test_office_handoff.py::test_kept_workspace_prefers_manual_save_then_this_turns_output	Privilégier la sauvegarde manuelle puis le nouveau livrable dans l’espace de travail conservé
+office.version-cible	tests/test_office_review_target.py::test_read_write_and_follow_up_on_the_branch_not_the_newest_copy	Lire, modifier et poursuivre la révision de la branche choisie malgré une copie plus récente
+office.modifications-conservees	tests/test_office_review_target.py::test_agent_preserves_manual_changes_in_browser_delivery	Préserver les retouches manuelles dans le fichier renvoyé au navigateur par l’agent
+office.excel-pourcentage	tests/test_excel_history_recovery.py::test_agent_adds_percentage_to_the_latest_complete_workbook_without_old_files	Ajouter un pourcentage au dernier classeur complet même si les anciens fichiers sont indisponibles
+office.excel-historique	tests/test_excel_history_recovery.py::test_conflicting_versions_or_failed_replay_leave_both_files_intact	Préserver les deux classeurs quand leurs versions divergent ou que la reprise de l’historique échoue
+office.graphique-tri	tests/test_deck_followup.py::test_native_chart_verifies_series_and_category_even_after_sorting	Vérifier la série et la catégorie d’un graphique natif après un changement d’ordre

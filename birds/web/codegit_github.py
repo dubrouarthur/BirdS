@@ -34,7 +34,7 @@ _SECRET_TEXT = (
     ("private_key", re.compile(rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY")),
     ("aws_key", re.compile(rb"\bAKIA[0-9A-Z]{16}\b")),
     ("github_token", re.compile(rb"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})")),
-    ("api_key", re.compile(rb"\b(?:sk-[A-Za-z0-9_-]{24,}|sk_live_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|"
+    ("api_key", re.compile(rb"\b(?:hf_[A-Za-z0-9]{28,}|sk-[A-Za-z0-9_-]{24,}|sk_live_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|"
                            rb"AIza[0-9A-Za-z_-]{35})")),
     ("password", re.compile(rb"(?im)^\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|SECRET|TOKEN|API_KEY)[A-Z0-9_]*\s*[=:]\s*"
                             rb"['\"]?[^\s'\"$<{]{8,}")),
@@ -52,7 +52,7 @@ def scan(files: dict[str, tuple[str, bytes]]) -> dict:
         if _SECRET_NAMES.search(path):
             secrets.append({"path": path, "why": "name"})
         else:
-            hit = next((why for why, rx in _SECRET_TEXT if rx.search(data[:400_000])), None)
+            hit = next((why for why, rx in _SECRET_TEXT if rx.search(data)), None)
             if hit:
                 secrets.append({"path": path, "why": hit})
         if mode == "100755":
@@ -61,11 +61,16 @@ def scan(files: dict[str, tuple[str, bytes]]) -> dict:
             execs.append({"path": path, "why": "magic"})
         elif _EXEC_EXT.search(path):
             execs.append({"path": path, "why": "extension"})
-        if b"\0" in data[:8000]:
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            binary.append(path)
+            continue
+        if b"\0" in data:
             binary.append(path)
         elif len(data) > LARGE:
             large.append(path)
-    return {"secrets": secrets[:50], "executables": execs[:50], "binary": binary[:100], "large": large[:50],
+    return {"secrets": secrets[:50], "executables": execs[:50], "binary": binary, "large": large[:50],
             "count": len(files), "bytes": total}  # fmt: skip
 
 
@@ -191,17 +196,41 @@ class Github:
                 "GitHub repository not confirmed. No files sent. Check the repository before retrying."
             ))
 
-    def ensure_branch(self, owner: str, repo: str, branch: str, base: str) -> bool:
-        """Create ``branch`` from ``base`` when it does not exist yet. True when it was created."""
-        if branch == base:
-            return False
-        try:
-            self.call("create_branch", {"owner": owner, "repo": repo, "branch": branch, "from_branch": base})
-            return True
-        except GithubError as e:
-            if e.code in ("invalid", "exists"):  # « Reference already exists »: push to it
-                return False
-            raise
+    def review_refs(self, owner: str, repo: str, branch: str, base: str) -> dict:
+        """Pin the remote reviewed by the user. An unknown ref is never treated as an empty one."""
+        found = {}
+        for page in range(1, 6):
+            args = {"owner": owner, "repo": repo, "perPage": 100, "page": page}
+            rows = mcp_github._items(self.call("list_branches", args))
+            for row in rows:
+                if not isinstance(row, dict) or row.get("name") not in (base, branch):
+                    continue
+                obj = row.get("commit")
+                sha = obj.get("sha") if isinstance(obj, dict) else None
+                if not isinstance(sha, str) or not re.fullmatch(r"[a-fA-F0-9]{40}", sha) or sha == "0" * 40:
+                    raise GithubError("unconfirmed", mcp.message("rpc_error", self.lang))
+                found[row["name"]] = sha.lower()
+            if branch in found and base in found:
+                break
+            if len(rows) < 100:
+                break
+        else:
+            raise GithubError("unconfirmed", "Branche non vérifiée." if self.lang == "fr" else "Branch unverified.")
+        if base not in found:
+            raise GithubError("not_found", mcp_github.explain("404", self.lang))
+        return {"base": found[base], "branch": found.get(branch)}
+
+    def create_branch(self, owner: str, repo: str, branch: str, base: str, expected: str) -> None:
+        # A concurrent creation must never authorize a push to someone else's new branch.
+        got = self.call("create_branch", {"owner": owner, "repo": repo, "branch": branch, "from_branch": base})
+        ref = got.get("ref") if isinstance(got, dict) else None
+        obj = got.get("object") if isinstance(got, dict) else None
+        if ref not in (None, branch, f"refs/heads/{branch}") or (
+                isinstance(obj, dict) and obj.get("sha") and obj["sha"] != expected):
+            raise GithubError("conflict", mcp_github.explain("merge conflict", self.lang))
+        if not ref or not isinstance(obj, dict) or not obj.get("sha"):
+            if self.tip(owner, repo, branch) != expected:
+                raise GithubError("unconfirmed", mcp.message("rpc_error", self.lang))
 
     def push(self, owner: str, repo: str, branch: str, files: dict[str, bytes], message: str) -> dict:
         got = self.call("push_files", {"owner": owner, "repo": repo, "branch": branch, "message": message[:4000],
@@ -223,12 +252,14 @@ class Github:
     def open_pr(self, owner: str, repo: str, head: str, base: str, title: str, body: str) -> dict:
         got = self.call("create_pull_request", {"owner": owner, "repo": repo, "head": head, "base": base,
                                                 "title": title[:250], "body": body[:4000]})  # fmt: skip
-        url = mcp_github._link(got.get("html_url")) if isinstance(got, dict) else ""
-        if not url and isinstance(got, str):
-            m = re.search(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", got)
-            url = m.group(0) if m else ""
-        num = got.get("number") if isinstance(got, dict) and isinstance(got.get("number"), int) else None
-        return {"url": url, "number": num}
+        data = got if isinstance(got, dict) else {}
+        raw = data.get("html_url") or data.get("url") or (got if isinstance(got, str) else "")
+        prefix = re.escape(f"{owner}/{repo}")
+        match = re.fullmatch(rf"https://(?:github\.com/{prefix}/pull|api\.github\.com/repos/{prefix}/pulls)"
+                             r"/([1-9][0-9]{0,11})/?", str(raw).strip(), re.I | re.ASCII)
+        if not match or data.get("number", int(match[1])) != int(match[1]):
+            raise GithubError("unconfirmed")
+        return {"url": f"https://github.com/{owner}/{repo}/pull/{match[1]}", "number": int(match[1])}
 
 
 def token_of(sealed: str, owner: str, key: bytes) -> str:
