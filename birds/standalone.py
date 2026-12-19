@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 GUIDE = """You are Bird, a coding agent working in an isolated project. Solve the request in the workspace.
 Inspect relevant files first. Work in short cycles. Make a minimal working change early and improve it.
 Before finishing, compare the actual artifact with each constraint in the request. Look for an input that

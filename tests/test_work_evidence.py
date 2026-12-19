@@ -394,3 +394,108 @@ def test_python_compile_error_is_advisory_only(kind):
     assert not evidence.pending(state, "r1") and not evidence.retry(state, "r2", subdirectories=True)
     _observe(state, cmd, output="SyntaxError: expected")
     assert not evidence.diagnostic(state, "en")
+
+
+_NODE_CRASH = ("TypeError: PRIVATE_OUTPUT\n    at main (/app/index.js:2:3)\n"
+               "    at runScriptInThisContext (node:internal/vm:219:10)\n\nNode.js v22.1.0\n")
+
+
+@pytest.mark.parametrize("cmd", [
+    "node app.js ; pwd", "env MODE=PRIVATE_ARG /usr/bin/node app.mjs || true",
+    "node --check file.js; echo ready", "cd app && node check.cjs; pwd",
+])
+def test_node_diagnostic_is_private_bounded_and_never_replayed(cmd):
+    state = {}
+    receipt = _observe(state, cmd, output=_NODE_CRASH)
+    state = json.loads(json.dumps(state))
+    assert "PRIVATE" not in json.dumps(state) and "app/" not in json.dumps(state)
+    assert "Node.js" in evidence.diagnostic(state, "fr")
+    assert "zero exit status" in evidence.diagnostic(state, "en")
+    assert not evidence.pending(state, "r1") and not evidence.summary(state, "r1", "fr")
+    assert not evidence.replayable(receipt) and not evidence.retry(state, "r2", subdirectories=True)
+    state["last_run"] = _observe(state, "pwd")
+    for policy in (work.WorkPolicy(tainted=True), work.WorkPolicy(ask_runs=True)):
+        loop = work.Loop(None, {"project_run": object()}, policy, project=state, head=lambda: "r2")
+        assert loop._gate({"gates": 0}, "") is None
+    loop = work.Loop(None, {"project_run": object()}, work.WorkPolicy(), "en", project=state, head=lambda: "r2")
+    mem = {"gates": 0}
+    action, note = loop._gate(mem, "")
+    assert action == "note" and "Node.js" in note and "PRIVATE" not in note
+    assert loop._gate(mem, "") is None
+    _observe(state, "node different.js")
+    _observe(state, cmd, directory="other")
+    _observe(state, cmd, timed_out=True)
+    assert evidence.diagnostic(state, "en")
+    _observe(state, cmd, head="r2")
+    assert not evidence.diagnostic(state, "en")
+
+
+@pytest.mark.parametrize("cmd,output", [
+    ("node app.js", "TypeError: expected"),
+    ("node app.js", "SyntaxError: expected\nNode.js v22.1.0"),
+    ("node app.js", _NODE_CRASH.split("Node.js")[0]),
+    ("node app.js", _NODE_CRASH.split("\n", 1)[1]),
+    ("node app.js", "1 passed\nNode.js v22.1.0"),
+    ("node --test", _NODE_CRASH + "# tests 1\n# pass 1\n# fail 0"),
+    ("node --no-warnings --test app.js", _NODE_CRASH),
+    ("cat fixtures.log", _NODE_CRASH), ("echo node app.js", _NODE_CRASH),
+    ("npm test", _NODE_CRASH), ("node_modules/tool.js", _NODE_CRASH),
+])
+def test_node_advisory_requires_runtime_evidence_outside_suites(cmd, output):
+    state = {}
+    _observe(state, cmd, output=output)
+    assert not evidence.diagnostic(state, "en")
+    assert not evidence.pending(state, "r1")
+
+
+@pytest.mark.parametrize("invalid", [
+    {"complete": False}, {"timed_out": True}, {"unverified": True},
+    {"exit": None}, {"head": None}, {"background": True},
+])
+def test_unconfirmed_node_run_cannot_trigger_a_warning(invalid):
+    state = {}
+    _observe(state, "node app.js; pwd", output=_NODE_CRASH, **invalid)
+    assert not evidence.diagnostic(state, "en")
+
+
+def test_node_and_python_share_a_single_bounded_advisory():
+    state = {}
+    _observe(state, "python3 sample.py", output=_TRACE)
+    for i in range(50):
+        _observe(state, f"node private{i}.js", output=_NODE_CRASH, ok=False)
+    assert len(json.dumps(state)) < 200 and "private" not in json.dumps(state)
+    assert "Node.js" in evidence.diagnostic(state, "en")
+    assert "zero" not in evidence.diagnostic(state, "en")
+    _observe(state, "python3 sample.py")
+    assert evidence.diagnostic(state, "en")
+    _observe(state, "node private49.js")
+    assert not evidence.diagnostic(state, "en")
+
+
+@pytest.mark.parametrize("flags,script,expected", [
+    ([], "throw new Error('PRIVATE_OUTPUT')", True),
+    ([], "void missingVariable", True),
+    (["--input-type=module"], "throw new TypeError('PRIVATE_OUTPUT')", True),
+    (["--check"], "const broken = ;", True),
+    ([], "console.error(new Error('logged, not thrown').stack)", False),
+    ([], "console.log('SyntaxError: example')", False),
+    ([], "console.log(42)", False),
+])
+def test_local_node_script_masked_by_successful_process(flags, script, expected):
+    import os
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js unavailable")
+    # Only fixed local fixtures, never commands or parameters supplied by the agent.
+    cmd = "node " + " ".join([*flags, "-"]) + "; pwd"
+    run = subprocess.run(["/bin/sh", "-c", cmd], input=script, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, timeout=10,
+                         env={"PATH": os.path.dirname(node), "NO_COLOR": "1"})
+    assert run.returncode == 0
+    state = {}
+    _observe(state, cmd, output=run.stdout)
+    assert bool(evidence.diagnostic(state, "en")) is expected
+    assert "PRIVATE_OUTPUT" not in json.dumps(state)

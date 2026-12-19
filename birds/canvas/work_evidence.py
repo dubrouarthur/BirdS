@@ -73,7 +73,7 @@ def replayable(receipt: dict) -> bool:
 
 
 # Ad hoc scripts have no stable test-suite identity. Keep a single advisory
-# for a Python traceback, separately from the evidence that supports a pass.
+# for a Python traceback or uncaught Node.js exception, separately from a pass.
 _PYTHON = re.compile(r"(?:^|[\s;&|/])python(?:[23](?:\.\d+)?)?(?=[ \t])")
 _TRACE = re.compile(r"(?m)^Traceback \(most recent call last\):[ \t]*\r?$")
 _EXCEPTION = re.compile(r"(?m)^[\w.]{0,80}(?:Error|Exception)(?::|\r?$)")
@@ -81,13 +81,30 @@ _COMPILE_ERROR = re.compile(
     r'(?m)^  File "[^"\r\n]+", line \d+\r?\n(?:[ \t]+[^\n]*\n){0,3}(?:SyntaxError|IndentationError|TabError):')
 
 
-def _observe_script(project, cmd, key, receipt, output):
-    if (not _PYTHON.search(cmd) or receipt.get("complete") is not True or receipt.get("unverified")
+# Only direct Node scripts, never tools printing logs or test reporters. Require both
+# a runtime frame and Node's crash footer: logging a caught Error also prints a stack.
+_NODE = re.compile(r"^(?:cd[ \t]+[\w./-]+[ \t]*(?:&&|;)[ \t]*)?(?:[\w./-]+/)?node(?:js)?[ \t]+")
+_NODE_TEST = re.compile(r"(?:^|\s)--test(?:[-=\s]|$)")
+_NODE_ERROR = re.compile(r"(?m)^[\w.]{0,80}(?:Error|Exception)(?: \[\w+\])?(?::|\r?$)")
+_NODE_FRAME = re.compile(r"(?m)^[ \t]+at [^\r\n]{0,300}(?:node:internal/[\w./-]+|\.[cm]?js|\[(?:eval|stdin)\]):\d+:\d+")
+_NODE_FOOTER = re.compile(r"(?m)^Node\.js v\d+\.\d+\.\d+\r?$")
+
+
+def _observe_script(project, key, receipt, output, node):
+    if (receipt.get("complete") is not True or receipt.get("unverified")
             or receipt.get("timed_out") or type(receipt.get("exit")) is not int or not receipt.get("head")):
         return
-    trace = _TRACE.search(output)
-    if (trace and _EXCEPTION.search(output, trace.end())) or _COMPILE_ERROR.search(output):
+    if node:
+        trace = _NODE_ERROR.search(output)
+        frame = trace and _NODE_FRAME.search(output, trace.end(), trace.end() + 4096)
+        failed = frame and _NODE_FOOTER.search(output, frame.end(), frame.end() + 4096)
+    else:
+        trace = _TRACE.search(output)
+        failed = (trace and _EXCEPTION.search(output, trace.end())) or _COMPILE_ERROR.search(output)
+    if failed:
         project["script_diagnostic"] = {"key": key, "head": receipt["head"], "masked": receipt["exit"] == 0}
+        if node:
+            project["script_diagnostic"]["runtime"] = "Node.js"
     elif (receipt["exit"] == 0 and receipt.get("ok") and not trace
           and (project.get("script_diagnostic") or {}).get("key") == key):
         project.pop("script_diagnostic", None)
@@ -98,11 +115,12 @@ def diagnostic(project, lang):
     previous = project.get("script_diagnostic")
     if not previous:
         return ""
+    runtime = "JavaScript (Node.js)" if previous.get("runtime") == "Node.js" else "Python"
     if lang == "fr":
-        return ("Un script Python a affiché une exception" +
+        return (f"Un script {runtime} a affiché une exception" +
                 (" malgré un code de sortie nul" if previous["masked"] else "") +
                 ". Vérifie le résultat concerné ou explique si cette exception était attendue.")
-    return ("A Python script reported an exception" +
+    return (f"A {runtime} script reported an exception" +
             (" despite a zero exit status" if previous["masked"] else "") +
             ". Check the affected behavior or explain if the exception was expected.")
 
@@ -116,11 +134,12 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
     wrapper = _ENV.match(cmd)
     suite = cmd[wrapper.end():] if wrapper else cmd
     match = _SUITE.match(suite)
-    if not match and not _PYTHON.search(cmd):
+    node = bool(_NODE.match(suite) and not _NODE_TEST.search(suite))
+    if not match and not node and not _PYTHON.search(cmd):
         return
     key = hashlib.sha256(json.dumps([cwd, cmd]).encode()).hexdigest()[:32]
     if not match:
-        _observe_script(project, cmd, key, receipt, output)
+        _observe_script(project, key, receipt, output, node)
         return
     if _DISCOVERY.search(cmd):
         return
