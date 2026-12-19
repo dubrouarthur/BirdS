@@ -145,3 +145,18 @@ Lorsqu’une sélection de pytest omet des tests précédemment en échec, le co
 Dans ces 160 séquences sans les options de cache, les résultats du client autonome restent identiques. L’Atelier corrige 18 affirmations de réussite injustifiées sans autre changement de verdict. Sur cinq autres rapports de tests réels, la révision expérimentale 32 confondait deux lignes imprimées par un test avec le message de pytest. La révision 32p lève ces deux fausses alertes. Voir les [contrôles et les données de sélection](https://github.com/dubrouarthur/Bird-Harness/blob/c801abcd5f756702fcfc1cd450194ae34cad1072/bench/campaign/six_tasks/selection/README.md).
 
 Ces contrôles ne mesurent pas la qualité du modèle. La série 32p n’a pas fait l’objet d’un essai Qwen en production.
+
+### Après un test réussi, relire les changements Git
+
+La version 31 redemandait parfois de vérifier un fichier après une simple lecture. La correction conserve le résultat de pytest après une suite lancée à la racine, sur la même révision, suivie de lectures reconnues comme `git status` et `git diff --stat`. Un nouveau changement, une sélection explicite, un bilan ambigu ou un test ignoré ne permettent pas cette dispense. Les contrôles finaux de la révision et les autorisations restent en place.
+
+| Contrôles locaux avec réponses prédéfinies | Avant | Après |
+|---|---:|---:|
+| Rappels inutiles dans quatre cas positifs du terminal | 4 | 0 |
+| Tours du terminal sur 22 cas avec Git et pytest réels | 118 | 114 |
+| Commandes dans le terminal | 51 | 51 |
+| Cas conformes du chat avec exécuteur simulé | 12/18 | 18/18 |
+| Tours du chat | 90 | 84 |
+| Commandes simulées du chat | 36 | 36 |
+
+Les 18 contre-exemples du terminal sont inchangés. Le [protocole et les observations](https://github.com/dubrouarthur/Bird-Harness/tree/b98380cef82c80844dd3aa7a0d8fd1af3ee3eb8e/bench/campaign/git-review) portent sur le comportement du harnais. Cette correction isolée ne reprend pas les candidats expérimentaux 32 et 33.

@@ -410,6 +410,43 @@ def summary(project: dict, head, lang: str) -> str:
     return ("Tests à vérifier — " if fr else "Tests to verify — ") + ", ".join(lines) + "."
 
 
+_REVIEW = re.compile(
+    r"(?:git (?:--no-pager )?(?:status(?: (?:-sb|-s|--short|--porcelain(?:=v1)?))?|diff(?: --stat)?)"
+    r"|(?:cat|head|tail|nl) (?:-- )?[\w./-]+)")
+_PASSED = re.compile(r"[1-9]\d* passed(?:, [1-9]\d* warnings?)?(?: in [\d.]+s(?: \([\d:]+\))?)?")
+
+
+def reviewed_head(project: dict, args: dict, output: str, prior) -> str:
+    """Keep the revision of an observed root test through adjacent read-only checks.
+
+    A hint only. Never authorize a command, change the ledger, mark a
+    deliverable complete or skip the final revision and Git checks.
+    """
+    head = project.get("head")
+    last = project.get("last_run") or {}
+    cmd = args.get("command")
+    if (not isinstance(cmd, str) or len(cmd) > 512 or not isinstance(head, str) or not 0 < len(head) <= 128
+            or not project.get("made") or project["made"][-1] != head
+            or args.get("background") or (args.get("directory") or "") not in ("", ".")
+            or (last.get("directory") or "") != (args.get("directory") or "")
+            or last.get("command") != cmd.strip() or not current_test(project, head)):
+        return ""
+    if prior == head and _REVIEW.fullmatch(cmd.strip()):
+        return head
+    if not re.fullmatch(r"(?:python3? -m )?pytest(?: -[qvx]+)*", cmd.strip()):
+        return ""
+    # No selected test, ambiguous status or omitted report earns this exemption.
+    if not isinstance(output, str) or len(output) > 16384:
+        return ""
+    # The web runner appends this footer. Its structured exit and
+    # revision were already checked above. Text alone never suffices.
+    report = _COLOR.sub("", output).strip().removesuffix("\n[exit code 0]").rstrip()
+    if (not report or _NEGATIVE.search(report) or _EMPTY.search(report)
+            or re.search(r"(?i)\b(?:skipped|deselected|xfailed|xpassed|omitted|truncated|run-last-failure)\b", report)):
+        return ""
+    return head if _PASSED.fullmatch(report.splitlines()[-1].strip(" =\t")) else ""
+
+
 def probe(receipt: dict) -> bool:
     """A display or save operation alone cannot establish that the deliverable works.
 

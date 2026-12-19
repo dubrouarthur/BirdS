@@ -2445,10 +2445,16 @@ class Loop:
                         mem["targets"].append(observation)
                         mem["idle"] = 0
                 failures = 0
+                prior_check = mem.pop("checked_before_inspection", "")
                 if (name == "project_run" and step.decision in ("allow", "confirmed")
                         and self.project.get("last_run") is not previous_receipt):
                     observed = self.project.get("last_run") or {}
                     work_evidence.observe(self.project, args, observed, result)
+                    if (tool.origin == "project" and not step.error and step.decision == "allow"
+                            and not (self.extra.get("page") or run.flagged or policy.tainted or policy.ask_runs
+                                     or mem.get("steer_seen") or mem.get("steer_pending"))):
+                        if checked := work_evidence.reviewed_head(self.project, args, result, prior_check):
+                            mem["checked_before_inspection"] = checked
                     if reason := work_evidence.suite_notice(observed, lang):
                         result += (f"\n[Tests à vérifier — {reason}.]" if lang == "fr" else
                                    f"\n[Tests to verify — {reason}.]")
@@ -2922,7 +2928,9 @@ class Loop:
                 and not (self.policy.ask_runs or self.policy.tainted or self.extra.get("page"))
                 and not pending and not mem.get("artifact_notice") and not left
                 and mem.get("artifact_reminder_head") != head
-                and (not last or last.get("head") != head or work_evidence.probe(last))):
+                and (not last or last.get("head") != head or work_evidence.probe(last))
+                and not (mem.get("checked_before_inspection") == head and not mem.get("steer_seen")
+                         and not mem.get("steer_pending") and work_evidence.current_test(self.project, head))):
             mem["artifact_notice"] = True
             return "note", (
                 "Le résultat enregistré reste à vérifier. Relis-le et teste une contrainte qui pourrait échouer. "
