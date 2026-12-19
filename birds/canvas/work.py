@@ -1534,8 +1534,13 @@ class Loop:
                         break
                     mark()
                     prompt = render_prompt(agent.tok, messages, offered, think)
+            # After a length stop with no usable output, reuse the existing retry.
+            # Fold only old material, retaining the full last batch and failed checks.
+            # Do not touch the request, effect fingerprints or the signed work ledger.
+            recover = mem.pop("compact_empty_step", False)
+            threshold = EARLY_COMPACT_TOKENS // 2 if recover else EARLY_COMPACT_TOKENS
             if (len(messages) > turn_at + 6
-                    and _chars(messages[turn_at + 1:]) >= EARLY_COMPACT_TOKENS * cpt()
+                    and _chars(messages[turn_at + 1:]) >= threshold * cpt()
                     and microcompact(messages, turn_at, early=True)):
                 mark()
                 mem["compact"]["micro"] += 1
@@ -1731,6 +1736,32 @@ class Loop:
                         "The last generation ended before any usable action. Use the existing results. "
                         "Emit one short complete next action now, or answer if the evidence suffices. "
                         "Never repeat an action or make unrequested changes.")
+            if (empty_length and not mem["partial"] and run.steps and not run.flagged
+                    and not policy.tainted and not self.project.get("save_uncertain")):
+                mem["compact_empty_step"] = True
+                # Only expose trusted counters and statuses here. In particular do not
+                # elevate command text, model-generated to-dos or filenames to instructions.
+                project = self.project
+                receipt = project.get("last_run") or {}
+                pending = sum(t.get("status") != "done" for t in project.get("todos") or [])
+                n = len(mem["files"])
+                stale = (not project.get("head") or receipt.get("head") != project.get("head")
+                         or receipt.get("complete") is not True or receipt.get("unverified")
+                         or receipt.get("timed_out") or receipt.get("background"))
+                if lang == "fr":
+                    note += (f" Fichiers touchés par les outils d’édition : {n}. Tâches ouvertes : {pending}. "
+                             "Isole la première exigence sans preuve. Ne répète aucune écriture. ")
+                    if stale:
+                        note += "Aucun résultat de commande confirmé sur cette version."
+                    elif receipt.get("ok") is False:
+                        note += "La dernière commande a échoué. Vérifie la cause avant de poursuivre."
+                else:
+                    note += (f" Files touched by editing tools: {n}. Open tasks: {pending}. "
+                             "Isolate the first unverified requirement. Do not replay a write. ")
+                    if stale:
+                        note += "No confirmed command result on this revision."
+                    elif receipt.get("ok") is False:
+                        note += "The last command failed. Resolve the cause before continuing."
             messages.append({"role": "user", "content": harness_note(note)})
 
         def inspect_unfinished_page(error):
@@ -1853,6 +1884,7 @@ class Loop:
                     self.live.pop("misplaced_edit", None)
                     mem.pop("resume_effects", None)
                     mem.pop("resuming_empty", None)
+                    mem.pop("compact_empty_step", None)
                     if mem.get("asset_recovery"):
                         mem["asset_recovery"] = "done"
                     unproven_page = repeated_call = None

@@ -38,13 +38,100 @@ def revision():
                 s=p.lstat()
                 n+=1
                 if n>40000:return os.urandom(16).hex()
-                h.update(repr((str(p),s.st_size,s.st_ctime_ns,s.st_mtime_ns,s.st_mode)).encode())
+                h.update(repr((str(p),s.st_ino,s.st_size,s.st_ctime_ns,s.st_mtime_ns,s.st_mode)).encode())
             except OSError:pass
     return h.hexdigest()[:20]
 def target(path):
     p=P(path).resolve()
     if not p.is_relative_to(P.cwd()):raise ValueError("use a project-relative path")
     return p
+def _destination(path,create):
+    # Pin every component to avoid following parent symlinks on later operations.
+    path=P(path)
+    if path.is_absolute():path=path.relative_to(P.cwd())
+    if not path.parts or '..' in path.parts:raise ValueError('use a project-relative file path')
+    flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+    directory=os.open('.',flags)
+    try:
+        for part in path.parts[:-1]:
+            if create:
+                try:os.mkdir(part,dir_fd=directory)
+                except FileExistsError:pass
+            child=os.open(part,flags,dir_fd=directory)
+            os.close(directory)
+            directory=child
+        return directory,path.name
+    except BaseException:
+        os.close(directory)
+        raise
+
+def _version(info):
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns,info.st_nlink)
+
+def _save(a):
+    import fcntl,shutil
+    from contextlib import ExitStack
+    expected=a.get('expected')
+    append=a.get('append')
+    content=a['content'].encode('utf-8')
+    with ExitStack() as stack:
+        directory,name=_destination(a['path'],expected is None)
+        stack.callback(os.close,directory)
+        # Coordinate cooperating workers, including simultaneous appends. Also
+        # check the original immediately before rename for outside modifications.
+        fcntl.flock(directory,fcntl.LOCK_EX)
+        def current():
+            try:return os.stat(name,dir_fd=directory,follow_symlinks=False)
+            except FileNotFoundError:return None
+        before=current()
+        changed='file changed, read again'
+        if before is None:
+            if expected is not None:raise ValueError(changed)
+        else:
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1:
+                raise ValueError('write requires a regular file without links')
+            if before.st_mode & (stat.S_ISUID|stat.S_ISGID):
+                raise ValueError('refusing to replace a privileged file')
+            # Check write access without truncation. Renaming alone only
+            # requires directory access and could silently bypass this check.
+            read=append or expected is not None
+            mode=os.O_RDWR if read else os.O_WRONLY
+            fd=os.open(name,mode|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
+            source=stack.enter_context(os.fdopen(fd,'r+b' if read else 'wb'))
+            if _version(os.fstat(fd))!=_version(before):raise ValueError(changed)
+            if expected is not None:
+                if before.st_size>1000000 or hashlib.sha256(source.read(1000001)).hexdigest()!=expected:
+                    raise ValueError(changed)
+                source.seek(0)
+        temp='.bird-'+os.urandom(16).hex()
+        fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600 if before else 0o666,dir_fd=directory)
+        try:
+            with os.fdopen(fd,'wb') as out:
+                if append and before:shutil.copyfileobj(source,out)
+                out.write(content)
+                out.flush()
+                if before:
+                    info=os.fstat(fd)
+                    if (info.st_uid,info.st_gid)!=(before.st_uid,before.st_gid):
+                        os.fchown(fd,before.st_uid,before.st_gid)
+                    os.fchmod(fd,stat.S_IMODE(before.st_mode))
+                os.fsync(fd)
+                size=out.tell()
+                staged=os.fstat(fd)
+            if staged.st_nlink!=1 or _version(os.stat(temp,dir_fd=directory,follow_symlinks=False))!=_version(staged):
+                raise ValueError('staged file changed')
+            if before:
+                now=current()
+                if not now or _version(now)!=_version(before):raise ValueError(changed)
+                os.replace(temp,name,src_dir_fd=directory,dst_dir_fd=directory)
+            else:
+                # A concurrent creator must never be overwritten.
+                os.link(temp,name,src_dir_fd=directory,dst_dir_fd=directory,follow_symlinks=False)
+        finally:
+            try:os.unlink(temp,dir_fd=directory)
+            except FileNotFoundError:pass
+    return dict(output='Wrote %s (%d bytes)'%(a['path'],size))
+
 def run(a):
     p=subprocess.Popen(['/bin/sh','-c',a['command']],cwd=target(a.get('directory') or '.'),
         stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
@@ -105,10 +192,12 @@ def main(name,a):
         except (FileNotFoundError,zipfile.BadZipFile,KeyError):return dict(status='missing')
 
     if name=='project_run':return run(a)
+    if name=='project_write':return _save(a)
     p=target(a['path'])
     if name=='project_read':
         if not p.is_file() or p.stat().st_size>1000000:raise ValueError('not a text file under 1 MB')
-        text=p.read_text()
+        # Keep the original UTF-8 bytes round-trippable for the optimistic edit check.
+        text=p.read_bytes().decode('utf-8')
         if a.get('full'):return dict(output=text)
         start=max(1,a.get('start',1))
         lines=text.splitlines()
@@ -125,12 +214,6 @@ def main(name,a):
         nxt=start+len(rows)-1
         if nxt<=len(lines):rows.append('Next page: project_read start=%d'%nxt)
         return dict(output='\n'.join(rows))
-    if name=='project_write':
-        if p.exists() and not p.is_file():raise ValueError('not a regular file')
-        if a.get('expected') and hashlib.sha256(p.read_bytes()).hexdigest()!=a['expected']:raise ValueError('file changed, read again')
-        p.parent.mkdir(parents=True,exist_ok=True)
-        with p.open('a' if a.get('append') else 'w') as f:f.write(a['content'])
-        return dict(output='Wrote %s (%d bytes)'%(a['path'],p.stat().st_size))
     raise ValueError('unsupported operation')
 try:r=main(*json.load(sys.stdin))
 except Exception as e:r=dict(error=str(e)[:600])
@@ -182,6 +265,10 @@ class Project:
         except (OSError, ValueError, subprocess.TimeoutExpired) as e:
             raise guard.ToolError("Sandbox unavailable or no valid receipt") from e
         if "error" in reply:
+            # A rejected stale edit can reveal an external change. Invalidate
+            # old evidence without attributing that write to the agent.
+            if hasattr(self, "state"):
+                self.state["head"] = reply["head"]
             raise guard.ToolError(reply["error"])
         return reply
 
@@ -210,11 +297,19 @@ class Project:
                                       "head": previous, "ok": False, "unverified": True}
         if name == "project_edit":
             old = self.rpc("project_read", {"path": args["path"], "full": True})["output"]
+            # Match LF tool input against uniform CRLF files but hash the original
+            # bytes. Leave mixed line endings untouched outside edited spans.
+            crlf = "\r\n" in old and old.count("\n") == old.count("\r\n")
+            edits = args["edits"]
+            if crlf:
+                edits = [{k: v.replace("\r\n", "\n") if isinstance(v, str) else v
+                          for k, v in edit.items()} for edit in edits]
             try:
-                updated = exactedit.apply(old, args["edits"])
+                updated = exactedit.apply(old.replace("\r\n", "\n") if crlf else old, edits)
             except exactedit.EditError as exc:
                 raise guard.ToolError(str(exc)) from exc
-            result = self.rpc("project_write", {"path": args["path"], "content": updated.text,
+            content = updated.text.replace("\n", "\r\n") if crlf else updated.text
+            result = self.rpc("project_write", {"path": args["path"], "content": content,
                                                "expected": hashlib.sha256(old.encode()).hexdigest()})
         else:
             result = self.rpc(name, args)
