@@ -173,6 +173,31 @@ def run(a):
     return dict(exit=p.returncode,timed_out=timeout,output=data.decode(errors='replace'))
 def main(name,a):
     if name=='head':return {}
+    if name=='git_receipt':
+        # Read only. No path, command, ref name or flags come from the agent.
+        def git(*args):
+            return subprocess.check_output(
+                ['git','--no-optional-locks','-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null',*args],
+                timeout=4,stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            oid=git('rev-parse','--verify','HEAD^{commit}').decode().strip()
+            branch=git('branch','--show-current').decode().strip()
+            dirty=git('status','--porcelain=v1','--untracked-files=normal','--ignore-submodules=none')
+            base=a.get('base')
+            if base:
+                if not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}',base):return dict(status='unknown')
+                git('merge-base','--is-ancestor',base,oid)
+                changed=git('rev-parse',base+'^{tree}')!=git('rev-parse',oid+'^{tree}')
+            else:changed=False
+            # Compare opaque branch identities. No ref names or repo output in model notes.
+            refs=git('for-each-ref','--count=1025','--format=%(refname:lstrip=2) %(objectname)','refs/heads/')
+            rows=refs.splitlines()
+            if len(rows)>1024:return dict(status='unknown')
+            branches={hashlib.sha256(k).hexdigest():v.decode('ascii') for k,v in (row.rsplit(b' ',1) for row in rows)}
+            return dict(status='dirty' if dirty else 'clean',oid=oid,branch=branch,changed=changed,
+                        branches=branches,ref=hashlib.sha256(branch.encode()).hexdigest())
+        except (OSError,ValueError,subprocess.SubprocessError):return dict(status='unknown')
+
     if name=='office_receipt':
         # No model-controlled paths, links or archive extraction. A container check
         # only. Content, layout and formula correctness require separate checks.
@@ -517,6 +542,23 @@ def _post_completion(http, url, payload, timeout):
         return {"choices": [{"message": {}, "finish_reason": "tool_calls"}]}
 
 
+def commit_requested(task):
+    """Recognize an explicit Git deliverable. This never authorizes or executes a write."""
+    text = " ".join(task.lower().split()).replace("’", "'")
+    if re.search(r"\b(?:never|without|avoid|don't|do not|not to|no|skip|sans|ne pas|pas de|aucun|"
+                 r"n'effectue pas|n'enregistre pas|ne crée pas|ne commite pas|ne committe pas)\b.{0,80}\bcommit", text):
+        return False
+    if re.search(r"\bcommit (?:message|template|example|history|hash|id|log|de démonstration)\b", text):
+        return False
+    if re.search(r"^(?:how |explain|show me how|what |describe|comment |explique|décris|review|analyse)", text):
+        return False
+    return bool(re.search(
+        r"(?:^|[.!;,] |\b(?:and|then|please|et|puis) )(?:(?:git|finally|also) )?"
+        r"(?:commit(?: (?:everything|all|it|them|(?:your|the|these) (?:changes|fix|files|patch)))?"
+        r"(?:$|[.,!;]| when | to | on | and )|(?:make|create|crée|fais) (?:a|un) (?:git )?commit\b"
+        r"|committ?e (?:les|tes|tout)\b)", text))
+
+
 def office_target(task):
     """Recognize only explicit requests to create one simple Office file in the project root."""
     verb = r"(?:create|generate|produce|write|crée|créer|génère|générer|produis|rédige)"
@@ -547,6 +589,37 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
     tools = project.tools()
 
     destination = office_target(task)
+
+    def git_state(base=None):
+        from birds.harness import guard
+
+        try:
+            return project.rpc("git_receipt", {"base": base} if base else {})
+        except guard.ToolError:
+            return {"status": "unknown"}
+
+    initial = git_state() if commit_requested(task) else {}
+    track_commit = initial.get("status") == "clean" and bool(initial.get("oid"))
+    new_branch = bool(re.search(r"\b(?:new branch|nouvelle branche)\b", task, re.I))
+
+    def git_check():
+        current = git_state(initial["oid"])
+        if current.get("status") not in {"clean", "dirty"}:
+            return "Cannot verify the requested Git commit."
+        if current.get("oid") == initial["oid"] or current.get("changed") is not True:
+            return "No new committed change since the start of this task."
+        if not current.get("branch"):
+            return "The Git commit is on a detached HEAD. Verify the requested branch."
+        if new_branch:
+            if current.get("ref") in initial.get("branches", {}) or current["branch"] == initial.get("branch"):
+                return "The requested separate branch has not been verified."
+            if (initial.get("branch") and initial.get("ref")
+                    and current.get("branches", {}).get(initial["ref"]) != initial["oid"]):
+                return "The starting branch changed. Report this and do not reset or rewrite history."
+        if current["status"] == "dirty":
+            return "Working tree changes remain outside the commit. Review their scope."
+        return ""
+
 
     def receipt():
         from birds.harness import guard
@@ -590,17 +663,39 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
     else:
         policy = work.WorkPolicy(lang="en", max_steps=max_steps, segment_s=seconds, session_s=seconds,
                                  out_tokens=min(120000, max_steps * max_output_tokens), extend_steps=0)
+    live = {"delivery_check": receipt} if destination and delivery_checkpoints else {}
+    if track_commit and not external_limits:
+        # Standalone only. Keep the step, tool, token and wall limits. Additional
+        # shell capacity never applies to shared VMs, web policies or Harbor.
+        policy.execs = max(policy.execs, min(48, max_steps))
+    if track_commit:
+        live["git_check"] = git_check
     loop = work.Loop(agent, {t.name: t for t in tools}, policy, "en", False, project.state,
-                     head=lambda: project.state["head"], live={"delivery_check": receipt} if destination and delivery_checkpoints else {},
+                     head=lambda: project.state["head"], live=live,
                      extra={"review_checkpoints": review_checkpoints,
                                                                "delivery_checkpoints": delivery_checkpoints})
     try:
-        run = loop.run([{"role": "system", "content": GUIDE}, {"role": "user", "content": task}])
+        guide = GUIDE
+        if track_commit:
+            guide += ("\nThe user requested a Git commit. Verify the starting branch. If a separate branch is "
+                      "requested, create it before editing. Treat the first coherent, tested change as a "
+                      "checkpoint. Review the diff and commit that change locally before attempting refinements, "
+                      "unless the user requires one final commit. Keep improving and check that all requested "
+                      "changes are included at the end. Use project_read for source "
+                      "inspection and group related shell checks. Reserve commands for testing, reviewing the "
+                      "diff and committing only the requested files. Confirm the final commit and status. "
+                      "Never add unrelated changes or push without permission.")
+            if not external_limits:
+                guide += f" You have at most {policy.execs} shell commands across {max_steps} steps."
+        run = loop.run([{"role": "system", "content": guide}, {"role": "user", "content": task}])
         outstanding = work_evidence.summary(project.state, project.state["head"], "en")
         if destination and (status := receipt()) != "present":
             message = ("Office file missing or invalid." if status == "missing"
                        else "Office file could not be verified.")
             outstanding = " ".join(filter(None, [message, outstanding]))
+        if initial:
+            notice = git_check() if track_commit else "Git delivery unverified. No clean starting revision."
+            outstanding = " ".join(filter(None, [notice, outstanding]))
         answer = run.answer if not outstanding else outstanding
         records.append({"answer": answer})
         return {"answer": answer, "stop": run.stop_reason, "calls": len(records) - 1,

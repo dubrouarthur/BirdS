@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 
 MAX_CHECKS = 12
 # Recognition is deliberately wider than automatic replay. Store no output,
@@ -206,9 +207,37 @@ def summary(project: dict, head, lang: str) -> str:
 
 
 def probe(receipt: dict) -> bool:
-    """A successful directory listing or version probe is not a check of the artifact."""
+    """A display or save operation alone cannot establish that the deliverable works.
+
+    Classify only simple commands. Never execute, authorize or retain them here.
+    Ambiguous shell combinations stay outside this advisory.
+    """
     cmd = str(receipt.get("command") or "").strip()
-    return bool(re.fullmatch(r"(?:pwd|true|ls(?: +[.\w/-]+)*|[.\w/-]+ +--version)", cmd))
+    if not cmd or len(cmd) > 1024 or any(c in cmd for c in "\n\r;&|<>$`\\()"):
+        return False
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return False
+    if not words:
+        return False
+    if words[0] in {"pwd", "true", "ls", "cat", "head", "tail", "nl"} or words[1:] == ["--version"]:
+        return True
+    if words[:2] == ["sed", "-n"]:
+        return len(words) >= 4 and bool(re.fullmatch(r"\d+(?:,\d+)?p", words[2])) and all(
+            not path.startswith("-") for path in words[3:])
+    if words[0] != "git":
+        return False
+    args = words[1:]
+    if args[:1] == ["--no-pager"]:
+        args = args[1:]
+    if not args:
+        return False
+    if args[0] == "branch":
+        return args[1:] == ["--show-current"]
+    if args[0] in {"diff", "show", "log"}:
+        return not any(arg.startswith(("--check", "--exit-code", "--quiet", "--ext-diff")) for arg in args[1:])
+    return args[0] in {"status", "add", "commit", "ls-files"}
 
 
 def review(project: dict, mem: dict, lang: str, step: int, limit: int) -> str:

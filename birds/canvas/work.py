@@ -1912,6 +1912,21 @@ class Loop:
                     if review := work_evidence.review(self.project, mem, lang, gen, policy.max_steps):
                         messages.append({"role": "user", "content": harness_note(review)})
                 guidance = delivery_note(left_n)
+                # A trusted host can inspect the repository without asking the model to spend
+                # another shell action. Never run a commit, replay a command or waive a limit.
+                check = getattr(self, "live", {}).get("git_check")
+                if (callable(check) and not (policy.tainted or policy.ask_runs or run.flagged or mem["partial"])
+                        and not mem.get("steer_pending") and not mem.get("resuming_empty")):
+                    remaining = min(policy.execs - policy.ran, left_n)
+                    milestone = "final" if remaining <= 6 else "early" if remaining <= 12 or gen >= 24 else ""
+                    if milestone and remaining >= 2 and not mem.get("git_" + milestone):
+                        mem["git_" + milestone] = True
+                        if notice := check():
+                            limit = f"At most {remaining} more single-command steps. " if remaining <= 12 else ""
+                            guidance = " ".join(filter(None, [guidance, notice, limit +
+                                "Prioritize a working patch now. Use project_read for inspection. "
+                                "Check the diff, test, and follow the user's Git instructions. "
+                                "Never stage unrelated files. Report any remaining limitations."]))
                 if gen and mem.get("steps_told") != left_n and (
                         left_n == STEPS_LAST < policy.max_steps // 2
                         or (left_n == policy.max_steps // 2 and policy.max_steps >= 16 and not policy.extended)):
@@ -2695,6 +2710,11 @@ class Loop:
             return None
         # Only a trusted host can supply a read-only receipt. Never serialize the callback or
         # replay the generating command. An inconclusive receipt is reported by the host.
+        check = getattr(self, "live", {}).get("git_check")
+        if (callable(check) and not mem.get("git_notice") and not (self.policy.tainted or self.policy.ask_runs)
+                and self.policy.ran < self.policy.execs and (notice := check())):
+            mem["git_notice"] = True
+            return "note", notice + " Verify the diff against the request. Do not claim a commit without evidence."
         receipt = getattr(self, "live", {}).get("delivery_check")
         if (callable(receipt) and not mem.get("delivery_notice")
                 and not (self.policy.tainted or self.policy.ask_runs)

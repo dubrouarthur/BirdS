@@ -119,6 +119,10 @@ def _table_count(data: bytes) -> int:
         stack = list(node.iterfind(qn("w:tr") + "/" + qn("w:tc")))
         while stack:
             child = stack.pop()
+            if child.tag == qn("w:r"):
+                hidden = child.find(qn("w:rPr") + "/" + qn("w:vanish"))
+                if hidden is not None and hidden.get(qn("w:val"), "1").lower() in {"1", "on", "true"}:
+                    continue
             if child.tag == text and (child.text or "").replace("\u200b", "").replace("\ufeff", "").strip():
                 total += 1
                 break
