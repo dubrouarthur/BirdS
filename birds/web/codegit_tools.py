@@ -930,10 +930,14 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         if got.get("decoded"):
             how += ("\nThe edit arrived with HTML entities (&lt; &gt; &amp;) in place of the characters: it was decoded "
                     "and applied as real source. Send raw characters next time.")
-        snip = exactedit.snippet(res.text, res.changed)
-        return (saved(sha, changes, note) + how
-                + (f"\n{path} after the change (as saved: no need to read it again):\n{snip}\nCheck it is as "
-                   "intended." if snip else ""))  # fmt: skip
+        # Share the terminal's bounded, numbered view of what was actually written.
+        # This also identifies deletions and edits larger than the former context window.
+        from birds.harness import guard
+
+        preview = exactedit.feedback(res, guard.redact, show_indent=True)
+        if "clipped]" not in preview and "[preview clipped" not in preview and "[redacted]" not in preview:
+            preview += "\nCheck the saved change above (no need to read it again)."
+        return saved(sha, changes, note) + how + "\n" + preview
 
     def run_write(args: dict) -> str:
         path = gitrepo.clean_path(args.get("path"))

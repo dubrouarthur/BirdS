@@ -291,11 +291,26 @@ SCHEMAS = [
            path="string", start="integer"),
     schema("project_write", "Write a complete file, creating parents. Set append only to add content.",
            ["path", "content"], path="string", content="string", append="boolean"),
-    schema("project_edit", "Replace exact text. Every edit must match once in the original file.",
+    schema("project_edit", "Replace non-overlapping text in one file, all or none. Give a unique old string or "
+           "select a repeated match by its original line number. Returns numbered replacement fragments.",
            ["path", "edits"], path="string", edits={"type": "array", "minItems": 1, "items": {
                "type": "object", "required": ["old", "new"], "additionalProperties": False,
-               "properties": {"old": {"type": "string"}, "new": {"type": "string"}}}}),
+               "properties": {"old": {"type": "string"}, "new": {"type": "string"},
+                              "line": {"type": "integer", "minimum": 1}}}}),
 ]
+
+
+def _edit_refusal(error):
+    # The first line is an exactedit diagnostic. Subsequent lines can include
+    # unrelated source text or credential material from the nearest matches.
+    reason = str(error).partition("\n")[0][:220].rstrip(":")
+    if error.near:
+        reason = reason.removesuffix(" The nearest lines are")
+        places = ", ".join(f"{a + 1}-{b}" for a, b in error.near[:3])
+        reason += f" Inspect lines {places} via project_read."
+    elif "`old` matches" in reason:
+        reason += " Select a match with line or quote a longer unique string."
+    return "No edits applied. " + reason
 
 
 class Project:
@@ -362,13 +377,17 @@ class Project:
             try:
                 updated = exactedit.apply(old.replace("\r\n", "\n") if crlf else old, edits)
             except exactedit.EditError as exc:
-                raise guard.ToolError(str(exc)) from exc
+                raise guard.ToolError(_edit_refusal(exc)) from None
             content = updated.text.replace("\n", "\r\n") if crlf else updated.text
+            if content == old:
+                raise guard.ToolError("No edits applied. The batch would leave this file unchanged.")
+            # Prepare before the write, emit only on a successful atomic save.
+            preview = exactedit.feedback(updated, guard.redact)
             result = self.rpc("project_write", {"path": args["path"], "content": content,
                                                "expected": hashlib.sha256(old.encode()).hexdigest()})
         else:
             result = self.rpc(name, args)
-        text, head = result["output"], result["head"]
+        text, head = (preview if name == "project_edit" else result["output"]), result["head"]
         if head != previous:
             self.state["made"].append(head)
             self.state["head"] = head

@@ -17,3 +17,9 @@ La série Office reprend les mêmes huit demandes et trois essais chacune. Le co
 * Dans le chat, une actualisation sans changement d’état garde le focus sur le bouton de reprise. Le sélecteur de modèle et la récupération après coupure sont contrôlés par des tests de navigateur avec services simulés.
 
 Les changements expérimentaux de consignes, de répétition et de génération longue ne font pas partie de cette sélection. L’édition autonome et le site partagent la boucle de travail des projets de code. Leurs outils et leurs conditions d’exécution diffèrent.
+
+### Retour d’édition, itération 26
+
+Le terminal et le canevas web calculent les numéros de ligne après toutes les modifications du lot. Les suppressions indiquent la ligne d’origine. Un aperçu long est explicitement tronqué. Le terminal accepte le numéro d’origine pour lever une ambiguïté. La publication ne modifie ni la détection des demandes Git ni les limites de génération.
+
+Sur six exemples d’édition du terminal, les six contenus finaux sont corrects avant et après. Les repères attendus passent de 2/6 à 6/6. Lors des deux refus, le texte voisin est reproduit dans deux cas avant et aucun après. Ces contrôles ne mesurent pas la résolution de tâches par le modèle. Voir les [preuves de l’édition autonome](https://github.com/dubrouarthur/Bird-Harness/tree/main/bench/campaign/edits) et l’[audit indépendant du score documentaire](https://github.com/dubrouarthur/Bird-Harness/tree/main/bench/quality/audit).

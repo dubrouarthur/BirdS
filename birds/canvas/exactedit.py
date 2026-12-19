@@ -293,6 +293,10 @@ class Result:
     changed: list[tuple[int, int]]  # line ranges of the new text that each edit wrote (0-based, end excluded)
     notes: list[str]  # how edits matched when not exactly (« edit 1: matched with the indentation set aside »)
 
+    # Per replacement: original line, saved line (both 1-based), start/end in text.
+    # Character offsets, not whole lines. Adjacent content need not be disclosed.
+    placements: list[tuple[int, int, int, int]] = dataclasses.field(default_factory=list, repr=False, compare=False)
+
 
 def _line_starts(text: str) -> list[int]:
     """Character offset of each line's start (``text.split("\n")`` lines)."""
@@ -386,16 +390,20 @@ def apply(text: str, edits: list[dict]) -> Result:
         at = b
     out = "".join(parts) + text[at:]
     # where each edit landed in the new text: the lines before it, plus the lines the earlier edits added
-    shift, prev, line_at = 0, 0, 0
+    placements = []
+    shift, prev, line_at, delta = 0, 0, 0, 0
     for a, b, repl, _n, _line, _span in plan:
         line_at += text.count("\n", prev, a)
         prev = a
+        start = a + delta
+        placements.append((_line + 1, line_at + shift + 1, start, start + len(repl)))
+        delta += len(repl) - (b - a)
         piece = repl.removesuffix("\n")
         if piece:
             first = line_at + shift
             changed.append((first, first + piece.count("\n") + 1))
         shift += repl.count("\n") - text.count("\n", a, b)
-    return Result(out, changed, notes)
+    return Result(out, changed, notes, placements)
 
 
 def snippet(text: str, spans: list[tuple[int, int]], context: int = CONTEXT, max_lines: int = 60) -> str:
@@ -409,3 +417,44 @@ def snippet(text: str, spans: list[tuple[int, int]], context: int = CONTEXT, max
         used += hi - lo
         parts.append(numbered(lines, lo, hi))
     return "\n...\n".join(parts)
+
+
+def feedback(result: Result, redact, *, show_indent: bool = False) -> str:
+    """Preview replacement fragments. Optionally reproduce the leading spaces, never neighbouring code."""
+    count = len(result.placements)
+    title = f"Saved {count} replacement{'s' if count != 1 else ''}. Fragments by new line number"
+    if result.notes:
+        title += " (matching or spacing adjusted)"
+    output = title + ":"
+    for old_line, line, start, end in result.placements:
+        if start == end:
+            output += f"\n- original line {old_line}: deletion"
+        else:
+            # Redact before clipping. Extra input gives the redactor lookahead
+            # around the output boundary. Omit an entire sensitive fragment.
+            piece = result.text[start:min(start + 2048, end)]
+            if redact(piece) != piece:
+                output += f"\n+ {line}: [redacted]"
+            else:
+                for offset, row in enumerate(piece.removesuffix("\n").split("\n")):
+                    row = row.removesuffix("\r")
+                    safe = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in row[:180])
+                    # For an indented whole-line edit, use project_read columns
+                    # on the web. Never copy text from the untouched prefix.
+                    indent = 0
+                    if show_indent and offset == 0:
+                        bound = max(0, start - 65)
+                        bol = result.text.rfind("\n", bound, start) + 1
+                        if 0 < start - bol <= 64 and result.text[bol:start].strip(" ") == "":
+                            indent = start - bol
+                    marker = "  " + " " * indent if indent else ": "
+                    output += f"\n+ {line + offset}" + marker + safe
+                    if len(row) > 180:
+                        output += " [line clipped]"
+                    if len(output) > 740:
+                        break
+                if end - start > len(piece) and len(output) <= 740:
+                    output += "\n[fragment clipped]"
+        if len(output) > 740:
+            return output[:740] + "\n[preview clipped, use project_read for more]"
+    return output

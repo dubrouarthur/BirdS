@@ -698,3 +698,34 @@ def test_a_check_whose_problems_move_or_pass_is_never_told_it_misses_the_cause(t
     loop, msgs, llm = loop_with_check(store, token, texts, tmp_path, moving)
     run = loop.run(msgs)
     assert not any("exactly the same problems" in r for r in results(run)) and run.stop_reason == "answer"
+
+
+def test_saved_edits_report_positions_without_echoing_adjacent_source(tmp_path):
+    store, token = project(tmp_path, page([LOOP], ["// adjacent private context", "// remove me"]))
+    tools = tools_of(store, token)
+    tools["project_read"].run({"path": "index.html"})
+    original = text_of(store, token).splitlines()
+    out = edit(tools, {**EDIT, "edits": [
+        {"old": "// remove me\n", "new": ""},
+        {"old": "const v1 =", "new": "// marker\n  const v1 ="},
+        {"old": "i < 14", "new": "i < 6"},
+    ]})
+    current = text_of(store, token).splitlines()
+    assert out.startswith("Saved as version")
+    assert "// adjacent private context" not in out
+    assert f"original line {original.index('// remove me') + 1}: deletion" in out
+    position = next(i for i, row in enumerate(current, 1) if "i < 6" in row)
+    assert f"+ {position}: i < 6" in out
+    assert "// remove me" not in current
+
+
+def test_large_saved_edit_has_bounded_numbered_feedback(tmp_path):
+    store, token = project(tmp_path, page([LOOP]))
+    tools = tools_of(store, token)
+    tools["project_read"].run({"path": "index.html"})
+    lines = "\n".join(f"// new fragment {i}" for i in range(120))
+    out = edit(tools, {**EDIT, "edits": [{"old": LOOP, "new": lines + "\n" + NEW}]})
+    assert out.startswith("Saved as version")
+    assert "+ 114: // new fragment 0" in out
+    assert "clipped" in out and len(out) < 1200
+    assert "// new fragment 119" in text_of(store, token)
