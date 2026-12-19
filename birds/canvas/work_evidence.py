@@ -26,6 +26,10 @@ _SUITE = re.compile(
 _KEY = r"[A-Za-z_][A-Za-z0-9_]*"
 _ASSIGN = rf"{_KEY}=(?:[A-Za-z0-9_./:+,@%-]*|\$(?:{_KEY}|\{{{_KEY}\}}))[ \t]+"
 _ENV = re.compile(rf"^(?:env[ \t]+(?:{_ASSIGN})*|(?:{_ASSIGN})+)")
+# Observe a literal directory prefix only. Never convert it to an executable
+# receipt or merge it with a directory argument (shell CDPATH may differ).
+_CD_SUITE = re.compile(
+    r"""^cd[ \t]+(?:--[ \t]+)?(?P<path>[\w./-]{1,256}|'[\w ./-]{1,256}'|"[\w ./-]{1,256}")[ \t]*&&[ \t]*""")
 _POS_PYTEST = re.compile(r"(?m)^[ \t=]*[1-9]\d* passed(?:, [1-9]\d* (?:warnings?|skipped|deselected|xfailed))*"
                          r"(?: in [\d.]+s)?[ \t=]*\r?$")
 _POS_NODE = re.compile(r"(?m)^#[ \t]+pass[ \t]+[1-9]\d*[ \t]*\r?$")
@@ -68,7 +72,8 @@ def _literal(cmd: str, cwd: str) -> bool:
 def replayable(receipt: dict) -> bool:
     """Only allowlisted checks with a complete foreground receipt, in the existing sandbox."""
     return bool(receipt.get("head") and receipt.get("complete") is True and not receipt.get("unverified")
-                and not receipt.get("timed_out") and type(receipt.get("exit")) is int
+                and not receipt.get("timed_out") and not receipt.get("changed_during_run")
+                and type(receipt.get("exit")) is int
                 and not receipt.get("background") and not receipt.get("empty_suite") and not receipt.get("suite_issue")
                 and _literal(receipt.get("command") or "", receipt.get("directory") or ""))
 
@@ -255,23 +260,44 @@ def suite_notice(receipt: dict, lang: str) -> str:
     return ""
 
 
+def _scope(cwd: str) -> str:
+    """Only collapse obvious aliases of a relative directory. Never resolve a parent or a symlink."""
+    if (not isinstance(cwd, str) or len(cwd) > 128 or cwd.startswith("/") or ".." in cwd.split("/")
+            or not re.fullmatch(r"[\w./-]*", cwd)):
+        return cwd
+    return "/".join(part for part in cwd.split("/") if part and part != ".")
+
+
+def _scoped_suite(cmd: str) -> str:
+    prefix = _CD_SUITE.match(cmd)
+    if prefix:
+        path = prefix["path"].strip("\"'")
+        if not path.startswith(("/", "-")) and ".." not in path.split("/"):
+            return cmd[prefix.end():]
+    return cmd
+
+
 def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
     """Record only a matching receipt. A lost result revokes an earlier pass."""
     cmd, cwd = str(args.get("command") or "").strip(), args.get("directory") or ""
     if (args.get("background") or receipt.get("background") or not cmd or receipt.get("command") != cmd
             or (receipt.get("directory") or "") != cwd):
         return
-    wrapper = _ENV.match(cmd)
-    suite = cmd[wrapper.end():] if wrapper else cmd
+    scoped = _scoped_suite(cmd)
+    wrapper = _ENV.match(scoped)
+    suite = scoped[wrapper.end():] if wrapper else scoped
     match = _SUITE.match(suite)
     node = bool(_NODE.match(suite) and not _NODE_TEST.search(suite))
     if not match and not node and not _PYTHON.search(cmd):
         return
-    key = hashlib.sha256(json.dumps([cwd, cmd]).encode()).hexdigest()[:32]
+    # Validate the exact transport receipt first. Only the identity of a test
+    # uses lexical aliases. Keep the actual directory for any permitted retry.
+    scope = _scope(cwd) if match else cwd
+    key = hashlib.sha256(json.dumps([scope, cmd]).encode()).hexdigest()[:32]
     if not match:
         _observe_script(project, key, receipt, output, node)
         return
-    if _DISCOVERY.search(cmd):
+    if _DISCOVERY.search(suite):
         return
     checks = project.setdefault("check_evidence", {})
     if key not in checks and len(checks) >= MAX_CHECKS:
@@ -279,11 +305,15 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
         project["check_overflow"] = True
         return
     row = {"runner": " ".join(match["runner"].split())[:40], "head": receipt.get("head"), "status": "unknown"}
+    # Once a check changed the tree, even a later explicit read-only pass
+    # cannot authorize executing it automatically after another edit.
+    if receipt.get("changed_during_run") or checks.get(key, {}).get("no_replay"):
+        row["no_replay"] = True
     checks[key] = row
     if (receipt.get("complete") is not True or receipt.get("unverified") or receipt.get("timed_out")
             or type(receipt.get("exit")) is not int or not row["head"]):
         return
-    if wrapper and not _ENV_PLAIN.fullmatch(suite):
+    if (wrapper or scoped != cmd) and not _ENV_PLAIN.fullmatch(suite):
         return  # shell syntax can replace or hide the suite's exit status
     if receipt["exit"] or not receipt.get("ok"):
         row["status"] = "failed"
@@ -297,6 +327,8 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
         return
     elif receipt.get("empty_suite") or _EMPTY.search(output):
         row["status"] = "empty"
+    elif receipt.get("changed_during_run"):
+        row["status"] = "changed"
     else:
         row["status"] = "ok"
         # Additional evidence only for a bounded reminder, never for a permission.
@@ -310,7 +342,7 @@ def observe(project: dict, args: dict, receipt: dict, output: str = "") -> None:
                     or (runner.endswith("unittest") and _UNIT_RUN.search(text)
                         and re.search(r"(?m)^OK$", text) and not _NEGATIVE.search(text))):
                 row["confirmed_summary"] = True
-    if not wrapper and replayable(receipt):
+    if scoped == cmd and not wrapper and not row.get("no_replay") and replayable(receipt):
         row.update(command=cmd, directory=cwd)
 
 
@@ -325,7 +357,8 @@ def current_test(project: dict, head) -> bool:
     return bool(head and head == project.get("head") and head == last.get("head")
                 and last.get("complete") is True and last.get("ok") is True
                 and type(last.get("exit")) is int and last["exit"] == 0
-                and not any(last.get(k) for k in ("unverified", "background", "timed_out", "empty_suite", "suite_issue"))
+                and not any(last.get(k) for k in ("unverified", "background", "timed_out", "empty_suite",
+                                                 "suite_issue", "changed_during_run"))
                 and not project.get("check_overflow") and not pending(project, head)
                 and not project.get("script_diagnostic")
                 and any(r.get("confirmed_summary") is True for r in (project.get("check_evidence") or {}).values()))
@@ -358,13 +391,14 @@ def retry(project: dict, head, *, subdirectories: bool) -> dict | None:
 def summary(project: dict, head, lang: str) -> str:
     fr = lang == "fr"
     labels = {"failed": "échec" if fr else "failed", "unknown": "sans résultat" if fr else "unconfirmed",
+              "changed": "fichiers modifiés pendant le test" if fr else "files changed during the test",
               "empty": "aucun test exécuté" if fr else "no tests run",
               **{i: suite_notice({"suite_issue": i}, lang) for i in ("skipped", "conflict")}}
     lines = []
     outstanding = pending(project, head)
     for row in outstanding[:4]:
         status = labels.get(row["status"], "")
-        if row["head"] != head:
+        if row["head"] != head and row["status"] != "changed":
             status = (status + ", " if status else "") + ("version antérieure" if fr else "earlier revision")
         lines.append(f"{row['runner']} ({status})")
     if len(outstanding) > 4:

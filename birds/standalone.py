@@ -331,7 +331,8 @@ class Project:
             clean = None  # docker exec does not forward the client process environment
         try:
             r = subprocess.run([*self.prefix, "python3" if self.prefix else sys.executable, "-IB", "-c", WORKER],
-                               input=json.dumps([name, args]), text=True, capture_output=True, timeout=320, env=clean)
+                               input=json.dumps([name, args]), text=True, capture_output=True, timeout=6 if name == "head" and hasattr(self, "state") else 320,
+                               env=clean)
             reply = json.loads(r.stdout)
             if not isinstance(reply.get("head"), str):
                 raise ValueError("no revision")
@@ -344,6 +345,22 @@ class Project:
                 self.state["head"] = reply["head"]
             raise guard.ToolError(reply["error"])
         return reply
+
+    def final_checks(self):
+        """Check the worker again after the model returns, without replay or attributing a write."""
+        from birds.canvas import work_evidence
+        from birds.harness import guard
+
+        local = work_evidence.summary(self.state, self.state["head"], "en")
+        if local or not self.state.get("check_evidence"):
+            return local
+        try:
+            head = self.rpc("head", {}).get("head")
+        except guard.ToolError:
+            head = None
+        if not head:
+            return "Tests to verify — could not confirm the final workspace revision."
+        return work_evidence.summary(self.state, head, "en")
 
     def execute(self, name, args):
         from birds.harness import guard
@@ -400,6 +417,11 @@ class Project:
                                       "head": previous, "complete": True, "ok": ok, "exit": result["exit"],
                                       "timed_out": result["timed_out"], "error": "" if ok else text[-500:],
                                       "failed_checks": "" if ok else work.failed_checks(text, "")}
+            # A suite can update snapshots, reports or even the source. It
+            # checked its inputs, not its new revision. Never repeat such a
+            # command implicitly, including through the legacy fallback.
+            if head != previous:
+                self.state["last_run"]["changed_during_run"] = True
             text = f"exit {result['exit']}" + (" (timeout)" if result["timed_out"] else "") + "\n" + text
         return text
 
@@ -773,7 +795,8 @@ def session(task, *, model, effort, transport, prefix, trajectory=None, max_step
             if not external_limits:
                 guide += f" You have at most {policy.execs} shell commands across {max_steps} steps."
         run = loop.run([{"role": "system", "content": guide}, {"role": "user", "content": task}])
-        outstanding = work_evidence.summary(project.state, project.state["head"], "en")
+        outstanding = (project.final_checks() if run.stop_reason == "answer" else
+                       work_evidence.summary(project.state, project.state["head"], "en"))
         if destination and (status := receipt()) != "present":
             message = ("Office file missing or invalid." if status == "missing"
                        else "Office file could not be verified.")

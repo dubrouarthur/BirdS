@@ -92,3 +92,25 @@ Lorsqu’une révision enregistrée reste sans test après huit inspections, le 
 L’adaptateur web utilise son propre historique de projet. Ses sept contrôles séparés passent avec un vrai dépôt Git local et un exécuteur simulé. Ils vérifient la dernière exécution et son refus sans écriture, avec demande de confirmation, quota atteint, politique personnalisée, vérifications finales désactivées ou version déjà testée. Pour les rejouer, utiliser `python -m pytest -q tests/test_web_final_suite.py`.
 
 Aucune dépense HF dans cette série. La dernière mesure locale sur Qwen4‑35B‑A3B reste celle de la série 27 avec 10 réussites sur 12 contre 9 sur 12 en série 26. Le panel communautaire de 411 essais est estimé à environ 35 USD, au-delà du plafond de la campagne. Aucun rang officiel.
+
+## Série 31 · Vérifier la révision livrée et le bon dossier
+
+Le moteur commun suit les tests lancés après un changement de dossier simple, même si une autre commande réussit ensuite. Il distingue les projets voisins et reconnaît les alias relatifs simples dans le paramètre de répertoire. Il ne rejoue jamais une chaîne shell commençant par `cd`. Le mode autonome contrôle aussi la révision au retour du modèle et empêche qu’un test qui a modifié les fichiers se relance tout seul.
+
+| Mesure locale | 30 | 31 |
+|---|---:|---:|
+| Chat web, verdicts corrects en français et anglais | 4/24 | 24/24 |
+| Mode autonome, verdicts corrects | 36/66 | 66/66 |
+| Mode autonome, verdicts et exécutions corrects | 21/66 | 66/66 |
+| Annonces de réussite indues sur 45 cas non résolus | 30 | 0 |
+| Résultats valides acceptés | 21/21 | 21/21 |
+| Exécutions des suites de tests | 117 | 96 |
+| Appels au processus isolé, lectures comprises | 237 | 240 |
+| Tours simulés sur le panel autonome | 258 | 258 |
+| Contrôles précédents du moteur et de la livraison Git | 100/100 | 100/100 |
+
+[Graphique, CSV et protocole autonome](https://github.com/dubrouarthur/Bird-Harness/blob/1aacc14db3fcf887f36c00153e7348dd7923dd7a/bench/campaign/scope/README.md). Les 22 scripts sont rejoués avec pytest, unittest et Node.js dans des répertoires temporaires. Le gain de 21 exécutions de tests s’accompagne de 24 lectures finales supplémentaires. Le contrôle de révision repose sur les métadonnées suivies par le processus.
+
+Le test du chat est séparé. Pour le reproduire, utiliser le fichier de cette révision dans les deux copies et lancer `python -m pytest -q tests/test_web_scoped_checks.py`. Six cas avec deux outils et deux langues sollicitent la boucle réelle, Git et le traitement de la réponse finale. Le modèle et les réponses du Runner sont simulés. Les quatre cas de correction valide restent au vert. Les vingt autres imposent de signaler la vérification manquante.
+
+Aucune dépense HF dans cette série. Ces mesures ciblent des erreurs connues. Le dernier essai local Qwen4‑35B‑A3B reste celui de la série 27 avec 10/12 contre 9/12 en série 26. Aucun rang sur Harness Hub. Les 411 essais communautaires estimés à 35 USD dépassent le budget autorisé.
